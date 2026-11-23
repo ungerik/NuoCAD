@@ -1,0 +1,404 @@
+// Preferences (ui-egui prefs.rs, its preference_settings! table, and solidcraft-web's settings storage): the settings
+// the Preferences window edits, each with upstream's field name, default and page, kept in the browser between visits.
+// Only the settings NuoCAD has behaviour for are here; their names and defaults are upstream's, so a later port adds
+// rows without renaming any.
+//
+// Storage: one JSON object under one key, `{"preferences": {...}}` as upstream keeps them (lib.rs SolveApp::prefs,
+// "preferences"). Reading is lenient (prefs.rs lenient): a field missing or of the wrong shape takes its default and
+// the others are kept; fields and top-level keys this version does not know are kept and written back, so an older
+// and a newer NuoCAD sharing a browser do not erase each other's settings. Only the settings the user chose are written
+// (upstream writes every field): a setting left alone follows the defaults in force, which a host may give and later
+// change (mountNuoCAD's `theme` and `preferences.defaults`). A change is written at once, and another tab
+// of the app that writes the key is heard through the browser's `storage` event and taken up (solidcraft-web
+// main.rs PrefsWriter, settings_written, upstream #8644).
+//
+// NuoCAD can be mounted into another app's page (docs/library.md), so it does not assume it owns the page's storage:
+// the key is namespaced (`nuocad.prefs`), and the host may give its own storage and key, or none (settings then last
+// for the page's life only), through mountNuoCAD's `preferences` option.
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
+
+import { create } from "zustand";
+
+/** The key the app keeps the preferences under (prefs.rs STORAGE_KEY is `solidcraft.prefs`). */
+export const STORAGE_KEY = "nuocad.prefs";
+
+/** Where preferences are kept: the Web Storage shape, so `localStorage`, `sessionStorage` or a host's own object fits. */
+export interface PrefsStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  /** Calls `listener` with the new text when something else (another tab) writes `key`; returns the unsubscribe. A
+   *  storage without it is not watched. The browser's own storages are watched through the `storage` event. */
+  subscribe?(key: string, listener: (value: string | null) => void): () => void;
+}
+
+/** Modifier keys held together (tool_modifiers.rs ModifierCombo; `ctrl` is Ctrl, or Cmd on macOS). */
+export interface ModifierCombo {
+  readonly shift: boolean;
+  readonly ctrl: boolean;
+  readonly alt: boolean;
+}
+
+export const CTRL_ALT: ModifierCombo = { shift: false, ctrl: true, alt: true };
+/** The choices of "Hold to stop snapping" (tool_modifiers.rs SNAP_SUPPRESS_CHOICES). */
+export const SNAP_SUPPRESS_CHOICES: readonly ModifierCombo[] = [CTRL_ALT, { shift: false, ctrl: true, alt: false }, { shift: false, ctrl: false, alt: true }, { shift: true, ctrl: false, alt: false }];
+
+export type ThemePref = "dark" | "light" | "system";
+/** Where the view goes when a sketch ends (prefs.rs SketchExitView). */
+export type SketchExitView = "previous" | "keep" | "unless_rotated";
+export type Rgb = readonly [number, number, number];
+
+export interface Prefs {
+  readonly theme: ThemePref;
+  readonly length_decimals: number;
+  readonly angle_decimals: number;
+  readonly sketch_tracking_guides: boolean;
+  readonly sketch_tracking_points: boolean;
+  readonly sketch_square_rectangles: boolean;
+  readonly suppress_sketch_snap: ModifierCombo;
+  readonly center_arc_follows_cursor: boolean;
+  readonly sketch_mirror_auto_line: boolean;
+  readonly first_dimension_scales: boolean;
+  readonly first_dimension_scales_about_origin: boolean;
+  readonly shortcut_again_ends_tool: boolean;
+  readonly ribbon_click_ends_tool: boolean;
+  readonly sketch_cursor_coordinates: boolean;
+  readonly sketch_open_look_at: boolean;
+  readonly escape_twice_finishes_sketch: boolean;
+  readonly sketch_exit_view: SketchExitView;
+  readonly hide_constraint_glyphs_zoomed_out: boolean;
+  readonly dimension_text_scale: number;
+  readonly dimension_colour: Rgb | null;
+  readonly extrude_view_isometric: boolean;
+  readonly extrude_view_return: boolean;
+  readonly sketch_keys_only: boolean;
+}
+
+export type PageId = "Appearance" | "Design" | "Sketch" | "Tools" | "Shortcuts";
+
+/** What a stored value must be to be taken (anything else falls back to the field's default). */
+type Check<T> = (v: unknown) => v is T;
+
+const bool: Check<boolean> = (v): v is boolean => typeof v === "boolean";
+const oneOf =
+  <T extends string>(...values: readonly T[]): Check<T> =>
+  (v): v is T =>
+    typeof v === "string" && (values as readonly string[]).includes(v);
+const wholeIn =
+  (lo: number, hi: number): Check<number> =>
+  (v): v is number =>
+    typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi;
+const numberIn =
+  (lo: number, hi: number): Check<number> =>
+  (v): v is number =>
+    typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+/** One of the "Hold to stop snapping" choices (the window offers no other, and a combo of no key would never stop it). */
+const combo: Check<ModifierCombo> = (v): v is ModifierCombo => {
+  const o = v as Record<string, unknown> | null;
+  return typeof o === "object" && o !== null && !Array.isArray(o) && bool(o["shift"]) && bool(o["ctrl"]) && bool(o["alt"]) && SNAP_SUPPRESS_CHOICES.some((c) => c.shift === o["shift"] && c.ctrl === o["ctrl"] && c.alt === o["alt"]);
+};
+const rgbOrNull: Check<Rgb | null> = (v): v is Rgb | null => v === null || (Array.isArray(v) && v.length === 3 && v.every((c) => wholeIn(0, 255)(c)));
+
+/** How far a sketch dimension's text may be scaled (prefs.rs DIMENSION_TEXT_SCALE). */
+export const DIMENSION_TEXT_SCALE = { min: 0.5, max: 2.5 } as const;
+
+interface Field<T> {
+  readonly default: T;
+  /** The page whose Restore page defaults resets it. */
+  readonly page: PageId;
+  readonly check: Check<T>;
+}
+
+/** Every stored field, its default and page (prefs.rs preference_settings!; the defaults are upstream's). */
+export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
+  theme: { default: "dark", page: "Appearance", check: oneOf("dark", "light", "system") },
+  length_decimals: { default: 2, page: "Design", check: wholeIn(0, 6) },
+  angle_decimals: { default: 1, page: "Design", check: wholeIn(0, 6) },
+  sketch_tracking_guides: { default: true, page: "Sketch", check: bool },
+  sketch_tracking_points: { default: true, page: "Sketch", check: bool },
+  sketch_square_rectangles: { default: false, page: "Sketch", check: bool },
+  suppress_sketch_snap: { default: CTRL_ALT, page: "Sketch", check: combo },
+  center_arc_follows_cursor: { default: true, page: "Sketch", check: bool },
+  sketch_mirror_auto_line: { default: true, page: "Sketch", check: bool },
+  first_dimension_scales: { default: true, page: "Sketch", check: bool },
+  first_dimension_scales_about_origin: { default: false, page: "Sketch", check: bool },
+  shortcut_again_ends_tool: { default: true, page: "Sketch", check: bool },
+  ribbon_click_ends_tool: { default: true, page: "Sketch", check: bool },
+  sketch_cursor_coordinates: { default: true, page: "Sketch", check: bool },
+  sketch_open_look_at: { default: true, page: "Sketch", check: bool },
+  escape_twice_finishes_sketch: { default: true, page: "Sketch", check: bool },
+  sketch_exit_view: { default: "keep", page: "Sketch", check: oneOf("previous", "keep", "unless_rotated") },
+  hide_constraint_glyphs_zoomed_out: { default: true, page: "Sketch", check: bool },
+  dimension_text_scale: { default: 1, page: "Sketch", check: numberIn(DIMENSION_TEXT_SCALE.min, DIMENSION_TEXT_SCALE.max) },
+  dimension_colour: { default: null, page: "Sketch", check: rgbOrNull },
+  extrude_view_isometric: { default: false, page: "Tools", check: bool },
+  extrude_view_return: { default: false, page: "Tools", check: bool },
+  sketch_keys_only: { default: false, page: "Shortcuts", check: bool },
+};
+
+const KEYS = Object.keys(FIELDS) as (keyof Prefs)[];
+
+export const DEFAULT_PREFS: Prefs = Object.fromEntries(KEYS.map((k) => [k, FIELDS[k].default])) as unknown as Prefs;
+
+/** The stored object as read: the preferences, the fields of them this version does not know, and the other top-level
+ *  keys (kept so a newer version's settings survive this one writing). */
+export interface Stored {
+  readonly prefs: Prefs;
+  /** The settings the user chose (stored, or set since): only these are written, the rest follow the defaults. */
+  readonly chosen: ReadonlySet<keyof Prefs>;
+  /** Known fields whose stored value this version does not accept (a newer NuoCAD's wider range or new option): written
+   *  back as they were until the user chooses that setting here. */
+  readonly kept: Readonly<Record<string, unknown>>;
+  readonly unknownPrefs: Readonly<Record<string, unknown>>;
+  readonly rest: Readonly<Record<string, unknown>>;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Reads stored preferences leniently (prefs.rs lenient): each field missing or of the wrong shape takes its default
+ *  (`defaults`: the table's, or those a host gave). */
+export function parseStored(text: string | null, defaults: Prefs = DEFAULT_PREFS): Stored {
+  let v: unknown = null;
+  try {
+    v = text ? JSON.parse(text) : null;
+  } catch {
+    v = null;
+  }
+  const top = isObject(v) ? v : {};
+  const p = isObject(top["preferences"]) ? top["preferences"] : {};
+  const chosen = new Set(KEYS.filter((k) => (FIELDS[k].check as Check<unknown>)(p[k])));
+  const prefs = Object.fromEntries(KEYS.map((k) => [k, chosen.has(k) ? p[k] : defaults[k]])) as unknown as Prefs;
+  const known = (k: string) => Object.hasOwn(FIELDS, k);
+  const kept = Object.fromEntries(Object.entries(p).filter(([k]) => known(k) && !chosen.has(k as keyof Prefs)));
+  const unknownPrefs = Object.fromEntries(Object.entries(p).filter(([k]) => !known(k)));
+  const rest = Object.fromEntries(Object.entries(top).filter(([k]) => k !== "preferences"));
+  return { prefs, chosen, kept, unknownPrefs, rest };
+}
+
+/** The text stored for `s`: values kept from a newer version, the chosen known fields in table order, then the unknown
+ *  ones as they were read. */
+export function storedText(s: Stored): string {
+  const kept = Object.fromEntries(Object.entries(s.kept).filter(([k]) => !s.chosen.has(k as keyof Prefs)));
+  return JSON.stringify({ ...s.rest, preferences: { ...kept, ...Object.fromEntries(KEYS.filter((k) => s.chosen.has(k)).map((k) => [k, s.prefs[k]])), ...s.unknownPrefs } });
+}
+
+export const usePrefs = create<Stored>()(() => ({ prefs: DEFAULT_PREFS, chosen: new Set(), kept: {}, unknownPrefs: {}, rest: {} }));
+
+/** The settings the user chose now (the Preferences window keeps them with its snapshot, for Cancel). */
+export function chosenPrefs(): ReadonlySet<keyof Prefs> {
+  return usePrefs.getState().chosen;
+}
+
+/** The preferences now. */
+export function prefs(): Prefs {
+  return usePrefs.getState().prefs;
+}
+
+/** The page's own storage, if the browser lets the page have it (a sandboxed frame or blocked cookies throw). */
+function browserStorage(): PrefsStorage | null {
+  try {
+    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Where the preferences go, and under which key (null keeps them in memory only), and the defaults in force. */
+let target: { storage: PrefsStorage | null; key: string; defaults: Prefs } = { storage: null, key: STORAGE_KEY, defaults: DEFAULT_PREFS };
+/** The text this page last wrote or read (solidcraft-web PrefsWriter): the same text is not written again, and text
+ *  another tab wrote is not written back. */
+let written: string | null = null;
+let unwatch: (() => void) | null = null;
+/** configurePrefsStorage has run (a later one with no storage keeps what this page holds). */
+let configured = false;
+const reloaders = new Set<() => void>();
+const otherTab = new Set<(before: Stored, after: Stored) => void>();
+
+/** Takes up text another tab wrote under the key. A key taken away (the site's data cleared) leaves this tab's settings
+ *  (settings_written). */
+function heard(value: string | null): void {
+  if (value === null || value === written) return;
+  written = value;
+  const before = usePrefs.getState();
+  usePrefs.setState(parseStored(value, target.defaults));
+  for (const l of otherTab) l(before, usePrefs.getState());
+}
+
+/** Runs `listener` after another tab's settings were taken up (the Preferences window moves its Cancel snapshot along,
+ *  so Cancel does not undo them); returns the unsubscribe. */
+export function onOtherTab(listener: (before: Stored, after: Stored) => void): () => void {
+  otherTab.add(listener);
+  return () => otherTab.delete(listener);
+}
+
+function watch(storage: PrefsStorage, key: string): () => void {
+  if (storage.subscribe) {
+    // A host's subscribe that throws leaves the storage unwatched, not the app unmounted.
+    try {
+      return storage.subscribe(key, heard);
+    } catch {
+      return () => {};
+    }
+  }
+  const w = globalThis as { addEventListener?: typeof addEventListener; removeEventListener?: typeof removeEventListener };
+  if (!w.addEventListener || !w.removeEventListener) return () => {};
+  const on = (e: Event) => {
+    const s = e as StorageEvent;
+    // Another app's keys, or the same key in another storage, are not ours.
+    if (s.key === key && s.storageArea === storage) heard(s.newValue);
+  };
+  w.addEventListener("storage", on);
+  return () => w.removeEventListener!("storage", on);
+}
+
+export interface PrefsOptions {
+  /** Where the preferences are kept: the page's `localStorage` when left out, a host's own storage, or `null` for
+   *  none (they last as long as the page). */
+  readonly storage?: PrefsStorage | null;
+  /** The key they are kept under; default `nuocad.prefs`. Another app on the same origin keeps its own key. */
+  readonly key?: string;
+  /** Defaults in place of upstream's, for settings the user has not chosen (and what Restore page defaults goes back
+   *  to). Values that fail a field's check are ignored. */
+  readonly defaults?: Partial<Prefs>;
+}
+
+/** The table's defaults with a host's valid ones over them. */
+export function withDefaults(over: Partial<Prefs> = {}): Prefs {
+  return withValid(DEFAULT_PREFS, over);
+}
+
+/** Where preferences are read from and written to, and reads them from there (mountNuoCAD calls it; tests too). The
+ *  other settings the app keeps in the browser (voice note bindings) follow through `onStorageChanged`. Returns what
+ *  stops watching that storage for other tabs' writes (mountNuoCAD's unmount calls it); a later call stops it too. */
+export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
+  unwatch?.();
+  unwatch = null;
+  const storage = options.storage === undefined ? browserStorage() : options.storage;
+  const moved = !configured || storage !== target.storage || (options.key ?? STORAGE_KEY) !== target.key;
+  // With no storage the settings last as long as the page: mounted again without one, it keeps those it holds.
+  const held = configured && storage === null && target.storage === null ? storedText(usePrefs.getState()) : null;
+  target = { storage, key: options.key ?? STORAGE_KEY, defaults: withDefaults(options.defaults) };
+  configured = true;
+  let text: string | null = held;
+  try {
+    if (storage) text = storage.getItem(target.key);
+  } catch {
+    text = null; // a storage that cannot be read starts from the defaults
+  }
+  written = text;
+  usePrefs.setState(parseStored(text, target.defaults));
+  const stop = storage ? watch(storage, target.key) : () => {};
+  unwatch = stop;
+  if (moved) for (const r of reloaders) r();
+  return () => {
+    if (unwatch !== stop) return; // configured again since: that watch is not this one's to stop
+    stop();
+    unwatch = null;
+  };
+}
+
+/** The storage the app keeps its settings in (null: none), for settings kept under their own key (voice.ts). */
+export function appStorage(): PrefsStorage | null {
+  return target.storage;
+}
+
+/** Runs `reload` whenever configurePrefsStorage points the app at another storage or key; returns the unsubscribe. */
+export function onStorageChanged(reload: () => void): () => void {
+  reloaders.add(reload);
+  return () => reloaders.delete(reload);
+}
+
+/** Writes the preferences now held, unless they are what was last written or read (a change is written at once). */
+function persist(): void {
+  const text = storedText(usePrefs.getState());
+  if (text === written || !target.storage) return;
+  try {
+    target.storage.setItem(target.key, text);
+    written = text;
+  } catch {
+    // Full or refused: the settings still apply to this page, and the next change tries again.
+  }
+}
+
+/** Changes one preference (and stores it). */
+export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
+  setPrefs({ [key]: value } as Partial<Prefs>);
+}
+
+/** Changes several preferences at once (and stores them, as the user's choice). Values that fail their field's check
+ *  are ignored. */
+export function setPrefs(patch: Partial<Prefs>): void {
+  const s = usePrefs.getState();
+  const next = { ...s.prefs } as Record<string, unknown>;
+  const chosen = new Set(s.chosen);
+  for (const [k, v] of Object.entries(patch)) {
+    const f = Object.hasOwn(FIELDS, k) ? (FIELDS[k as keyof Prefs] as Field<unknown>) : undefined;
+    if (f && f.check(v)) next[k] = v, chosen.add(k as keyof Prefs);
+  }
+  usePrefs.setState({ prefs: next as unknown as Prefs, chosen });
+  persist();
+}
+
+/** Puts back preferences as they were, with which of them the user had chosen then (the Preferences window's Cancel):
+ *  a setting changed and cancelled follows the defaults again if it did before. */
+export function restorePrefs(saved: Prefs, chosen: ReadonlySet<keyof Prefs>): void {
+  usePrefs.setState({ prefs: withValid(usePrefs.getState().prefs, saved), chosen: new Set(chosen) });
+  persist();
+}
+
+/** `base` with the valid fields of `over`. */
+function withValid(base: Prefs, over: Partial<Prefs>): Prefs {
+  const next = { ...base } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(over)) if (Object.hasOwn(FIELDS, k) && (FIELDS[k as keyof Prefs].check as Check<unknown>)(v)) next[k] = v;
+  return next as unknown as Prefs;
+}
+
+/** Restore page defaults (prefs.rs reset_preferences): every field of `page` back to the defaults in force, which it
+ *  follows again (no longer the user's choice). */
+export function resetPage(page: PageId): void {
+  const s = usePrefs.getState();
+  const keys = KEYS.filter((k) => FIELDS[k].page === page);
+  const chosen = new Set(s.chosen);
+  for (const k of keys) chosen.delete(k);
+  // A newer version's value for them goes too: the page follows the defaults now.
+  const kept = Object.fromEntries(Object.entries(s.kept).filter(([k]) => !keys.includes(k as keyof Prefs)));
+  usePrefs.setState({ prefs: withValid(s.prefs, Object.fromEntries(keys.map((k) => [k, target.defaults[k]])) as Partial<Prefs>), chosen, kept });
+  persist();
+}
+
+// --- What the preferences decide, for the places that read them -----------------------------------------------------
+
+/** On macOS Ctrl is Cmd and Alt is Option (tool_modifiers.rs Platform). */
+export function isMac(): boolean {
+  const n = (globalThis as { navigator?: { platform?: string; userAgent?: string } }).navigator;
+  return /Mac|iPhone|iPad/.test(n?.platform ?? n?.userAgent ?? "");
+}
+
+/** A combo as Preferences shows it (tool_modifiers.rs shown_label): "Ctrl/Cmd or Alt" for the default, else the keys
+ *  joined by "+". */
+export function comboLabel(c: ModifierCombo, mac = isMac()): string {
+  const ctrl = mac ? "Cmd" : "Ctrl/Cmd", alt = mac ? "Option" : "Alt";
+  if (c.ctrl && c.alt && !c.shift) return `${ctrl} or ${alt}`;
+  const parts = [c.shift && "Shift", c.ctrl && ctrl, c.alt && alt].filter((p): p is string => Boolean(p));
+  return parts.length ? parts.join("+") : "None";
+}
+
+export const sameCombo = (a: ModifierCombo, b: ModifierCombo): boolean => a.shift === b.shift && a.ctrl === b.ctrl && a.alt === b.alt;
+
+/** Whether the "Hold to stop snapping" keys are held (prefs.rs suppress_sketch_snap_held): with the default, Ctrl/Cmd
+ *  or Alt each stops it; another choice needs its keys held (others may be held too). `ctrl` is Ctrl or Cmd. */
+export function snapSuppressed(mods: { readonly ctrl: boolean; readonly alt: boolean; readonly shift?: boolean }, p: Prefs = prefs()): boolean {
+  const c = p.suppress_sketch_snap;
+  if (sameCombo(c, CTRL_ALT)) return mods.ctrl || mods.alt;
+  if (!c.shift && !c.ctrl && !c.alt) return false;
+  return (!c.shift || Boolean(mods.shift)) && (!c.ctrl || mods.ctrl) && (!c.alt || mods.alt);
+}
+
+/** A length's number with the Length decimals preference (prefs.rs length_number, mm). */
+export function lengthNumber(mm: number, p: Prefs = prefs()): string {
+  return mm.toFixed(p.length_decimals);
+}
+
+/** An angle in degrees with the Angle decimals preference (dim_view.rs label_marked, upstream #18253). */
+export function angleText(degrees: number, p: Prefs = prefs()): string {
+  return `${degrees.toFixed(Math.min(6, p.angle_decimals))}°`;
+}

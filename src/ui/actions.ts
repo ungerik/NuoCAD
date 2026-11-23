@@ -12,6 +12,7 @@ import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
+import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -193,7 +194,8 @@ export async function start(id: string): Promise<void> {
       await finishSketch();
       return;
     case "solid.extrude": {
-      if (sketching) await finishSketch();
+      // Extrude goes back to the view it was clicked in, not to where the sketch's end turned it (viewTurns.ts).
+      if (sketching) noteCommandView(), await finishSketch();
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap);
       s.openDialog({ kind: "extrude", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), distance: "10 mm", direction: "one", reverse: false });
@@ -321,12 +323,16 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face
   // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
   const fromDialog = s.dialog?.kind === "createSketch";
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
-  if (r.ok && !fromDialog) return useStore.getState().requestLookAtSketch();
+  const opened = () => {
+    const id = useStore.getState().snapshot?.state.activeSketch;
+    if (id) lookAtOpenedSketch(id);
+  };
+  if (r.ok && !fromDialog) return opened();
   // Refused: the dialog stays for another plane. Closed or opened again meanwhile: its tool was dropped with it.
   if (!r.ok || useStore.getState().dialog?.kind !== "createSketch" || useStore.getState().dialogGen !== gen) return;
   const tool = toolAfterSketch;
   s.openDialog(null);
-  s.requestLookAtSketch();
+  opened();
   // A dialog command (Offset) opens as start() opens it; a tool starts.
   if (tool) return Object.hasOwn(TOOLS, tool) ? startTool(tool) : void (await start(tool));
 }
@@ -350,8 +356,11 @@ export async function breakLinks(entities: readonly string[]): Promise<void> {
  *  still turns the view to face it. */
 export async function finishSketch(): Promise<void> {
   const s = useStore.getState();
+  const id = s.snapshot?.state.activeSketch;
   endTool();
-  await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
+  const r = await s.mutate({ op: "sketch.finish", params: {} }, "finish the sketch");
+  // The view goes where Preferences › Sketch › "When a sketch ends" says (viewTurns.ts).
+  if (r.ok && id) sketchEnded(id);
 }
 
 /** Cancel Sketch (upstream #3838): leaves the sketch without keeping it, as one step Undo brings back. When the core
@@ -359,8 +368,10 @@ export async function finishSketch(): Promise<void> {
  *  status line says why. */
 export async function cancelSketch(): Promise<void> {
   const s = useStore.getState();
+  const id = s.snapshot?.state.activeSketch;
   endTool();
-  await s.mutate({ op: "sketch.cancel", params: {} }, "cancel the sketch");
+  const r = await s.mutate({ op: "sketch.cancel", params: {} }, "cancel the sketch");
+  if (r.ok && id) sketchEnded(id);
 }
 
 /** Two Esc presses within this many ms finish the open sketch (toolbar.rs ESCAPE_TWICE_S, 0.4 s). */
@@ -389,7 +400,7 @@ let escaping: Promise<void> | null = null;
 
 /** A quick double Esc in a sketch (toolbar.rs, upstream #3950): finishes it, or takes a blank one away (upstream is_blank:
  *  nothing in it, also when its entities were drawn and deleted again), as one retract of its sketch.create that takes
- *  its own steps along, the view staying where it is (upstream #4909). An edit still queued lands first, so a sketch that
+ *  its own steps along, the view staying where it is (upstream #4909) unless Preferences › Sketch › "When a sketch ends" says otherwise. An edit still queued lands first, so a sketch that
  *  just got its first entity is finished, not taken away. As upstream, a blank sketch goes whatever builds on it (an
  *  extrude of a sketch reopened by retracting its finish has no profile left either way). */
 export function escapeSketch(): Promise<void> {
@@ -402,7 +413,8 @@ export function escapeSketch(): Promise<void> {
       if (!id || !sk) return;
       if (!isBlankSketch(sk)) return await finishSketch();
       endTool();
-      await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
+      const r = await s.mutate({ op: "retract", stepId: id }, "discard the blank sketch");
+      if (r.ok) sketchEnded(id);
     } finally {
       escaping = null;
     }

@@ -1,0 +1,20 @@
+{
+  "description": "The calls Preferences › Sketch changes (upstream 3bcd93e2c, 502f725f9): an off-origin outline's first length dimension with \"The first dimension scales the drawing\" off (scale_sketch false: only the measured line changes), the same with the preference on and \"Scale about the sketch origin\" on (scale_sketch with scale_about_origin: the drawing grows about the origin and moves), and a 2-Point Rectangle drawn with Shift as a square (the rectangle, then an Equal on two of its sides, which a width dimension then sizes both ways); the first outline and the square extruded.",
+  "calls": [
+    { "intent": "a sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an L outline away from the origin", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[10, 10], [30, 10], [30, 20], [20, 20], [20, 30], [10, 30], [10, 10]], "infer": false } } },
+    { "intent": "dimension the bottom to 40 mm (first dimension scales the drawing: off)", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "value": 40, "scale_sketch": false } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a second sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the same L outline", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[10, 10], [30, 10], [30, 20], [20, 20], [20, 30], [10, 30], [10, 10]], "infer": false } } },
+    { "intent": "dimension the bottom to 40 mm (scales about the sketch origin)", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$5.created.curves.0"], "value": 40, "scale_sketch": true, "scale_about_origin": true } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a third sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a 12.3 mm square drawn with Shift", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-40, -40], "p1": [-27.7, -27.7] } } },
+    { "intent": "hold the square's sides equal", "call": { "op": "sketch.edit", "command": "sketch.constraint.equal", "params": { "curves": ["$9.created.curves.0", "$9.created.curves.1"] } } },
+    { "intent": "its width 15 mm", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$9.created.curves.0"], "value": 15, "scale_sketch": true } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "extrude the first outline", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 2 } } },
+    { "intent": "extrude the square", "call": { "op": "solid.extrude", "params": { "sketch": "$8", "distance": 3 } } }
+  ]
+}

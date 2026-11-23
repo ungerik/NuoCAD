@@ -3,14 +3,17 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { useStore } from "../store";
+import { prefs, snapSuppressed } from "../prefs";
 import { EMPTY_TRACKING, track, useTracking } from "./tracking";
 import { activeSketch, hidesLinked, projector, TOOLS, toSketch, type Mods } from "./tools";
 
-/** The pointer moved to (x, y) over the viewport: the references and guides follow it. Snapping turned off (Ctrl/Cmd or
- *  Alt), a drag, or no open sketch clears them. */
+/** The pointer moved to (x, y) over the viewport: the references and guides follow it. Snapping turned off (the "Hold to
+ *  stop snapping" keys), a drag, no open sketch, or Center and midpoint guides off in Preferences clears them
+ *  (inference.rs track_and_show). */
 export function trackPointer(x: number, y: number, mods: Mods, dragging: boolean): void {
   const sk = activeSketch();
-  if (!sk || dragging || mods.ctrl || mods.alt || !useStore.getState().snap) {
+  const p = prefs();
+  if (!sk || dragging || !p.sketch_tracking_guides || snapSuppressed(mods) || !useStore.getState().snap) {
     // The references stay while the sketch is open and no drag runs; nothing is set when nothing changes, so a held
     // Ctrl does not re-render the guides on every move.
     const cur = useTracking.getState();
@@ -19,7 +22,8 @@ export function trackPointer(x: number, y: number, mods: Mods, dragging: boolean
     return;
   }
   const tool = useStore.getState().tool;
-  const points = tool !== null && TOOLS[tool]?.kind === "draw";
+  // Guides from sketch points too (Preferences), while a drawing tool waits for a point.
+  const points = p.sketch_tracking_points && tool !== null && TOOLS[tool]?.kind === "draw";
   const r = track(useTracking.getState().tracking, sk, projector(sk), { x, y }, toSketch(sk, x, y), points, hidesLinked(sk));
   const prev = useTracking.getState();
   if (r.guides.length || prev.guides.length || r.tracking.anchor !== prev.tracking.anchor || r.tracking.previous !== prev.tracking.previous) useTracking.setState(r);

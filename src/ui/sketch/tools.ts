@@ -15,6 +15,7 @@ import { arcAngles, curveEnds, isAngle, type SketchModel, type SketchConstraint,
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { MAX_PATH_POINTS, sharedEndAt, trimAlong, trimPathRun, type TrimPathRun } from "../../sketch/modify";
 import { label } from "../commands";
+import { prefs, snapSuppressed, type Prefs } from "../prefs";
 import { useStore } from "../store";
 import { camera, gridStep, halfHeight } from "../viewport/camera";
 import { toWorld } from "../viewport/scene";
@@ -300,8 +301,9 @@ export function sketchPointAt(sk: SketchView, x: number, y: number, mods: Mods, 
     prev,
     minor: gridStep(halfHeight(camera.get())).minor,
     snapOn: useStore.getState().snap,
-    suppress: mods.ctrl || mods.alt,
-    midpointsOnly: mods.shift,
+    suppress: snapSuppressed(mods),
+    // Shift prefers a line's midpoint, except where it holds a rectangle to a square (squaresRectangle).
+    midpointsOnly: mods.shift && !squaresRectangle(useStore.getState().tool),
     lineTool: useStore.getState().tool === "sketch.line",
   });
 }
@@ -432,11 +434,36 @@ function takesShiftMidpoint(cmd: string | null): boolean {
   return cmd === "sketch.constraint.horizontal_vertical" || cmd === "sketch.constraint.coincident";
 }
 
-/** Shift pressed or released: Horizontal/Vertical and Coincident offer or withdraw a line's midpoint at once, as upstream
- *  reads the modifiers every frame, not only when the pointer moves. */
+/** Shift held, as the last pointer move or key saw it (a rectangle held to a square reads it when it is placed). */
+let shiftDown = false;
+
+/** Whether Shift holds the rectangle tool `cmd` draws to a square (tool_modifiers.rs SquareRectangle, upstream 502f725f9,
+ *  #18114): a 2-Point or Center Rectangle with Preferences › Sketch › "Shift makes a rectangle a square while drawing
+ *  it" on (off by default: Shift then prefers a line midpoint there, as it always has). */
+export function squaresRectangle(cmd: string | null): boolean {
+  return (cmd === "sketch.rectangle.two_point" || cmd === "sketch.rectangle.center") && prefs().sketch_square_rectangles;
+}
+
+/** The rectangle's second point held to a square while Shift is down (tools.rs squared): the side is the larger of the
+ *  two distances from the first point, in the direction the cursor went; a snap on the corner no longer applies once it
+ *  has moved. */
+export function squared(cmd: string, pts: readonly Pt[], p: Snapped | null): Snapped | null {
+  const first = pts.length === 1 ? pts[0] : undefined;
+  if (!p || !first || !shiftDown || !squaresRectangle(cmd)) return p;
+  const d = [p.pos[0] - first.pos[0], p.pos[1] - first.pos[1]] as const;
+  const side = Math.max(Math.abs(d[0]), Math.abs(d[1]));
+  const corner: P2 = [first.pos[0] + (d[0] < 0 ? -side : side), first.pos[1] + (d[1] < 0 ? -side : side)];
+  return corner[0] === p.pos[0] && corner[1] === p.pos[1] ? p : { pos: corner, label: null };
+}
+
+/** Shift pressed or released: Horizontal/Vertical and Coincident offer or withdraw a line's midpoint at once, and a
+ *  rectangle becomes a square or stops being one, as upstream reads the modifiers every frame, not only when the pointer
+ *  moves. */
 export function shiftChanged(down: boolean): void {
   const st = useTool.getState();
-  if (!takesShiftMidpoint(useStore.getState().tool) || !st.cursorPx) return;
+  shiftDown = down;
+  const tool = useStore.getState().tool;
+  if (!(takesShiftMidpoint(tool) || squaresRectangle(tool)) || !st.cursorPx) return;
   toolMove(st.cursorPx.x, st.cursorPx.y, { ctrl: false, alt: false, shift: down });
 }
 
@@ -508,11 +535,12 @@ export function toolMove(x: number, y: number, mods: Mods): void {
     return;
   }
   const prev = st.pts.at(-1)?.pos ?? null;
-  const hover = sketchPointAt(sk, x, y, mods, prev);
-  // A centre-point arc follows the way the cursor goes round its centre (tools.rs on_hover, follow_arc_turn, #6645;
-  // upstream's preference for it is on by default, and NuoCAD has no Preferences window).
+  shiftDown = mods.shift;
+  const hover = squared(cmd, st.pts, sketchPointAt(sk, x, y, mods, prev));
+  // A centre-point arc follows the way the cursor goes round its centre (tools.rs on_hover, follow_arc_turn, #6645),
+  // unless Preferences › Sketch › "Center-point arc follows the cursor" is off: then it runs counter-clockwise.
   const [c, a] = st.pts;
-  const arcTurn = cmd === "sketch.arc.center_point" && st.pts.length === 2 && c && a && hover ? followArcTurn(c.pos, a.pos, hover.pos, st.arcTurn) : 0;
+  const arcTurn = cmd === "sketch.arc.center_point" && prefs().center_arc_follows_cursor && st.pts.length === 2 && c && a && hover ? followArcTurn(c.pos, a.pos, hover.pos, st.arcTurn) : 0;
   const next: ToolState = { ...st, hover, cursorPx: { x, y }, arcTurn, ...sync(cmd, st) };
   // Boxes not typed into follow the cursor (sketch_dims.rs boxes).
   const e = shownPoint(cmd, next);
@@ -639,6 +667,7 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const press = st.pressAt;
   useTool.setState({ pressAt: null });
   const cmd = useStore.getState().tool;
+  if (mods.shift !== undefined) shiftDown = mods.shift;
   if (st.trimPath) {
     // A Trim drag is let go: every piece its path, run on to the release, crossed is trimmed in one step. A path that
     // crossed nothing was a click that moved on the way (#2448): the release clicks (viewport.rs trim_drag_end). A dry
@@ -1051,7 +1080,17 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
     default:
       return false;
   }
-  return (await draw(cmd, params, boxes, intent)) !== null;
+  // Held to a square: one side equal to the next, so one dimension then defines it (tools.rs place, upstream 502f725f9).
+  // Typed sizes win over the square: with both a width and a height typed, an Equal would fight them. Upstream folds
+  // the Equal into the rectangle's undo step; here it is a step of its own, as a line's inferred constraint is.
+  const square = squaresRectangle(cmd) && shiftDown && !(lockedValue(boxes, "Width") !== null && lockedValue(boxes, "Height") !== null);
+  const r = await draw(cmd, params, boxes, intent);
+  if (!r) return false;
+  const sides = r.created?.curves ?? [];
+  if (square && sides.length >= 2) {
+    await edit({ op: "sketch.edit", command: "sketch.constraint.equal", params: { curves: [sides[0]!, sides[1]!] } }, "hold the square's sides equal");
+  }
+  return true;
 }
 
 /** The picks in pick order: MidPoint takes a point and a line either way round, or two lines (upstream #3836). */
@@ -1129,8 +1168,10 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
   if (aligned) return { op: "sketch.edit", command: "sketch.constraint.horizontal_vertical", params: { points: aligned } };
   const sk = activeSketch();
   // Mirror with exactly one straight construction line among the selection: it is the mirror line and the rest is
-  // mirrored about it (upstream d5e953871, #10486; upstream's preference for it is on by default).
+  // mirrored about it (upstream d5e953871, #10486), unless Preferences › Sketch › "Use the preselected construction
+  // line for Mirror" is off (dialogs.rs sketch_mirror_auto_line).
   if (cmd === "sketch.mirror" && sk) {
+    if (!prefs().sketch_mirror_auto_line) return null;
     const lines = sel.filter((x) => x.kind === "skcurve" && sk.curves.some((c) => c.id === x.id && c.type === "line" && c.construction));
     const rest = sel.filter((x) => !lines.includes(x) && (x.kind === "skcurve" || x.kind === "skpoint") && x.id !== "origin");
     return lines.length === 1 && rest.length ? { op: "sketch.edit", command: "sketch.mirror", params: { entities: rest.map((x) => x.id!), line: lines[0]!.id! } } : null;
@@ -1297,7 +1338,14 @@ function typedDimensionCall(d: LiveDimension): OpCall | null {
   const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
   // A distance with sides takes zero and a negative value (the flip), as Enter does.
   if (v === null || (!d.angle && !d.sided && !(v > 0))) return null;
-  return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) } };
+  return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) } };
+}
+
+/** What the Dimension tool asks of a sketch's first length dimension (dim_view.rs DimensionDraft params): scale the
+ *  drawing to it unless Preferences › Sketch › "The first dimension scales the drawing" is off (upstream 3bcd93e2c,
+ *  #4109), about the sketch origin when "Scale about the sketch origin" is on. */
+export function scaleParams(p: Prefs = prefs()): { scale_sketch: boolean; scale_about_origin?: true } {
+  return { scale_sketch: p.first_dimension_scales, ...(p.first_dimension_scales && p.first_dimension_scales_about_origin ? { scale_about_origin: true as const } : {}) };
 }
 
 /** The typed dimension's preview goes with the dimension (Enter, Esc, another tool). */
@@ -1316,7 +1364,7 @@ export async function commitDimension(): Promise<void> {
   // A distance with sides takes zero, and a negative value flips it to the other side (upstream dim_view.rs allows_zero,
   // #17503); a size must be more than zero.
   if (v !== null && !d.angle && !d.sided && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
-  const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), scale_sketch: true, ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
+  const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
   const mine = session;
   const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
   if (r && mine === session) {

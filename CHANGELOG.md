@@ -4,6 +4,44 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Preferences that persist (2026-11-22)
+
+**solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the pin; read there, not moved). Item (5) of "Continue
+the UI port" (Preferences), and twelve of the parked "With Preferences" commits of "Sketch-tool UI commits triaged at
+578451de": 6f5894683, 3bcd93e2c, 9c891e89e, 8f67c7fb9, 94b399e98, 436ee9509, 6be5be7f0, c1500382e, f0d47e1d2, 8ac4c0360,
+502f725f9, 18b00a419.
+
+- **Preferences** (File › Preferences…, the gear, Ctrl+,): Appearance (Theme: Dark, Light, System), Design (Length and
+  Angle decimals), Sketch (snapping and guides, drawing, opening and closing, marks), Tools (Extrude's view) and
+  Shortcuts (Keep model keys out of sketches; Voice Notes…, which was in the gear's menu). Changes apply at once; Cancel
+  or Esc puts back what the settings were when the window opened or at the last Apply; Restore page defaults resets the
+  page shown; the search lists matching settings page by page. The window is modal: the rest of the app is inert while
+  it is open, an open menu closes, Ctrl+, and the voice key do nothing behind it, and Cancel keeps a change another tab
+  made meanwhile. Upstream's field names, defaults and pages
+  (`prefs.rs`). The window is drawn in NuoCAD's own dialog style: upstream's Preferences design, icons and figures are
+  under its brand licence (`LICENSE-BRAND`, 2026-11-10) and were not taken.
+- **Kept between visits** (`src/ui/prefs.ts`): one JSON object under `nuocad.prefs` in the page's `localStorage`, read
+  leniently (a bad field falls back alone; unknown fields and keys are kept), written at once, and taken up when
+  another tab writes it. Only the settings the user chose are written (upstream writes every field), so a setting left
+  alone, cancelled or restored to its page's defaults follows the defaults in force, a host's included. A host gives its own storage, key and defaults with `mountNuoCAD`'s `preferences` option
+  (`docs/library.md`); the voice note keys follow the same storage. The mount's `theme` is now the default a stored
+  choice overrides. Top-level keys beside `preferences` are kept, so the view's settings (perspective, visual style)
+  can be stored there as upstream does once they persist; a value a newer NuoCAD wrote that this one does not accept is
+  kept too, until the user chooses that setting here.
+- **What the settings do:** the "Hold to stop snapping" keys; centre and midpoint guides, and guides from sketch points;
+  the idle cursor coordinates; Length and Angle decimals in the readout and the dimension texts (9c891e89e); the
+  centre-point arc following the cursor; Mirror taking a preselected construction line; a tool's key or button ending
+  it; a double Esc finishing the sketch (6f5894683); the first dimension scaling the drawing, about the origin if asked
+  (3bcd93e2c); glyphs hidden zoomed out, and kept while a large sketch still fills the view (8f67c7fb9, #10518);
+  dimension text size and colour (c1500382e); turning to face a sketch when it opens (94b399e98) and where the view goes
+  when it ends (436ee9509); Extrude turning the view to isometric and back, back to the view it was clicked in from an
+  open sketch (f0d47e1d2, 8ac4c0360); model keys kept out of sketches (6be5be7f0); Shift drawing a 2-Point or Center
+  Rectangle as a square with an Equal (502f725f9; here the Equal is a step of its own, as a line's inferred constraint
+  is); Preferences above the sketch's value boxes (18b00a419).
+- **Tests:** `tests/preferences.test.ts` (storage, the window, every ported setting through the tools and keys),
+  `tests/preferences-window.test.ts` (the mounted app: the host's storage, Ctrl+,, a checkbox, Esc), and the recorded
+  session `tests/sessions/preferences-sketch` (the calls the Sketch preferences change).
+
 ## Unreleased: Edit Feature keeps "all" selections, and the Fillet hover lights what a click picks (2026-11-22)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Two NuoCAD selection

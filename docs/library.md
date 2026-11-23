@@ -31,7 +31,7 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), the log file (`parseLog`, `serializeLog`) and the project zip (`readProject`, `writeProject`, `readDesignFile`) | no |
 | `nuocad/sdk` | Types only: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker | no (a worker) |
-| `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime` and `theme` (`"dark"`, the default, or `"light"`) | yes |
+| `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, or `"light"`; the user's choice in Preferences wins) and `preferences` (where the user's settings are kept, below) | yes |
 | `nuocad/ui/style.css` | The app's stylesheet | — |
 
 The three entries without a DOM import nothing of the app (`tests/library.test.ts` checks it).
@@ -90,6 +90,20 @@ mounted on (it throws for another), since the store holds that runtime's design;
 reloads the page. Unmount puts the page root's theme properties and `data-theme` back as they were and leaves the
 runtime running: the host owns it and terminates its worker itself. NuoCAD's viewport and tools as components in a
 host's own shell are step E8 of the extensions plan; the theme seam a NuoCAD-shell host needs comes with E7.
+
+The user's settings (Preferences, and the voice note keys) are kept in the page's `localStorage` under keys that start
+with `nuocad.` (`nuocad.prefs`, `nuocad.voice`), so they sit beside the host's own keys. A host may keep them
+elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with `PrefsStorage` and `Prefs`):
+`storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional `subscribe(key, listener)`
+through which it reports another tab's writes), or `null` to keep them only for the page's life; `key`, the key in
+place of `nuocad.prefs` (the voice note keys stay under `nuocad.voice` in that storage); and `defaults`, a partial
+`Prefs` for the settings the user has not chosen. A change is written at once, and only the settings the user chose are written, so defaults you change
+in a later release still reach every setting a user left alone. NuoCAD's own storage hears other tabs through the
+browser's `storage` event; `unmount()` stops listening, to that and to your storage's `subscribe`.
+
+```ts
+mountNuoCAD(el, { runtime, preferences: { key: "myapp:nuocad", defaults: { length_decimals: 3 } } });
+```
 
 ## Building and checking the package
 

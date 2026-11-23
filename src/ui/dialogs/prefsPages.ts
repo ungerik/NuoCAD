@@ -1,0 +1,322 @@
+// The Preferences window's pages and its state (ui-egui prefs.rs PAGES and the pages in prefs/*.rs; the window's
+// behaviour as prefs.rs and its window describe it: changes apply at once, Cancel puts back what the settings were when
+// the window opened or at the last Apply, Apply keeps the window open, Restore page defaults resets the page shown, and
+// a search shows every page's matching settings). Only the settings src/ui/prefs.ts holds are on the pages; pages and
+// sections keep upstream's names and order, so a later port adds rows where upstream has them. The window draws in
+// NuoCAD's own dialog style (Preferences.tsx): upstream's window design is under its brand licence (LICENSE-BRAND).
+// Upstream read at solidcraft 578451de (ATTRIBUTION.md).
+
+import { create } from "zustand";
+import { useVoice } from "../voice";
+import { chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
+
+type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+
+/** One setting on a page. `help` is the hover text; `enabledBy` a setting that must be on for this one to apply. */
+export type Row =
+  | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly enabledBy?: BoolKey }
+  | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
+  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
+  | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
+  | { readonly kind: "scale"; readonly setting: "dimension_text_scale"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number }
+  | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
+  | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void };
+
+export interface Section {
+  readonly title: string;
+  readonly rows: readonly Row[];
+}
+
+export interface Page {
+  readonly id: PageId;
+  readonly label: string;
+  /** The heading of the group this page starts in the list (prefs.rs WINDOW_PAGES group). */
+  readonly group?: string;
+  readonly subtitle: string;
+  readonly sections: readonly Section[];
+}
+
+/** Opens the voice note bindings (NuoCAD's own panel), closing Preferences with its settings kept. */
+function openVoiceNotes(): void {
+  pressPrefsButton("ok");
+  useVoice.setState({ panel: true });
+}
+
+/** The pages in upstream's order (prefs.rs PAGES: General, Appearance, Layout, Graphics, Design, Security, Sketch, Tools,
+ *  Navigation, 3D mouse, Shortcuts, Assistant, Plugins), the ones NuoCAD has settings for. */
+export const PAGES: readonly Page[] = [
+  {
+    id: "Appearance",
+    label: "Appearance",
+    group: "Look",
+    subtitle: "Colors, text and accessibility.",
+    sections: [{ title: "Theme", rows: [{ kind: "choice", setting: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] }] }],
+  },
+  {
+    id: "Design",
+    label: "Design",
+    group: "Work",
+    subtitle: "What new designs start with.",
+    sections: [
+      {
+        title: "Units and precision",
+        rows: [
+          { kind: "whole", setting: "length_decimals", label: "Length decimals", min: 0, max: 6, sample: (p) => `${(12.5).toFixed(p.length_decimals)} mm` },
+          { kind: "whole", setting: "angle_decimals", label: "Angle decimals", min: 0, max: 6, sample: (p) => `${(45).toFixed(p.angle_decimals)}°` },
+        ],
+      },
+    ],
+  },
+  {
+    id: "Sketch",
+    label: "Sketch",
+    subtitle: "Drawing, snapping and selecting.",
+    sections: [
+      {
+        title: "Snapping and guides",
+        rows: [
+          { kind: "check", setting: "sketch_tracking_guides", label: "Center and midpoint guides", help: "Temporary horizontal and vertical guides from hovered centers and edge midpoints." },
+          {
+            kind: "check",
+            setting: "sketch_tracking_points",
+            label: "Guides from sketch points too",
+            help: "While a drawing tool waits for a point, hovering a line or arc end, a rectangle corner or a free point shows the same temporary dotted guide as a center or midpoint. Off: only centers and midpoints.",
+            enabledBy: "sketch_tracking_guides",
+          },
+          { kind: "check", setting: "sketch_square_rectangles", label: "Shift makes a rectangle a square while drawing it", help: "Shift while drawing a 2-Point or Center Rectangle makes it a square and adds an Equal constraint. Off: Shift prefers a line midpoint there." },
+          { kind: "combo", setting: "suppress_sketch_snap", label: "Hold to stop snapping", help: "While drawing or dragging a sketch point.", options: SNAP_SUPPRESS_CHOICES },
+        ],
+      },
+      {
+        title: "Drawing",
+        rows: [
+          { kind: "check", setting: "center_arc_follows_cursor", label: "Center-point arc follows the cursor", help: "A center point arc runs clockwise or counter-clockwise the way the cursor goes round its center. Off: always counter-clockwise from the start." },
+          { kind: "check", setting: "sketch_mirror_auto_line", label: "Use the preselected construction line for Mirror" },
+          { kind: "check", setting: "first_dimension_scales", label: "The first dimension scales the drawing", help: "On: a sketch's first length dimension scales the drawing it measures, so its shape stays the same. Off: the dimension sizes only what it measures." },
+          {
+            kind: "check",
+            setting: "first_dimension_scales_about_origin",
+            label: "Scale about the sketch origin",
+            help: "On: the drawing always grows or shrinks about the sketch origin, so a shape drawn away from the origin moves. Off: a drawing that nothing ties to the origin scales about its own middle and stays where it was drawn.",
+            enabledBy: "first_dimension_scales",
+          },
+          { kind: "check", setting: "shortcut_again_ends_tool", label: "Pressing an active tool's shortcut again closes it", help: "Pressing the shortcut for the active tool or dialog again closes it, as Esc does. Off: pressing the shortcut restarts the tool or dialog." },
+          { kind: "check", setting: "ribbon_click_ends_tool", label: "Clicking the running tool's button ends it", help: "A click on the lit toolbar button of the tool in use ends the tool, so clicks in the view select again. Off: the click starts the tool again." },
+          { kind: "check", setting: "sketch_cursor_coordinates", label: "Show the cursor's coordinates in a sketch", help: "Beside the pointer, its X and Y from the sketch origin, also with no tool running. Off: only while a tool places a point." },
+          { kind: "scale", setting: "dimension_text_scale", label: "Dimension text size", help: "Scales dimension values in sketches.", min: DIMENSION_TEXT_SCALE.min, max: DIMENSION_TEXT_SCALE.max, step: 0.25 },
+          { kind: "colour", setting: "dimension_colour", label: "Dimension color", help: "The theme's colors, or a color of your own for the lines, arrows and values. Selection, hover and conflicts keep their colors." },
+        ],
+      },
+      {
+        title: "Opening and closing",
+        rows: [
+          { kind: "check", setting: "sketch_open_look_at", label: "Turn to face a sketch when it opens", help: "Off: creating or editing a sketch leaves the view as it is. Look At faces the sketch when you want it." },
+          { kind: "check", setting: "escape_twice_finishes_sketch", label: "Double Esc finishes the sketch", help: "Two quick presses of Esc end the sketch. Off: Esc only cancels the tool or the selection, and Finish Sketch ends the sketch." },
+          {
+            kind: "choice",
+            setting: "sketch_exit_view",
+            label: "When a sketch ends",
+            help: "Where the view goes after Finish Sketch or a double Esc.",
+            options: [
+              { value: "previous", label: "Return to the view before" },
+              { value: "keep", label: "Keep", sub: "default" },
+              { value: "unless_rotated", label: "Unless turned", sub: "return if not rotated" },
+            ],
+          },
+        ],
+      },
+      {
+        title: "Marks in the sketch",
+        rows: [{ kind: "check", setting: "hide_constraint_glyphs_zoomed_out", label: "Hide glyphs zoomed out", help: "Constraint glyphs leave the view when the sketch is zoomed out far enough that they would clutter it. Off: they stay at a fixed screen size at every zoom." }],
+      },
+    ],
+  },
+  {
+    id: "Tools",
+    label: "Tools",
+    subtitle: "How modeling tools behave.",
+    sections: [
+      {
+        title: "Create",
+        rows: [
+          { kind: "check", setting: "extrude_view_isometric", label: "Turn the view to isometric when Extrude opens" },
+          { kind: "check", setting: "extrude_view_return", label: "Go back to the earlier view when Extrude closes", enabledBy: "extrude_view_isometric" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "Shortcuts",
+    label: "Shortcuts",
+    group: "Input",
+    subtitle: "Keys for each command.",
+    sections: [
+      {
+        title: "Keys",
+        rows: [
+          {
+            kind: "check",
+            setting: "sketch_keys_only",
+            label: "Keep model keys out of sketches",
+            help: "While editing a sketch, only sketch keys and keys that work everywhere run; a model key such as E or F does nothing, so a stray key can't close a heavy sketch.",
+          },
+          { kind: "action", label: "Voice notes", button: "Voice Notes…", help: "The key and mouse button that record a voice note, and this design's notes", run: () => openVoiceNotes() },
+        ],
+      },
+    ],
+  },
+];
+
+/** A page's place in the list as search results name it: "Group > Page" (prefs_window.rs page_path). */
+export function pagePath(index: number): string {
+  const page = PAGES[index];
+  if (!page) return "";
+  const group = PAGES.slice(0, index + 1).reverse().find((p) => p.group)?.group;
+  return group ? `${group} > ${page.label}` : page.label;
+}
+
+/** The texts a search looks in: the row's label and, for a choice, its options. */
+function rowTexts(row: Row): string[] {
+  switch (row.kind) {
+    case "choice":
+      return [row.label, ...row.options.map((o) => o.label)];
+    case "combo":
+      return [row.label, ...row.options.map((o) => comboLabel(o))];
+    default:
+      return [row.label];
+  }
+}
+
+export function rowMatches(row: Row, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return q !== "" && rowTexts(row).some((t) => t.toLowerCase().includes(q));
+}
+
+export interface Hit {
+  readonly page: number;
+  readonly label: string;
+}
+
+/** Every matching setting, page by page in list order (prefs_window.rs page_body while searching). */
+export function searchHits(query: string): Hit[] {
+  return PAGES.flatMap((p, page) => p.sections.flatMap((s) => s.rows.filter((r) => rowMatches(r, query)).map((r) => ({ page, label: r.label }))));
+}
+
+/** The whole number `text` names within [min, max], or null for an empty field or anything else (a number out of range
+ *  is clamped). */
+export function wholeTyped(text: string, min: number, max: number): number | null {
+  if (text.trim() === "") return null;
+  const v = Math.round(Number(text));
+  return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null;
+}
+
+/** Whether a row's setting applies now (a row under a setting that is off is dimmed). */
+export function rowEnabled(row: Row, p: Prefs): boolean {
+  return !("enabledBy" in row && row.enabledBy) || p[row.enabledBy];
+}
+
+export interface PrefsWindowState {
+  readonly open: boolean;
+  /** The page shown, an index into PAGES. */
+  readonly page: number;
+  /** The search text; empty shows the page as it is. */
+  readonly filter: string;
+  /** The search result under the cursor (Up and Down move it, Enter opens it). */
+  readonly cursor: number;
+  /** The row a chosen result outlines on its page, until another is chosen. */
+  readonly reveal: Hit | null;
+  /** The settings Cancel puts back: as they were when the window opened or at the last Apply. */
+  readonly snapshot: Prefs | null;
+  /** Which settings the user had chosen at the snapshot: Cancel puts the others back to following the defaults. */
+  readonly chosen: ReadonlySet<keyof Prefs>;
+}
+
+export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set() }));
+
+/** Opens Preferences at `page` (prefs.rs open_at), taking the snapshot Cancel puts back. Open already, it shows the page. */
+export function openPreferences(page: PageId | number = 0): void {
+  const index = typeof page === "number" ? page : PAGES.findIndex((p) => p.id === page);
+  const at = Math.max(0, Math.min(PAGES.length - 1, index < 0 ? 0 : index));
+  const s = usePrefsWindow.getState();
+  const keep = s.open && s.snapshot;
+  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs() });
+}
+
+// Another tab's settings taken up while the window is open become part of its snapshot, so Cancel puts back only what
+// was changed here (it would otherwise write the opening snapshot over the other tab's change, in both tabs).
+onOtherTab((before, after) => {
+  const w = usePrefsWindow.getState();
+  if (!w.open || !w.snapshot) return;
+  const snapshot = { ...w.snapshot } as Record<string, unknown>;
+  const chosen = new Set(w.chosen);
+  for (const k of Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]) {
+    if (JSON.stringify(before.prefs[k]) === JSON.stringify(after.prefs[k]) && before.chosen.has(k) === after.chosen.has(k)) continue;
+    snapshot[k] = after.prefs[k];
+    if (after.chosen.has(k)) chosen.add(k);
+    else chosen.delete(k);
+  }
+  usePrefsWindow.setState({ snapshot: snapshot as unknown as Prefs, chosen });
+});
+
+const samePrefs = (a: Prefs, b: Prefs): boolean =>
+  (Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]).every((k) => {
+    const x = a[k], y = b[k];
+    if (k === "suppress_sketch_snap") return sameCombo(x as ModifierCombo, y as ModifierCombo);
+    return JSON.stringify(x) === JSON.stringify(y);
+  });
+
+/** Whether Apply has anything to do: a setting changed since the window opened or the last Apply. */
+export function applyPending(s: PrefsWindowState = usePrefsWindow.getState()): boolean {
+  return s.open && s.snapshot !== null && !samePrefs(s.snapshot, prefs());
+}
+
+export type WindowButton = "ok" | "cancel" | "apply" | "defaults";
+
+/** What a footer button does (prefs_window.rs press): OK closes keeping the settings, Cancel (also Esc and ×) puts the
+ *  snapshot back and closes, Apply makes the settings the new snapshot, Restore page defaults resets the page shown. */
+export function pressPrefsButton(button: WindowButton): void {
+  const s = usePrefsWindow.getState();
+  if (!s.open) return;
+  switch (button) {
+    case "ok":
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null });
+    case "cancel":
+      if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null });
+    case "apply":
+      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs() });
+    case "defaults": {
+      const page = PAGES[s.page];
+      if (page) resetPage(page.id);
+      return;
+    }
+  }
+}
+
+/** Shows page `index` alone (a page in the list clicked): the search ends. */
+export function showPage(index: number): void {
+  usePrefsWindow.setState({ page: index, filter: "", cursor: 0, reveal: null });
+}
+
+/** Types into the search (prefs_window.rs search_header): the cursor goes back to the first result. */
+export function setSearch(filter: string): void {
+  usePrefsWindow.setState({ filter, cursor: 0 });
+}
+
+/** Up and Down move through the results; Enter shows a result's page with its row outlined and ends the search
+ *  (prefs_window.rs drive_search, open_result). Returns whether the key was taken. */
+export function searchKey(key: string): boolean {
+  const s = usePrefsWindow.getState();
+  if (!s.filter.trim()) return false;
+  const hits = searchHits(s.filter);
+  if (key === "ArrowDown") return usePrefsWindow.setState({ cursor: Math.min(Math.max(0, hits.length - 1), s.cursor + 1) }), true;
+  if (key === "ArrowUp") return usePrefsWindow.setState({ cursor: Math.max(0, s.cursor - 1) }), true;
+  if (key === "Enter") {
+    const hit = hits[Math.min(s.cursor, hits.length - 1)];
+    if (!hit) return false;
+    usePrefsWindow.setState({ page: hit.page, filter: "", cursor: 0, reveal: hit });
+    return true;
+  }
+  if (key === "Escape") return usePrefsWindow.setState({ filter: "", cursor: 0 }), true;
+  return false;
+}

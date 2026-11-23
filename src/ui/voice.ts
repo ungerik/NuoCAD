@@ -1,7 +1,7 @@
 // Voice notes (src/project/audio.ts): spoken comments recorded while building a design, or a tutorial's narration, added
 // to the open design's project and saved with it. A keyboard key and a mouse button start and stop recording, each
 // either while held (push to talk) or press to start and press again to stop; both are set in Voice Notes… and kept in
-// the browser (localStorage). The microphone stays open for a minute after a note, so the next one does not lose its
+// the browser (localStorage, or the storage the host gives: prefs.ts). The microphone stays open for a minute after a note, so the next one does not lose its
 // first word to the browser opening it again.
 //
 // A note belongs to the revision the design is at when recording starts. During a replay of the open design it belongs
@@ -14,6 +14,8 @@ import { newProject } from "../project/container";
 import { pause, replayAudio, shownRevision } from "./replay";
 import { useStore } from "./store";
 import { useExporting } from "./exporting";
+import { appStorage, onStorageChanged } from "./prefs";
+import { usePrefsWindow } from "./dialogs/prefsPages";
 
 export type VoiceMode = "hold" | "toggle";
 
@@ -56,11 +58,11 @@ export function parseVoiceSettings(text: string | null): VoiceSettings {
   return { key: { code, mode: mode(o.key?.mode, DEFAULT_VOICE.key.mode) }, mouse: { button, mode: mode(o.mouse?.mode, DEFAULT_VOICE.mouse.mode) } };
 }
 
-function storage(): Pick<Storage, "getItem" | "setItem"> | null {
+function storedVoiceSettings(): VoiceSettings {
   try {
-    return (globalThis as { localStorage?: Storage }).localStorage ?? null;
+    return parseVoiceSettings(appStorage()?.getItem(STORAGE_KEY) ?? null);
   } catch {
-    return null;
+    return DEFAULT_VOICE;
   }
 }
 
@@ -73,12 +75,14 @@ export interface VoiceState {
   readonly capturing: "key" | "mouse" | null;
 }
 
-export const useVoice = create<VoiceState>()(() => ({ settings: parseVoiceSettings(storage()?.getItem(STORAGE_KEY) ?? null), recording: null, panel: false, capturing: null }));
+export const useVoice = create<VoiceState>()(() => ({ settings: storedVoiceSettings(), recording: null, panel: false, capturing: null }));
+// Mounted with another storage (mountNuoCAD's `preferences`), the bindings are read from there.
+onStorageChanged(() => useVoice.setState({ settings: storedVoiceSettings() }));
 
 export function setVoiceSettings(settings: VoiceSettings): void {
   useVoice.setState({ settings });
   try {
-    storage()?.setItem(STORAGE_KEY, JSON.stringify(settings));
+    appStorage()?.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // private browsing or a full storage: the settings last until the page closes
   }
@@ -393,6 +397,9 @@ export function installVoice(): () => void {
     if (down && e.key === "Meta" && r?.by === "key" && r.mode === "hold") return void stopVoice();
     // A release always counts, with or without a modifier held; a press with one is a shortcut (Ctrl+V), not a note.
     if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
+    // The Preferences window is modal and takes what is typed into its search: V there is a letter, not a note. This
+    // listener runs before the window's own, so the window cannot stop it.
+    if (down && usePrefsWindow.getState().open) return;
     if (down && e.repeat) {
       if (useVoice.getState().settings.key.code === e.code) e.preventDefault(), e.stopPropagation();
       return;

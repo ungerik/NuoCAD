@@ -12,6 +12,7 @@
 import { create } from "zustand";
 import type { OpCall } from "../../runtime/protocol";
 import { ORIGIN } from "../../sketch/model";
+import { snapSuppressed } from "../prefs";
 import { sameSel, useStore } from "../store";
 import { camera } from "../viewport/camera";
 import { pixelSize } from "../viewport/view";
@@ -38,8 +39,8 @@ interface Grab {
   snap: DragSnap | null;
 }
 
-/** Modifier keys of a pointer move: Ctrl/Cmd or Alt suppresses the snap. */
-type DragMods = Pick<Mods, "ctrl" | "alt">;
+/** Modifier keys of a pointer move: the "Hold to stop snapping" keys (prefs.ts snapSuppressed) suppress the snap. */
+type DragMods = Pick<Mods, "ctrl" | "alt"> & { readonly shift?: boolean };
 
 let grab: Grab | null = null;
 
@@ -83,7 +84,7 @@ export function dragCall(g: Pick<Grab, "entity" | "from" | "with" | "sketch">, t
  * is locked, or with snapping suppressed.
  */
 export function dragSnapAt(g: Pick<Grab, "entity" | "from" | "with">, to: P2, px: number, mods: DragMods): DragSnap | null {
-  if (mods.ctrl || mods.alt) return null;
+  if (snapSuppressed(mods)) return null;
   const sk = activeSketch();
   if (!sk) return null;
   const { own, exclude, targets, curves, locked } = snapBasis(sk, [g.entity, ...g.with]);
