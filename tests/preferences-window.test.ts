@@ -49,6 +49,16 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+/** Ctrl+, until the window opens: the App installs its key listeners in an effect after its first paint (installVoice
+ *  in the same pass), and Ctrl+, does nothing while the window is open, so a press before then is simply repeated. */
+async function openWithCtrlComma(): Promise<void> {
+  await until(() => {
+    if (document.querySelector(".prefs") === null) document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
+    return document.querySelector(".prefs") !== null;
+  });
+  expect(document.querySelector(".prefs")).not.toBeNull();
+}
+
 /** React renders on its own schedule: wait until `check` holds (or give up after a while). */
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
@@ -81,9 +91,7 @@ describe("Preferences in the mounted app", () => {
     live.push(m);
     await m.ready;
     await until(() => document.querySelector(".appbar") !== null);
-    await new Promise((r) => setTimeout(r, 100)); // the App's effects (installKeys) run after its first paint
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
-    await until(() => document.querySelector(".prefs") !== null);
+    await openWithCtrlComma();
     expect(document.querySelector(".prefs-head h2")?.textContent).toBe("Appearance");
     const sketchPage = [...document.querySelectorAll<HTMLButtonElement>(".prefs-page")].find((b) => b.textContent === "Sketch")!;
     sketchPage.click();
@@ -115,11 +123,9 @@ describe("Preferences in the mounted app", () => {
     live.push(m);
     await m.ready;
     await until(() => document.querySelector(".appbar") !== null);
-    await new Promise((r) => setTimeout(r, 100)); // the App's effects (installKeys, installVoice) run after its first paint
     const { PAGES, usePrefsWindow } = await import("../src/ui/dialogs/prefsPages.js");
     const { useVoice } = await import("../src/ui/voice.js");
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
-    await until(() => document.querySelector(".prefs") !== null);
+    await openWithCtrlComma();
     const page = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".prefs-page")].find((b) => b.textContent === name)!;
     page("Sketch").click();
     await until(() => document.querySelector(".prefs-head h2")?.textContent === "Sketch");
