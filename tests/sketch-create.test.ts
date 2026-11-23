@@ -466,6 +466,25 @@ describe("sketch.toggle_driven", () => {
     expect(refused(ops.sketch.toggleDriven({ constraint: ref, driven: false, value: -10 }, meta(ops, "the other way, pinned")), "BadParams").what).toMatch(/neither side can move/);
     expect(view(ops).report.status).toBe("ok");
   });
+
+  // Value: protects=zero typed into a sided distance through toggle_driven drives it at zero, as sketch.dimension takes
+  // it (the point lands on its reference), while a size at zero is still refused; fails_when=the length-above-zero check
+  // this branch narrowed to sizes applies to distances again, or the sided branch lets a zero diameter through;
+  // why_new=the tests above type negative values only (the refusal test's no_claim); seam=none; no_claim=which side a
+  // later negative value takes from zero (flipForNegative's default side).
+  it("takes zero for a sided distance, and refuses it for a size", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    const dims = must(ops.sketch.autoConstrain({}, meta(ops, "constrain it"))).created!.dimensions;
+    const kind = (id: string) => view(ops).constraints.find((c) => c.id === id)!.kind.kind;
+    const dx = dims.find((id) => kind(id) === "distance_x")!;
+    const diameter = dims.find((id) => kind(id) === "diameter")!;
+    expect(refused(ops.sketch.toggleDriven({ constraint: diameter, driven: false, value: 0 }, meta(ops, "no size")), "BadParams").what).toMatch(/greater than zero/);
+    must(ops.sketch.toggleDriven({ constraint: dx, driven: false, value: 0 }, meta(ops, "on the y axis")));
+    expectClose(pos(ops, "c1.center"), [0, 15], 1e-6);
+    expect(view(ops).constraints.find((c) => c.id === dx)).toMatchObject({ driven: false, kind: { kind: "distance_x", value: 0 } });
+    expect(view(ops).report.status).toBe("ok");
+  });
 });
 
 describe("sketch create params validation", () => {

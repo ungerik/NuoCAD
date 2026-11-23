@@ -282,4 +282,25 @@ describe("faults inside one package", () => {
       }
     }
   });
+
+  // Value: protects=a cycle of arcs about centres a Concentric holds together (two half circles drawn apart, sharing
+  // both ends) is found as one centre's cycle: after a Mirror and a Move of one arc the sketch keeps the freedoms it had
+  // before the Mirror (the copies add none); fails_when=planegcs-arcs.ts cycleClosingArcs stops joining a Concentric's
+  // centres, so the closing arc keeps its dependent radius equation and the Move's report counts one freedom too few
+  // (dof 8 for 9, seen by mutation); why_new=the test above breaks one circle, whose pieces' centres a Coincident joins;
+  // seam=none; no_claim=the Mirror step's own report (the copies' centres, tied by Symmetric only, form no cycle there).
+  it("two arcs about concentric centres, sharing both ends, keep the sketch's freedoms after a Mirror and a Move", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, -20], [0, 20]] }, meta(ops, "the mirror line")));
+    must(ops.sketch.arcCenterPoint({ center: [10, 5], start: [15, 5], end: [5, 5], connect: false }, meta(ops, "the upper half")));
+    must(ops.sketch.arcCenterPoint({ center: [10, 5], start: "a1.end", end: "a1.start", connect: false }, meta(ops, "the lower half")));
+    expect(arc(ops, "a2").center, "drawn about a centre of its own").not.toBe(arc(ops, "a1").center);
+    must(ops.sketch.constraintConcentric({ a: "a1", b: "a2" }, meta(ops, "one centre")));
+    const before = view(ops).report;
+    expect(before).toMatchObject({ status: "ok", redundant: [], conflicting: [] });
+    must(ops.sketch.mirror({ entities: ["a1", "a2"], line: "l1" }, meta(ops, "mirror both")));
+    const moving = must(ops.sketch.move({ entities: ["a1"], translate: [3, 2] }, meta(ops, "move one")));
+    expect(moving.evaluation.sketch).toMatchObject({ status: "ok", conflicting: [] });
+    expect(view(ops).report).toMatchObject({ status: "ok", redundant: [], conflicting: [], dof: before.dof });
+  });
 });

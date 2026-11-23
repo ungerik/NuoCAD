@@ -1080,6 +1080,33 @@ describe("a driven dimension nothing fixes any more", () => {
       expect(r.kind === "preview" ? r.ok : false, JSON.stringify(params)).toBe(false);
     }
   });
+
+  // Value: protects=the freed editor takes a negative value for a sided distance: Enter drives it in one
+  // sketch.toggle_driven step that flips the free end to the other side at the magnitude (upstream's parameters.change
+  // after make_driving); fails_when=applyDimensionEdit's freed call stops counting as flipping and the editor asks for a
+  // length above zero, as before this branch; why_new=the AutoConstrain test below types negative into a driving
+  // dimension (dimensionEditCall), not a freed one; seam=none; no_claim=the flip itself (sketch-create.test.ts).
+  it("drives a freed reference distance typed negative on the other side", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entities: ["l1.start"] } }, "fix its start");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1.start", "l1.end"], driven: true } }, "a reference distance");
+    const dim = activeSketch()!.constraints.find((c) => c.kind.kind === "distance")!.id;
+    startDimensionEdit(dim);
+    for (let i = 0; i < 50 && !useDimEdit.getState().id; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useDimEdit.getState()).toMatchObject({ id: dim, freed: true });
+    const steps = rt.ops.foldedSteps().length;
+    useDimEdit.setState({ text: "-8" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(useStore.getState().status?.error ?? false).toBe(false);
+    expect(useDimEdit.getState().id).toBeNull();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    const end = activeSketch()!.points.find((p) => p.id === "l1.end")!.pos;
+    expect(Math.hypot(end[0] + 3, end[1] - 5)).toBeLessThan(1e-6);
+    const c = activeSketch()!.constraints.find((x) => x.id === dim)!;
+    expect(c).toMatchObject({ driven: false, kind: { kind: "distance", value: expect.closeTo(8, 9) } });
+  });
 });
 
 describe("double-clicking another dimension while editing", () => {

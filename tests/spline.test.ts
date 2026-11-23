@@ -172,6 +172,20 @@ describe("sketch.spline.fit_point", () => {
     expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "s2" }, meta(ops, "two fit splines tangent")), "BadParams").what).toContain("two of them take no tangency yet");
     refused(ops.sketch.constraintEqual({ a: "s1", b: "l1" }, meta(ops, "equal")), "BadParams");
     expect(refused(ops.sketch.dimension({ entities: ["s1"] }, meta(ops, "its size")), "BadParams").what).toContain("dimension its points instead");
+
+    // Value: protects=the Tangents a fit point spline still refuses, each naming why (spline.ts splineRefusal): a periodic
+    // one (no end), a circle, and a line it shares no end with; fails_when=one of those checks goes, and the Tangent lands
+    // holding nothing (fitTangentPrims finds no end direction or no shared end) where upstream holds or refuses it;
+    // why_new=the tests above refuse only two fit splines, and the control spline's rows (below) name a control spline;
+    // seam=none; no_claim=upstream's own wording (NuoCAD's).
+    must(ops.sketch.line({ points: [[40, 40], [50, 40]], infer: false }, meta(ops, "a line apart")));
+    expect(refused(ops.sketch.constraintTangent({ a: "s1", b: "l2" }, meta(ops, "tangent apart")), "BadParams").what).toContain("a fit point spline is held tangent only where it and the other curve share an end");
+    must(ops.sketch.circleCenter({ center: [0, 30], radius: 3 }, meta(ops, "a circle")));
+    expect(refused(ops.sketch.constraintTangent({ a: "c1", b: "s1" }, meta(ops, "tangent to a circle")), "BadParams").what).toContain("a fit point spline is held tangent to a line, an arc or a control point spline, not to a circle");
+    must(ops.sketch.splineFitPoint({ points: [[60, 0], [70, 10], [80, 0], [70, -10]], periodic: true }, meta(ops, "a closed spline")));
+    const seam = spline(ops, "s3").points[0]!;
+    must(ops.sketch.line({ points: [seam, [60, -20]], infer: false }, meta(ops, "a line from its seam")));
+    expect(refused(ops.sketch.constraintTangent({ a: "s3", b: "l3" }, meta(ops, "tangent at the seam")), "BadParams").what).toContain("s3 is a periodic spline: it has no end to be tangent at");
   });
 
   it("Trim, Break and Extend refuse the spline itself; Break at its end shared with a line pulls them apart", () => {
