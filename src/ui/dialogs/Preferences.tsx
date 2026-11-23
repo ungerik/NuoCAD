@@ -4,11 +4,11 @@
 // clears a search and otherwise cancels. It sits above the sketch's value boxes (upstream 18b00a419, #9016). Drawn in
 // NuoCAD's own dialog style; upstream's window design is under its brand licence (LICENSE-BRAND).
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
-import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, type Row } from "./prefsPages";
+import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
 
 const hex = (c: Rgb): string => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 const rgb = (h: string): Rgb | null => {
@@ -38,18 +38,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls}>
           <span className="plabel">{row.label}</span>
-          <input
-            type="number"
-            aria-label={row.label}
-            min={row.min}
-            max={row.max}
-            step={1}
-            value={p[row.key]}
-            onChange={(e) => {
-              const v = Math.round(Number(e.target.value));
-              if (Number.isFinite(v)) setPref(row.key, Math.max(row.min, Math.min(row.max, v)));
-            }}
-          />
+          <WholeInput label={row.label} min={row.min} max={row.max} value={p[row.key]} set={(v) => setPref(row.key, v)} />
           <span className="psample">{row.sample(p)}</span>
         </div>
       );
@@ -118,6 +107,29 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
   }
 }
 
+/** A whole number setting's field: a number typed in range changes it at once; a field cleared or holding something
+ *  else changes nothing while it is being typed, and shows the setting again when it loses focus. */
+function WholeInput({ label, min, max, value, set }: { label: string; min: number; max: number; value: number; set: (v: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      aria-label={label}
+      min={min}
+      max={max}
+      step={1}
+      value={draft ?? value}
+      onChange={(e) => {
+        const text = e.target.value;
+        setDraft(text);
+        const v = wholeTyped(text, min, max);
+        if (v !== null) set(v);
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 export function PreferencesWindow() {
   const w = usePrefsWindow();
   const p = usePrefs((s) => s.prefs);
@@ -125,15 +137,19 @@ export function PreferencesWindow() {
   const pending = applyPending(w);
   useEffect(() => {
     if (!w.open) return;
-    // The window's own keys, before the app's (capture): the app's shortcuts do not run behind it.
+    // The keyboard goes into the window (the gear that opened it keeps no focus behind it).
+    search.current?.focus();
+    // The window's own keys, before the app's other keys (capture): those do not run behind it. The file keys and the
+    // voice note key listen ahead of this one and step aside themselves while the window is open.
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const inField = t !== search.current && (t?.tagName === "INPUT" || t?.tagName === "SELECT" || t?.tagName === "TEXTAREA");
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") return e.preventDefault(), e.stopPropagation(), search.current?.focus();
       if (["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(e.key) && !inField && searchKey(e.key)) return e.preventDefault(), e.stopPropagation();
       if (e.key === "Escape") return e.preventDefault(), e.stopPropagation(), pressPrefsButton("cancel");
-      // Typing anywhere goes to the search (prefs_window.rs drive_search).
-      if (!inField && t !== search.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Typing anywhere goes to the search (prefs_window.rs drive_search); Space on a button presses it.
+      const pressing = e.key === " " && t?.tagName === "BUTTON";
+      if (!inField && !pressing && t !== search.current && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setSearch(usePrefsWindow.getState().filter + e.key);
         search.current?.focus();

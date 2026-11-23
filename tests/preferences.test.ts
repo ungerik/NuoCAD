@@ -18,14 +18,15 @@ import {
   usePrefs,
   type PrefsStorage,
 } from "../src/ui/prefs.js";
-import { applyPending, openPreferences, PAGES, pressPrefsButton, searchHits, searchKey, setSearch, usePrefsWindow } from "../src/ui/dialogs/prefsPages.js";
+import { applyPending, openPreferences, PAGES, pressPrefsButton, searchHits, searchKey, setSearch, usePrefsWindow, wholeTyped } from "../src/ui/dialogs/prefsPages.js";
 import { useStore } from "../src/ui/store.js";
 import { activeSketch, commitDimension, endTool, preselectionCall, scaleParams, setDimensionText, startTool, toolClick, toolMove, useTool } from "../src/ui/sketch/tools.js";
-import { dimensionText, glyphsVisibleAtScale, layoutDimensions, MIN_GLYPH_PX_PER_MM, MIN_GLYPH_SPAN_PX } from "../src/ui/sketch/annotate.js";
+import { cachedSketchSpanPx, dimensionText, glyphsVisibleAtScale, layoutDimensions, MIN_GLYPH_PX_PER_MM, MIN_GLYPH_SPAN_PX, sketchSpanPx } from "../src/ui/sketch/annotate.js";
 import { dimensionColour } from "../src/ui/sketch/SketchOverlay.js";
 import { readoutText } from "../src/ui/sketch/readout.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { createSketchOn, finishSketch, start } from "../src/ui/actions.js";
+import { editFeature } from "../src/ui/shell/Browser.js";
 import { camera, DEFAULT_CAMERA, type OrbitCamera } from "../src/ui/viewport/camera.js";
 import { STANDARD_VIEWS } from "../src/ui/viewport/gestures.js";
 import { facedSketch, sameOrientation, viewAfterSketch } from "../src/ui/viewTurns.js";
@@ -59,7 +60,7 @@ function memoryStorage(initial: Record<string, string> = {}): PrefsStorage & { d
 
 beforeEach(() => {
   configurePrefsStorage({ storage: null });
-  usePrefsWindow.setState({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null });
+  usePrefsWindow.setState({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set() });
 });
 
 describe("where preferences are kept", () => {
@@ -110,6 +111,47 @@ describe("where preferences are kept", () => {
     setPref("angle_decimals", 2);
     expect(JSON.parse(s.data.get("host:nuocad")!).preferences.angle_decimals).toBe(2);
     expect(s.data.get("nuocad.prefs")).toBe(others); // the other app's key is left alone
+  });
+
+  // Value: protects=a host's defaults (mountNuoCAD's `theme`, `preferences.defaults`) applying to every setting the user
+  // has not chosen, also after the user changed another one, Cancelled a change, or restored a page's defaults;
+  // fails_when=the first change writes every setting, freezing the host's defaults of the day into the user's storage;
+  // why_new=review finding (storedText wrote every field); seam=configurePrefsStorage, setPref, the window's buttons.
+  it("writes only the settings the user chose, so a host's later defaults reach the rest", () => {
+    const s = memoryStorage();
+    configurePrefsStorage({ storage: s, defaults: { theme: "light", length_decimals: 3 } });
+    setPref("hide_constraint_glyphs_zoomed_out", false);
+    expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences).toEqual({ hide_constraint_glyphs_zoomed_out: false });
+    setPref("angle_decimals", DEFAULT_PREFS.angle_decimals); // chosen, though it is the default: kept from now on
+    expect(Object.keys(JSON.parse(s.data.get(STORAGE_KEY)!).preferences)).toEqual(["angle_decimals", "hide_constraint_glyphs_zoomed_out"]);
+    configurePrefsStorage({ storage: s, defaults: { theme: "dark", length_decimals: 4, angle_decimals: 3 } }); // the host's next release
+    expect([prefs().theme, prefs().length_decimals, prefs().angle_decimals, prefs().hide_constraint_glyphs_zoomed_out]).toEqual(["dark", 4, DEFAULT_PREFS.angle_decimals, false]);
+
+    // Changed and Cancelled: it follows the defaults again. Restore page defaults: the page's settings do too.
+    openPreferences("Design");
+    setPref("length_decimals", 5);
+    pressPrefsButton("cancel");
+    expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences.length_decimals).toBeUndefined();
+    openPreferences("Design");
+    pressPrefsButton("defaults");
+    pressPrefsButton("ok");
+    expect(prefs().angle_decimals).toBe(3);
+    expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences).toEqual({ hide_constraint_glyphs_zoomed_out: false });
+  });
+
+  // Value: protects=mountNuoCAD's unmount taking its storage watcher with it; fails_when=another tab's writes still reach
+  // an app that is gone, or a host's listener registry keeps NuoCAD's callback; why_new=review finding (unmount left the
+  // watcher); seam=configurePrefsStorage's returned stop.
+  it("stops watching the storage when told to, and only its own watch", () => {
+    const s = memoryStorage();
+    const stopFirst = configurePrefsStorage({ storage: s });
+    const stop = configurePrefsStorage({ storage: s });
+    stopFirst(); // configured again since: the newer watch stays
+    s.other(STORAGE_KEY, JSON.stringify({ preferences: { sketch_keys_only: true } }));
+    expect(prefs().sketch_keys_only).toBe(true);
+    stop();
+    s.other(STORAGE_KEY, JSON.stringify({ preferences: { sketch_keys_only: false } }));
+    expect(prefs().sketch_keys_only).toBe(true);
   });
 
   it("keeps them in memory with no storage, and survives a storage that throws", () => {
@@ -183,6 +225,14 @@ describe("the Preferences window", () => {
     expect(searchKey("Enter")).toBe(false); // no search: Enter is the window's
   });
 
+  // Value: protects=a decimals field being typed into: cleared to type another number, it changes nothing until a
+  // number is there; fails_when=Backspace sets 0 decimals at once (Number("") is 0); why_new=review finding;
+  // seam=wholeTyped (the field's parse).
+  it("reads a whole number field only once it holds a number", () => {
+    expect([wholeTyped("", 0, 6), wholeTyped("  ", 0, 6), wholeTyped("-", 0, 6), wholeTyped("abc", 0, 6)]).toEqual([null, null, null, null]);
+    expect([wholeTyped("4", 0, 6), wholeTyped("0", 0, 6), wholeTyped("9", 0, 6), wholeTyped("-2", 0, 6), wholeTyped("2.6", 0, 6)]).toEqual([4, 0, 6, 0, 3]);
+  });
+
   it("shows every field on a page", () => {
     const keys = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows.flatMap((r) => ("key" in r ? [r.key] : []))));
     expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS)));
@@ -239,6 +289,24 @@ describe("constraint glyphs and dimension text", () => {
     expect([dimensionColour(false), dimensionColour(true)]).toEqual(["var(--dimension)", "var(--text_dim)"]);
     setPref("dimension_colour", [0x12, 0x34, 0x56]);
     expect([dimensionColour(false), dimensionColour(true)]).toEqual(["rgb(18, 52, 86)", "rgb(18, 52, 86)"]);
+  });
+
+  // Value: protects=the hover path zoomed out: the span is measured once per sketch and view, not on every pointer move;
+  // fails_when=each layout walks every curve again, or a changed view keeps a stale span; why_new=review finding
+  // (sketchSpanPx on every render and pick); seam=cachedSketchSpanPx.
+  it("measures a sketch's span again only when the sketch or the view changed", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 10 } }, "a circle");
+    const sk = activeSketch()!;
+    let calls = 0;
+    const at = (k: number) => (p: readonly [number, number]) => (calls++, { x: p[0] * k, y: -p[1] * k });
+    const small = at(0.5);
+    const span = cachedSketchSpanPx(sk, small);
+    expect(span).toBeCloseTo(sketchSpanPx(sk, at(0.5)), 9);
+    calls = 0;
+    expect(cachedSketchSpanPx(sk, small)).toBe(span);
+    expect(calls).toBe(4); // the four points that tell the view, and no curve
+    expect(cachedSketchSpanPx(sk, at(1))).toBeCloseTo(2 * span, 9); // zoomed: measured again
   });
 });
 
@@ -429,6 +497,31 @@ describe("the view around a sketch and around Extrude", () => {
     expect([camera.goal().yaw, camera.goal().pitch]).toEqual([iso.yaw, iso.pitch]);
     useStore.getState().openDialog(null);
     expect(camera.goal()).toEqual({ ...facing, distance: 30 });
+  });
+
+  // Value: protects=upstream edit_sketch_in calling look_at_opened_sketch: Edit Sketch turns to the sketch and its end
+  // follows "When a sketch ends", as a new sketch's does; fails_when=only Create Sketch saves the view, so an edited
+  // sketch never turns or goes back; why_new=review finding; seam=editFeature, finishSketch.
+  it("turns to a sketch opened with Edit Sketch, and back when it ends", async () => {
+    const { connected } = await import("./ui-support.js");
+    await connected();
+    setPref("sketch_open_look_at", false);
+    await createSketchOn("XY");
+    const sketch = useStore.getState().snapshot!.state.activeSketch!;
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    await finishSketch();
+    setPrefs({ sketch_open_look_at: true, sketch_exit_view: "previous" });
+    camera.set(front);
+    const looks = useStore.getState().lookAtSketch;
+    await editFeature(sketch);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
+    expect(useStore.getState().lookAtSketch).toBe(looks + 1);
+    const facing = { ...front, yaw: 0, pitch: Math.PI / 2 - 1e-4 };
+    camera.set(facing);
+    facedSketch(sketch, camera.goal());
+    camera.set({ ...facing, yaw: 1 });
+    await finishSketch();
+    expect(camera.goal()).toEqual(front);
   });
 });
 

@@ -6,7 +6,9 @@
 // Storage: one JSON object under one key, `{"preferences": {...}}` as upstream keeps them (lib.rs SolveApp::prefs,
 // "preferences"). Reading is lenient (prefs.rs lenient): a field missing or of the wrong shape takes its default and
 // the others are kept; fields and top-level keys this version does not know are kept and written back, so an older
-// and a newer NuoCAD sharing a browser do not erase each other's settings. A change is written at once, and another tab
+// and a newer NuoCAD sharing a browser do not erase each other's settings. Only the settings the user chose are written
+// (upstream writes every field): a setting left alone follows the defaults in force, which a host may give and later
+// change (mountNuoCAD's `theme` and `preferences.defaults`). A change is written at once, and another tab
 // of the app that writes the key is heard through the browser's `storage` event and taken up (solidcraft-web
 // main.rs PrefsWriter, settings_written, upstream #8644).
 //
@@ -140,6 +142,8 @@ export const DEFAULT_PREFS: Prefs = Object.fromEntries(KEYS.map((k) => [k, FIELD
  *  keys (kept so a newer version's settings survive this one writing). */
 export interface Stored {
   readonly prefs: Prefs;
+  /** The settings the user chose (stored, or set since): only these are written, the rest follow the defaults. */
+  readonly chosen: ReadonlySet<keyof Prefs>;
   readonly unknownPrefs: Readonly<Record<string, unknown>>;
   readonly rest: Readonly<Record<string, unknown>>;
 }
@@ -157,18 +161,24 @@ export function parseStored(text: string | null, defaults: Prefs = DEFAULT_PREFS
   }
   const top = isObject(v) ? v : {};
   const p = isObject(top["preferences"]) ? top["preferences"] : {};
-  const prefs = Object.fromEntries(KEYS.map((k) => [k, (FIELDS[k].check as Check<unknown>)(p[k]) ? p[k] : defaults[k]])) as unknown as Prefs;
+  const chosen = new Set(KEYS.filter((k) => (FIELDS[k].check as Check<unknown>)(p[k])));
+  const prefs = Object.fromEntries(KEYS.map((k) => [k, chosen.has(k) ? p[k] : defaults[k]])) as unknown as Prefs;
   const unknownPrefs = Object.fromEntries(Object.entries(p).filter(([k]) => !(k in FIELDS)));
   const rest = Object.fromEntries(Object.entries(top).filter(([k]) => k !== "preferences"));
-  return { prefs, unknownPrefs, rest };
+  return { prefs, chosen, unknownPrefs, rest };
 }
 
-/** The text stored for `s`: the known fields in table order, then the unknown ones as they were read. */
+/** The text stored for `s`: the chosen known fields in table order, then the unknown ones as they were read. */
 export function storedText(s: Stored): string {
-  return JSON.stringify({ ...s.rest, preferences: { ...Object.fromEntries(KEYS.map((k) => [k, s.prefs[k]])), ...s.unknownPrefs } });
+  return JSON.stringify({ ...s.rest, preferences: { ...Object.fromEntries(KEYS.filter((k) => s.chosen.has(k)).map((k) => [k, s.prefs[k]])), ...s.unknownPrefs } });
 }
 
-export const usePrefs = create<Stored>()(() => ({ prefs: DEFAULT_PREFS, unknownPrefs: {}, rest: {} }));
+export const usePrefs = create<Stored>()(() => ({ prefs: DEFAULT_PREFS, chosen: new Set(), unknownPrefs: {}, rest: {} }));
+
+/** The settings the user chose now (the Preferences window keeps them with its snapshot, for Cancel). */
+export function chosenPrefs(): ReadonlySet<keyof Prefs> {
+  return usePrefs.getState().chosen;
+}
 
 /** The preferences now. */
 export function prefs(): Prefs {
@@ -226,14 +236,13 @@ export interface PrefsOptions {
 
 /** The table's defaults with a host's valid ones over them. */
 export function withDefaults(over: Partial<Prefs> = {}): Prefs {
-  const d = { ...DEFAULT_PREFS } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(over)) if (k in FIELDS && (FIELDS[k as keyof Prefs].check as Check<unknown>)(v)) d[k] = v;
-  return d as unknown as Prefs;
+  return withValid(DEFAULT_PREFS, over);
 }
 
 /** Where preferences are read from and written to, and reads them from there (mountNuoCAD calls it; tests too). The
- *  other settings the app keeps in the browser (voice note bindings) follow through `onStorageChanged`. */
-export function configurePrefsStorage(options: PrefsOptions = {}): void {
+ *  other settings the app keeps in the browser (voice note bindings) follow through `onStorageChanged`. Returns what
+ *  stops watching that storage for other tabs' writes (mountNuoCAD's unmount calls it); a later call stops it too. */
+export function configurePrefsStorage(options: PrefsOptions = {}): () => void {
   unwatch?.();
   unwatch = null;
   const storage = options.storage === undefined ? browserStorage() : options.storage;
@@ -246,8 +255,14 @@ export function configurePrefsStorage(options: PrefsOptions = {}): void {
   }
   written = text;
   usePrefs.setState(parseStored(text, target.defaults));
-  if (storage) unwatch = watch(storage, target.key);
+  const stop = storage ? watch(storage, target.key) : () => {};
+  unwatch = stop;
   for (const r of reloaders) r();
+  return () => {
+    if (unwatch !== stop) return; // configured again since: that watch is not this one's to stop
+    stop();
+    unwatch = null;
+  };
 }
 
 /** The storage the app keeps its settings in (null: none), for settings kept under their own key (voice.ts). */
@@ -278,20 +293,43 @@ export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]): void {
   setPrefs({ [key]: value } as Partial<Prefs>);
 }
 
-/** Changes several preferences at once (and stores them). Values that fail their field's check are ignored. */
+/** Changes several preferences at once (and stores them, as the user's choice). Values that fail their field's check
+ *  are ignored. */
 export function setPrefs(patch: Partial<Prefs>): void {
-  const next = { ...usePrefs.getState().prefs } as Record<string, unknown>;
+  const s = usePrefs.getState();
+  const next = { ...s.prefs } as Record<string, unknown>;
+  const chosen = new Set(s.chosen);
   for (const [k, v] of Object.entries(patch)) {
     const f = FIELDS[k as keyof Prefs] as Field<unknown> | undefined;
-    if (f && f.check(v)) next[k] = v;
+    if (f && f.check(v)) next[k] = v, chosen.add(k as keyof Prefs);
   }
-  usePrefs.setState({ prefs: next as unknown as Prefs });
+  usePrefs.setState({ prefs: next as unknown as Prefs, chosen });
   persist();
 }
 
-/** Restore page defaults (prefs.rs reset_preferences): every field of `page` back to its default. */
+/** Puts back preferences as they were, with which of them the user had chosen then (the Preferences window's Cancel):
+ *  a setting changed and cancelled follows the defaults again if it did before. */
+export function restorePrefs(saved: Prefs, chosen: ReadonlySet<keyof Prefs>): void {
+  usePrefs.setState({ prefs: withValid(usePrefs.getState().prefs, saved), chosen: new Set(chosen) });
+  persist();
+}
+
+/** `base` with the valid fields of `over`. */
+function withValid(base: Prefs, over: Partial<Prefs>): Prefs {
+  const next = { ...base } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(over)) if (k in FIELDS && (FIELDS[k as keyof Prefs].check as Check<unknown>)(v)) next[k] = v;
+  return next as unknown as Prefs;
+}
+
+/** Restore page defaults (prefs.rs reset_preferences): every field of `page` back to the defaults in force, which it
+ *  follows again (no longer the user's choice). */
 export function resetPage(page: PageId): void {
-  setPrefs(Object.fromEntries(KEYS.filter((k) => FIELDS[k].page === page).map((k) => [k, target.defaults[k]])) as Partial<Prefs>);
+  const s = usePrefs.getState();
+  const keys = KEYS.filter((k) => FIELDS[k].page === page);
+  const chosen = new Set(s.chosen);
+  for (const k of keys) chosen.delete(k);
+  usePrefs.setState({ prefs: withValid(s.prefs, Object.fromEntries(keys.map((k) => [k, target.defaults[k]])) as Partial<Prefs>), chosen });
+  persist();
 }
 
 /** A top-level value kept beside the preferences (upstream keeps the view's settings there: `perspective`,

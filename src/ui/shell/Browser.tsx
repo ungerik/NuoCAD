@@ -10,6 +10,7 @@ import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
+import { lookAtOpenedSketch } from "../viewTurns";
 import { featureFolder } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
@@ -236,9 +237,11 @@ export async function editFeature(step: string): Promise<void> {
   }
   const params = s.snapshot?.steps.find((x) => x.stepId === step);
   if (!params) return;
-  // Edit Sketch (upstream edit_sketch): the finished sketch opens again; Finish Sketch rebuilds what is built on it.
+  // Edit Sketch (upstream edit_sketch): the finished sketch opens again; Finish Sketch rebuilds what is built on it. The
+  // view turns to it and comes back when it ends as Preferences say, as for a new sketch (lib.rs look_at_opened_sketch).
   if (params.command === "sketch.create") {
-    await s.mutate({ op: "execute", id: "sketch.edit", params: { sketch: step } }, `edit ${step}`);
+    const r = await s.mutate({ op: "execute", id: "sketch.edit", params: { sketch: step } }, `edit ${step}`);
+    if (r.ok && useStore.getState().snapshot?.state.activeSketch === step) lookAtOpenedSketch(step);
     return;
   }
   if (params.command === "solid.extrude") {

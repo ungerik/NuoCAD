@@ -152,12 +152,30 @@ export function sketchSpanPx(sk: SketchView, project: Projector): number {
   return x0 <= x1 ? side() : 0;
 }
 
+/** The last span measured for each sketch, under the view it was measured in. */
+const spans = new WeakMap<SketchView, { readonly view: string; readonly span: number }>();
+
+/** sketchSpanPx, measured again only when the sketch or the view changed: annotations are laid out on every render and
+ *  every hover pick, and zoomed out the span walks every curve. The view is told by where four points of the sketch
+ *  plane land on screen, which fixes the plane's whole projection onto the screen. */
+export function cachedSketchSpanPx(sk: SketchView, project: Projector): number {
+  const view = ([[0, 0], [1, 0], [0, 1], [1, 1]] as P2[]).map((q) => {
+    const s = project(q);
+    return s ? `${s.x},${s.y}` : "-";
+  }).join(";");
+  const hit = spans.get(sk);
+  if (hit?.view === view) return hit.span;
+  const span = sketchSpanPx(sk, project);
+  spans.set(sk, { view, span });
+  return span;
+}
+
 /** The glyphs of a sketch's geometric constraints (one per constrained curve or point), clear of each other and of
  *  the dimension texts in `avoid`. */
 export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly DimView[] = [], hideWhenZoomedOut = prefs().hide_constraint_glyphs_zoomed_out): Glyph[] {
   // One millimetre along the sketch's X near its origin, on screen.
   const o = project([0, 0]), x = project([1, 0]);
-  if (o && x && !glyphsVisibleAtScale(Math.hypot(x.x - o.x, x.y - o.y), hideWhenZoomedOut, () => sketchSpanPx(sk, project))) return [];
+  if (o && x && !glyphsVisibleAtScale(Math.hypot(x.x - o.x, x.y - o.y), hideWhenZoomedOut, () => cachedSketchSpanPx(sk, project))) return [];
   const out: Glyph[] = [];
   const taken: S[] = [];
   const free = (p: S) =>

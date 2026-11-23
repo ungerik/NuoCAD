@@ -8,7 +8,7 @@
 
 import { create } from "zustand";
 import { useVoice } from "../voice";
-import { comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, prefs, resetPage, sameCombo, setPrefs, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
+import { chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
 type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
@@ -202,6 +202,14 @@ export function searchHits(query: string): Hit[] {
   return PAGES.flatMap((p, page) => p.sections.flatMap((s) => s.rows.filter((r) => rowMatches(r, query)).map((r) => ({ page, label: r.label }))));
 }
 
+/** The whole number `text` names within [min, max], or null for an empty field or anything else (a number out of range
+ *  is clamped). */
+export function wholeTyped(text: string, min: number, max: number): number | null {
+  if (text.trim() === "") return null;
+  const v = Math.round(Number(text));
+  return Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null;
+}
+
 /** Whether a row's setting applies now (a row under a setting that is off is dimmed). */
 export function rowEnabled(row: Row, p: Prefs): boolean {
   return !("enabledBy" in row && row.enabledBy) || p[row.enabledBy];
@@ -219,16 +227,19 @@ export interface PrefsWindowState {
   readonly reveal: Hit | null;
   /** The settings Cancel puts back: as they were when the window opened or at the last Apply. */
   readonly snapshot: Prefs | null;
+  /** Which settings the user had chosen at the snapshot: Cancel puts the others back to following the defaults. */
+  readonly chosen: ReadonlySet<keyof Prefs>;
 }
 
-export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null }));
+export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set() }));
 
 /** Opens Preferences at `page` (prefs.rs open_at), taking the snapshot Cancel puts back. Open already, it shows the page. */
 export function openPreferences(page: PageId | number = 0): void {
   const index = typeof page === "number" ? page : PAGES.findIndex((p) => p.id === page);
   const at = Math.max(0, Math.min(PAGES.length - 1, index < 0 ? 0 : index));
   const s = usePrefsWindow.getState();
-  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: s.open && s.snapshot ? s.snapshot : prefs() });
+  const keep = s.open && s.snapshot;
+  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs() });
 }
 
 const samePrefs = (a: Prefs, b: Prefs): boolean =>
@@ -254,10 +265,10 @@ export function pressPrefsButton(button: WindowButton): void {
     case "ok":
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null });
     case "cancel":
-      if (s.snapshot) setPrefs(s.snapshot);
+      if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
       return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null });
     case "apply":
-      return usePrefsWindow.setState({ snapshot: prefs() });
+      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs() });
     case "defaults": {
       const page = PAGES[s.page];
       if (page) resetPage(page.id);

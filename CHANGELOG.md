@@ -20,7 +20,8 @@ the UI port" (Preferences), and twelve of the parked "With Preferences" commits 
   under its brand licence (`LICENSE-BRAND`, 2026-11-10) and were not taken.
 - **Kept between visits** (`src/ui/prefs.ts`): one JSON object under `nuocad.prefs` in the page's `localStorage`, read
   leniently (a bad field falls back alone; unknown fields and keys are kept), written at once, and taken up when
-  another tab writes it. A host gives its own storage, key and defaults with `mountNuoCAD`'s `preferences` option
+  another tab writes it. Only the settings the user chose are written (upstream writes every field), so a setting left
+  alone, cancelled or restored to its page's defaults follows the defaults in force, a host's included. A host gives its own storage, key and defaults with `mountNuoCAD`'s `preferences` option
   (`docs/library.md`); the voice note keys follow the same storage. The mount's `theme` is now the default a stored
   choice overrides. `storedValue`/`setStoredValue` keep top-level values beside the preferences, for the view's
   settings (perspective, visual style) when those are made to persist.

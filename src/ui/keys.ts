@@ -8,7 +8,7 @@
 
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
-import { openPreferences } from "./dialogs/prefsPages";
+import { openPreferences, usePrefsWindow } from "./dialogs/prefsPages";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
 import { endRunningCommand } from "./shell/Toolbar";
@@ -91,10 +91,13 @@ export function installKeys(): () => void {
   const fileKey = (e: KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
-    const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : null;
-    if (run) e.preventDefault(), void (e.repeat || run());
     // Ctrl+, opens Preferences (prefs.rs, the File menu's key), also from a field.
-    if (k === "," && !e.shiftKey) e.preventDefault(), void (e.repeat || openPreferences());
+    const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
+    if (!run) return;
+    e.preventDefault();
+    // Not behind the Preferences window, which is modal (Ctrl+, there would start it over at its first page). This
+    // listener runs before the window's own, so the window cannot stop it.
+    if (!e.repeat && !usePrefsWindow.getState().open) void run();
   };
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();

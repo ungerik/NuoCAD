@@ -96,9 +96,77 @@ describe("Preferences in the mounted app", () => {
     await until(() => document.querySelector(".prefs") === null);
     expect(document.querySelector(".prefs")).toBeNull();
     expect(prefsModule.prefs().escape_twice_finishes_sketch).toBe(true);
-    expect(JSON.parse(s.data.get("nuocad.prefs")!).preferences.escape_twice_finishes_sketch).toBe(true);
+    // Cancelled, it follows the default again rather than storing it (only the user's choices are kept).
+    expect(JSON.parse(s.data.get("nuocad.prefs")!).preferences.escape_twice_finishes_sketch).toBeUndefined();
     (document.querySelector('.rbtn[title="Preferences (Ctrl+,)"]') as HTMLButtonElement).click();
     await until(() => document.querySelector(".prefs") !== null);
     expect(document.querySelector(".prefs")).not.toBeNull();
+    expect(document.activeElement?.className).toBe("prefs-search"); // the keyboard went into the window
+  });
+
+  // Value: protects=the window being modal for the keys that listen ahead of it: Ctrl+, does not start it over at its
+  // first page, V typed into it is a letter for the search and no voice note, Space presses the button it is on, and a
+  // decimals field cleared to type another number changes nothing until it holds one; fails_when=the file keys or the
+  // voice key run behind the window, Space goes to the search, or Backspace sets 0 decimals; why_new=review findings;
+  // seam=real keyboard and input events on the mounted app.
+  it("keeps the app's keys behind it, and takes what is typed into it", async () => {
+    const el = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: storage() } });
+    live.push(m);
+    await m.ready;
+    await until(() => document.querySelector(".appbar") !== null);
+    await new Promise((r) => setTimeout(r, 100)); // the App's effects (installKeys, installVoice) run after its first paint
+    const { PAGES, usePrefsWindow } = await import("../src/ui/dialogs/prefsPages.js");
+    const { useVoice } = await import("../src/ui/voice.js");
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
+    await until(() => document.querySelector(".prefs") !== null);
+    const page = (name: string) => [...document.querySelectorAll<HTMLButtonElement>(".prefs-page")].find((b) => b.textContent === name)!;
+    page("Sketch").click();
+    await until(() => document.querySelector(".prefs-head h2")?.textContent === "Sketch");
+    page("Sketch").focus();
+    page("Sketch").dispatchEvent(new KeyboardEvent("keydown", { key: ",", ctrlKey: true, bubbles: true }));
+    expect(PAGES[usePrefsWindow.getState().page]!.id).toBe("Sketch"); // not started over at Appearance
+    page("Sketch").dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", bubbles: true }));
+    expect(useVoice.getState().recording).toBeNull();
+    expect(usePrefsWindow.getState().filter).toBe("v");
+    usePrefsWindow.setState({ filter: "" });
+    const ok = document.querySelector<HTMLButtonElement>(".prefs-footer .btn.ok")!;
+    const space = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+    ok.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(false); // the button's own Space press goes ahead
+    expect(usePrefsWindow.getState().filter).toBe("");
+
+    page("Design").click();
+    await until(() => document.querySelector('input[aria-label="Length decimals"]') !== null);
+    const field = document.querySelector<HTMLInputElement>('input[aria-label="Length decimals"]')!;
+    const type = (text: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    type("");
+    expect(prefsModule.prefs().length_decimals).toBe(2);
+    type("4");
+    expect(prefsModule.prefs().length_decimals).toBe(4);
+  });
+
+  // Value: protects=unmount taking the preferences' storage watcher with it; fails_when=a host's subscribe() is never
+  // unsubscribed, so other tabs' writes keep reaching an app that is gone; why_new=review finding; seam=mountNuoCAD.
+  it("stops watching the host's storage when unmounted", async () => {
+    let listening = 0;
+    const s: PrefsStorage = {
+      getItem: () => null,
+      setItem: () => {},
+      subscribe() {
+        listening++;
+        return () => void listening--;
+      },
+    };
+    const el = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: s } });
+    await m.ready;
+    expect(listening).toBe(1);
+    m.unmount();
+    expect(listening).toBe(0);
   });
 });
+

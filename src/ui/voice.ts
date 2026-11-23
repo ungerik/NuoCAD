@@ -14,7 +14,8 @@ import { newProject } from "../project/container";
 import { pause, replayAudio, shownRevision } from "./replay";
 import { useStore } from "./store";
 import { useExporting } from "./exporting";
-import { appStorage, onStorageChanged, type PrefsStorage } from "./prefs";
+import { appStorage, onStorageChanged } from "./prefs";
+import { usePrefsWindow } from "./dialogs/prefsPages";
 
 export type VoiceMode = "hold" | "toggle";
 
@@ -57,14 +58,9 @@ export function parseVoiceSettings(text: string | null): VoiceSettings {
   return { key: { code, mode: mode(o.key?.mode, DEFAULT_VOICE.key.mode) }, mouse: { button, mode: mode(o.mouse?.mode, DEFAULT_VOICE.mouse.mode) } };
 }
 
-/** The storage the app keeps its settings in (prefs.ts: the page's localStorage, a host's own, or none). */
-function storage(): PrefsStorage | null {
-  return appStorage();
-}
-
 function storedVoiceSettings(): VoiceSettings {
   try {
-    return parseVoiceSettings(storage()?.getItem(STORAGE_KEY) ?? null);
+    return parseVoiceSettings(appStorage()?.getItem(STORAGE_KEY) ?? null);
   } catch {
     return DEFAULT_VOICE;
   }
@@ -86,7 +82,7 @@ onStorageChanged(() => useVoice.setState({ settings: storedVoiceSettings() }));
 export function setVoiceSettings(settings: VoiceSettings): void {
   useVoice.setState({ settings });
   try {
-    storage()?.setItem(STORAGE_KEY, JSON.stringify(settings));
+    appStorage()?.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // private browsing or a full storage: the settings last until the page closes
   }
@@ -401,6 +397,9 @@ export function installVoice(): () => void {
     if (down && e.key === "Meta" && r?.by === "key" && r.mode === "hold") return void stopVoice();
     // A release always counts, with or without a modifier held; a press with one is a shortcut (Ctrl+V), not a note.
     if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
+    // The Preferences window is modal and takes what is typed into its search: V there is a letter, not a note. This
+    // listener runs before the window's own, so the window cannot stop it.
+    if (down && usePrefsWindow.getState().open) return;
     if (down && e.repeat) {
       if (useVoice.getState().settings.key.code === e.code) e.preventDefault(), e.stopPropagation();
       return;

@@ -58,7 +58,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
   const pageProperties = THEME_PROPERTIES.map((name) => [name, page.style.getPropertyValue(name), page.style.getPropertyPriority(name)] as const);
   const pageTheme = page.dataset["theme"];
   // The preferences, from where the host keeps them; the mount's theme is the default the user's choice overrides.
-  configurePrefsStorage({ ...options.preferences, defaults: { ...(options.theme ? { theme: options.theme } : {}), ...options.preferences?.defaults } });
+  const stopPrefs = configurePrefsStorage({ ...options.preferences, defaults: { ...(options.theme ? { theme: options.theme } : {}), ...options.preferences?.defaults } });
   // Through the store, so the viewport, icons and overlays (which read the store's theme) match the stylesheet; the
   // Theme preference and, for System, the operating system's light or dark setting keep it current.
   const stopTheme = followThemePreference();
@@ -81,6 +81,7 @@ export function mountNuoCAD(element: HTMLElement, options: MountOptions): Mounte
       unmounted = true;
       recorder.dispose(); // its store and camera subscriptions would outlive the app
       stopTheme();
+      stopPrefs(); // the storage watcher (a host's subscribe, or the window's storage event) goes with the app
       root.unmount();
       for (const [name, value, priority] of pageProperties) {
         if (value === "") page.style.removeProperty(name);
