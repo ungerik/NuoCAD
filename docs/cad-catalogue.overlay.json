@@ -1351,7 +1351,7 @@
             "minLength": 1,
             "maxLength": 200,
             "pattern": "^[^:]+$",
-            "description": "the end point of a line or arc the new arc leaves from, tangent to it (an id like \"l1.end\")"
+            "description": "the end point of a line, an arc or a spline (not periodic) the new arc leaves from, tangent to it (an id like \"l1.end\")"
           },
           "end": {
             "anyOf": [
@@ -1366,7 +1366,7 @@
           },
           "curve": {
             "type": "string",
-            "description": "the line or arc at start to be tangent to; default the first one ending there",
+            "description": "the line, arc or spline at start to be tangent to; default the first one ending there",
             "minLength": 1,
             "maxLength": 200
           },
@@ -4142,7 +4142,7 @@
                 "$ref": "#/$defs/model_operand"
               }
             ],
-            "description": "first curve; a line and a circle/arc, or two circles/arcs; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
+            "description": "first curve; a line and a circle, arc or ellipse, two circles/arcs, or a spline (not periodic) and a line, an arc or a control point spline where they share an end; x or y names the sketch's own axis (in a or b), a linked construction line made on first use"
           },
           "b": {
             "anyOf": [
@@ -5399,7 +5399,7 @@
                           "properties": {
                             "a": {
                               "type": "string",
-                              "description": "first curve; a line and a circle/arc, or two circles/arcs; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
+                              "description": "first curve; a line and a circle, arc or ellipse, two circles/arcs, or a spline (not periodic) and a line, an arc or a control point spline where they share an end; x or y names the sketch's own axis (in a or b), a linked construction line made on first use",
                               "minLength": 1,
                               "maxLength": 200
                             },

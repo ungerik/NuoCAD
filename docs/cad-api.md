@@ -200,11 +200,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-22 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-11-23 with `--dry-run`
 at the `578451de` pin (no API key was available in the implementation session): 190 tools (184 catalogue
 + 6 non-catalogue), 70 params schemas (66 authored, 4 generated from the command registry), 114 of 184 fell
 back to a draft from the params doc (131 params were opaque and carry only a description; every draft
-validates as JSON Schema), 228,448 bytes of serialised tool definitions (227,761 before the four registry
+validates as JSON Schema), 228,796 bytes of serialised tool definitions (228,548 on 2026-11-23, before
+`sketch.arc.tangent` and `sketch.constraint.tangent` named spline ends; 228,448 on 2026-11-22, before
+`sketch.toggle_driven`'s `value` said what a negative distance does; 227,761 before the four registry
 reads' schemas were generated from their definitions; 211,669 on 2026-11-21, before the sketch operand and
 `sketch.dimension` orientation schemas grew; 169,857 on 2026-11-18 at the same pin with 7 authored, 168,236 at
 `122f1135`, 142,962 at `2741cd9a`). The `messages.count_tokens`
