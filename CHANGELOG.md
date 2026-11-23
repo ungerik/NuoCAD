@@ -32,7 +32,6 @@ a product of their own).
   package's version (`v0.1.0`), as upstream's toolbar shows `v{current_version()}` (`crates/ui-egui/src/toolbar.rs:250`
   at `578451de`), taken from `package.json` at build time (`src/ui/shell/AppBar.tsx`, `tests/mount.test.ts`).
 
-
 ## Unreleased: perspective, visual styles and the navigation bar's settings, ported from 578451de (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui` navigation_bar_view.rs,
@@ -74,7 +73,6 @@ upstream's at the pin.
   camera, the origin plane size, picks behind the eye and upstream's `ray_segment_closest` cases) and the Wireframe case in `tests/ui.test.ts`'s pick test.
   No recorded session: no command of the design log changed. Checked in Chrome on a plate with a boss: each style, the
   View menu, perspective with and without Wireframe, and the lock in an open sketch.
-
 
 ## Unreleased: the extrude arrow on the canvas and its value box (2026-11-22)
 
