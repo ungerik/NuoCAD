@@ -125,6 +125,33 @@ describe("an extension step", () => {
     expect(ops.entries()).toHaveLength(1);
   });
 
+  // Value: protects=an amend of an extension step whose rebuild is refused part way lands nothing: the generated step it
+  // already amended is put back, the revision and the log are as before, and the values refused by the schema name the
+  // amended step; fails_when=the rollback misses entries a rebuild appended before the refusal (a plate 20 deep while
+  // its step still says 30), or the revision moves; why_new=only an extension step's first landing was refused, never a
+  // rebuild; seam=PilotCadOps.amend; no_claim=none beyond protects (the open sketch stands in for any later refusal).
+  it("puts a rebuild refused part way back as it was", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const first = plate(ops);
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "a sketch left open")));
+    const revision = ops.getState().revision;
+    const count = ops.entries().length;
+    // The outline's amend lands first (depth), then the lug's sketch is refused: the open sketch is being edited.
+    const e = refused(ops.amend(first.feature, { depth: 20, lug: 8 }, meta(ops, "shallower, with a lug")), "Disabled");
+    expect(e.what).toContain("its step lug-sketch (sketch.create)");
+    expect(ops.getState().revision).toBe(revision);
+    expect(ops.entries()).toHaveLength(count);
+    expect(ops.foldedSteps().find((s) => s.stepId === first.generated!["outline"])!.params["p1"]).toEqual([40, 30]);
+    expect(ops.foldedSteps().find((s) => s.stepId === first.feature)!.params["depth"]).toBe(30);
+    expectClose(volumes(ops)["Plate"]!, 40 * 30 * 5);
+    expect(volumes(ops)["Lug"]).toBeUndefined();
+    expect(refused(ops.amend(first.feature, { thickness: -1 }, meta(ops, "a negative plate")), "BadParams").context).toMatchObject({ pointer: "/thickness", amend: first.feature });
+    // The same rebuild without the refused part lands, as the first entries after the refusal.
+    must(ops.amend(first.feature, { depth: 20 }, meta(ops, "shallower")));
+    expect(ops.entries()).toHaveLength(count + 2);
+    expectClose(volumes(ops)["Plate"]!, 40 * 20 * 5);
+  });
+
   // Value: protects=an extension's read answers from the document (here a plate step's values) through read(id), and a
   // log holding an extension step saves and opens again building the same plate without running the builder;
   // fails_when=read ignores registered reads, the loader refuses the extension command or the unit/owner fields, or
@@ -144,6 +171,16 @@ describe("an extension step", () => {
     expect(opened.foldedSteps()).toEqual([]);
     const tampered = text.replace('"thickness":5', '"thickness":-5');
     expect(parseLog(tampered, loadableCommands(), loadedParamsError)).toMatchObject({ ok: false });
+    // Value (extended): protects=the loader holds a file's unit and ownership fields to their shape: owner and local
+    // both or neither, unit a string; fails_when=a file with an owner but no local opens (its step escapes the lock on
+    // owned steps, or folds with half an owner), or a unit of another type is taken; why_new=only a params value was
+    // tampered; seam=parseLog; no_claim=none beyond protects.
+    const halfOwned = text.replace(',"local":"sketch"', "");
+    expect(halfOwned).not.toBe(text);
+    expect(parseLog(halfOwned, loadableCommands(), loadedParamsError)).toMatchObject({ ok: false, error: { what: expect.stringContaining("owner and local") } });
+    const unitless = text.replace(`"unit":"${r.operationId}"`, '"unit":7');
+    expect(unitless).not.toBe(text);
+    expect(parseLog(unitless, loadableCommands(), loadedParamsError)).toMatchObject({ ok: false, error: { what: expect.stringContaining("unit") } });
   });
 });
 
@@ -195,6 +232,29 @@ describe("batch", () => {
     const first = must(ops.batch([{ command: "sketch.create", params: { plane: "XY" } }], call));
     expect(must(ops.batch([{ command: "sketch.create", params: { plane: "XY" } }], call))).toEqual(first);
     expect(ops.entries()).toHaveLength(1);
+  });
+
+  // Value: protects=a batch refused and rolled back can be sent again under the same operationId, landing every step: the
+  // rollback forgets the results and entries its steps committed (`<operationId>#<n>`); fails_when=a step's committed
+  // result outlives the rollback (the retry's first steps are answered from it and land nothing, so the batch builds on
+  // a sketch that is not there) or its entry's operationId stays spent (the retry is refused as a reused operationId);
+  // why_new=the rollback test sends no retry, and its batch's operationId is fresh; seam=PilotCadOps.batch;
+  // no_claim=the MCP batch tool's mapping (tests/mcp-extensions.test.ts covers it).
+  it("lands a batch sent again under its operationId after a rollback", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const tile = (distance: number) => [
+      { command: "sketch.create", params: { plane: "XY" } },
+      { command: "sketch.rectangle.two_point", params: { sketch: "$0", p0: [0, 0], p1: [10, 10] } },
+      { command: "sketch.finish", params: { sketch: "$0" } },
+      { command: "solid.extrude", params: { sketch: "$0", distance, name: "Tile" } },
+    ];
+    const call = { intent: "a tile", expected_revision: 0, operationId: "tile" };
+    expect(refused(ops.batch(tile(0), call), "BadParams").context).toMatchObject({ index: 3, completed: 3, rolled_back: true });
+    expect(ops.getOperation("tile#0")).toEqual({ status: "unknown" });
+    const r = must(ops.batch(tile(2), call));
+    expect(r.revision).toBe(4);
+    expect(ops.entries().map((e) => e.entry.operationId)).toEqual(["tile#0", "tile#1", "tile#2", "tile#3"]);
+    expectClose(volumes(ops)["Tile"]!, 10 * 10 * 2);
   });
 
   // Value: protects=an extension step inside a batch shares the batch's unit, so the batch still undoes as one;

@@ -245,6 +245,73 @@ describe("the file tool", () => {
     expect((await callTool(tools, "file", { id: "doc.open", params: {} }, ctx)).structured).toMatchObject({ error: { code: "BadParams", context: { pointer: "/path" } } });
   });
 
+  // Value: protects=a link inside the directory to a file outside it is never followed out: doc.open of it is refused
+  // and the design stays, and file.save to it replaces the link with the design's file, leaving the outside file as it
+  // was; fails_when=open reads through the link (an agent loads any file the user can read), or save writes through it
+  // (a write in place instead of beside-and-rename overwrites the user's file outside); why_new=only a linked directory
+  // and `..` were refused; seam=nodeFileHandlers over a temp directory; no_claim=Windows links and junctions.
+  it("never follows a linked file out of the directory", async () => {
+    const { dir, file } = copyPlate();
+    const away = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-away-"));
+    cleanups.push(() => fs.rmSync(away, { recursive: true, force: true }));
+    const outside = path.join(away, "theirs.nuocad");
+    fs.copyFileSync(file, outside);
+    const theirs = fs.readFileSync(outside);
+    const link = path.join(dir, "link.nuocad");
+    fs.symlinkSync(outside, link);
+    const ctx = toolContext(await loadCadRuntime());
+    const tools = nuocadTools({ files: nodeFileHandlers({ root: dir }) });
+    await callTool(tools, "execute", { id: "sketch.create", params: { plane: "XY" }, intent: "a sketch", expected_revision: 0 }, ctx);
+
+    const opened = await callTool(tools, "file", { id: "doc.open", params: { path: "link.nuocad" } }, ctx);
+    expect(opened.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("outside") } });
+    expect(((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number; steps: unknown[] })).toMatchObject({ revision: 1, steps: [{}] });
+
+    const saved = await callTool(tools, "file", { id: "file.save", params: { path: "link.nuocad" } }, ctx);
+    expect(saved.isError, saved.text).toBeUndefined();
+    expect(saved.structured).toMatchObject({ path: "link.nuocad", revision: 1 });
+    expect(fs.readFileSync(outside).equals(theirs)).toBe(true);
+    expect(fs.lstatSync(link).isSymbolicLink()).toBe(false);
+  });
+
+  // Value: protects=the file handlers' other refusals and the bare log: a save of a design that has no file yet asks for
+  // a path, a .jsonl save writes the log alone and opens again at its revision, and a file that is no design is refused
+  // with the design that was open kept; fails_when=a save without a file writes somewhere (or throws), .jsonl gets the
+  // zip container, or a refused open replaces the design; why_new=only a design opened from a .nuocad was saved, and
+  // only a missing file was opened; seam=nodeFileHandlers over a temp directory; no_claim=none beyond protects.
+  it("asks for a path, saves a bare log, and keeps the design when a file is no design", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-files-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const ctx = toolContext(await loadCadRuntime());
+    const tools = nuocadTools({ files: nodeFileHandlers({ root: dir }) });
+    await callTool(tools, "execute", { id: "sketch.create", params: { plane: "XY" }, intent: "a sketch", expected_revision: 0 }, ctx);
+    await callTool(tools, "execute", { id: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 5] }, intent: "an outline", expected_revision: 1 }, ctx);
+
+    const nowhere = await callTool(tools, "file", { id: "file.save", params: {} }, ctx);
+    expect(nowhere.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("no file yet"), context: { pointer: "/path" } } });
+    expect(fs.readdirSync(dir)).toEqual([]);
+
+    const saved = await callTool(tools, "file", { id: "file.save", params: { path: "design.jsonl" } }, ctx);
+    expect(saved.structured).toMatchObject({ path: "design.jsonl", revision: 2 });
+    const bytes = fs.readFileSync(path.join(dir, "design.jsonl"));
+    expect((saved.structured as { bytes: number }).bytes).toBe(bytes.length);
+    expect(bytes.toString("utf8")).toMatch(/^\{"kind":"header"/);
+    expect(fs.readdirSync(dir)).toEqual(["design.jsonl"]); // the temporary file was renamed over it
+
+    // Bytes that are no project and no log (refused by the handler), and text that is no log (refused by the runtime).
+    fs.writeFileSync(path.join(dir, "binary.nuocad"), new Uint8Array([0xff, 0xfe, 0x00, 0x81]));
+    fs.writeFileSync(path.join(dir, "notes.jsonl"), "not a design");
+    const binary = await callTool(tools, "file", { id: "doc.open", params: { path: "binary.nuocad" } }, ctx);
+    expect(binary.structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("binary.nuocad: "), context: { pointer: "/path" } } });
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "notes.jsonl" } }, ctx)).structured).toMatchObject({ error: { code: "BadParams" } });
+    expect(((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number; steps: unknown[] })).toMatchObject({ revision: 2, steps: [{}, {}] });
+
+    await callTool(tools, "execute", { id: "sketch.cancel", params: {}, intent: "drop it", expected_revision: 2 }, ctx);
+    const reopened = await callTool(tools, "file", { id: "doc.open", params: { path: "design.jsonl" } }, ctx);
+    expect(reopened.structured).toMatchObject({ path: "design.jsonl", revision: 2 });
+    expect(((await callTool(tools, "get_state", {}, ctx)).structured as { steps: unknown[] }).steps).toHaveLength(2);
+  });
+
   // Value: protects=nuocad-mcp serves the file tool over stdio: an agent saves the plate it changed back to the file it
   // was started with; fails_when=the command passes no file handlers or the wrong root; why_new=the command gained the
   // tool; seam=a child process over stdio.
