@@ -62,6 +62,10 @@ function Grip({ geom, bs, ts, dialog, onDragged }: { geom: ArrowGeometry; bs: P;
     // The button went up where no release reached the arrow: the drag is over, and a hover drags nothing.
     if ((e.buttons & 1) === 0) {
       drag.current = null;
+      // The capture goes too: a browser releases it only on a release or a cancel, neither of which came, and a capture
+      // left behind would send the next press anywhere in the viewport to the arrow.
+      const el = e.currentTarget as Element;
+      if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId);
       return;
     }
     const p = local(e);

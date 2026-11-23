@@ -157,8 +157,15 @@ describe("extrude arrow overlay", () => {
     pointer("pointermove", onArrow(16), 1); // a press that started elsewhere, moved over the arrow
     expect(distanceText()).toBe("12.00 mm");
 
+    // The button went up outside the window: the drag ends, and the capture the press took goes with it (the browser
+    // releases it only on a release or a cancel), so the next press elsewhere is not the arrow's.
+    const g = host.querySelector(".extrude-grip") as Element & { hasPointerCapture(id: number): boolean; releasePointerCapture(id: number): void };
+    const released: number[] = [];
+    g.hasPointerCapture = () => released.length === 0;
+    g.releasePointerCapture = (id: number) => void released.push(id);
     pointer("pointerdown", onArrow(12), 1);
-    pointer("pointermove", onArrow(14), 0); // the button went up outside the window
+    pointer("pointermove", onArrow(14), 0);
+    expect(released).toEqual([1]);
     pointer("pointermove", onArrow(18), 1);
     expect(distanceText()).toBe("12.00 mm");
   });

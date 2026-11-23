@@ -12,9 +12,9 @@
 // Not ported: To Object and All (the extents are not ported), Two Sides' second arrow, the taper handle, the start
 // offset, the stops at flat faces a drag passes (#2398, extrude_face_snap.rs), wheel stepping over the box
 // (value_step.rs) and its step note, and the Preferences switch that hides the boxes (#9479). The arrow's base is the
-// mean of the picked regions' outline points, each corner once (upstream merges the regions first, merge_regions, and
-// takes the mean of their outline as a polyline within 0.01 mm): the same point for one region, close to it for regions
-// that share an edge. Like upstream's, it is a mean of vertices, not an area centroid: a line gives one point and an arc
+// mean of the picked regions' outline points, each corner once and none from inside an edge two picked regions share
+// (upstream merges the regions first, merge_regions, and takes the mean of the merged outline as a polyline within
+// 0.01 mm). Like upstream's, it is a mean of vertices, not an area centroid: a line gives one point and an arc
 // many, so a filleted corner or a D shape pulls the arrow towards its arcs.
 
 import type { SketchView } from "../../ops/cadops";
@@ -89,19 +89,27 @@ export function extrudeArrow(d: ExtrudeDialog, sk: SketchView | null, parse: (te
   const picked = new Set(d.profiles.map(pickKey));
   const regions = sk.profiles.filter((p) => picked.has(pickKey(p.pick)));
   if (!regions.length) return null;
-  // The mean of the outline points (each piece within 0.01 mm, profiles.ts SAG, as upstream's polyline(1e-2)), each
-  // corner once: two regions that share an edge meet at its corners.
+  // The mean of the outline points (each piece within 0.01 mm, profiles.ts SAG, as upstream's polyline(1e-2)) of the
+  // picked regions merged (upstream merge_regions): each corner once, and none from inside an edge two picked regions
+  // share, which the merged outline no longer has. A shared point lies inside such an edge when both its neighbours
+  // along the outline are shared too; the edge's ends, where the outline turns away, stay.
+  const key = ([x, y]: readonly [number, number]) => `${Math.round(x * 1e6)},${Math.round(y * 1e6)}`;
+  const owners = new Map<string, number>();
+  for (const r of regions) for (const k of new Set(r.outer.map(key))) owners.set(k, (owners.get(k) ?? 0) + 1);
+  const shared = (p: readonly [number, number]) => (owners.get(key(p)) ?? 0) > 1;
   const seen = new Set<string>();
   let sx = 0, sy = 0, count = 0;
   for (const r of regions) {
-    for (const [x, y] of r.outer) {
-      const key = `${x},${y}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      sx += x;
-      sy += y;
+    const pts = r.outer, n = pts.length;
+    pts.forEach((p, i) => {
+      const k = key(p);
+      if (seen.has(k)) return;
+      if (n > 2 && shared(p) && shared(pts[(i + n - 1) % n]!) && shared(pts[(i + 1) % n]!)) return;
+      seen.add(k);
+      sx += p[0];
+      sy += p[1];
       count++;
-    }
+    });
   }
   if (!count) return null;
   const f = sk.frame;
@@ -136,6 +144,12 @@ export function onStem(p: { x: number; y: number }, bs: { x: number; y: number }
   return !atTip && toSegment(p, bs, ts) <= ARROW_STEM_REACH;
 }
 
+/** Rounds to the nearest integer, a half away from zero, as Rust's f64::round does (snap_step's callers): Math.round
+ *  takes -7.5 up to -7. */
+export function roundHalfAway(x: number): number {
+  return Math.sign(x) * Math.round(Math.abs(x));
+}
+
 /**
  * The Distance a drag writes (drag_arrow_to and draw): `along` is where the pointer is along the arrow's line, less
  * the gap a stem press keeps; snapped to `step` unless `free`. The value goes either way (extrudes are signed): a
@@ -145,7 +159,7 @@ export function onStem(p: { x: number; y: number }, bs: { x: number; y: number }
  * the doubled `shown_value` with format_len_drag either way.
  */
 export function draggedDistance(geom: Pick<ArrowGeometry, "symmetric">, along: number, step: number, free: boolean): string {
-  const v = free ? along : Math.round(along / step) * step;
+  const v = free ? along : roundHalfAway(along / step) * step;
   const text = free ? formatModelLength(v) : formatDragLength(v, step);
   if (!geom.symmetric) return text;
   // The shown half goes through its text first, as upstream's `shown_value` does.

@@ -9,13 +9,13 @@ import { describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
 import { extrudeCall } from "../src/ui/dialogs/calls.js";
 import { dialogKeyAction } from "../src/ui/dialogs/Dialogs.js";
-import { arrowOnScreen, clearOfDialog, dragTo, extrudeArrow, extrudeDialogSketch, formatDragLength, formatModelLength, pressGap, reversedByDoubleClick, snapStep, valueBoxRect, type ArrowGeometry, type ExtrudeDialog } from "../src/ui/dialogs/extrudeArrow.js";
+import { arrowOnScreen, clearOfDialog, draggedDistance, dragTo, extrudeArrow, extrudeDialogSketch, formatDragLength, formatModelLength, pressGap, reversedByDoubleClick, snapStep, valueBoxRect, type ArrowGeometry, type ExtrudeDialog } from "../src/ui/dialogs/extrudeArrow.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { parseLength } from "../src/ui/sketch/snap.js";
 import { useStore } from "../src/ui/store.js";
 import { add, camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { project, syncCamera } from "../src/ui/viewport/view.js";
-import type { OpResult } from "../src/ops/cadops.js";
+import type { OpResult, SketchView } from "../src/ops/cadops.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import type { CallsFile } from "../src/runtime/record.js";
 import { connected, mutated } from "./ui-support.js";
@@ -78,6 +78,33 @@ describe("extrude arrow: steps, lengths and the value box's place", () => {
     expect(formatDragLength(noisy, 0.2)).toBe("1.20 mm");
     expect(formatDragLength(noisy, 0.2, 1)).toBe("1.2 mm");
     expect(formatDragLength(0.35, 0.05)).toBe("0.35 mm"); // a fine step keeps its places
+  });
+
+  // Value: protects=a snapped drag exactly half a step past a round value going away from zero either way, as Rust's
+  // f64::round in drag_arrow_to does; fails_when=a negative half step rounds toward zero (Math.round: -7.25 at 0.5 gives
+  // -7.00); why_new=only positive and non-midpoint drags were tested; seam=none; no_claim=none beyond protects.
+  it("rounds a drag's half step away from zero, through the profile plane too", () => {
+    const one = { symmetric: false };
+    expect(draggedDistance(one, 7.25, 0.5, false)).toBe("7.50 mm");
+    expect(draggedDistance(one, -7.25, 0.5, false)).toBe("-7.50 mm");
+    expect(draggedDistance(one, -7.2, 0.5, false)).toBe("-7.00 mm");
+    expect(draggedDistance({ symmetric: true }, -3.25, 0.5, false)).toBe("-7.00 mm"); // the half -3.5, doubled
+  });
+
+  // Value: protects=the arrow standing on the middle of the picked regions merged (upstream merge_regions): points inside
+  // an edge two picked regions share are not on the merged outline; fails_when=a shared bent edge pulls the base towards
+  // it (10.25 instead of 10 here) or the shared edge's ends, still on the outline, are dropped; why_new=the store test
+  // picks regions that share no edge; seam=none; no_claim=upstream's 0.01 mm resampling of the merged outline.
+  it("stands the arrow on the merged outline of regions that share an edge", () => {
+    const region = (outer: [number, number][], name: string) => ({ outer, holes: [], curves: [], pick: { curves: [name] }, material: true, area: 1 });
+    // Two regions meeting along a bent edge (10,0) - (11,3) - (11,7) - (10,10); merged they are the rectangle 20 x 10.
+    const left = region([[0, 0], [10, 0], [11, 3], [11, 7], [10, 10], [0, 10]], "a");
+    const right = region([[10, 0], [20, 0], [20, 10], [10, 10], [11, 7], [11, 3]], "b");
+    const sk = { stepId: "s", frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, profiles: [left, right] } as unknown as SketchView;
+    const dialog = (picks: string[]): ExtrudeDialog => ({ kind: "extrude", sketch: "s", distance: "10 mm", direction: "one", reverse: false, profiles: picks.map((c) => ({ curves: [c] })) });
+    const base = (picks: string[]) => extrudeArrow(dialog(picks), sk, parseLength)!.base.map((v) => Math.round(v * 1e9) / 1e9);
+    expect(base(["a", "b"])).toEqual([10, 5, 0]); // the six corners of the merged rectangle
+    expect(base(["a"])).toEqual([42 / 6, 5, 0]); // one region alone keeps its whole outline
   });
 
   // Value: protects=#6608 and #18722, the value box never covering the command window and never leaving the drawing
