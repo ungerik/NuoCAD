@@ -1393,6 +1393,37 @@ describe("fixes from the package 7 /ship review", () => {
     expect((activeSketch()!.constraints.find((x) => x.id === other)!.kind as { value: number }).value).toBeCloseTo(12, 9);
   });
 
+  // Value: protects=a negative value typed into a dimension whose step holds no value (AutoConstrain's) flips its free side
+  // through sketch.toggle_driven, and a second edit (an amend of that toggle step) flips back; a negative size is still
+  // refused by the editor; fails_when=the editor asks for a length above zero on the toggle_driven path (TODOS "Sketch:
+  // what the 2026-11-22 round left"), or the amend of the toggle step is not counted as flipping; why_new=the core flip
+  // (sketch-create.test.ts); seam=dimensionEditCall's flips, applyDimensionEdit.
+  it("flips an AutoConstrain distance typed negative, and back on a second edit", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a circle");
+    await mutated({ op: "sketch.edit", command: "sketch.auto_constrain", params: {} }, "constrain it");
+    const kinds = new Map(activeSketch()!.constraints.map((c) => [c.kind.kind, c.id] as const));
+    const centre = () => activeSketch()!.points.find((p) => p.id === "c1.center")!.pos;
+    startDimensionEdit(kinds.get("distance_x")!);
+    useDimEdit.setState({ text: "-14" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(useDimEdit.getState().id).toBeNull();
+    expect(centre()[0]).toBeCloseTo(-14, 6);
+    const steps = rt.ops.foldedSteps().length;
+    startDimensionEdit(kinds.get("distance_x")!);
+    useDimEdit.setState({ text: "-9" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(rt.ops.foldedSteps().length).toBe(steps); // an amend of the toggle step, replayed from the circle on the right
+    expect(centre()[0]).toBeCloseTo(-9, 6);
+    startDimensionEdit(kinds.get("diameter")!);
+    useDimEdit.setState({ text: "-6" });
+    await applyDimensionEdit();
+    expect(useDimEdit.getState().id).toBe(kinds.get("diameter")); // refused in the editor: a size is never negative
+    useDimEdit.setState({ id: null });
+  });
+
   // Value: protects=dimensionAmend's toggle lookup against Cancel Sketch: a toggle_driven step of a cancelled Edit Sketch
   // session is retracted and no longer decides where an edit goes; fails_when=the dead toggle (driven true) makes the
   // driving dimension say it has no value to change; why_new=/ship review pass 2 (red team); seam=cancelSketch,

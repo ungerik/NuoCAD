@@ -1,5 +1,5 @@
 {
-  "description": "The calls the inline dimension editor sends for dimensions whose step holds no value (TODOS.md P1, a dimension AutoConstrain made cannot be edited): sketch.toggle_driven with a value on a driving dimension of AutoConstrain, then an amend of that step for the next edit; the same for a Fillet's and a rounded rectangle's radius; and an offset Trim released, its released dimensions edited through the offset's distance.",
+  "description": "The calls the inline dimension editor sends for dimensions whose step holds no value (TODOS.md P1, a dimension AutoConstrain made cannot be edited): sketch.toggle_driven with a value on a driving dimension of AutoConstrain, then an amend of that step for the next edit; the same for a Fillet's and a rounded rectangle's radius; an offset Trim released, its released dimensions edited through the offset's distance; and AutoConstrain's horizontal distance typed negative, the circle flipping to the other side of the origin, then amended (fixed 2026-11-23).",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "a circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, 15], "radius": 5 } } },
@@ -18,6 +18,8 @@
     { "intent": "a cutter", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[90, -10], [90, 10]], "infer": false } } },
     { "intent": "cut the source, releasing the offset", "call": { "op": "sketch.edit", "command": "sketch.trim", "params": { "curve": "$10.created.curves.0", "at": [100, 0] } } },
     { "intent": "edit a released dimension to 5: the offset's distance", "call": { "op": "amend", "stepId": "$13", "params": { "distance": 5 } } },
+    { "intent": "edit AutoConstrain's horizontal distance to -12: the circle goes to the other side of the origin", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$2.created.dimensions.1", "driven": false, "value": -12 } } },
+    { "intent": "and again to -10, flipped again from where the circle was", "call": { "op": "amend", "stepId": "$17", "params": { "value": -10 } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

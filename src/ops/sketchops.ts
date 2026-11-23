@@ -1137,11 +1137,24 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       // `value` (mm, or degrees for an angle): the value it drives at, where upstream's dimension editor follows the
       // switch with parameters.change in the same undo step (dim_view.rs make_driving, #10018); parameters are not
       // ported, so the one step takes it.
-      const typed = p["value"];
-      if (typed !== undefined) {
+      const raw = p["value"];
+      let typed: number | undefined;
+      if (raw !== undefined) {
         if (want) throw new RangeError("value applies when the dimension drives again (driven: false)");
-        if (typeof typed !== "number" || !Number.isFinite(typed) || Math.abs(typed) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
-        if (!isAngle(c.kind) && !(typed > 0)) throw new RangeError("value must be a length greater than zero");
+        if (typeof raw !== "number" || !Number.isFinite(raw) || Math.abs(raw) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
+        // A distance with sides takes zero, and a negative one flips its free side to the other side of its reference at
+        // the magnitude, which the dimension keeps (upstream parameters.rs normalize_negative_dimension, the
+        // parameters.change that follows make_driving; #17503). The step records no decision, so a replay flips again
+        // from the sketch as it then stands, as a dimension step's recorded flip does.
+        typed = raw;
+        if (!isAngle(c.kind) && flipsWhenNegative(c.kind)) {
+          if (typed < 0) {
+            if (!flipForNegative(m, c.kind, -typed)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
+            typed = -typed;
+          }
+        } else if (!isAngle(c.kind) && !(typed > 0)) {
+          throw new RangeError(typed < 0 ? "a negative value flips a distance to the other side; a length, radius, diameter or arc length is never negative" : "value must be a length greater than zero");
+        }
       }
       // Already driving (an earlier switch to a reference undone or retracted): the value still applies, so the step keeps
       // its intent on replay rather than failing. Strict as the switch to driving is, so a value the sketch cannot meet is

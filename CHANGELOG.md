@@ -15,6 +15,16 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   copies' cycle beside the originals' its diagnosis judged them conflicting. The arc closing each cycle is now held by
   its rules less its end's radius (`src/sketch/planegcs-arcs.ts`); the geometry and the degrees of freedom are as
   before. Tests: `tests/sketch-faults.test.ts`, and the steps appended to the recorded session `sketch-faults`.
+- **A negative value typed into a dimension whose step holds no value flips it**: `sketch.toggle_driven` with a negative
+  `value` on a distance (distance, horizontal, vertical, point to line), as the inline editor sends it for
+  AutoConstrain's dimensions and a freed reference, moves the free side to the other side of its reference at the
+  magnitude, which the dimension keeps, as upstream's `parameters.change` does (`parameters.rs`
+  `normalize_negative_dimension`, the same `flip_for_negative_dimension` that `sketch.dimension` ports); a size typed
+  negative is refused naming why, and so is a distance whose two sides are fixed. The step records no decision, so a
+  replay or an amend flips again from the sketch as it then stands. The inline editor takes the negative value there
+  (it asked for a length above zero). Tests: `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`, and the steps
+  appended to the recorded session `dimension-edits`.
+
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
 

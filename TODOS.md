@@ -122,9 +122,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
     amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
     reply; the operand types in `spec/cad-api.ts`.
-  - **A negative value typed into a dimension edited through `sketch.toggle_driven`** (AutoConstrain's, a fillet's,
-    a rounded rectangle's) does not flip it to the other side, as upstream's `parameters.change` does; the inline
-    editor asks for a length above zero there.
   - **The replay player applies no `display` event:** tracks record the Projected Geometries switch, the construction
     drawing mode and the Sketch Report window, but replaying them changes nothing on screen (as for the older fields).
   - **Tangent Arc from a fit point spline's end** is refused until a Tangent to a fit point spline holds (upstream

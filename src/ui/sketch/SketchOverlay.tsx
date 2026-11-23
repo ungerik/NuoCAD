@@ -160,18 +160,19 @@ function offsetAmend(stepId: string, dims: readonly string[], params: Record<str
 /** What Enter on dimension `id` at `value` runs: the amend of the step whose params hold its value (dimensionAmend),
  *  else sketch.toggle_driven with `value`, which keeps a driving dimension driving at that value (AutoConstrain's, a
  *  Fillet's or a rounded rectangle's radius; upstream changes the parameter every driving dimension has, dim_view.rs
- *  change_value). `flips`: a negative distance may flip to the other side, which only sketch.dimension's and an
- *  offset's amend do (toggle_driven takes a length above zero). Null when it has no value to change. */
+ *  change_value). `flips`: a negative distance may flip to the other side, which sketch.dimension's and an offset's
+ *  amend do, and toggle_driven (upstream's parameters.change flips it); a sketch.draw.dimensioned amend takes sizes only.
+ *  Null when it has no value to change. */
 export function dimensionEditCall(id: string, value: number): { call: OpCall; flips: boolean } | null {
   const amend = dimensionAmend(id, value);
   if (amend) {
     const command = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId)?.command;
-    return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" };
+    return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" || command === "sketch.toggle_driven" };
   }
   const c = activeSketch()?.constraints.find((x) => x.id === id);
   // An offset's own distance always drives its copies: toggle_driven refuses it.
   if (!c || !isDimension(c.kind) || c.driven || c.kind.kind === "offset_distance") return null;
-  return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value } }, flips: false };
+  return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value } }, flips: true };
 }
 
 /** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */
@@ -253,11 +254,11 @@ export async function applyDimensionEdit(): Promise<void> {
     return;
   }
   // A freed driven dimension drives again at the typed value, in one step.
-  const edit = freed ? { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } as OpCall, flips: false } : v === null ? null : dimensionEditCall(id, v);
-  // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503) where the step
-  // it amends flips it; a size must be more than zero, and so must a value sketch.toggle_driven sets (a freed
-  // dimension's, or one whose step holds no value: it drives at that value, with no flip).
-  const sided = flipsWhenNegative(c.kind) && (edit?.flips ?? !freed);
+  const edit = freed ? { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value: v } } as OpCall, flips: true } : v === null ? null : dimensionEditCall(id, v);
+  // A distance with sides takes zero, and a negative value flips it to the other side (upstream #17503) where the call
+  // flips it: sketch.dimension's and an offset's amend, and sketch.toggle_driven (a freed dimension's, or one whose step
+  // holds no value; upstream's parameters.change). A size must be more than zero.
+  const sided = flipsWhenNegative(c.kind) && (edit?.flips ?? true);
   if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
   if (!edit) return s.say("Dimension: this dimension has no value to change", true);
   const call = edit.call;

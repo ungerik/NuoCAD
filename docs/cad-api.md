@@ -288,8 +288,10 @@ waiting for that finish so they rebuild from it, and `sketch.cancel` in a sessio
 (2026-11-16, `tests/sketch-edit.test.ts`), `sketch.toggle_driven` with `driven: false` and a `value` (mm, or degrees for
 an angle; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
 making a reference drive again at that value in one step, and setting the value of a dimension that already drives,
-refused when the step makes it a reference, for a non-number, or for a length not above zero (2026-11-18 and 2026-11-21,
-`tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`), roles for an extrude's faces and edges, conflicts as entries
+refused when the step makes it a reference, for a non-number, or for a size not above zero; a negative distance
+(distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude,
+which the dimension keeps, as upstream's `parameters.change` does (2026-11-23), and is refused when both sides are fixed
+(2026-11-18, 2026-11-21 and 2026-11-23, `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`), roles for an extrude's faces and edges, conflicts as entries
 with a `conflictKey` for every reference kind (role, index, `{all}`), a rebind to a later producer
 (dependency-ordered replay: a deferred step runs right after its producers), dependents of an unbuilt
 step skipped rather than orphaned, committed evaluation failures (a fillet reference to an edge an
