@@ -37,6 +37,41 @@ committed bodies while a preview is drawn"), each matching upstream's `crates/ui
   recorded session `tests/sessions/edit-feature-all` (an `"all"` extrude and an `{all}` fillet amended as their dialogs'
   OK sends them), and a browser check of both in the app.
 
+## Unreleased: small UI ports, shell accessibility and the icon pipeline (2026-11-22)
+
+**solidcraft commit:** the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Ported from the shell NuoCAD vendored,
+`e9b1a077d7e33420791791c651f2e293962a2da1` (the toolbar's fit, egui 0.36.2's tooltip and default font), and from
+`2741cd9a8b0b84b7d33001d8f9473198b5d53f73` (the ribbon help's tooltip layout, `command_help.rs`).
+
+- **Ubuntu Light:** the UI renders in the face upstream's egui shell draws all its text with, taken from egui's
+  `epaint_default_fonts` 0.36.2 (not from solidcraft's `assets/fonts`), unmodified, under the Ubuntu Font Licence 1.0:
+  `src/ui/assets/fonts/` with its licence and `SOURCE.md`, `NOTICE`, `ATTRIBUTION.md`, the porting guide §2.6. The
+  package's stylesheet inlines it (Vite's library mode), about 0.5 MB.
+- **Styled tooltips:** every title shows in egui's popup frame (panel fill, 1 px border, radius and margin 6, the popup
+  shadow), below its widget with egui's fallback placements, after the pointer rests 0.5 s and at once within 0.2 s of
+  another; a tool's written help shows in the weak colour at 300 px (`src/ui/tooltip.ts`, `src/ui/shell/Tooltips.tsx`).
+  Controls keep writing plain titles, which stay React's: a title taken away while the tooltip shows ends it. Only
+  NuoCAD's own elements get it; a press closes it (egui keeps it open).
+- **Small UI ports found at 2741cd9a:** Ctrl/Cmd+1…7, trackpad swipe and pinch, the "select…" hint, the tooltip help for
+  Combine, Loft, Mirror, the patterns and Sweep, and the palette's Finish Sketch had landed with #28; `TODOS.md` said
+  otherwise and is corrected.
+- **Accessibility of the app shell:** menus are menus of `menuitem` and `menuitemcheckbox` rows that take the focus, close
+  on Tab and give it back; their buttons carry `aria-haspopup` and `aria-expanded`; dialogs and the Sketch Report are
+  named `dialog`s that take the focus from nothing or from the button that started them, never from a field (they are
+  not modal), and give it back; the S box is a
+  combobox over a listbox; icons beside a label are hidden from assistive technology (`src/ui/shell/focus.ts`).
+- **Icon markup allowlist:** `src/ui/icons/allowlist.ts`; `scripts/gen-ui-assets.ts` refuses a master with anything
+  but drawing before it writes, and `renderIcon` draws such a master as nothing.
+- **Icon palette from the TOML:** `bun scripts/gen-ui-assets.ts --palette [--check]` reads the vendored `palette.toml`
+  and `aliases.toml` into `src/ui/generated/icon-palette.json`, which `render.ts` builds its tables from; all 269
+  masters render identically. A palette whose shape the renderer cannot read stops the vendoring before it writes.
+- **Toolbar in a narrow window:** `src/ui/shell/toolbarFit.ts` ports upstream's `fit` (#2108): labels go, panels trim
+  and collapse to one button, and the last panels go into a » menu (headings where upstream nests submenus); the strip
+  no longer scrolls.
+- **Checks:** `tests/ui-assets.test.ts`, `tests/ui-tooltip.test.ts`, `tests/ui-a11y.test.ts`,
+  `tests/ui-toolbar.test.ts`. No command changed, so no session was recorded. Checked by hand in Chrome: the font, a
+  tooltip with help, a menu's keyboard focus, Ctrl+1, and the toolbar from 1920 down to 500 px in both tabs.
+
 ## Unreleased: NuoCAD as a package an embedding app installs (2026-11-22)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: step

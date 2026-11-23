@@ -11,6 +11,7 @@ import { ReplayBar } from "./shell/ReplayBar";
 import { Timeline } from "./shell/Timeline";
 import { useStore } from "./store";
 import { Toolbar } from "./shell/Toolbar";
+import { Tooltips } from "./shell/Tooltips";
 import { Viewport } from "./viewport/Viewport";
 import { VoicePanel } from "./shell/VoicePanel";
 import "./styles.css";
@@ -34,6 +35,7 @@ export function App() {
       <SBox />
       <VoicePanel />
       <ChoiceMenu />
+      <Tooltips />
     </div>
   );
 }

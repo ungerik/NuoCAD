@@ -1,15 +1,17 @@
 // The toolbar, 92 px (ui-egui toolbar.rs:645-1029, workspace.rs): the DESIGN workspace card, the tabs (SKETCH is
 // prepended and selected while a sketch is open), and the panels built from the command registry with their promoted
-// buttons and a dropdown of every command in the panel. Disabled commands say why in their tooltip.
+// buttons and a dropdown of every command in the panel. Disabled commands say why in their tooltip. In a window too
+// narrow for every button the panels shrink as upstream's do (toolbarFit.ts): Sketch > Create's labels go, panels hand
+// buttons to their drop-down and collapse to one button, and the last panels go into a "»" menu.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { disabledReason, start } from "../actions";
 import { COMMAND_HELP, panelCommands, promoted, SKETCH_PANELS, SOLID_PANELS, type Command } from "../commands";
 import { Icon } from "../icons/Icon";
 import { endTool, TOOLS } from "../sketch/tools";
 import { useStore, type Dialog } from "../store";
 import { Menu, type MenuItem } from "./Menu";
-import { scrollSideways } from "./scroll";
+import { fit, PANELS_LEFT, PANELS_RIGHT_MARGIN, planLabels, planWidth, type Plan } from "./toolbarFit";
 
 /** A button's tooltip: its name and shortcut, or why it is disabled, with its written help below (command_help.rs). */
 export function tooltip(c: Command, why: string | null): string {
@@ -37,13 +39,14 @@ export function endRunningCommand(id: string): boolean {
   return true;
 }
 
-function Button({ c, labelled }: { c: Command; labelled: boolean }) {
+function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride: number }) {
   useStore((s) => s.snapshot);
   const active = useStore(() => activeCommand()) === c.id;
   const why = disabledReason(c.id);
   return (
     <button
       className={`tbbtn ${labelled ? "labelled" : ""} ${why ? "disabled" : ""} ${active ? "active" : ""}`}
+      style={{ width: stride - 2 }}
       title={tooltip(c, why)}
       aria-label={c.label}
       aria-disabled={why ? true : undefined}
@@ -53,19 +56,15 @@ function Button({ c, labelled }: { c: Command; labelled: boolean }) {
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);
           NuoCAD dims them, since most commands are not ported yet and the difference must be visible. */}
       <Icon id={c.icon} size={labelled ? 24 : 26} opacity={why ? 0.4 : 1} />
-      {labelled && <span className="lbl">{c.label.replace(/^(2-Point|Center Diameter|3-Point|Center to Center|Inscribed|Fit Point) /, "")}</span>}
+      {labelled && <span className="lbl" style={{ maxWidth: stride - 6 }}>{c.label.replace(/^(2-Point|Center Diameter|3-Point|Center to Center|Inscribed|Fit Point) /, "")}</span>}
     </button>
   );
 }
 
-function Panel({ tab, name }: { tab: string; name: string }) {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const label = useRef<HTMLButtonElement>(null);
+/** A panel's drop-down rows: every command of the panel (the buttons it shows too), or the selection filter. */
+function panelItems(tab: string, name: string): MenuItem[] {
   const all = panelCommands(tab, name);
-  const shown = promoted(tab, name);
-  const labelled = tab === "SKETCH" && name === "CREATE";
-  const items: MenuItem[] =
-    name === "SELECT"
+  return name === "SELECT"
       ? [
           { heading: "Selection filter" },
           { label: "Select bodies (a face picks its body)", disabled: "the selection filter is not ported to NuoCAD yet" },
@@ -80,36 +79,124 @@ function Panel({ tab, name }: { tab: string; name: string }) {
             return { label: c.label, icon: c.icon, ...(c.shortcut ? { key: c.shortcut } : {}), disabled: why, ...(tip ? { tip } : {}), run: () => void start(c.id) };
           })
         : [{ label: "Not available yet", disabled: "no command of this panel is in the port scope yet" }]; // toolbar.rs: cmds.is_empty()
+}
+
+function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const label = useRef<HTMLButtonElement>(null);
+  const fold = useRef<HTMLButtonElement>(null);
+  const all = panelCommands(tab, name);
+  const promotedAll = promoted(tab, name);
+  const shown = promotedAll.slice(0, plan.shown);
+  const collapsed = plan.fit === "collapsed";
+  // Sketch > Create's buttons carry their label while there is room for one.
+  const labelled = tab === "SKETCH" && name === "CREATE" && planLabels(plan);
+  const enabled = all.length > 0 || name === "SELECT";
+  // Both the label and a collapsed panel's button open the drop-down below the label; either closes it again.
+  const toggle = () => {
+    const r = label.current!.getBoundingClientRect();
+    setMenu(menu ? null : { x: r.left, y: r.bottom + 2 });
+  };
+  const count = Math.max(promotedAll.length, all.length);
+  const first = promotedAll[0] ?? all[0];
+  const opens = { "aria-haspopup": "menu", "aria-expanded": menu !== null } as const;
   return (
-    <div className={`panel ${labelled ? "sketchcreate" : ""}`}>
+    <div className={`panel ${labelled ? "sketchcreate" : ""} ${collapsed ? "collapsed" : ""}`} style={{ width: planWidth(plan) }}>
       <div className="buttons">
-        {shown.length ? shown.map((c) => <Button key={c.id} c={c} labelled={labelled} />) : <span className="dash">—</span>}
+        {collapsed ? (
+          // One button: the panel's first command's icon over a caret; it opens the drop-down of every command.
+          <button ref={fold} className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
+            {first && <Icon id={first.icon} size={26} />}
+            <span className="caret" aria-hidden="true">▼</span>
+          </button>
+        ) : shown.length ? (
+          shown.map((c) => <Button key={c.id} c={c} labelled={labelled} stride={plan.stride} />)
+        ) : (
+          <span className="dash">—</span>
+        )}
       </div>
       <button
         ref={label}
-        className={`plabel ${all.length || name === "SELECT" ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
-        onClick={(e) => {
-          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        className={`plabel ${enabled ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
+        style={{ maxWidth: planWidth(plan) - 6 }}
+        {...opens}
+        onClick={toggle}
+      >
+        <span>{name}</span> <span className="caret" aria-hidden="true">▼</span>
+      </button>
+      {menu && <Menu x={menu.x} y={menu.y} items={panelItems(tab, name)} anchors={[label.current, fold.current]} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+/** The "»" menu: the panels that did not fit, each under its name (upstream nests them as submenus). */
+function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const items = panels.flatMap((p, i): MenuItem[] => [...(i ? (["sep"] as const) : []), { heading: p }, ...panelItems(tab, p)]);
+  return (
+    <>
+      <button
+        ref={button}
+        className="tbmore"
+        title="More toolbar panels"
+        aria-label="More toolbar panels"
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
+        onClick={() => {
+          const r = button.current!.getBoundingClientRect();
           setMenu(menu ? null : { x: r.left, y: r.bottom + 2 });
         }}
       >
-        {name} <span className="caret">▼</span>
+        »
       </button>
-      {menu && <Menu x={menu.x} y={menu.y} items={items} anchor={label.current} onClose={() => setMenu(null)} />}
-    </div>
+      {menu && <Menu x={menu.x} y={menu.y} items={items} anchors={[button.current]} onClose={() => setMenu(null)} />}
+    </>
   );
+}
+
+/** The toolbar's visible width, followed as the window resizes: the app's width when the toolbar's grid column is wider
+ *  (another row's content can widen it past the window, and the app cuts it off). */
+function useWidth(ref: React.RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(() => (typeof innerWidth === "number" ? innerWidth : 1920));
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const app = el.parentElement;
+    const read = () => setWidth(Math.min(el.getBoundingClientRect().width, app?.getBoundingClientRect().width || Infinity));
+    read();
+    if (typeof ResizeObserver === "undefined") {
+      addEventListener("resize", read);
+      return () => removeEventListener("resize", read);
+    }
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    if (app) ro.observe(app);
+    return () => ro.disconnect();
+  }, []);
+  return width;
+}
+
+/** The plan of each panel of a tab in a toolbar `width` px wide. */
+export function toolbarPlans(tab: string, panels: readonly string[], width: number): Plan[] {
+  const sizes = panels.map((p) => ({ buttons: promoted(tab, p).length, labelled: tab === "SKETCH" && p === "CREATE" }));
+  return fit(sizes, width - PANELS_LEFT - PANELS_RIGHT_MARGIN);
 }
 
 export function Toolbar() {
   const tab = useStore((s) => s.tab);
   const sketching = useStore((s) => s.snapshot?.state.activeSketch != null);
   const [shown, setShown] = useState<"SOLID" | "SKETCH" | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const width = useWidth(bar);
   // Every command that opens or closes a sketch selects its tab again (ui-egui lib.rs:754-759).
   useEffect(() => setShown(null), [tab]);
   const current = shown === "SKETCH" && !sketching ? "SOLID" : (shown ?? tab);
   const panels = current === "SKETCH" ? SKETCH_PANELS : SOLID_PANELS;
+  const plans = toolbarPlans(current, panels, width);
+  const more = panels.filter((_, i) => plans[i]!.fit === "more");
   return (
-    <div className="toolbar">
+    <div className="toolbar" ref={bar}>
       <div className="workspace" title="Change workspace (only DESIGN is in the port scope)">
         <Icon id="ws_design" size={26} />
         <span className="name">DESIGN ▾</span>
@@ -125,11 +212,9 @@ export function Toolbar() {
           SOLID
         </button>
       </div>
-      {/* Narrower than its panels the strip scrolls sideways, by the wheel too (upstream collapses panels: TODOS.md). */}
-      <div className="panels" key={current} onWheel={scrollSideways}>
-        {panels.map((p) => (
-          <Panel key={p} tab={current} name={p} />
-        ))}
+      <div className="panels" key={current}>
+        {panels.map((p, i) => (plans[i]!.fit === "more" ? null : <Panel key={p} tab={current} name={p} plan={plans[i]!} />))}
+        {more.length > 0 && <MoreMenu tab={current} panels={more} />}
       </div>
     </div>
   );

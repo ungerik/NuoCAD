@@ -5,7 +5,7 @@
 // wait while an edit is in flight. A dialog never changes the design until OK; its live preview is a replay with the draft
 // (preview.rs), asked again when the design changes underneath it.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
@@ -15,6 +15,7 @@ import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
+import { useDialogFocus } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
@@ -62,6 +63,8 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
   const busy = useStore((s) => s.busy);
   const okEnabled = Boolean(props.ok?.enabled) && !busy;
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(ref);
   // Cancel waits too: closing while an applied edit is in flight would say it was cancelled, and it lands anyway.
   const cancel = () => void (useStore.getState().busy || useStore.getState().openDialog(null));
   useEffect(() => {
@@ -74,11 +77,11 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
     return () => removeEventListener("keydown", key);
   }, [props.ok, okEnabled]);
   return (
-    <div ref={ref} className={`dialog ${left ? "left" : ""}`} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`dialog ${left ? "left" : ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
-        <button className="fold" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
-        <span>{props.title}</span>
-        <span className="chev" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "«" : "»"}</span>
+        <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
+        <span id={titleId}>{props.title}</span>
+        <span className="chev" aria-hidden="true" onClick={() => setCollapsed(!collapsed)}>{collapsed ? "«" : "»"}</span>
       </div>
       {!collapsed && (
         <>
@@ -87,7 +90,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
             {error && <div className={`${missingPick(error) ? "hint" : "error"} full`}>{error}</div>}
           </div>
           <div className="footer">
-            <span className="info" title={props.title}>i</span>
+            <span className="info" aria-hidden="true" title={props.title}>i</span>
             <span className="spacer" />
             {props.ok && (
               <button className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
@@ -111,7 +114,8 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
  */
 export function dialogKeyAction(key: string, target: Element | null, dialog: Element | null, repeat: boolean): "apply" | "cancel" | null {
   if (repeat) return null;
-  const nothing = target === null || target === document.body;
+  // The dialog itself focused (it takes the focus when it opens with nothing focused) is nothing focused.
+  const nothing = target === null || target === document.body || (dialog !== null && target === dialog);
   const inside = Boolean(target && dialog?.contains(target));
   if (key === "Escape") return nothing || inside ? "cancel" : null;
   if (key === "Enter") return nothing || (inside && (target!.tagName === "INPUT" || target!.tagName === "SELECT")) ? "apply" : null;
@@ -465,7 +469,7 @@ export function SketchPalette() {
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
   return (
-    <div className="palette" onPointerDown={(e) => e.stopPropagation()}>
+    <div className="palette" role="region" aria-label="Sketch palette" onPointerDown={(e) => e.stopPropagation()}>
       <div className="section">Options</div>
       <div className="opts">
         <LineTypeRow sketch={sk ?? null} />

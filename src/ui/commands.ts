@@ -123,18 +123,35 @@ const PROMOTED_IDS: Record<string, readonly string[]> = {
   "SOLID/CONFIGURE": ["parameters.change"],
 };
 
+// The registry is fixed, so each panel's lists are worked out once: the toolbar asks for them on every render, and it
+// renders on every step of a window resize.
+const PANEL_COMMANDS = new Map<string, readonly Command[]>();
+const PROMOTED = new Map<string, readonly Command[]>();
+
 /** Every in-scope command of a toolbar panel, in registry order. Parameters live in CONFIGURE upstream (toolbar.rs:861). */
-export function panelCommands(tab: string, panel: string): Command[] {
-  if (tab === "SOLID" && panel === "CONFIGURE") return ["parameters.change"].flatMap((id) => (BY_ID.has(id) ? [BY_ID.get(id)!] : []));
-  return COMMANDS.filter((c) => c.tab === tab && c.panel === panel);
+export function panelCommands(tab: string, panel: string): readonly Command[] {
+  const key = `${tab}/${panel}`;
+  let all = PANEL_COMMANDS.get(key);
+  if (!all) {
+    all = tab === "SOLID" && panel === "CONFIGURE"
+      ? ["parameters.change"].flatMap((id) => (BY_ID.has(id) ? [BY_ID.get(id)!] : []))
+      : COMMANDS.filter((c) => c.tab === tab && c.panel === panel);
+    PANEL_COMMANDS.set(key, all);
+  }
+  return all;
 }
 
-export function promoted(tab: string, panel: string): Command[] {
+/** The commands a panel shows as buttons when there is room, in their order. */
+export function promoted(tab: string, panel: string): readonly Command[] {
   const key = `${tab}/${panel}`;
-  const all = panelCommands(tab, panel);
-  const ids = PROMOTED_IDS[key];
-  if (ids) return ids.flatMap((id) => all.filter((c) => c.id === id));
-  return all.slice(0, PROMOTED_COUNT[key] ?? 2);
+  let shown = PROMOTED.get(key);
+  if (!shown) {
+    const all = panelCommands(tab, panel);
+    const ids = PROMOTED_IDS[key];
+    shown = ids ? ids.flatMap((id) => all.filter((c) => c.id === id)) : all.slice(0, PROMOTED_COUNT[key] ?? 2);
+    PROMOTED.set(key, shown);
+  }
+  return shown;
 }
 
 /** The S box's score (ui-egui shortcut_box.rs:63-130): prefix, word start, substring, letters in order. */
