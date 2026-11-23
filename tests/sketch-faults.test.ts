@@ -241,4 +241,45 @@ describe("faults inside one package", () => {
     }
     expectClose(at(ops, `${copy}.start`), at(ops, "a1.start"), 1e-6);
   });
+
+  // Value: protects=a circle broken into pieces that share their ends (one cycle of arcs about one centre), mirrored, then
+  // a piece moved: the step lands solved, the copies following; fails_when=planegcs holds every arc by all four of its
+  // rules, so each cycle carries one dependent radius equation and, with the copies' cycle beside the originals', its
+  // diagnosis names the arcs conflicting after the Move (TODOS "A mirrored broken circle fails after a Move", reproduced:
+  // status failed, conflicting [c1, a1, a2, a3]); why_new=the tests above mirror one arc, no cycle; seam=planegcs-arcs.ts
+  // cycleClosingArcs; no_claim=arcs joined by Coincident with separate centres (no cycle about one centre).
+  it("a circle broken into pieces, mirrored, solves after a Move of any piece, the copies following", () => {
+    const axes: [string, [number, number][]][] = [["vertical", [[0, -20], [0, 20]]], ["slanted", [[-20, -20], [20, 20]]]];
+    const cuts: [string, [number, number][]][] = [["two", [[15, 5], [5, 5]]], ["three", [[15, 5], [5, 5], [10, 0]]]];
+    for (const [axis, ends] of axes) {
+      for (const [pieces, points] of cuts) {
+        for (const moved of ["c1", "a1"]) {
+          const label = `${pieces} pieces, ${axis} mirror, ${moved} moved`;
+          const ops = open();
+          must(ops.sketch.line({ points: ends }, meta(ops, "the mirror line")));
+          must(ops.sketch.circleCenter({ center: [10, 5], radius: 5 }, meta(ops, "a circle")));
+          must(ops.sketch.break({ curve: "c1", points }, meta(ops, "break it")));
+          const seeds = view(ops).curves.filter((c) => c.type === "arc").map((c) => c.id);
+          expect(seeds, label).toHaveLength(points.length);
+          const copies = must(ops.sketch.mirror({ entities: seeds, line: "l1" }, meta(ops, "mirror the pieces"))).created!.curves;
+          expect(view(ops).report, label).toMatchObject({ status: "ok", redundant: [], conflicting: [] });
+          const moving = must(ops.sketch.move({ entities: [moved], translate: [3, 2] }, meta(ops, "move a piece")));
+          expect(moving.evaluation.sketch, label).toMatchObject({ status: "ok", conflicting: [] });
+          expect(view(ops).report, label).toMatchObject({ status: "ok", redundant: [], conflicting: [] });
+          // Each copy is its piece's image. (Where the pieces end up is the solve's compromise between the moved pieces
+          // and the copies still where they were: upstream's move_copy solves without holding them either.)
+          const [a, b] = ends as [[number, number], [number, number]];
+          const d = [(b[0] - a[0]) / Math.hypot(b[0] - a[0], b[1] - a[1]), (b[1] - a[1]) / Math.hypot(b[0] - a[0], b[1] - a[1])] as const;
+          const reflect = (q: readonly number[]) => {
+            const t = (q[0]! - a[0]) * d[0] + (q[1]! - a[1]) * d[1], f = [a[0] + d[0] * t, a[1] + d[1] * t];
+            return [2 * f[0]! - q[0]!, 2 * f[1]! - q[1]!];
+          };
+          seeds.forEach((seed, i) => {
+            for (const role of ["start", "end", "center"]) expectClose(at(ops, `${copies[i]}.${role}`), reflect(at(ops, `${seed}.${role}`)), 1e-6);
+          });
+          must(ops.sketch.finish({}, meta(ops, "finish")));
+        }
+      }
+    }
+  });
 });

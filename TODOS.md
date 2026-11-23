@@ -111,11 +111,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Sketch: what the 2026-11-22 round left
 
+- **Taken 2026-11-23** by branch `ungerik/sketch-round-fixes` (every item but "Sketch axes and model edges as operands,
+  the UI half", which stays open here); items leave this list as they are fixed.
 - **What:** The round that closed "where the merged features collide" and "what the parallel merges left" (Completed,
   below) left these:
-  - **A mirrored broken circle fails after a Move:** two arcs sharing both ends, mirrored, then `sketch.move` of one
-    of them: planegcs reports success but lists the arcs as conflicting, so the step lands failed. Older than the
-    round; the fix for a mirrored single arc (`src/sketch/planegcs-mirror.ts`) does not cover it.
   - **Sketch axes and model edges as operands, the UI half:** the core takes `x` / `y`, `{edge}`, `{vertex}`,
     `{axis}` and `{midpoint: {edge}}`, and the browser's origin axes feed Coincident, Collinear, Tangent and Symmetry.
     Not yet: picking model edges and corners in the 3D view with the constraint tools and Dimension, with their hover
@@ -137,8 +136,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     so `keepSide` (`src/sketch/offset.ts`) does not turn it. Upstream records no side at all and, read not run, shows
     the closed-loop fault this round fixed; a candidate for "File the solidcraft inconsistencies as upstream issues".
 - **Why:** Each was found while fixing its neighbour and is outside that fix.
-- **Effort:** human M / CC M in all, S each except the 3D-view picking (M). **Priority:** P1 for the broken circle, P2 for
-  the rest. **Depends on:** nothing.
+- **Effort:** human M / CC M in all, S each except the 3D-view picking (M). **Priority:** P2 (the P1 item, a mirrored
+  broken circle failing after a Move, was fixed 2026-11-23). **Depends on:** nothing.
 
 ## P2 — The agent interface (MCP), derived from one command registry (the plan)
 

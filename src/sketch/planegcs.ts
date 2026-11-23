@@ -15,6 +15,7 @@ import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type Offs
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
 import { mirroredArcEnds } from "./planegcs-mirror.js";
+import { cycleClosingArcs } from "./planegcs-arcs.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -422,7 +423,10 @@ export class PlanegcsSolver implements SketchSolver {
     const plan = patternPlan(model, extra);
     const { out } = plan;
     for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
-    for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims));
+    // The arc closing a cycle about one centre is held without its end's radius, which the cycle already holds
+    // (planegcs-arcs.ts).
+    const closing = cycleClosingArcs(model, out, (id) => !terms.ignored.has(id));
+    for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims, closing.has(c.id)));
     // Linked reference geometry keeps its size: its points are fixed, and a linked circle's radius is held (sketch/link.ts).
     for (const c of model.curves) if (c.link !== undefined && c.type === "circle") prims.push(...pinRadius(model, L, `#link.${c.id}`, c, c.r));
     // A mirrored arc's end its centre and other end already place is held by the arc's sweep (planegcs-mirror.ts).
@@ -531,7 +535,9 @@ function aimsOf(m: SketchModel, options: SolveOptions): Map<string, EllipseAim> 
   return out;
 }
 
-function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>): Primitive[] {
+/** The planegcs primitives of curve `c`; an arc that `closesCycle` (planegcs-arcs.ts) is held by its rules but its end's
+ *  distance from the centre. */
+function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, closesCycle = false): Primitive[] {
   switch (c.type) {
     case "line": return [{ id: c.id, type: "line", p1_id: c.start, p2_id: c.end }];
     case "circle": return [{ id: c.id, type: "circle", c_id: c.center, radius: c.r }];
@@ -540,9 +546,15 @@ function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: Rea
       const a0 = Math.atan2(s[1] - ctr[1], s[0] - ctr[0]);
       let a1 = Math.atan2(e[1] - ctr[1], e[0] - ctr[0]);
       while (a1 <= a0) a1 += 2 * Math.PI;
+      const arc = { id: c.id, type: "arc", c_id: c.center, start_id: c.start, end_id: c.end, radius: Math.hypot(s[0] - ctr[0], s[1] - ctr[1]), start_angle: a0, end_angle: a1 };
+      if (!closesCycle) return [arc, { id: `${c.id}#rules`, type: "arc_rules", a_id: c.id }];
+      // arc_rules less its last term (FreeCAD's System::addConstraintArcRules: each end at its angle, each at the radius).
+      const param = (prop: string) => ({ o_id: c.id, prop });
       return [
-        { id: c.id, type: "arc", c_id: c.center, start_id: c.start, end_id: c.end, radius: Math.hypot(s[0] - ctr[0], s[1] - ctr[1]), start_angle: a0, end_angle: a1 },
-        { id: `${c.id}#rules`, type: "arc_rules", a_id: c.id },
+        arc,
+        { id: `${c.id}#rules1`, type: "p2p_angle", p1_id: c.center, p2_id: c.start, angle: param("start_angle") },
+        { id: `${c.id}#rules2`, type: "p2p_angle", p1_id: c.center, p2_id: c.end, angle: param("end_angle") },
+        { id: `${c.id}#rules3`, type: "p2p_distance", p1_id: c.center, p2_id: c.start, distance: param("radius") },
       ];
     }
     // A spline's curve is not in the solver: its points are (model.ts splineRefusal keeps constraints off the curve).

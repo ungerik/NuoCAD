@@ -409,7 +409,7 @@ corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ f
 ellipses came early, 2026-11-18, for step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`).
 
 **Mapping to planegcs** (`src/sketch/planegcs.ts`): point → `point {x, y, fixed}`; line → `line
-{p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
+{p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules` (since 2026-11-23 the arc closing a cycle of arcs about one centre, such as a broken circle's last piece, is held by `arc_rules` less its end's radius, which the cycle already holds: `src/sketch/planegcs-arcs.ts`);
 horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincident and concentric →
 `p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
 `p2p_symmetric_ppp`; symmetry about a line → `p2p_symmetric_ppl` (since 2026-11-22 a mirrored arc's end that its

@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: what the 2026-11-22 sketch round left (2026-11-23)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee` (upstream read there).
+NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
+
+- **A mirrored broken circle solves after a Move** (P1): a circle broken into pieces, the pieces mirrored, then a Move of
+  one piece landed failed, planegcs naming every arc conflicting. planegcs holds each arc by four rules (each end at its
+  angle and at the radius); arcs about one centre whose ends close a cycle repeat one radius equation, and with the
+  copies' cycle beside the originals' its diagnosis judged them conflicting. The arc closing each cycle is now held by
+  its rules less its end's radius (`src/sketch/planegcs-arcs.ts`); the geometry and the degrees of freedom are as
+  before. Tests: `tests/sketch-faults.test.ts`, and the steps appended to the recorded session `sketch-faults`.
+
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: the

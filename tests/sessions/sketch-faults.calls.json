@@ -1,5 +1,5 @@
 {
-  "description": "Faults where the sketch packages met (TODOS.md, fixed 2026-11-22), each replayed by the steps that showed it: a clockwise arc trimmed at its end (staying clockwise), broken and offset (the new piece and the copy anticlockwise, as upstream builds them); a chamfer of a line and an arc refused with a word for Fillet; a point held 3 mm outside a circle keeping its side when a line's distance to the circle is added; an ellipse drawn with its axes moved alone, the axes coming along; an arc mirrored and then moved, the copy following with nothing redundant; and a drag of a projected edge refused naming Break Link.",
+  "description": "Faults where the sketch packages met (TODOS.md, fixed 2026-11-22), each replayed by the steps that showed it: a clockwise arc trimmed at its end (staying clockwise), broken and offset (the new piece and the copy anticlockwise, as upstream builds them); a chamfer of a line and an arc refused with a word for Fillet; a point held 3 mm outside a circle keeping its side when a line's distance to the circle is added; an ellipse drawn with its axes moved alone, the axes coming along; an arc mirrored and then moved, the copy following with nothing redundant; a drag of a projected edge refused naming Break Link; and a circle broken in two, both halves mirrored and one moved, the step landing solved (fixed 2026-11-23).",
   "calls": [
     { "intent": "a sketch for clockwise arcs", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "a clockwise arc, three quarters round", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [0, 0], "start": [10, 0], "end": [0, 10], "clockwise": true } } },
@@ -36,6 +36,13 @@
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the plate's back top edge", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "edge": { "step": "$31", "role": "side:l3|top" } }] } } },
     { "intent": "a drag of the projected edge is refused, naming Break Link", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$33.created.curves.0", "to": [20, 40] } } },
-    { "intent": "done with the projection", "call": { "op": "sketch.finish", "params": {} } }
+    { "intent": "done with the projection", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a sketch for a broken circle", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a mirror line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, -20], [0, 20]], "connect": false, "infer": false } } },
+    { "intent": "a circle beside it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 5], "radius": 5 } } },
+    { "intent": "break the circle in two at its left and right", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "$38.created.curves.0", "points": [[15, 5], [5, 5]] } } },
+    { "intent": "mirror both halves", "call": { "op": "sketch.edit", "command": "sketch.mirror", "params": { "entities": ["$38.created.curves.0", "$39.created.curves.0"], "line": "$37.created.curves.0" } } },
+    { "intent": "move one half; the circle and its mirror image follow", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$38.created.curves.0"], "translate": [3, 2] } } },
+    { "intent": "done with the broken circle", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }
