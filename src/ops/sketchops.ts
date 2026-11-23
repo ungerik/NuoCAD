@@ -2067,13 +2067,16 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
 function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
   const refs = constraintRefs(k);
   const named = new Set(refs.points);
-  // A dimension that also names the ellipse itself, a point of it or of its axis lines (the centre to its own major end)
-  // measures its size: the centre and the major end share the change, and only the minor radius is held, which nothing
-  // asks to change (holding the major end too met the value by sliding the centre the whole way).
+  // A dimension that also names the ellipse itself, a point of it or of its axis lines (the centre to its own major end),
+  // or a point Coincident with one, measures its size: the centre and the major end share the change, and only the minor
+  // radius is held, which nothing asks to change (holding the major end too met the value by sliding the centre the
+  // whole way).
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  const namedRoots = new Set([...named].map(root));
   const ownSize = (e: SketchEllipse) => {
     const axes = ellipseAxisLines(m, e);
     const own = [e.major, ...[axes.major, axes.minor].flatMap((l) => (l ? curvePoints(curveById(m, l)) : []))];
-    return refs.curves.includes(e.id) || own.some((q) => q !== e.center && named.has(q));
+    return refs.curves.includes(e.id) || own.some((q) => root(q) !== root(e.center) && namedRoots.has(root(q)));
   };
   const ellipses = m.curves.filter((c): c is SketchEllipse => c.type === "ellipse" && c.link === undefined && named.has(c.center));
   if (!ellipses.length) return undefined;

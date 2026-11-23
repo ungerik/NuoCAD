@@ -452,4 +452,22 @@ describe("an ellipse whose centre is dimensioned", () => {
       expect(ellipse(ops).r).toBeCloseTo(4, 6);
     }
   });
+
+  // Value: protects=a point Coincident with an ellipse's major end counts as that end for ellipseCentreHold: a dimension
+  // from the centre to it resizes the ellipse as one to e1.major does; fails_when=the own-size test compares point ids
+  // only, holds the major end, and the centre slides the whole way (found by the /ship Red Team, reproduced: the major
+  // end moved 3.7e-11); why_new=the test above names e1.major itself; seam=sketchops ellipseCentreHold; no_claim=points
+  // tied by constraints other than Coincident.
+  it("resizes an ellipse when its centre is dimensioned to a point coincident with its major end", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.line({ points: [[68, 32], [80, 40]], connect: false, infer: false }, meta(ops, "a line from beside it")));
+    must(ops.sketch.constraintCoincident({ a: "l1.start", b: "e1.major" }, meta(ops, "the line on its major end")));
+    must(ops.sketch.dimension({ entities: ["e1.center", "l1.start"], value: 10 }, meta(ops, "the centre 10 from the line's start")));
+    expect(view(ops).report.status).toBe("ok");
+    const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+    expect(Math.hypot(mj[0] - c[0], mj[1] - c[1])).toBeCloseTo(10, 9);
+    expect(Math.hypot(mj[0] - 68, mj[1] - 32), "the major end moved").toBeGreaterThan(0.1);
+    expect(ellipse(ops).r).toBeCloseTo(4, 6);
+  });
 });
