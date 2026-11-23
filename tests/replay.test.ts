@@ -420,7 +420,7 @@ describe("replay rules at the Replayer seam", () => {
   // seam=a GeometryKernel that records what fillet receives; no_claim=the API refusal (tests/cadops-edges.test.ts).
   it("passes each edge to the kernel once", () => {
     let received = 0;
-    const recording: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => kernel.extrude(...a), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, t) => kernel.tessellate(b, t), fillet: (b, mids, r) => ((received = mids === "all" ? -1 : mids.length), kernel.fillet(b, mids, r)) };
+    const recording: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => kernel.extrude(...a), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, p, t) => kernel.tessellate(b, p, t), fillet: (b, mids, r) => ((received = mids === "all" ? -1 : mids.length), kernel.fillet(b, mids, r)) };
     const corner = statusOf(run(plate("a", [0, 0, 0], "A")), "ae").topology!.edges.find((e) => e.role === CORNER)!.index;
     const twice = { edges: [{ step: "ae", role: CORNER }, { step: "ae", role: CORNER }, { step: "ae", index: corner }, { step: "ae", role: "side:l3|side:l4" }], radius: 2 };
     const s = new Replayer(recording, solver).replay({ steps: [...plate("a", [0, 0, 0], "A"), step("f", "solid.fillet", twice)], retracted: new Set(), resolutions: new Map() });
@@ -450,7 +450,7 @@ describe("memo keys and bound", () => {
   // released by replicad's finalizers, not asserted).
   const counting = () => {
     const calls = { extrude: 0, fillet: 0 };
-    const k: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, t) => kernel.tessellate(b, t) };
+    const k: GeometryKernel = { ...kernelReads(kernel), extrude: (...a) => (calls.extrude++, kernel.extrude(...a)), fillet: (...a) => (calls.fillet++, kernel.fillet(...a)), measure: (b) => kernel.measure(b), topology: (b) => kernel.topology(b), tessellate: (b, p, t) => kernel.tessellate(b, p, t) };
     return { k, calls };
   };
 
@@ -652,7 +652,7 @@ describe("memo keys and bound", () => {
       fillet: (b) => b,
       measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
       topology: () => ({ faces: [], edges: [] }),
-      tessellate: () => ({ positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] }),
+      tessellate: () => ({ purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] }),
     };
     const replayer = new Replayer(stub, solver);
     const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: "x" });

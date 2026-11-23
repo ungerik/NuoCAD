@@ -1,0 +1,114 @@
+// Tessellations made for a purpose (step M1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the kernel's
+// `print` tessellation (src/kernel/replicad.ts tessellate) and the mesh work it is built from (src/kernel/tessellation.ts).
+// Mesh export (step M4) writes the print tessellation; mesh bodies (step M2) check their kind with edgeDefects.
+
+import { drawRectangle, type Sketch } from "replicad";
+import { describe, expect, it } from "vitest";
+import { edgeDefects, weldExact } from "../src/kernel/tessellation.js";
+import { KernelFailure, type Body, type Tessellation } from "../src/kernel/types.js";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { box, bracket, kernel, meta, must, solver } from "./support.js";
+
+/** The volume a closed mesh encloses (divergence theorem); positive when its triangles face out. */
+function enclosed(t: Tessellation): number {
+  const p = t.positions, ix = t.indices;
+  let v = 0;
+  for (let i = 0; i < ix.length; i += 3) {
+    const a = 3 * ix[i]!, b = 3 * ix[i + 1]!, c = 3 * ix[i + 2]!;
+    v += p[a]! * (p[b + 1]! * p[c + 2]! - p[b + 2]! * p[c + 1]!) - p[a + 1]! * (p[b]! * p[c + 2]! - p[b + 2]! * p[c]!) + p[a + 2]! * (p[b]! * p[c + 1]! - p[b + 1]! * p[c]!);
+  }
+  return v / 6;
+}
+
+/** A unit cube as 12 triangles facing out, over its 8 corners. */
+const CUBE = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
+
+describe("tessellate for print", () => {
+  // Value: protects=a print tessellation is one closed mesh: every point once, shared by the faces meeting there, all
+  // triangles facing out, so mesh export (M4) writes a solid a slicer accepts; fails_when=the per-face display mesh
+  // (24 vertices for a box, faces not joined) is handed out as the print one, or triangles face in; why_new=the
+  // purpose parameter of M1; seam=the kernel itself; no_claim=the file formats (M4).
+  it("gives a box as 8 shared corners and 12 triangles enclosing its volume", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { distance: 20 });
+    const [b] = ops.displayBodies();
+    const print = kernel.tessellate(b!.body, "print");
+    const display = kernel.tessellate(b!.body, "display");
+    expect(print.purpose).toBe("print");
+    expect(display.positions.length / 3).toBe(24); // each face its own four corners, so edges shade sharp
+    expect(print.positions.length / 3).toBe(8);
+    expect(print.indices.length / 3).toBe(12);
+    expect(edgeDefects(print.indices)).toEqual({ open: 0, overShared: 0 });
+    expect(enclosed(print)).toBeCloseTo(40 * 30 * 20, 6);
+    expect([print.normals.length, print.lines.length, print.edges.length]).toEqual([0, 0, 0]);
+    expect(print.faces.map((f) => f.center)).toEqual(display.faces.map((f) => f.center));
+    expect(print.faces.reduce((n, f) => n + f.count, 0)).toBe(print.indices.length);
+  });
+
+  // Value: protects=curved faces (a fillet's, a hole's wall) still close up, and the corner triangles a fillet's
+  // sphere patch collapses into a point are dropped rather than left as slivers; fails_when=welding misses the points
+  // two faces share on a curved edge, or collapsed triangles stay and count an edge three times; why_new=the purpose
+  // parameter of M1; seam=the kernel itself; no_claim=how fine the tolerance should be for a printer.
+  it("closes filleted and holed bodies within the tolerance of their volume", () => {
+    const rounded = new PilotCadOps(kernel, solver);
+    box(rounded, { distance: 20 });
+    must(rounded.solid.fillet({ edges: { all: rounded.getState().steps.at(-1)!.stepId }, radius: 2 }, meta(rounded, "round it")));
+    const holed = new PilotCadOps(kernel, solver);
+    bracket(holed);
+    must(holed.sketch.finish({}, meta(holed, "done")));
+    must(holed.solid.extrude({ distance: 8 }, meta(holed, "thickness")));
+    for (const ops of [rounded, holed]) {
+      const [b] = ops.displayBodies();
+      const print = kernel.tessellate(b!.body, "print", 0.01);
+      const display = kernel.tessellate(b!.body, "display", 0.01);
+      const m = kernel.measure(b!.body);
+      expect(edgeDefects(print.indices)).toEqual({ open: 0, overShared: 0 });
+      expect(print.indices.length).toBeLessThanOrEqual(display.indices.length);
+      expect(print.positions.length).toBeLessThan(display.positions.length);
+      // Chords lie within 0.01 mm of the surface, so the volumes differ by at most about area × tolerance.
+      expect(Math.abs(enclosed(print) - m.volume_mm3)).toBeLessThan(m.area_mm2 * 0.01);
+    }
+  });
+
+  // Value: protects=a shape that does not close is refused with a KernelFailure rather than written to a printer;
+  // fails_when=the check is skipped and an open mesh is returned as print output; why_new=the purpose parameter of
+  // M1; seam=an open replicad face handed to the kernel as a body (no command builds one yet); no_claim=mesh bodies.
+  it("refuses an open shape", () => {
+    const face = (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face();
+    const open = { __brand: "Body", shape: face } as unknown as Body;
+    expect(kernel.tessellate(open, "display").indices.length).toBe(6);
+    expect(() => kernel.tessellate(open, "print")).toThrow(KernelFailure);
+    expect(() => kernel.tessellate(open, "print")).toThrow(/not closed: 4 open edges/);
+  });
+});
+
+describe("edgeDefects", () => {
+  // Value: protects=the closed-mesh rule M2's kind check and M3's import defects are built on: a hole, a triangle
+  // facing the other way and an edge shared by three triangles each count; fails_when=edges are counted undirected,
+  // so a flipped triangle passes as closed; why_new=the print check of M1; seam=none; no_claim=welding.
+  it("counts open and over-shared edges", () => {
+    expect(edgeDefects(CUBE)).toEqual({ open: 0, overShared: 0 });
+    expect(edgeDefects(CUBE.slice(3))).toEqual({ open: 3, overShared: 0 }); // one triangle missing: a hole
+    const flipped = [...CUBE];
+    [flipped[1], flipped[2]] = [flipped[2]!, flipped[1]!];
+    expect(edgeDefects(flipped)).toEqual({ open: 3, overShared: 3 });
+    expect(edgeDefects([...CUBE, 0, 2, 8]).overShared).toBe(1); // a fin on edge 0→2: three triangles there
+  });
+});
+
+describe("weldExact", () => {
+  // Value: protects=points at one position become one vertex, a triangle collapsed by that is dropped, and each
+  // face's range moves with the triangles before it; fails_when=face ranges keep their old offsets after a drop, so
+  // M4's per-face output and picking name the wrong triangles; why_new=the print tessellation of M1; seam=none;
+  // no_claim=welding within a gap (M3's import).
+  it("joins equal points, drops collapsed triangles and moves face ranges", () => {
+    // Face 0: one triangle; face 1: a sliver collapsed by welding, then a triangle sharing face 0's edge.
+    const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0, /* face 1 */ 1, 0, 0, 1, 0, 0, 0, 1, 0, /* */ 1, 0, 0, 1, 1, 0, 0, 1, 0];
+    const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    const faces = [{ start: 0, count: 3, center: [0, 0, 0] as const }, { start: 3, count: 6, center: [1, 1, 0] as const }];
+    const w = weldExact(positions, indices, faces);
+    expect(Array.from(w.positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
+    expect(Array.from(w.indices)).toEqual([0, 1, 2, 1, 3, 2]);
+    expect(w.faces.map((f) => [f.start, f.count])).toEqual([[0, 3], [3, 3]]);
+  });
+});

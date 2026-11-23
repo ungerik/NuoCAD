@@ -4,11 +4,28 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: `Tessellation`, made for display or for print (2026-11-23)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: step
+M1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 13: meshes made for display and print output are
+a product of their own).
+
+- **`BodyMesh` is renamed `Tessellation`** (`src/kernel/types.ts`, exported from `nuocad/sdk` with
+  `TessellationPurpose`). No alias is kept: no version of the package is tagged yet. A snapshot's `meshes` carry
+  `Tessellation` values, each with a new `purpose` field.
+- **`tessellate(body, purpose, tolerance?)`** takes its purpose, required. `display` is what the viewport drew before
+  (each face with vertices of its own, normals, edge lines, per-face ranges). `print` is one closed mesh: points welded
+  where faces meet (`weldExact`, `src/kernel/tessellation.ts`), triangles that collapse dropped, every triangle facing
+  out, and checked before it is returned: a mesh with open edges or an edge run twice the same way (`edgeDefects`) is a
+  `KernelFailure`, never print output. Its `normals`, `lines` and `edges` are empty. Mesh export (step M4) writes it;
+  mesh bodies (step M2) can check their kind with `edgeDefects`.
+
 ## Unreleased: the app bar shows the version (2026-11-23)
 
 - The right end of the app bar read "solidcraft UI port", a placeholder from the first port. It now shows `v` and the
   package's version (`v0.1.0`), as upstream's toolbar shows `v{current_version()}` (`crates/ui-egui/src/toolbar.rs:250`
   at `578451de`), taken from `package.json` at build time (`src/ui/shell/AppBar.tsx`, `tests/mount.test.ts`).
+
 
 ## Unreleased: perspective, visual styles and the navigation bar's settings, ported from 578451de (2026-11-22)
 
@@ -52,6 +69,7 @@ upstream's at the pin.
   No recorded session: no command of the design log changed. Checked in Chrome on a plate with a boss: each style, the
   View menu, perspective with and without Wireframe, and the lock in an open sketch.
 
+
 ## Unreleased: the extrude arrow on the canvas and its value box (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui/src/canvas.rs` draw,
@@ -86,6 +104,7 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   kept from the viewport, a dialog closed mid-drag). Tried in Chrome: drags of the tip with the preview following, a
   click and a double-click on the stem, Esc and Enter from the canvas box, and a press on the base dot.
 
+
 ## Unreleased: the roadmap step reads both upstream roadmap files (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
@@ -97,6 +116,7 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   66f97b3ca (#16369, 2026-11-18, inside the pin) left one copy of it, in `docs/roadmap-detail.md`. The milestone table and status now
   move only there. `ROADMAP.md` still lists what works today and each feature milestone's progress count, so its
   diff names the features that shipped or advanced; the step reads both.
+
 
 ## Unreleased: Preferences that persist (2026-11-22)
 

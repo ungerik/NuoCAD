@@ -26,6 +26,7 @@ import {
   type Shape3D,
 } from "replicad";
 import { homogeneous, homogeneousAt } from "./bezier.js";
+import { edgeDefects, weldExact } from "./tessellation.js";
 import {
   KernelFailure,
   MIN_LENGTH_MM,
@@ -42,6 +43,7 @@ import {
   type ProfileLoop,
   type ProfileSegment,
   type Tessellation,
+  type TessellationPurpose,
   type Topology,
   type Vec2,
   type Vec3,
@@ -429,37 +431,51 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  tessellate(body: Body, tolerance = 0.01): Tessellation {
+  tessellate(body: Body, purpose: TessellationPurpose, tolerance = 0.01): Tessellation {
     refuseIfTrapped("tessellate");
     const { shape } = body as ReplicadBody;
+    let mesh: Tessellation;
     try {
       // replicad tags each mesh group with its face's or edge's hash code; the topology order is shape.faces/edges.
-      const faces = shape.faces, edges = shape.edges;
+      const faces = shape.faces;
       const faceAt = new Map(faces.map((f, k) => [f.hashCode, k]));
-      const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
       const m = shape.mesh({ tolerance, angularTolerance: 0.3 });
-      const em = shape.meshEdges({ tolerance, angularTolerance: 0.3 });
       const faceRanges = faces.map((f) => ({ start: 0, count: 0, center: tuple(f.center) }));
       for (const g of m.faceGroups) {
         const k = faceAt.get(g.faceId);
         if (k !== undefined) faceRanges[k] = { ...faceRanges[k]!, start: g.start, count: g.count };
       }
-      const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.pointAt(0.5)) }));
-      for (const g of em.edgeGroups) {
-        const k = edgeAt.get(g.edgeId);
-        if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
+      if (purpose === "print") {
+        mesh = { purpose, ...weldExact(m.vertices, m.triangles, faceRanges), normals: new Float32Array(), lines: new Float32Array(), edges: [] };
+      } else {
+        const edges = shape.edges;
+        const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
+        const em = shape.meshEdges({ tolerance, angularTolerance: 0.3 });
+        const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.pointAt(0.5)) }));
+        for (const g of em.edgeGroups) {
+          const k = edgeAt.get(g.edgeId);
+          if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
+        }
+        mesh = {
+          purpose,
+          positions: Float32Array.from(m.vertices),
+          normals: Float32Array.from(m.normals),
+          indices: Uint32Array.from(m.triangles),
+          faces: faceRanges,
+          lines: Float32Array.from(em.lines),
+          edges: edgeRanges,
+        };
       }
-      return {
-        positions: Float32Array.from(m.vertices),
-        normals: Float32Array.from(m.normals),
-        indices: Uint32Array.from(m.triangles),
-        faces: faceRanges,
-        lines: Float32Array.from(em.lines),
-        edges: edgeRanges,
-      };
     } catch (e) {
-      throw explain("tessellate", e, `tolerance ${tolerance}`);
+      throw explain("tessellate", e, `${purpose}, tolerance ${tolerance}`);
     }
+    if (purpose === "print") {
+      const { open, overShared } = edgeDefects(mesh.indices);
+      if (open || overShared) {
+        throw new KernelFailure("tessellate", `the print mesh is not closed: ${open} open edges, ${overShared} edges run twice the same way`, `print, tolerance ${tolerance}`);
+      }
+    }
+    return mesh;
   }
 
   topology(body: Body): Topology {

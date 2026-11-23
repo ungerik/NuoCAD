@@ -245,10 +245,10 @@ export class CadRuntime {
     if (!m) {
       let mesh: Tessellation;
       try {
-        mesh = this.kernel.tessellate(body, MESH_TOLERANCE);
+        mesh = this.kernel.tessellate(body, "display", MESH_TOLERANCE);
       } catch {
         // A body the kernel cannot mesh is drawn as nothing; its step and measures still show it exists.
-        mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
+        mesh = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
       }
       m = { id: `m${++this.nextMesh}`, mesh };
       this.meshes.set(body, m);

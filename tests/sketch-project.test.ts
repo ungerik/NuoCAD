@@ -990,7 +990,7 @@ describe("sketch.intersect and sketch.include_3d", () => {
       fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
       measure: (b) => kernel.measure(b),
       topology: (b) => kernel.topology(b),
-      tessellate: (b, t) => kernel.tessellate(b, t),
+      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       // The front face (y = 0) is gone from a filleted body.
       faceGeometry: (b, at) => (filleted.has(b) && Math.abs(at[1]) < 1e-9 ? null : kernel.faceGeometry(b, at)),
     };
@@ -1091,7 +1091,7 @@ describe("a sketch on a face, and sketch.redefine", () => {
       fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
       measure: (b) => kernel.measure(b),
       topology: (b) => kernel.topology(b),
-      tessellate: (b, t) => kernel.tessellate(b, t),
+      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       // The front face (y = 0) is gone from a filleted body.
       faceGeometry: (b, at) => (filleted.has(b) && Math.abs(at[1]) < 1e-9 ? null : kernel.faceGeometry(b, at)),
     };

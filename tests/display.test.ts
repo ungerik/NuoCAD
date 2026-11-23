@@ -17,7 +17,7 @@ describe("tessellate", () => {
     box(ops, { distance: 20 });
     must(ops.solid.fillet({ edges: { all: ops.getState().steps.at(-1)!.stepId }, radius: 2 }, meta(ops, "round it")));
     for (const b of ops.displayBodies()) {
-      const mesh = kernel.tessellate(b.body);
+      const mesh = kernel.tessellate(b.body, "display");
       const topo = kernel.topology(b.body);
       expect(mesh.faces).toHaveLength(topo.faces.length);
       expect(mesh.edges).toHaveLength(topo.edges.length);
@@ -33,6 +33,7 @@ describe("tessellate", () => {
       });
       expect(mesh.indices.length).toBe(mesh.faces.reduce((n, f) => n + f.count, 0));
       expect(mesh.positions.length).toBe(mesh.normals.length);
+      expect(mesh.purpose).toBe("display");
     }
   });
 });
