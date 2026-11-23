@@ -24,6 +24,13 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   replay or an amend flips again from the sketch as it then stands. The inline editor takes the negative value there
   (it asked for a length above zero). Tests: `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`, and the steps
   appended to the recorded session `dimension-edits`.
+- **The replay player shows the recorded display settings**: each revision shown puts the session track's `display`
+  event on screen while the replay follows the recording: hidden bodies, the origin, the Projected Geometries switch,
+  the construction drawing mode and the Sketch Report window (a track older than a field shows its default). The theme
+  and snapping stay the viewer's (the theme is a Preference; snapping changes only drawing, which a replay refuses). The
+  person's own settings come back when the replay ends, before its state clears, so the session recorder does not log
+  them as a change (`src/ui/replay.ts`). Tests: `tests/ui.test.ts`; tried in Chrome through File › Replay Construction,
+  stepping back to the revision with the report open and ending the replay.
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)

@@ -9,6 +9,7 @@ import { DEFAULT_PACE, GROW_FRACTIONS, GROW_MS, holdForAudio, recordedClock, wai
 import { clearReplayAudio, setReplayAudio, silence, speakAt, useNarration } from "./narration";
 import type { Project } from "../project/container";
 import { endTool } from "./sketch/tools";
+import { drawingMode, setDrawingMode, type DrawingMode } from "./sketch/lineType";
 import { sessionsOf } from "../project/container";
 import { useStore, type AppState } from "./store";
 import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
@@ -46,8 +47,10 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
       tracks = mergeTracks([...saved, ...(live ? [live.text] : [])], id);
     }
   }
+  const own = ownDisplay();
   const r = await s.beginReplay(log);
   if (!r.ok) return s.say(`Replay: ${r.error.what}`, true), false;
+  kept = own;
   useStore.getState().setReplayTrack(tracks, tracks.length > 0);
   const n = useStore.getState().replay!.histories.everything.length;
   // The voice notes: a watched file's own; the open design's, this sitting's included (src/ui/voice.ts adds them there).
@@ -69,6 +72,37 @@ export function shownRevision(rp: NonNullable<AppState["replay"]>): number {
   return e ? e.index + 1 : 0;
 }
 
+/** The display settings a replay follows from its track (the session track's `display` event): which bodies are
+ *  hidden, the origin, the Projected Geometries switch per sketch, the construction drawing mode and the Sketch Report
+ *  window. The theme and snapping stay the viewer's: the theme is a Preference the viewer chose, and snapping changes only
+ *  drawing, which a replay refuses. */
+type Display = { hiddenBodies: ReadonlySet<string>; showOrigin: boolean; hiddenProjected: ReadonlySet<string>; sketchReport: string | null; mode: DrawingMode };
+
+/** The person's own display settings while a replay shows the recorded ones; put back when it ends. */
+let kept: Display | null = null;
+
+function ownDisplay(): Display {
+  const s = useStore.getState();
+  return { hiddenBodies: s.hiddenBodies, showOrigin: s.showOrigin, hiddenProjected: s.hiddenProjected, sketchReport: s.sketchReport, mode: drawingMode() };
+}
+
+/** Shows a recorded display event. A track older than a field (no `projected`, `construction` or `report`) shows that
+ *  field's default: nothing hidden, Normal, the report closed. The drawing mode belongs to the sketch the shown entry has
+ *  open. */
+function showDisplay(d: Extract<TrackEvent, { kind: "display" }>): void {
+  const s = useStore.getState();
+  const same = (a: ReadonlySet<string>, b: readonly string[]) => a.size === b.length && b.every((x) => a.has(x));
+  const projected = d.projected ?? [];
+  useStore.setState({
+    ...(same(s.hiddenBodies, d.hidden) ? {} : { hiddenBodies: new Set(d.hidden) }),
+    ...(same(s.hiddenProjected, projected) ? {} : { hiddenProjected: new Set(projected) }),
+    showOrigin: d.origin,
+    sketchReport: d.report ?? null,
+  });
+  const open = useStore.getState().snapshot?.state.activeSketch ?? null;
+  setDrawingMode({ mode: d.construction && open !== null ? 1 : 0, sketch: d.construction ? open : null });
+}
+
 /** The camera the player last put on the view, as the projection rule showed it; another one there means the person
  *  moved it. */
 let placed: OrbitCamera | null = null;
@@ -82,7 +116,7 @@ export function near(a: OrbitCamera, b: OrbitCamera): boolean {
 }
 
 /** Puts the recorded view of the revision shown on the screen: its camera (gliding there, or at once when the pace is
- *  as fast as possible) and its selection. */
+ *  as fast as possible), its selection and its display settings. */
 export function applyTrack(): void {
   const rp = useStore.getState().replay;
   if (!rp?.follow || !rp.track.length) return;
@@ -96,6 +130,7 @@ export function applyTrack(): void {
     else camera.animateTo(at.camera.camera);
   }
   if (at.selection) useStore.setState({ selection: at.selection.selection });
+  if (at.display) showDisplay(at.display);
 }
 
 /** What the view should turn to after a step when no camera was recorded: a sketch that opened, else the bodies the
@@ -144,6 +179,14 @@ export function setFollow(follow: boolean): void {
 export async function stopReplay(): Promise<void> {
   run++;
   clearReplayAudio();
+  // The person's own display comes back while the replay still stands, so the session recorder (which ignores what
+  // happens during a replay) does not take it for a change of theirs.
+  if (kept && useStore.getState().replay) {
+    const { mode, ...display } = kept;
+    useStore.setState(display);
+    setDrawingMode(mode);
+  }
+  kept = null;
   await useStore.getState().endReplay();
 }
 

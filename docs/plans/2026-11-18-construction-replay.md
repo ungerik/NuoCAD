@@ -259,7 +259,7 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
 - Step 4, its core: `src/ui/track.ts` records the camera (at each commit and where a move stopped), viewport size,
   selection, tool, tab, dialog, display settings and refusals, keyed by revision; Save writes it as
   `sessions/<id>.jsonl` (one per sitting, earlier sittings kept); a track is refused against another log. The player
-  merges a design's tracks, follows the recorded camera and selection, shows the tool or dialog that came next, lets
+  merges a design's tracks, follows the recorded camera and selection (and, since 2026-11-23, the display settings but the theme and snapping, the person's own coming back when the replay ends), shows the tool or dialog that came next, lets
   go when the person moves the view, and Follow recording takes it again. The recorder also keeps each click and
   drag in model coordinates (on the open sketch's plane, else on the plane through the camera's target), and the
   replay draws a pointer gliding to each pick and tracing each drag (`src/ui/viewport/ReplayOverlay.tsx`), with a card

@@ -4509,6 +4509,61 @@ describe("the session track", () => {
     await stopReplay();
     setFileIO(null);
   });
+
+  // Value: protects=the player shows each revision's recorded display settings (hidden bodies, the origin, the Projected
+  // Geometries switch, the construction drawing mode, the Sketch Report window), a track older than a field shows its
+  // default, and the person's own settings come back when the replay ends without the recorder taking them for a change;
+  // fails_when=applyTrack ignores the display event (TODOS "Sketch: what the 2026-11-22 round left": replaying them
+  // changed nothing on screen), or the replay's settings stay after it ends; why_new=the display event was recorded but
+  // never played; seam=src/ui/replay.ts applyTrack, startReplay, stopReplay; no_claim=the theme and snapping (the
+  // viewer's own).
+  it("shows the recorded display settings and gives the person's back when it ends", async () => {
+    const { recorder } = await import("../src/ui/track.js");
+    const { seek, setPace, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { drawingLineType } = await import("../src/ui/sketch/lineType.js");
+    await connected();
+    useStore.setState({ doc: UNTITLED });
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    // The person's own: the origin hidden, a body name hidden, nothing else.
+    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), sketchReport: null };
+    useStore.setState(own);
+    recorder.start();
+    const recorded = recorder.text("op-first")?.text;
+    setPace({ mode: "fast" });
+    expect(await startReplay()).toBe(true);
+    const d = (rev: number, over: Record<string, unknown>) => ({ rev, t: rev, kind: "display" as const, hidden: [], origin: true, theme: "dark", snap: true, projected: [], construction: false, report: null, ...over });
+    useStore.getState().setReplayTrack([
+      d(0, {}),
+      d(2, { origin: false, projected: [sketch], construction: true, report: sketch }),
+      d(4, { hidden: ["Body1"] }),
+    ], true);
+    expect(useStore.getState().showOrigin).toBe(true); // revision 0's
+    await seek(2);
+    expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: sketch });
+    expect([...useStore.getState().hiddenProjected]).toEqual([sketch]);
+    expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
+    expect(drawingLineType()).toBe(1);
+    await seek(4);
+    expect(useStore.getState()).toMatchObject({ showOrigin: true, sketchReport: null });
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Body1"]);
+    expect([...useStore.getState().hiddenProjected]).toEqual([]);
+    // A track older than the newer fields: their defaults.
+    useStore.getState().setReplayTrack([{ rev: 0, t: 0, kind: "display", hidden: [], origin: false, theme: "dark", snap: true }], true);
+    await seek(2);
+    expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
+    expect(drawingLineType()).toBe(0);
+    await stopReplay();
+    expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Elsewhere"]);
+    // The recorder kept no display event of the replay or of the settings coming back.
+    const displays = (text?: string) => (text ?? "").split("\n").filter((l) => l.includes('"kind":"display"'));
+    expect(displays(recorder.text("op-first")?.text)).toEqual(displays(recorded));
+    recorder.dispose();
+  });
 });
 
 describe("the replay's presentation", () => {
