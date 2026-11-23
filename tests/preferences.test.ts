@@ -234,7 +234,7 @@ describe("the Preferences window", () => {
   });
 
   it("shows every field on a page", () => {
-    const keys = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows.flatMap((r) => ("key" in r ? [r.key] : []))));
+    const keys = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows.flatMap((r) => ("setting" in r ? [r.setting] : []))));
     expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS)));
   });
 });

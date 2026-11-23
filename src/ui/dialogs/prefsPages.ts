@@ -14,12 +14,12 @@ type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyo
 
 /** One setting on a page. `help` is the hover text; `enabledBy` a setting that must be on for this one to apply. */
 export type Row =
-  | { readonly kind: "check"; readonly key: BoolKey; readonly label: string; readonly help?: string; readonly enabledBy?: BoolKey }
-  | { readonly kind: "whole"; readonly key: "length_decimals" | "angle_decimals"; readonly label: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
-  | { readonly kind: "choice"; readonly key: "theme" | "sketch_exit_view"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
-  | { readonly kind: "combo"; readonly key: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
-  | { readonly kind: "scale"; readonly key: "dimension_text_scale"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number }
-  | { readonly kind: "colour"; readonly key: "dimension_colour"; readonly label: string; readonly help?: string }
+  | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly enabledBy?: BoolKey }
+  | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
+  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
+  | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
+  | { readonly kind: "scale"; readonly setting: "dimension_text_scale"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number }
+  | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
   | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void };
 
 export interface Section {
@@ -50,7 +50,7 @@ export const PAGES: readonly Page[] = [
     label: "Appearance",
     group: "Look",
     subtitle: "Colors, text and accessibility.",
-    sections: [{ title: "Theme", rows: [{ kind: "choice", key: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] }] }],
+    sections: [{ title: "Theme", rows: [{ kind: "choice", setting: "theme", label: "Theme", options: [{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "System", sub: "Follows the OS" }] }] }],
   },
   {
     id: "Design",
@@ -61,8 +61,8 @@ export const PAGES: readonly Page[] = [
       {
         title: "Units and precision",
         rows: [
-          { kind: "whole", key: "length_decimals", label: "Length decimals", min: 0, max: 6, sample: (p) => `${(12.5).toFixed(p.length_decimals)} mm` },
-          { kind: "whole", key: "angle_decimals", label: "Angle decimals", min: 0, max: 6, sample: (p) => `${(45).toFixed(p.angle_decimals)}°` },
+          { kind: "whole", setting: "length_decimals", label: "Length decimals", min: 0, max: 6, sample: (p) => `${(12.5).toFixed(p.length_decimals)} mm` },
+          { kind: "whole", setting: "angle_decimals", label: "Angle decimals", min: 0, max: 6, sample: (p) => `${(45).toFixed(p.angle_decimals)}°` },
         ],
       },
     ],
@@ -75,46 +75,46 @@ export const PAGES: readonly Page[] = [
       {
         title: "Snapping and guides",
         rows: [
-          { kind: "check", key: "sketch_tracking_guides", label: "Center and midpoint guides", help: "Temporary horizontal and vertical guides from hovered centers and edge midpoints." },
+          { kind: "check", setting: "sketch_tracking_guides", label: "Center and midpoint guides", help: "Temporary horizontal and vertical guides from hovered centers and edge midpoints." },
           {
             kind: "check",
-            key: "sketch_tracking_points",
+            setting: "sketch_tracking_points",
             label: "Guides from sketch points too",
             help: "While a drawing tool waits for a point, hovering a line or arc end, a rectangle corner or a free point shows the same temporary dotted guide as a center or midpoint. Off: only centers and midpoints.",
             enabledBy: "sketch_tracking_guides",
           },
-          { kind: "check", key: "sketch_square_rectangles", label: "Shift makes a rectangle a square while drawing it", help: "Shift while drawing a 2-Point or Center Rectangle makes it a square and adds an Equal constraint. Off: Shift prefers a line midpoint there." },
-          { kind: "combo", key: "suppress_sketch_snap", label: "Hold to stop snapping", help: "While drawing or dragging a sketch point.", options: SNAP_SUPPRESS_CHOICES },
+          { kind: "check", setting: "sketch_square_rectangles", label: "Shift makes a rectangle a square while drawing it", help: "Shift while drawing a 2-Point or Center Rectangle makes it a square and adds an Equal constraint. Off: Shift prefers a line midpoint there." },
+          { kind: "combo", setting: "suppress_sketch_snap", label: "Hold to stop snapping", help: "While drawing or dragging a sketch point.", options: SNAP_SUPPRESS_CHOICES },
         ],
       },
       {
         title: "Drawing",
         rows: [
-          { kind: "check", key: "center_arc_follows_cursor", label: "Center-point arc follows the cursor", help: "A center point arc runs clockwise or counter-clockwise the way the cursor goes round its center. Off: always counter-clockwise from the start." },
-          { kind: "check", key: "sketch_mirror_auto_line", label: "Use the preselected construction line for Mirror" },
-          { kind: "check", key: "first_dimension_scales", label: "The first dimension scales the drawing", help: "On: a sketch's first length dimension scales the drawing it measures, so its shape stays the same. Off: the dimension sizes only what it measures." },
+          { kind: "check", setting: "center_arc_follows_cursor", label: "Center-point arc follows the cursor", help: "A center point arc runs clockwise or counter-clockwise the way the cursor goes round its center. Off: always counter-clockwise from the start." },
+          { kind: "check", setting: "sketch_mirror_auto_line", label: "Use the preselected construction line for Mirror" },
+          { kind: "check", setting: "first_dimension_scales", label: "The first dimension scales the drawing", help: "On: a sketch's first length dimension scales the drawing it measures, so its shape stays the same. Off: the dimension sizes only what it measures." },
           {
             kind: "check",
-            key: "first_dimension_scales_about_origin",
+            setting: "first_dimension_scales_about_origin",
             label: "Scale about the sketch origin",
             help: "On: the drawing always grows or shrinks about the sketch origin, so a shape drawn away from the origin moves. Off: a drawing that nothing ties to the origin scales about its own middle and stays where it was drawn.",
             enabledBy: "first_dimension_scales",
           },
-          { kind: "check", key: "shortcut_again_ends_tool", label: "Pressing an active tool's shortcut again closes it", help: "Pressing the shortcut for the active tool or dialog again closes it, as Esc does. Off: pressing the shortcut restarts the tool or dialog." },
-          { kind: "check", key: "ribbon_click_ends_tool", label: "Clicking the running tool's button ends it", help: "A click on the lit toolbar button of the tool in use ends the tool, so clicks in the view select again. Off: the click starts the tool again." },
-          { kind: "check", key: "sketch_cursor_coordinates", label: "Show the cursor's coordinates in a sketch", help: "Beside the pointer, its X and Y from the sketch origin, also with no tool running. Off: only while a tool places a point." },
-          { kind: "scale", key: "dimension_text_scale", label: "Dimension text size", help: "Scales dimension values in sketches.", min: DIMENSION_TEXT_SCALE.min, max: DIMENSION_TEXT_SCALE.max, step: 0.25 },
-          { kind: "colour", key: "dimension_colour", label: "Dimension color", help: "The theme's colors, or a color of your own for the lines, arrows and values. Selection, hover and conflicts keep their colors." },
+          { kind: "check", setting: "shortcut_again_ends_tool", label: "Pressing an active tool's shortcut again closes it", help: "Pressing the shortcut for the active tool or dialog again closes it, as Esc does. Off: pressing the shortcut restarts the tool or dialog." },
+          { kind: "check", setting: "ribbon_click_ends_tool", label: "Clicking the running tool's button ends it", help: "A click on the lit toolbar button of the tool in use ends the tool, so clicks in the view select again. Off: the click starts the tool again." },
+          { kind: "check", setting: "sketch_cursor_coordinates", label: "Show the cursor's coordinates in a sketch", help: "Beside the pointer, its X and Y from the sketch origin, also with no tool running. Off: only while a tool places a point." },
+          { kind: "scale", setting: "dimension_text_scale", label: "Dimension text size", help: "Scales dimension values in sketches.", min: DIMENSION_TEXT_SCALE.min, max: DIMENSION_TEXT_SCALE.max, step: 0.25 },
+          { kind: "colour", setting: "dimension_colour", label: "Dimension color", help: "The theme's colors, or a color of your own for the lines, arrows and values. Selection, hover and conflicts keep their colors." },
         ],
       },
       {
         title: "Opening and closing",
         rows: [
-          { kind: "check", key: "sketch_open_look_at", label: "Turn to face a sketch when it opens", help: "Off: creating or editing a sketch leaves the view as it is. Look At faces the sketch when you want it." },
-          { kind: "check", key: "escape_twice_finishes_sketch", label: "Double Esc finishes the sketch", help: "Two quick presses of Esc end the sketch. Off: Esc only cancels the tool or the selection, and Finish Sketch ends the sketch." },
+          { kind: "check", setting: "sketch_open_look_at", label: "Turn to face a sketch when it opens", help: "Off: creating or editing a sketch leaves the view as it is. Look At faces the sketch when you want it." },
+          { kind: "check", setting: "escape_twice_finishes_sketch", label: "Double Esc finishes the sketch", help: "Two quick presses of Esc end the sketch. Off: Esc only cancels the tool or the selection, and Finish Sketch ends the sketch." },
           {
             kind: "choice",
-            key: "sketch_exit_view",
+            setting: "sketch_exit_view",
             label: "When a sketch ends",
             help: "Where the view goes after Finish Sketch or a double Esc.",
             options: [
@@ -127,7 +127,7 @@ export const PAGES: readonly Page[] = [
       },
       {
         title: "Marks in the sketch",
-        rows: [{ kind: "check", key: "hide_constraint_glyphs_zoomed_out", label: "Hide glyphs zoomed out", help: "Constraint glyphs leave the view when the sketch is zoomed out far enough that they would clutter it. Off: they stay at a fixed screen size at every zoom." }],
+        rows: [{ kind: "check", setting: "hide_constraint_glyphs_zoomed_out", label: "Hide glyphs zoomed out", help: "Constraint glyphs leave the view when the sketch is zoomed out far enough that they would clutter it. Off: they stay at a fixed screen size at every zoom." }],
       },
     ],
   },
@@ -139,8 +139,8 @@ export const PAGES: readonly Page[] = [
       {
         title: "Create",
         rows: [
-          { kind: "check", key: "extrude_view_isometric", label: "Turn the view to isometric when Extrude opens" },
-          { kind: "check", key: "extrude_view_return", label: "Go back to the earlier view when Extrude closes", enabledBy: "extrude_view_isometric" },
+          { kind: "check", setting: "extrude_view_isometric", label: "Turn the view to isometric when Extrude opens" },
+          { kind: "check", setting: "extrude_view_return", label: "Go back to the earlier view when Extrude closes", enabledBy: "extrude_view_isometric" },
         ],
       },
     ],
@@ -156,7 +156,7 @@ export const PAGES: readonly Page[] = [
         rows: [
           {
             kind: "check",
-            key: "sketch_keys_only",
+            setting: "sketch_keys_only",
             label: "Keep model keys out of sketches",
             help: "While editing a sketch, only sketch keys and keys that work everywhere run; a model key such as E or F does nothing, so a stray key can't close a heavy sketch.",
           },

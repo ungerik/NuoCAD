@@ -29,7 +29,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls} title={row.help}>
           <label className="pcheck">
-            <input type="checkbox" checked={p[row.key]} disabled={!enabled} onChange={(e) => setPref(row.key, e.target.checked)} />
+            <input type="checkbox" checked={p[row.setting]} disabled={!enabled} onChange={(e) => setPref(row.setting, e.target.checked)} />
             <span>{row.label}</span>
           </label>
         </div>
@@ -38,7 +38,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls}>
           <span className="plabel">{row.label}</span>
-          <WholeInput label={row.label} min={row.min} max={row.max} value={p[row.key]} set={(v) => setPref(row.key, v)} />
+          <WholeInput label={row.label} min={row.min} max={row.max} value={p[row.setting]} set={(v) => setPref(row.setting, v)} />
           <span className="psample">{row.sample(p)}</span>
         </div>
       );
@@ -48,7 +48,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
           <span className="plabel">{row.label}</span>
           <div className="pseg" role="radiogroup" aria-label={row.label}>
             {row.options.map((o) => (
-              <button key={o.value} role="radio" aria-checked={p[row.key] === o.value} className={p[row.key] === o.value ? "on" : ""} onClick={() => setPref(row.key, o.value as never)}>
+              <button key={o.value} role="radio" aria-checked={p[row.setting] === o.value} className={p[row.setting] === o.value ? "on" : ""} onClick={() => setPref(row.setting, o.value as never)}>
                 {o.label}
                 {o.sub && <small>{o.sub}</small>}
               </button>
@@ -60,7 +60,7 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
-          <select aria-label={row.label} value={row.options.findIndex((o) => sameCombo(o, p[row.key]))} onChange={(e) => setPref(row.key, row.options[Number(e.target.value)] ?? DEFAULT_PREFS[row.key])}>
+          <select aria-label={row.label} value={row.options.findIndex((o) => sameCombo(o, p[row.setting]))} onChange={(e) => setPref(row.setting, row.options[Number(e.target.value)] ?? DEFAULT_PREFS[row.setting])}>
             {row.options.map((o, i) => (
               <option key={i} value={i}>
                 {comboLabel(o)}
@@ -73,25 +73,25 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
-          <input type="range" aria-label={row.label} min={row.min} max={row.max} step={row.step} value={p[row.key]} onChange={(e) => setPref(row.key, Number(e.target.value))} />
-          <span className="psample">{Math.round(p[row.key] * 100)}%</span>
+          <input type="range" aria-label={row.label} min={row.min} max={row.max} step={row.step} value={p[row.setting]} onChange={(e) => setPref(row.setting, Number(e.target.value))} />
+          <span className="psample">{Math.round(p[row.setting] * 100)}%</span>
         </div>
       );
     case "colour": {
-      const c = p[row.key];
+      const c = p[row.setting];
       const themeColour = THEMES[theme].dimension;
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
           <div className="pseg" role="radiogroup" aria-label={row.label}>
-            <button role="radio" aria-checked={c === null} className={c === null ? "on" : ""} onClick={() => setPref(row.key, null)}>
+            <button role="radio" aria-checked={c === null} className={c === null ? "on" : ""} onClick={() => setPref(row.setting, null)}>
               Theme
             </button>
-            <button role="radio" aria-checked={c !== null} className={c !== null ? "on" : ""} onClick={() => setPref(row.key, c ?? rgb(themeColour) ?? [0, 0, 0])}>
+            <button role="radio" aria-checked={c !== null} className={c !== null ? "on" : ""} onClick={() => setPref(row.setting, c ?? rgb(themeColour) ?? [0, 0, 0])}>
               Custom
             </button>
           </div>
-          <input type="color" aria-label={`${row.label}: custom`} disabled={c === null} value={c ? hex(c) : themeColour} onChange={(e) => setPref(row.key, rgb(e.target.value))} />
+          <input type="color" aria-label={`${row.label}: custom`} disabled={c === null} value={c ? hex(c) : themeColour} onChange={(e) => setPref(row.setting, rgb(e.target.value))} />
         </div>
       );
     }
