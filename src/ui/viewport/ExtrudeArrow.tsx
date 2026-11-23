@@ -59,6 +59,11 @@ function Grip({ geom, bs, ts, dialog, onDragged }: { geom: ArrowGeometry; bs: P;
     const g = drag.current;
     if (!g || g.pointerId !== e.pointerId) return;
     e.stopPropagation();
+    // The button went up where no release reached the arrow: the drag is over, and a hover drags nothing.
+    if ((e.buttons & 1) === 0) {
+      drag.current = null;
+      return;
+    }
     const p = local(e);
     if (!g.moved && Math.hypot(p.x - g.x0, p.y - g.y0) <= DRAG_THRESHOLD_PX) return;
     g.moved = true;
@@ -91,13 +96,18 @@ function Grip({ geom, bs, ts, dialog, onDragged }: { geom: ArrowGeometry; bs: P;
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        // The browser took the pointer away without a release (the window lost focus mid-drag): the drag ends, as the
+        // viewport's own gesture does (Viewport.tsx onLostPointerCapture).
+        onLostPointerCapture={onPointerUp}
         onPointerEnter={() => setHot(true)}
         onPointerLeave={() => setHot(false)}
         // A press here keeps the keyboard in the value box.
         onMouseDown={(e) => e.preventDefault()}
         onDoubleClick={onDoubleClick}
       >
-        <line x1={bs.x} y1={bs.y} x2={ts.x} y2={ts.y} stroke="transparent" strokeWidth={2 * ARROW_STEM_REACH} pointerEvents="stroke" />
+        {/* Round caps: a press within the stem's reach of the base takes the arrow too (to_segment's distance to the
+            segment), so a press on the base dot never reaches the region under it. */}
+        <line x1={bs.x} y1={bs.y} x2={ts.x} y2={ts.y} stroke="transparent" strokeWidth={2 * ARROW_STEM_REACH} strokeLinecap="round" pointerEvents="stroke" />
         <rect x={ts.x - ARROW_TIP / 2} y={ts.y - ARROW_TIP / 2} width={ARROW_TIP} height={ARROW_TIP} fill="none" pointerEvents="all" />
       </g>
     </>

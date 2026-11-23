@@ -58,14 +58,15 @@ describe("extrude arrow overlay", () => {
 
     const grip = () => host.querySelector(".extrude-grip rect")!;
     const ring = () => host.querySelector('circle[r="8"]');
-    const pointer = (type: string, at: { clientX: number; clientY: number }) =>
-      act(() => void grip().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons: type === "pointerdown" ? 1 : 0, ...at })));
+    // `buttons`: the primary button held (1) during the press and the drag, none (0) for a hover.
+    const pointer = (type: string, at: { clientX: number; clientY: number }, buttons = 0) =>
+      act(() => void grip().dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons, ...at })));
 
     const tip = onArrow(10);
     pointer("pointerover", tip);
     expect(ring()).not.toBeNull(); // the tip is highlighted under the pointer
-    pointer("pointerdown", tip);
-    pointer("pointermove", onArrow(14));
+    pointer("pointerdown", tip, 1);
+    pointer("pointermove", onArrow(14), 1);
     expect(distanceText()).toBe("14.00 mm");
 
     // Esc from the value box, mid-drag: no pointerup, no pointerleave reaches the arrow.
@@ -137,5 +138,53 @@ describe("extrude arrow overlay", () => {
     expect(host.querySelector(".extrude-grip")).toBeNull();
     act(() => useStore.setState({ busy: false }));
     expect(host.querySelector(".canvas-value input")).not.toBeNull();
+  });
+
+  // Value: protects=a drag ending when its release never reaches the arrow: the browser took the pointer away
+  // (lostpointercapture, as the window losing focus mid-drag does), or the button went up outside the window; fails_when=a
+  // later move over the arrow keeps writing the Distance with no drag the user started; seam=none; no_claim=a real
+  // browser's capture rules (happy-dom dispatches the events by hand).
+  it("ends a drag whose release never reaches the arrow", async () => {
+    const host = await overlayOnASquare();
+    const grip = host.querySelector(".extrude-grip rect")!;
+    const pointer = (type: string, at: { clientX: number; clientY: number }, buttons: number) =>
+      act(() => void grip.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, buttons, ...at })));
+
+    pointer("pointerdown", onArrow(10), 1);
+    pointer("pointermove", onArrow(12), 1);
+    expect(distanceText()).toBe("12.00 mm");
+    pointer("lostpointercapture", onArrow(12), 1);
+    pointer("pointermove", onArrow(16), 1); // a press that started elsewhere, moved over the arrow
+    expect(distanceText()).toBe("12.00 mm");
+
+    pointer("pointerdown", onArrow(12), 1);
+    pointer("pointermove", onArrow(14), 0); // the button went up outside the window
+    pointer("pointermove", onArrow(18), 1);
+    expect(distanceText()).toBe("12.00 mm");
+  });
+
+  // Value: protects=presses on the arrow staying the arrow's (#1740): the arrow stands on the picked region, and the
+  // viewport around it toggles a region on a click and edits sketch entities on a double-click; fails_when=a press, a
+  // click or a double-click on the arrow reaches the viewport's handlers; seam=none; no_claim=the viewport's own
+  // handlers (a host div stands in for them) and the base's round grab, which needs a browser's hit testing.
+  it("keeps its presses, clicks and double-clicks from the viewport around it", async () => {
+    await overlayOnASquare();
+    // The viewport's own handlers are React props on its div: a parent that records what reaches it stands in for them.
+    const reached: string[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    act(() => root!.unmount());
+    root = createRoot(host);
+    const viewport = createElement("div", { className: "viewport", onPointerDown: () => reached.push("pointerdown"), onPointerUp: () => reached.push("pointerup"), onDoubleClick: () => reached.push("dblclick") }, createElement(ExtrudeArrow));
+    act(() => root!.render(viewport));
+    const grip = host.querySelector(".extrude-grip rect")!;
+    const fire = (e: Event) => act(() => void grip.dispatchEvent(e));
+    const at = onArrow(5);
+    fire(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, button: 0, buttons: 1, ...at }));
+    fire(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, button: 0, buttons: 0, ...at }));
+    fire(new MouseEvent("dblclick", { bubbles: true, button: 0, ...at }));
+    expect(reached).toEqual([]);
+    expect(useStore.getState().dialog).toMatchObject({ kind: "extrude", reverse: true });
+    expect(useStore.getState().dialog).toMatchObject({ profiles: [expect.anything()] });
   });
 });
