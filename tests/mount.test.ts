@@ -88,6 +88,14 @@ describe("mountNuoCAD", () => {
     expect(document.documentElement.dataset["theme"]).toBe("light");
   });
 
+  // The app bar's right end shows the version, as upstream's toolbar shows `v{current_version()}` (toolbar.rs:250); it
+  // read "solidcraft UI port", a placeholder from the first port, until 2026-11-23.
+  it("shows the package's version in the app bar", async () => {
+    const { version } = await import("../package.json");
+    mount(heldRuntime().transport);
+    await vi.waitFor(() => expect(document.querySelector(".appbar .version")?.textContent).toBe(`v${version}`));
+  });
+
   // Value: protects=ready resolves, not rejects, when the runtime's hello says failed, and the store's startError
   // carries the reason the app shows; fails_when=ready forwards client.ready's rejection, or the reason is lost;
   // why_new=mount.tsx is new; seam=none; no_claim=how the app renders startError.

@@ -4,6 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the app bar shows the version (2026-11-23)
+
+- The right end of the app bar read "solidcraft UI port", a placeholder from the first port. It now shows `v` and the
+  package's version (`v0.1.0`), as upstream's toolbar shows `v{current_version()}` (`crates/ui-egui/src/toolbar.rs:250`
+  at `578451de`), taken from `package.json` at build time (`src/ui/shell/AppBar.tsx`, `tests/mount.test.ts`).
+
 ## Unreleased: perspective, visual styles and the navigation bar's settings, ported from 578451de (2026-11-22)
 
 **solidcraft commit:** `578451de9388ba33580966cf0a486fdaa17e9eee` (the ledger pin; `crates/ui-egui` navigation_bar_view.rs,

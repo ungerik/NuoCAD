@@ -3,6 +3,7 @@
 // gear opens Preferences (toolbar.rs Settings, prefs::open_at page 0), as File › Preferences… and Ctrl+, do.
 
 import { useRef, useState } from "react";
+import { version } from "../../../package.json";
 import { disabledReason, start } from "../actions";
 import { Icon } from "../icons/Icon";
 import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
@@ -93,7 +94,7 @@ export function AppBar() {
         <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark />
         </button>
-        <span className="version">solidcraft UI port</span>
+        <span className="version" title={`NuoCAD ${version}`}>v{version}</span>
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>
