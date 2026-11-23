@@ -93,10 +93,11 @@ host's own shell are step E8 of the extensions plan; the theme seam a NuoCAD-she
 
 The user's settings (Preferences, and the voice note keys) are kept in the page's `localStorage` under keys that start
 with `nuocad.` (`nuocad.prefs`, `nuocad.voice`), so they sit beside the host's own keys. A host may keep them
-elsewhere through the `preferences` option: `storage`, an object with the Web Storage shape (`getItem`, `setItem`, and
-an optional `subscribe(key, listener)` through which it reports another tab's writes), or `null` to keep them only for
-the page's life; `key`, the key in place of `nuocad.prefs`; and `defaults`, a partial `Prefs` for the settings the user
-has not chosen. A change is written at once, and only the settings the user chose are written, so defaults you change
+elsewhere through the `preferences` option (`PrefsOptions`; `nuocad/ui` exports it with `PrefsStorage` and `Prefs`):
+`storage`, an object with the Web Storage shape (`getItem`, `setItem`, and an optional `subscribe(key, listener)`
+through which it reports another tab's writes), or `null` to keep them only for the page's life; `key`, the key in
+place of `nuocad.prefs` (the voice note keys stay under `nuocad.voice` in that storage); and `defaults`, a partial
+`Prefs` for the settings the user has not chosen. A change is written at once, and only the settings the user chose are written, so defaults you change
 in a later release still reach every setting a user left alone. NuoCAD's own storage hears other tabs through the
 browser's `storage` event; `unmount()` stops listening, to that and to your storage's `subscribe`.
 
