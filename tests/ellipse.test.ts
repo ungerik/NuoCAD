@@ -397,3 +397,39 @@ describe("ellipses the third review pass found faults in", () => {
     expect(refused(ops.sketch.break({ curve: "e1", at: [-10, 0] }, meta(ops, "break it")), "BadParams").what).toContain(SPLINE_UNCUT);
   });
 });
+
+describe("an ellipse whose centre is dimensioned", () => {
+  // Value: protects=a dimension from an ellipse's centre to fixed geometry (the sketch's y axis here) keeps the ellipse's
+  // size as upstream's least-change solve does: with its axes it moves whole, without them only the centre moves, its
+  // major end and minor radius staying (sketchops ellipseCentreHold); fails_when=the dimension is solved with nothing held
+  // and planegcs's focus-and-radius encoding reshapes it (TODOS "Sketch: what the 2026-11-22 round left": the 8 × 4
+  // ellipse at [60, 32] ended 5.23 × 4.83 with its centre at x = 70, and x = 50 was refused); why_new=that entry;
+  // seam=sketchops ellipseCentreHold, replay solveEdit's tries; no_claim=a centre moved past the major end within the
+  // minor radius without axes (the axis turns there).
+  it("moves an ellipse with its axes whole, and one without its axes by its centre alone, keeping the minor radius", () => {
+    for (const value of [50, 70]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4 }, meta(ops, "an ellipse with its axes")));
+      must(ops.sketch.dimension({ entities: ["e1.center", "y"], value }, meta(ops, `its centre ${value} from y`)));
+      expect(view(ops).report, String(value)).toMatchObject({ status: "ok", redundant: [] });
+      const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+      expect(c[0]).toBeCloseTo(value, 9);
+      expect(Math.abs(c[1] - 32), `${value}: it slides along x`).toBeLessThan(1e-2);
+      expectClose([mj[0] - c[0], mj[1] - c[1]], [8, 0], 1e-6);
+      expect(ellipse(ops).r).toBeCloseTo(4, 6);
+      // Undo and redo replay the recorded hold: the same place.
+      must(ops.edit.undo(meta(ops, "back")));
+      must(ops.edit.redo(meta(ops, "forward")));
+      expectClose(pos(ops, "e1.major"), mj, 1e-6);
+    }
+    for (const [axis, value] of [["y", 50], ["x", 30]] as const) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4, axes: false }, meta(ops, "an ellipse without axes")));
+      must(ops.sketch.dimension({ entities: ["e1.center", axis], value }, meta(ops, `its centre ${value} from ${axis}`)));
+      expect(view(ops).report.status).toBe("ok");
+      expect(pos(ops, "e1.center")[axis === "y" ? 0 : 1]).toBeCloseTo(value, 9);
+      expectClose(pos(ops, "e1.major"), [68, 32], 1e-9);
+      expect(ellipse(ops).r).toBeCloseTo(4, 9);
+    }
+  });
+});

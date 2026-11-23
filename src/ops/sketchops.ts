@@ -28,6 +28,7 @@ import { edgeDimension } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { ellipseAxisLines } from "../sketch/ellipse.js";
 import {
   addArc,
   addCircle,
@@ -77,6 +78,7 @@ import {
   type SketchCircle,
   type SketchConstraint,
   type SketchCurve,
+  type SketchEllipse,
   type SketchLink,
   type SketchModel,
   type SketchPoint,
@@ -2051,6 +2053,30 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
   return { points, radii, lines };
 }
 
+/**
+ * What a dimension that names an ellipse's centre holds, so the ellipse keeps its size as upstream's solve keeps it
+ * (TODOS "An ellipse whose centre is dimensioned to fixed geometry shrinks"). Upstream solves a new dimension with
+ * nothing held, by least-change steps in its own variables (an ellipse's centre, major end and minor radius): nothing
+ * asks the minor radius to change, so it stays, and an ellipse with its major axis line (its centre bisecting it) moves
+ * whole, the axis's midpoint spreading the centre's move over its ends. planegcs solves an ellipse through a hidden
+ * focus and its minor radius, where the least change reshapes it (a centre dimensioned 10 mm along shrank the ellipse,
+ * or the dimension was refused). So an ellipse with a major axis line moves whole (the mover try that keeps its major
+ * axis and radius, holdTries), and one without moves its centre alone, its major end and minor radius held. Undefined
+ * when the dimension names no ellipse's centre; a try that does not solve falls back to the ordinary solve.
+ */
+function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
+  const named = new Set(constraintRefs(k).points);
+  const ellipses = m.curves.filter((c): c is SketchEllipse => c.type === "ellipse" && c.link === undefined && named.has(c.center));
+  if (!ellipses.length) return undefined;
+  const whole = ellipses.filter((e) => ellipseAxisLines(m, e).major !== undefined);
+  const alone = ellipses.filter((e) => !whole.includes(e));
+  return {
+    points: alone.map((e) => e.major),
+    radii: alone.map((e) => e.id),
+    ...(whole.length ? { mover: holdOf(m, whole.map((e) => ({ curve: e.id }))) } : {}),
+  };
+}
+
 /** Hold `stay` while `mover` moves (one pick order of upstream apply_in_order). */
 function holdWhile(m: SketchModel, stay: readonly Ent[], mover: readonly Ent[]): Hold {
   const { points, radii } = holdOf(m, stay);
@@ -2240,10 +2266,12 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   // The distance holds one end of the line; it stays parallel to the axis so the whole line keeps that distance, unless
   // something already sets its direction.
   if (keepParallel && !directionFixed(m, keepParallel.line)) addConstraint(m, { kind: "parallel", a: keepParallel.line, b: keepParallel.to });
+  const ellipses = ellipseCentreHold(m, k);
   return {
     created: created(),
     strict: true,
     constraint: c.id,
+    ...(ellipses ? { holdFirst: ellipses } : {}),
     ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
     ...(scaled !== undefined ? { scaled } : {}),
     ...(scaledAbout ? { scaledAbout } : {}),

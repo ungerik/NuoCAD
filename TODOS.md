@@ -122,9 +122,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
     amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
     reply; the operand types in `spec/cad-api.ts`.
-  - **An ellipse whose centre is dimensioned to fixed geometry shrinks** (`e1.center` to `y` or a model edge: the
-    ellipse at [60, 32], major end [68, 32], minor radius 4, ends 3.16 × 3.01). Upstream moves only the dimensioned
-    point too; keeping the ellipse's size would be NuoCAD's own.
   - **Offset of an open chain after a mirroring Redefine** keeps the side of its walk: an open chain has no inside,
     so `keepSide` (`src/sketch/offset.ts`) does not turn it. Upstream records no side at all and, read not run, shows
     the closed-loop fault this round fixed; a candidate for "File the solidcraft inconsistencies as upstream issues".

@@ -43,6 +43,16 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
   JavaScript engine (it differed in the last bit between Bun and Node). Tests: `tests/sketch-tangent-arc.test.ts`,
   `tests/spline.test.ts`; the recorded session `sketch-dimension-orientation` draws the arc it refused (its later
   entries move one revision).
+- **An ellipse whose centre is dimensioned keeps its size**: a dimension from an ellipse's centre to fixed geometry
+  (a sketch axis, a model edge) reshaped it: the 8 × 4 ellipse at [60, 32] ended 5.23 × 4.83 with its centre at x = 70,
+  and x = 50 was refused. TODOS said upstream moves only the dimensioned point too; read at the pin, upstream solves the
+  new dimension with nothing held, by least-change steps in its own variables (centre, major end, minor radius): the
+  minor radius stays, and an ellipse with its major axis line moves whole, the axis's midpoint spreading the centre's
+  move over its ends, while one without it moves its centre alone. planegcs encodes an ellipse by a hidden focus and its
+  minor radius, where the least change reshapes it, so the dimension now records a hold that gives upstream's outcome
+  (`ellipseCentreHold` in `src/ops/sketchops.ts`). Not covered: without axes, a centre moved to within the minor radius
+  of the major end still turns the axis. Tests: `tests/ellipse.test.ts`, and steps appended to the recorded session
+  `ellipses`.
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)

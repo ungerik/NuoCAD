@@ -445,7 +445,7 @@ collapses the axis; a failed solve tries the other layout of up to eight ellipse
 radius (the minor radius, upstream's) → `equal` on `radmin`, or `p2p_distance` from the major end to a focus (the drawn
 major end is then planegcs's minor vertex, as far from each focus as the major radius); Equal of two ellipses (NuoCAD's:
 upstream refuses it, and Mirror ties a copied ellipse with it) → those two terms equal, as `equal`, a `p2p_distance` to
-`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius. A spline's curve has no primitive (planegcs has no natural
+`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius, and a dimension naming its centre (since 2026-11-23) moves an ellipse with its major axis line whole and one without it by its centre alone, its major end and radius held (upstream's least-change solve keeps the size in its own variables; planegcs's focus encoding would reshape it). A spline's curve has no primitive (planegcs has no natural
 cubic): its points are ordinary points and `model.ts` refuses constraints on the curve. Tangent with a control point
 spline at a shared end → its next control point on the line (`point_on_line_pl`), the other spline's next control point
 on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Tangent
