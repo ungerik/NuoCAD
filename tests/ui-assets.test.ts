@@ -78,15 +78,17 @@ describe("the icon markup allowlist", () => {
     expect(iconMarkupProblems('<svg viewBox="0 0 64 64"><defs><mask id="m"><rect width="64" height="64" fill="#ffffff"/></mask></defs><g mask="url(#m)"><path d="M0 0"/></g></svg>')).toEqual([]);
   });
 
-  it("stops the vendoring script before it writes anything", () => {
-    // A stand-in upstream with one hostile master, and a copy of the script whose root is a scratch directory.
+  /** Runs a copy of the vendoring script, its root a scratch directory, against a stand-in upstream holding `files`
+   *  under assets/icons/ui/design; `check` sees the run and the scratch root. */
+  function vendor(files: Record<string, string>, check: (run: ReturnType<typeof spawnSync>, root: string) => void): void {
     const tmp = mkdtempSync(join(tmpdir(), "gen-ui-assets-"));
     try {
       const up = join(tmp, "upstream");
       const design = join(up, "assets/icons/ui/design");
-      mkdirSync(join(design, "svg/model"), { recursive: true });
-      writeFileSync(join(design, "svg/model/bad.svg"), hostile.handler!);
-      writeFileSync(join(design, "palette.toml"), "");
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(design, dirname(f)), { recursive: true });
+        writeFileSync(join(design, f), text);
+      }
       const git = (...a: string[]) => execFileSync("git", ["-C", up, ...a], { stdio: "pipe" });
       git("init", "-q");
       git("add", ".");
@@ -96,13 +98,38 @@ describe("the icon markup allowlist", () => {
         mkdirSync(join(root, dirname(f)), { recursive: true });
         copyFileSync(join(ROOT, f), join(root, f));
       }
-      const run = spawnSync("bun", [join(root, "scripts/gen-ui-assets.ts"), "--repo", up, "--rev", "HEAD"], { encoding: "utf8" });
+      check(spawnSync("bun", [join(root, "scripts/gen-ui-assets.ts"), "--repo", up, "--rev", "HEAD"], { encoding: "utf8" }), root);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  it("stops the vendoring script before it writes anything", () => {
+    vendor({ "svg/model/bad.svg": hostile.handler!, "palette.toml": "" }, (run, root) => {
       expect(run.status).toBe(1);
       expect(run.stderr).toContain("svg/model/bad.svg: attribute onload on <path>");
       expect(existsSync(join(root, "src/ui/assets"))).toBe(false);
       expect(existsSync(join(root, "src/ui/generated"))).toBe(false);
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
+    });
+  });
+
+  it("stops the vendoring script before it writes anything when upstream's palette has another shape", () => {
+    const palette = read("src/ui/assets/icons/palette.toml");
+    const aliases = read("src/ui/assets/icons/aliases.toml");
+    const good = '<svg viewBox="0 0 64 64"><path d="M0 0" fill="#000000"/></svg>';
+    const cases: Record<string, [files: Record<string, string>, says: string]> = {
+      "a renamed table": [{ "palette.toml": palette.replace("[icon-accents]", "[icon-accent]"), "aliases.toml": aliases }, "no [icon-accents] table"],
+      "a dropped file": [{ "palette.toml": palette }, "no [alias] table"],
+      // The renderer looks every accent's role up in [roles].
+      "an accent for an unknown role": [{ "palette.toml": `${palette}\n[accents.sketch.active-9]\nlight = "#000000"\ndark = "#ffffff"\n`, "aliases.toml": aliases }, "accent sketch colours role active-9"],
+    };
+    for (const [what, [files, says]] of Object.entries(cases)) {
+      vendor({ "svg/model/good.svg": good, ...files }, (run, root) => {
+        expect(run.status, what).toBe(1);
+        expect(run.stderr, what).toContain(says);
+        expect(existsSync(join(root, "src/ui/assets")), what).toBe(false);
+        expect(existsSync(join(root, "src/ui/generated")), what).toBe(false);
+      });
     }
   });
 });

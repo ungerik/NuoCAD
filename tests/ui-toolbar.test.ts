@@ -133,4 +133,43 @@ describe("the toolbar as drawn", () => {
     expect(missing.length).toBeGreaterThan(0);
     for (const p of missing) expect(headings).toContain(p);
   });
+
+  /** A press as the browser sends it: pointerdown (the menu closes on a press outside), then the click, a separate
+   *  event that sees what the pointerdown left. */
+  const press = (b: HTMLElement) => {
+    act(() => void b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    act(() => b.click());
+  };
+
+  it("closes a collapsed panel's drop-down from either of its two buttons", () => {
+    const el = draw(560);
+    const panel = el.querySelector(".panel.collapsed")!;
+    const fold = panel.querySelector(".tbbtn.fold") as HTMLButtonElement;
+    const label = panel.querySelector(".plabel") as HTMLButtonElement;
+    press(fold);
+    expect(document.querySelector(".menu")).not.toBeNull();
+    press(label); // not closed by the press and opened again by the click
+    expect(document.querySelector(".menu")).toBeNull();
+    press(label);
+    expect(document.querySelector(".menu")).not.toBeNull();
+    press(fold);
+    expect(document.querySelector(".menu")).toBeNull();
+  });
+
+  it("says which buttons open a menu before any has been opened, and whether it is open", () => {
+    const el = draw(560);
+    const openers = [...el.querySelectorAll(".plabel, .tbbtn.fold, .tbmore")] as HTMLButtonElement[];
+    expect(openers.length).toBeGreaterThan(SOLID_PANELS.length / 2);
+    for (const b of openers) {
+      expect(b.getAttribute("aria-haspopup"), b.textContent!).toBe("menu");
+      expect(b.getAttribute("aria-expanded"), b.textContent!).toBe("false");
+    }
+    const label = el.querySelector(".plabel") as HTMLButtonElement;
+    press(label);
+    expect(label.getAttribute("aria-expanded")).toBe("true");
+    press(label);
+    expect(label.getAttribute("aria-expanded")).toBe("false");
+    // The promoted command buttons run their command: they open nothing.
+    expect(el.querySelector(".tbbtn:not(.fold)")!.hasAttribute("aria-haspopup")).toBe(false);
+  });
 });

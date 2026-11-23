@@ -3,7 +3,7 @@
 // dialog frame and the S box give assistive technology, and where the keyboard focus goes when they open and close.
 // Rendered under happy-dom with the app's store (no runtime: nothing here needs one).
 
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { dialogKeyAction, Frame } from "../src/ui/dialogs/Dialogs";
@@ -47,7 +47,7 @@ describe("menus", () => {
   it("are a menu of items, checked and disabled ones said so", () => {
     const opener = document.createElement("button");
     document.body.append(opener);
-    const el = render(createElement(Menu, { x: 10, y: 10, items, anchor: opener, onClose: () => {} }));
+    const el = render(createElement(Menu, { x: 10, y: 10, items, anchors: [opener], onClose: () => {} }));
     const menu = el.querySelector(".menu")!;
     expect(menu.getAttribute("role")).toBe("menu");
     const rows = [...menu.querySelectorAll(".row")];
@@ -56,8 +56,6 @@ describe("menus", () => {
     expect(rows[2]!.getAttribute("aria-disabled")).toBe("true");
     expect(menu.querySelector(".sep")!.getAttribute("role")).toBe("separator");
     expect(menu.querySelector(".heading")!.getAttribute("role")).toBe("presentation");
-    expect(opener.getAttribute("aria-haspopup")).toBe("menu");
-    expect(opener.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("take the focus, light rows as the active descendant, and give the focus back when Tab closes them", () => {
@@ -65,7 +63,7 @@ describe("menus", () => {
     document.body.append(opener);
     opener.focus();
     let open = true;
-    const el = render(createElement(Menu, { x: 10, y: 10, items, anchor: opener, onClose: () => void (open = false) }));
+    const el = render(createElement(Menu, { x: 10, y: 10, items, anchors: [opener], onClose: () => void (open = false) }));
     const menu = el.querySelector(".menu")!;
     expect(document.activeElement).toBe(menu);
     key("ArrowDown");
@@ -78,7 +76,29 @@ describe("menus", () => {
     act(() => root!.unmount());
     root = null;
     expect(document.activeElement).toBe(opener);
-    expect(opener.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("hand the focus to a dialog a row opens, so Esc and Enter reach it", () => {
+    // A panel's drop-down as the toolbar has it: its label (focused by the click that opened it, as a browser does)
+    // opens the menu, and the Extrude row closes the menu and opens the dialog in one go.
+    function Panel() {
+      const [open, setOpen] = useState<"menu" | "dialog" | null>("menu");
+      return createElement(
+        "div",
+        null,
+        createElement("button", { id: "label" }, "CREATE"),
+        open === "menu" && createElement(Menu, { x: 10, y: 10, items: [{ label: "Extrude", run: () => setOpen("dialog") }], anchors: [document.getElementById("label")], onClose: () => setOpen(null) }),
+        open === "dialog" && createElement(Frame, { title: "EXTRUDE", ok: { enabled: true, run: () => {} }, children: createElement("input") }),
+      );
+    }
+    const el = render(createElement(Panel));
+    const label = el.querySelector("#label") as HTMLButtonElement;
+    label.focus();
+    act(() => (el.querySelector(".menu .row") as HTMLElement).click());
+    const dialog = el.querySelector(".dialog")!;
+    expect(document.activeElement).toBe(dialog);
+    expect(dialogKeyAction("Escape", document.activeElement, dialog, false)).toBe("cancel");
+    expect(dialogKeyAction("Enter", document.activeElement, dialog, false)).toBe("apply");
   });
 });
 
@@ -122,7 +142,18 @@ describe("the dialog frame", () => {
     expect(applied).toBe(1);
   });
 
-  it("leaves the focus where it is when something has it (a value box on the canvas)", () => {
+  it("takes the focus from the toolbar button that started its command, and gives it back", () => {
+    const button = document.createElement("button");
+    document.body.append(button);
+    button.focus(); // a browser focuses a clicked button
+    const el = render(createElement(Frame, { title: "EXTRUDE", children: null }));
+    expect(document.activeElement).toBe(el.querySelector(".dialog"));
+    act(() => root!.unmount());
+    root = null;
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("leaves the focus where it is when a field has it (a value box on the canvas)", () => {
     const box = document.createElement("input");
     document.body.append(box);
     box.focus();

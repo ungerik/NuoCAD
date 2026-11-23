@@ -84,26 +84,29 @@ function panelItems(tab: string, name: string): MenuItem[] {
 function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const label = useRef<HTMLButtonElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
+  const fold = useRef<HTMLButtonElement>(null);
   const all = panelCommands(tab, name);
-  const shown = promoted(tab, name).slice(0, plan.shown);
+  const promotedAll = promoted(tab, name);
+  const shown = promotedAll.slice(0, plan.shown);
   const collapsed = plan.fit === "collapsed";
   // Sketch > Create's buttons carry their label while there is room for one.
   const labelled = tab === "SKETCH" && name === "CREATE" && planLabels(plan);
   const enabled = all.length > 0 || name === "SELECT";
-  const toggle = (e: React.MouseEvent) => {
-    opener.current = e.currentTarget as HTMLElement;
+  // Both the label and a collapsed panel's button open the drop-down below the label; either closes it again.
+  const toggle = () => {
     const r = label.current!.getBoundingClientRect();
     setMenu(menu ? null : { x: r.left, y: r.bottom + 2 });
   };
-  const count = Math.max(promoted(tab, name).length, all.length);
+  const count = Math.max(promotedAll.length, all.length);
+  const first = promotedAll[0] ?? all[0];
+  const opens = { "aria-haspopup": "menu", "aria-expanded": menu !== null } as const;
   return (
     <div className={`panel ${labelled ? "sketchcreate" : ""} ${collapsed ? "collapsed" : ""}`} style={{ width: planWidth(plan) }}>
       <div className="buttons">
         {collapsed ? (
           // One button: the panel's first command's icon over a caret; it opens the drop-down of every command.
-          <button className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} onClick={(e) => enabled && toggle(e)}>
-            {(promoted(tab, name)[0] ?? all[0]) && <Icon id={(promoted(tab, name)[0] ?? all[0])!.icon} size={26} />}
+          <button ref={fold} className="tbbtn fold" title={`${name} (${count})`} aria-label={`${name} (${count})`} {...(enabled ? opens : {})} onClick={() => enabled && toggle()}>
+            {first && <Icon id={first.icon} size={26} />}
             <span className="caret" aria-hidden="true">▼</span>
           </button>
         ) : shown.length ? (
@@ -116,11 +119,12 @@ function Panel({ tab, name, plan }: { tab: string; name: string; plan: Plan }) {
         ref={label}
         className={`plabel ${enabled ? "" : "empty"} ${name === "FINISH SKETCH" ? "finish" : ""}`}
         style={{ maxWidth: planWidth(plan) - 6 }}
+        {...opens}
         onClick={toggle}
       >
-        <span>{name}</span> <span className="caret">▼</span>
+        <span>{name}</span> <span className="caret" aria-hidden="true">▼</span>
       </button>
-      {menu && <Menu x={menu.x} y={menu.y} items={panelItems(tab, name)} anchor={opener.current} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={panelItems(tab, name)} anchors={[label.current, fold.current]} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -137,6 +141,8 @@ function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
         className="tbmore"
         title="More toolbar panels"
         aria-label="More toolbar panels"
+        aria-haspopup="menu"
+        aria-expanded={menu !== null}
         onClick={() => {
           const r = button.current!.getBoundingClientRect();
           setMenu(menu ? null : { x: r.left, y: r.bottom + 2 });
@@ -144,7 +150,7 @@ function MoreMenu({ tab, panels }: { tab: string; panels: readonly string[] }) {
       >
         »
       </button>
-      {menu && <Menu x={menu.x} y={menu.y} items={items} anchor={button.current} onClose={() => setMenu(null)} />}
+      {menu && <Menu x={menu.x} y={menu.y} items={items} anchors={[button.current]} onClose={() => setMenu(null)} />}
     </>
   );
 }

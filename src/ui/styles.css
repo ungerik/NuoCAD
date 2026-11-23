@@ -25,7 +25,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button { font: inherit; color: inherit; }
-input { font: inherit; }
+input, select, textarea { font: inherit; }
 .icon { display: inline-flex; flex: none; }
 .icon svg { width: 100%; height: 100%; display: block; }
 
@@ -66,7 +66,6 @@ input { font: inherit; }
 .tbtab.active::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: -1px; height: 2px; background: var(--accent); }
 .tbtab.sketch { color: var(--sketch_accent); }
 .tbtab.sketch.active::after { background: var(--sketch_accent); }
-/* Narrower than the panels: the strip scrolls sideways rather than cutting off SELECT and FINISH SKETCH. */
 /* Panels take the width their plan gives them (shell/toolbarFit.ts, toolbar.rs fit): nothing runs past the toolbar. */
 .panels { position: absolute; left: 112px; top: 26px; right: 0; height: 64px; display: flex; overflow: hidden; }
 .panel { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 4px; margin-right: 2px; flex-shrink: 0; }

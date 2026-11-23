@@ -1124,9 +1124,15 @@ describe("app state and sketch tools", () => {
       g.document = saved;
     }
     const button = { contains: (n: unknown) => n === button }, menu = { contains: (n: unknown) => n === menu };
-    expect(pressClosesMenu(button as unknown as Node, menu as unknown as Element, button as unknown as Element)).toBe(false);
-    expect(pressClosesMenu(menu as unknown as Node, menu as unknown as Element, button as unknown as Element)).toBe(false);
-    expect(pressClosesMenu({} as Node, menu as unknown as Element, button as unknown as Element)).toBe(true);
+    // A collapsed panel's drop-down has two buttons that open it (the panel's button and its label): a press on either
+    // is left to it, which toggles the menu closed rather than closing it here and opening it again on the click.
+    const label = { contains: (n: unknown) => n === label };
+    const anchors = [button, null, label] as unknown as Element[];
+    expect(pressClosesMenu(button as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
+    expect(pressClosesMenu(label as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
+    expect(pressClosesMenu(menu as unknown as Node, menu as unknown as Element, anchors)).toBe(false);
+    expect(pressClosesMenu({} as Node, menu as unknown as Element, anchors)).toBe(true);
+    expect(pressClosesMenu({} as Node, menu as unknown as Element)).toBe(true);
     expect(["Escape", "Enter", "ArrowUp", "ArrowDown"].every((k) => MENU_KEYS.has(k))).toBe(true);
     expect(MENU_KEYS.has("l")).toBe(false);
     expect([nextLit([1, 3, 4], -1, true), nextLit([1, 3, 4], -1, false), nextLit([1, 3, 4], 1, false), nextLit([1, 3, 4], 4, true)]).toEqual([1, 4, 4, 1]);

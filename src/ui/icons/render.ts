@@ -62,7 +62,7 @@ export function resolveIcon(id: string, tables: IconTables): { master: string; a
  */
 export function renderIcon(raw: string, opts: { dark: boolean; accent?: Accent; uid: string }): string {
   // A master with markup beyond drawing is drawn as nothing (allowlist.ts); the vendoring script refuses it too.
-  if (iconMarkupProblems(raw).length) return EMPTY;
+  if (!isDrawing(raw)) return EMPTY;
   const pick = (pair: Pair) => pair[opts.dark ? 1 : 0];
   const activeMap = new Map<string, string>();
   const accent = opts.accent ? ACCENTS[opts.accent] : undefined;
@@ -93,3 +93,11 @@ export function renderIcon(raw: string, opts: { dark: boolean; accent?: Accent; 
 }
 
 const EMPTY = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"></svg>';
+
+/** Each master checked once: an icon is rendered again for every theme, size and accent. */
+const DRAWING = new Map<string, boolean>();
+function isDrawing(raw: string): boolean {
+  let ok = DRAWING.get(raw);
+  if (ok === undefined) DRAWING.set(raw, (ok = iconMarkupProblems(raw).length === 0));
+  return ok;
+}

@@ -17,19 +17,21 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **Styled tooltips:** every title shows in egui's popup frame (panel fill, 1 px border, radius and margin 6, the popup
   shadow), below its widget with egui's fallback placements, after the pointer rests 0.5 s and at once within 0.2 s of
   another; a tool's written help shows in the weak colour at 300 px (`src/ui/tooltip.ts`, `src/ui/shell/Tooltips.tsx`).
-  Controls keep writing plain titles. Only NuoCAD's own elements get it; a press closes it (egui keeps it open).
+  Controls keep writing plain titles, which stay React's: a title taken away while the tooltip shows ends it. Only
+  NuoCAD's own elements get it; a press closes it (egui keeps it open).
 - **Small UI ports found at 2741cd9a:** Ctrl/Cmd+1…7, trackpad swipe and pinch, the "select…" hint, the tooltip help for
   Combine, Loft, Mirror, the patterns and Sweep, and the palette's Finish Sketch had landed with #28; `TODOS.md` said
   otherwise and is corrected.
 - **Accessibility of the app shell:** menus are menus of `menuitem` and `menuitemcheckbox` rows that take the focus, close
   on Tab and give it back; their buttons carry `aria-haspopup` and `aria-expanded`; dialogs and the Sketch Report are
-  named `dialog`s that take the focus only when nothing has it (they are not modal) and give it back; the S box is a
+  named `dialog`s that take the focus from nothing or from the button that started them, never from a field (they are
+  not modal), and give it back; the S box is a
   combobox over a listbox; icons beside a label are hidden from assistive technology (`src/ui/shell/focus.ts`).
 - **Icon markup allowlist:** `src/ui/icons/allowlist.ts`; `scripts/gen-ui-assets.ts` refuses a master with anything
   but drawing before it writes, and `renderIcon` draws such a master as nothing.
 - **Icon palette from the TOML:** `bun scripts/gen-ui-assets.ts --palette [--check]` reads the vendored `palette.toml`
   and `aliases.toml` into `src/ui/generated/icon-palette.json`, which `render.ts` builds its tables from; all 269
-  masters render identically.
+  masters render identically. A palette whose shape the renderer cannot read stops the vendoring before it writes.
 - **Toolbar in a narrow window:** `src/ui/shell/toolbarFit.ts` ports upstream's `fit` (#2108): labels go, panels trim
   and collapse to one button, and the last panels go into a » menu (headings where upstream nests submenus); the strip
   no longer scrolls.

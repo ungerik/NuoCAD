@@ -1,7 +1,9 @@
 // The app's tooltips (tooltip.ts says how they behave): one popup for the whole app, showing the `title` of the element
-// under the pointer. While the pointer is on an element its title moves to `data-tip`, so the browser's own tooltip does
-// not show as well; it goes back when the pointer leaves. A title the app sets meanwhile (a disabled reason that
-// changed) is taken up the same way. The tooltip describes its element for assistive technology while it shows.
+// under the pointer. While the pointer is on an element its title is held in `data-tip` and the title is left empty, so
+// the browser's own tooltip does not show as well; it goes back when the pointer leaves. The title stays on the element
+// because React owns it: a title the app sets meanwhile (a disabled reason that changed) is taken up the same way, and
+// one the app takes away removes the attribute, which ends the tooltip and is not put back. The tooltip describes its
+// element for assistive technology while it shows, beside any description the element has of its own.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { placeTooltip, splitTooltip, TooltipTimer } from "../tooltip";
@@ -14,13 +16,18 @@ export function tooltipTarget(el: Element | null): HTMLElement | SVGElement | nu
   return t instanceof HTMLElement || t instanceof SVGElement ? t : null;
 }
 
-/** The element's tooltip text, its title moved aside first; empty when it has none. A control with no other name (an
- *  icon button) keeps its title as its name meanwhile. */
+/** The element's tooltip text, its title held aside first (the title left empty); empty when it has none. A title the
+ *  app set since is held instead, and a title the app removed ends the tooltip. A control with no other name (an icon
+ *  button) keeps its title as its name meanwhile. */
 export function takeTitle(el: Element): string {
   const title = el.getAttribute("title");
-  if (title !== null) {
+  if (title === null) {
+    dropTip(el); // the app took the title away (React removed the attribute)
+    return "";
+  }
+  if (title !== "") {
     el.setAttribute("data-tip", title);
-    el.removeAttribute("title");
+    el.setAttribute("title", "");
     if ((!el.hasAttribute("aria-label") || el.hasAttribute("data-tip-label")) && !el.textContent?.trim()) {
       el.setAttribute("aria-label", title);
       el.setAttribute("data-tip-label", "");
@@ -29,16 +36,32 @@ export function takeTitle(el: Element): string {
   return el.getAttribute("data-tip") ?? "";
 }
 
-/** Puts the title back where the pointer left it. */
+/** Puts the title back where the pointer left it, unless the app took it away meanwhile. */
 export function restoreTitle(el: Element): void {
   const tip = el.getAttribute("data-tip");
-  if (tip !== null && !el.hasAttribute("title")) el.setAttribute("title", tip);
+  if (tip !== null && el.getAttribute("title") === "") el.setAttribute("title", tip);
+  dropTip(el);
+}
+
+/** Ends the element's tooltip: the held title, the name it lent, and the description. */
+function dropTip(el: Element): void {
   el.removeAttribute("data-tip");
   if (el.hasAttribute("data-tip-label")) {
     el.removeAttribute("aria-label");
     el.removeAttribute("data-tip-label");
   }
-  if (el.getAttribute("aria-describedby") === TIP_ID) el.removeAttribute("aria-describedby");
+  describedByTip(el, false);
+}
+
+/** Adds the tooltip to the element's description, or takes it out, leaving the element's own description as it was. */
+function describedByTip(el: Element, on: boolean): void {
+  const old = el.getAttribute("aria-describedby");
+  const ids = (old ?? "").split(/\s+/).filter((id) => id && id !== TIP_ID);
+  if (on) ids.push(TIP_ID);
+  const now = ids.join(" ");
+  if (now === (old ?? "")) return;
+  if (now) el.setAttribute("aria-describedby", now);
+  else el.removeAttribute("aria-describedby");
 }
 
 export function Tooltips() {
@@ -54,10 +77,11 @@ export function Tooltips() {
       const el = timer.hovered;
       const text = el && el.isConnected ? takeTitle(el) : "";
       if (!el || !timer.shown || !text) {
+        if (el) describedByTip(el, false); // closed by a key, a press or the wheel with the pointer still on it
         setTip(null);
         return;
       }
-      el.setAttribute("aria-describedby", TIP_ID);
+      describedByTip(el, true);
       setTip((old) => {
         const anchor = el.getBoundingClientRect();
         return old && old.text === text && old.anchor.x === anchor.x && old.anchor.y === anchor.y ? old : { text, anchor };

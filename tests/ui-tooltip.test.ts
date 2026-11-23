@@ -3,7 +3,7 @@
 // placement below the widget and the fallbacks of RectAlign::find_best_align, the 0.5 s rest and 0.2 s grace times of
 // Tooltip::should_show_tooltip, the written help split off as command_help.rs shows it, and the page wiring.
 
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { placeTooltip, splitTooltip, TooltipTimer, TOOLTIP_DELAY_MS, TOOLTIP_GRACE_MS } from "../src/ui/tooltip";
@@ -102,7 +102,7 @@ describe("the app's tooltip", () => {
   it("shows the title styled after the delay, in place of the browser's", async () => {
     const b = document.getElementById("b")!;
     over(b);
-    expect(b.hasAttribute("title")).toBe(false); // no native tooltip on top
+    expect(b.getAttribute("title")).toBe(""); // no native tooltip on top
     expect(document.querySelector(".tip")).toBeNull();
     await act(async () => void vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
     const tip = document.querySelector(".tip")!;
@@ -135,5 +135,57 @@ describe("the app's tooltip", () => {
     expect(outside.getAttribute("title")).toBe("the host's own");
     expect(document.querySelector(".tip")).toBeNull();
     outside.remove();
+  });
+
+  /** A button React renders inside the app, its title a prop: `set` renders it again with another title. */
+  function reactButton(title: string | undefined): { el: () => HTMLElement; set: (t: string | undefined) => void; done: () => void } {
+    const mount = document.createElement("div");
+    host.append(mount);
+    const root = createRoot(mount);
+    const draw = (t: string | undefined) => act(() => root.render(createElement("button", { id: "r", title: t }, "OK") as ReactElement));
+    draw(title);
+    return { el: () => document.getElementById("r")!, set: draw, done: () => act(() => root.unmount()) };
+  }
+
+  it("ends the tooltip when React takes the title away, and does not put it back", async () => {
+    const b = reactButton("applies once the preview of these values is ready");
+    over(b.el());
+    await act(async () => void vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
+    expect(document.querySelector(".tip")!.textContent).toBe("applies once the preview of these values is ready");
+    b.set(undefined); // the preview arrived
+    await act(async () => void vi.advanceTimersByTime(250));
+    expect(document.querySelector(".tip")).toBeNull();
+    over(document.getElementById("plain")!);
+    expect(b.el().hasAttribute("title")).toBe(false);
+    expect(b.el().hasAttribute("data-tip")).toBe(false);
+    b.done();
+  });
+
+  it("follows a title React changes while it shows, and leaves React's title on the element", async () => {
+    const b = reactButton("Extrude");
+    over(b.el());
+    await act(async () => void vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
+    b.set("Extrude\nselect a profile first");
+    await act(async () => void vi.advanceTimersByTime(250));
+    expect(document.querySelector(".tip")!.textContent).toBe("Extrude\nselect a profile first");
+    over(document.getElementById("plain")!);
+    expect(b.el().getAttribute("title")).toBe("Extrude\nselect a profile first");
+    b.set("Extrude"); // React's next change still lands
+    expect(b.el().getAttribute("title")).toBe("Extrude");
+    b.done();
+  });
+
+  it("describes its element only while it shows, beside the element's own description", async () => {
+    const b = document.getElementById("b")!;
+    b.setAttribute("aria-describedby", "own");
+    over(b);
+    await act(async () => void vi.advanceTimersByTime(TOOLTIP_DELAY_MS));
+    const tip = document.querySelector(".tip")!;
+    expect(b.getAttribute("aria-describedby")).toBe(`own ${tip.id}`);
+    act(() => void dispatchEvent(new KeyboardEvent("keydown", { key: "a" }))); // closes it, the pointer still on b
+    expect(document.querySelector(".tip")).toBeNull();
+    expect(b.getAttribute("aria-describedby")).toBe("own");
+    over(document.getElementById("plain")!);
+    expect(b.getAttribute("aria-describedby")).toBe("own");
   });
 });
