@@ -15,7 +15,9 @@ the UI port" (Preferences), and twelve of the parked "With Preferences" commits 
   Angle decimals), Sketch (snapping and guides, drawing, opening and closing, marks), Tools (Extrude's view) and
   Shortcuts (Keep model keys out of sketches; Voice Notes…, which was in the gear's menu). Changes apply at once; Cancel
   or Esc puts back what the settings were when the window opened or at the last Apply; Restore page defaults resets the
-  page shown; the search lists matching settings page by page. Upstream's field names, defaults and pages
+  page shown; the search lists matching settings page by page. The window is modal: the rest of the app is inert while
+  it is open, an open menu closes, Ctrl+, and the voice key do nothing behind it, and Cancel keeps a change another tab
+  made meanwhile. Upstream's field names, defaults and pages
   (`prefs.rs`). The window is drawn in NuoCAD's own dialog style: upstream's Preferences design, icons and figures are
   under its brand licence (`LICENSE-BRAND`, 2026-11-10) and were not taken.
 - **Kept between visits** (`src/ui/prefs.ts`): one JSON object under `nuocad.prefs` in the page's `localStorage`, read
