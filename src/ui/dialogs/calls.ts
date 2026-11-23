@@ -14,17 +14,20 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   const params: Record<string, unknown> = { distance: Math.abs(distance) };
   if (d.direction === "symmetric") params["extent"] = "symmetric";
   else if (reverse) params["direction"] = "negative";
+  // "all" left alone goes back as "all" even while the sketch lists no region: the step takes whatever its sketch has.
+  if (d.editing && d.all) return { op: "amend", stepId: d.editing, params: { ...amendShape(params), profiles: "all" } };
   if (!d.profiles.length) return d.sketch || d.editing ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
   const profiles = d.profiles.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] as [number, number] }));
   // The selection the default takes goes as the default (no profiles), so the step records the rule and keeps following
   // the sketch through Edit Sketch, where curve picks would stop matching an outline that changed.
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
-  if (d.editing) {
-    // Editing amends the step: keys that go away are set to null (DocumentLog.fold removes them).
-    const amend: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null, profiles: asDefault ? null : profiles };
-    return { op: "amend", stepId: d.editing, params: amend };
-  }
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...amendShape(params), profiles: asDefault ? null : profiles } };
   return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), ...(asDefault ? {} : { profiles }) } };
+}
+
+/** Edit Extrude's amend of the shape keys: keys that go away are set to null (DocumentLog.fold removes them). */
+function amendShape(params: Record<string, unknown>): Record<string, unknown> {
+  return { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
 }
 
 /** Whether two region selections name the same regions (each by its pick), in any order. */
@@ -36,6 +39,8 @@ function sameRegions(a: readonly ProfilePick[], b: readonly ProfilePick[]): bool
 export function filletCall(d: Extract<Dialog, { kind: "fillet" }>): OpCall | string {
   const radius = parseLength(d.radius);
   if (radius === null || radius <= 0) return "Radius must be a positive length such as 2 or 2 mm";
+  // An {all} fillet's edges left alone go back as {all}: it keeps rounding every edge of its body.
+  if (d.editing && d.all !== undefined) return { op: "amend", stepId: d.editing, params: { edges: { all: d.all }, radius } };
   if (!d.edges.length) return "select edges first";
   const edges = d.edges.map((e) => e.ref);
   if (d.editing) return { op: "amend", stepId: d.editing, params: { edges, radius } };

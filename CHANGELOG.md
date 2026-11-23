@@ -4,6 +4,39 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: Edit Feature keeps "all" selections, and the Fillet hover lights what a click picks (2026-11-22)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Two NuoCAD selection
+fixes (TODOS "Edit Feature keeps whole-body and whole-sketch selections" and "Fillet hover and clicks pick against the
+committed bodies while a preview is drawn"), each matching upstream's `crates/ui-egui` at that pin.
+
+- **Edit Extrude of a `profiles: "all"` step** sent the regions of the day back as `{curves}` picks, so a region the
+  sketch gained later was left out. The dialog now carries an `all` flag: OK sends `"all"` back while the selection is
+  left alone, and any pick or clear makes it explicit, as upstream's `profile_selection_changed` (`dialogs.rs` apply).
+  It does so even while the sketch lists no closed region, where OK used to ask for a profile first. Its Profiles
+  field and the replay's card read "All profiles" while it does.
+- **Edit Fillet of an `{all: <step>}` fillet** opened with no edges and OK asked to select edges first. It now shows
+  its selection as "All edges" and sends `{all}` back while it is left alone, so its radius can be changed in the
+  dialog; Clear makes the selection explicit, and a radius that is not a length says so. The replay's card reads "All
+  edges" too. It does not list the extrude's edges: `{all}` rounds every edge of the
+  body as it stands when the fillet runs (an earlier fillet's edges too), which no such list names, and the body drawn
+  has rounded them all, so none of them could light or be clicked out.
+- **An amend with `profiles: null`** of an extrude that names no profiles but recorded regions (a log written before
+  2026-11-16, when defaults began recording the `"nested"` rule) now decides afresh and records the rule, so Edit
+  Extrude's OK on such a step follows Edit Sketch; an amend that leaves `profiles` out keeps the recorded regions.
+  Open and replay leave such a step as it is (`reaffirmsOlderDefault` in `src/ops/cadops.ts`): the rule can take other
+  regions than the ones recorded, and opening a file must not change what it builds.
+- **The Fillet dialog's hover under a preview** lit the hovered edge's index on the preview's mesh, whose edges are
+  numbered anew, so after the first pick another edge lit than the one a click took. Hover and clicks are still picked
+  against the committed bodies (upstream's `view_pick` picks in the session's world, under the preview's layer); the
+  hovered edge or face is now lit over the preview from the committed body's mesh (`src/ui/viewport/hover.ts`), as
+  upstream's `build_highlight` draws it, and a body hovered in the Browser lights the preview's body of its name. Edit
+  Fillet, Redefine Sketch Plane and Intersect share the fix.
+- **Checks:** `tests/ui.test.ts` ("Edit Feature keeps whole-sketch and whole-body selections", "an amend that sends an
+  older default extrude back as the default", "lights the edge a click picks while a Fillet preview is drawn"), the
+  recorded session `tests/sessions/edit-feature-all` (an `"all"` extrude and an `{all}` fillet amended as their dialogs'
+  OK sends them), and a browser check of both in the app.
+
 ## Unreleased: small UI ports, shell accessibility and the icon pipeline (2026-11-22)
 
 **solidcraft commit:** the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Ported from the shell NuoCAD vendored,

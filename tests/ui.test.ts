@@ -37,6 +37,7 @@ import { dialogKeyAction, okState } from "../src/ui/dialogs/Dialogs.js";
 import { MENU_KEYS, nextLit, pressClosesMenu } from "../src/ui/shell/Menu.js";
 import { mergeMeshes, picksEdge, previewKey, UNTITLED, unsaved, useStore, type Dialog } from "../src/ui/store.js";
 import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
+import { hoverLit } from "../src/ui/viewport/hover.js";
 import { pixelSize, project, syncCamera, view } from "../src/ui/viewport/view.js";
 import { RuntimeClient, type Transport } from "../src/runtime/client.js";
 import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
@@ -1678,6 +1679,60 @@ describe("app state and sketch tools", () => {
     // Upstream's 6 px: 5 px off the edge still picks it, 8 px off picks the face beside it.
     expect(pickAt(front.x - 5, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("edge");
     expect(pickAt(front.x - 8, front.y, { ...input, planeSize: 0 })?.sel.kind).toBe("face");
+  });
+
+  // Value: protects=TODOS "Fillet hover and clicks pick against the committed bodies while a preview is drawn": with a
+  // Fillet preview drawn, the edge lit under the pointer is the edge a click picks. Picks are tested against the
+  // committed bodies (upstream view_pick: the session's world, under the preview's layer), and the hovered edge is lit
+  // from the committed body's mesh over the preview, as upstream's build_highlight draws it; fails_when=the hover's
+  // committed index is lit on the preview's mesh, whose edges are numbered anew (after the first pick another edge
+  // lights than the one a click takes); why_new=2026-10-25 Red Team, third pass; seam=an in-process runtime and the
+  // viewport's pick input; no_claim=the WebGL drawing (checked in the browser).
+  it("lights the edge a click picks while a Fillet preview is drawn", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "an outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10, name: "X" } }, "a plate");
+    const s = useStore.getState();
+    const committed = s.snapshot!.bodies;
+    const mesh = s.meshes.get(committed[0]!.meshId)!;
+    const linesOf = (m: { lines: Float32Array; edges: readonly { start: number; count: number }[] }, k: number) => {
+      const r = m.edges[k];
+      return r ? Array.from(m.lines.slice(3 * r.start, 3 * (r.start + r.count))) : [];
+    };
+    // No preview: a body lights its own hover.
+    const plain = hoverLit({ kind: "edge", body: "X", index: 3 }, committed, committed);
+    expect(plain).toEqual({ body: { kind: "edge", body: "X", index: 3 }, over: null });
+    // The Fillet dialog with the front-right corner picked, and its preview drawn.
+    const corner = committed[0]!.edges.findIndex((x) => x.ref?.role === "side:l1|side:l2");
+    const call: OpCall = { op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 3 } };
+    s.openDialog({ kind: "fillet", edges: [{ body: "X", index: corner, ref: { step: e.feature, role: "side:l1|side:l2" }, label: "side:l1|side:l2" }], radius: "3 mm" });
+    s.requestPreview(call);
+    const key = previewKey(call, s.snapshot!.state.revision);
+    for (let i = 0; i < 100 && useStore.getState().previewFor !== key; i++) await new Promise((r) => setTimeout(r, 5));
+    const preview = useStore.getState().preview!;
+    expect(preview.snapshot.bodies[0]!.meshId).not.toBe(committed[0]!.meshId);
+    const drawnMesh = preview.meshes.get(preview.snapshot.bodies[0]!.meshId)!;
+    // What is lit for a hover on each committed edge (as pickAt over the committed bodies names it) is that edge.
+    let renumbered = 0;
+    for (let k = 0; k < mesh.edges.length; k++) {
+      const lit = hoverLit({ kind: "edge", body: "X", index: k }, committed, preview.snapshot.bodies);
+      const lines = lit.over ? linesOf(useStore.getState().meshes.get(lit.over.meshId)!, lit.over.index) : lit.body?.kind === "edge" ? linesOf(drawnMesh, lit.body.index) : [];
+      if (JSON.stringify(linesOf(drawnMesh, k)) !== JSON.stringify(linesOf(mesh, k))) renumbered++;
+      expect(lines, `edge ${k}`).toEqual(linesOf(mesh, k));
+    }
+    expect(renumbered).toBeGreaterThan(0); // the preview's numbering differs: the check above is not vacuous
+    // A face (Redefine and Intersect take faces with a preview drawn) is lit over the preview from the committed mesh too.
+    expect(hoverLit({ kind: "face", body: "X", index: 2 }, committed, preview.snapshot.bodies)).toEqual({ body: null, over: { kind: "face", body: "X", meshId: committed[0]!.meshId, index: 2 } });
+    // A whole body (a Browser row hovered) names no index: the preview's body of that name lights it.
+    expect(hoverLit({ kind: "body", body: "X" }, committed, preview.snapshot.bodies)).toEqual({ body: { kind: "body", body: "X" }, over: null });
+    // A pick at the corner, under the preview's rounded face, is still the committed corner: a click there takes it out.
+    const at = project([40, 0, 5]);
+    const input: PickInput = { bodies: committed, meshes: useStore.getState().meshes, hidden: new Set(), planeSize: 0, accept: new Set(["edge"]), planesXray: false };
+    expect(pickAt(at.x, at.y, input)?.sel).toEqual({ kind: "edge", body: "X", index: corner });
+    s.requestPreview(null);
+    useStore.getState().openDialog(null);
   });
 
   // Value: protects=picking raycasts against the mesh the snapshot carries now: a fresh runtime numbers its meshes
@@ -3969,12 +4024,16 @@ describe("Edit Extrude of an older extrude that recorded no default", () => {
   });
 });
 
-describe("Edit Extrude keeps a selection that is not the default", () => {
-  // Value: protects=Edit Extrude of an extrude made with profiles: "all" (or explicit picks) sends its selection back as
-  // picks, never as the default, so a distance edit does not switch it to the "nested" rule; fails_when=the dialog offers
-  // defaults for a step that named its profiles (a loop drawn inside later is then cut as a hole instead of filled);
-  // why_new=/ship Codex outside review found the conversion; seam=none; no_claim=the dialog's rendering.
-  it("sends an 'all' extrude's regions back as picks after a distance edit", async () => {
+describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
+  // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections": Edit Extrude of an extrude made
+  // with profiles: "all" sends "all" back while its selection is left alone (edits of the Distance, Direction and Reverse
+  // fields included), so a distance edit keeps it following the sketch (a region drawn later is extruded too, as
+  // upstream's unchanged_all_profiles_includes_profiles_added_after_edit), and never the default; a pick or a clear makes
+  // the selection explicit (upstream profile_selection_changed); fails_when=the dialog sends today's regions as {curves}
+  // picks (the later region is left out) or the default ("nested"), or patchDialog drops "all" on a field edit that is
+  // not a pick; why_new=/ship Codex outside review found the conversion, the "all" half from the 2026-10-22 Red Team
+  // (D3 item 9), the field edits from the /ship coverage audit; seam=an in-process runtime; no_claim=the dialog's rendering.
+  it("sends an 'all' extrude back as 'all' after a distance edit, and picks once the selection changes", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
@@ -3983,9 +4042,107 @@ describe("Edit Extrude keeps a selection that is not the default", () => {
     await editFeature(made.feature);
     const e = useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>;
     expect(e.defaults).toBeUndefined();
-    const amend = extrudeCall({ ...e, distance: "12 mm" }) as { op: string; params: Record<string, unknown> };
-    expect(amend.params["profiles"]).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]);
+    expect(e.profiles).toEqual([{ curves: ["l1", "l2", "l3", "l4"] }]); // every region lit
+    // The fields as the dialog edits them: a direction tried and put back, then the distance typed.
+    useStore.getState().patchDialog({ direction: "symmetric" });
+    useStore.getState().patchDialog({ direction: "one", reverse: false });
+    useStore.getState().patchDialog({ distance: "12 mm" });
+    expect((useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>).all).toBe(true);
+    const amend = extrudeCall(useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>) as { op: string; params: Record<string, unknown> };
+    expect(amend.params["profiles"]).toBe("all");
+    await mutated(amend as OpCall, "thicker, from the dialog");
     useStore.getState().openDialog(null);
+    // A region drawn after the edit is extruded too: the step still takes every profile.
+    const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
+    await editFeature(sketch);
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [100, 0], p1: [110, 10] } }, "a second plate");
+    await finishSketch();
+    const body = useStore.getState().snapshot!.state.bodies[0]!.measures;
+    expect(body.volume_mm3).toBeCloseTo((40 * 30 + 10 * 10) * 12, 6);
+    // Taking a region out and putting it back is a change: the selection goes as picks from then on.
+    await editFeature(made.feature);
+    const s = useStore.getState();
+    const d = s.dialog as Extract<Dialog, { kind: "extrude" }>;
+    expect(d.profiles).toHaveLength(2);
+    s.patchDialog({ profiles: d.profiles.slice(1) });
+    s.patchDialog({ profiles: d.profiles });
+    const picked = extrudeCall(useStore.getState().dialog as Extract<Dialog, { kind: "extrude" }>) as { params: Record<string, unknown> };
+    expect(picked.params["profiles"]).toEqual(d.profiles);
+    useStore.getState().openDialog(null);
+  });
+
+  // Value: protects=Edit Fillet of an {all: <step>} fillet opens as "All edges" and sends {all} back while the selection
+  // is left alone (typing the Radius field included), so its radius can be changed in the dialog and it keeps rounding
+  // the edges an earlier fillet made, and a radius that is not a positive length is refused before {all} is sent;
+  // Clear makes the selection explicit; fails_when=the dialog opens with no edges and OK asks to select edges first, or
+  // lists the extrude's edges (a list {all} does not mean: it misses an earlier fillet's edges and names one that fillet
+  // took away), or sends a list although none was changed, or patchDialog drops all on a radius edit, or filletCall sends
+  // {all} with an unparsed radius; why_new=2026-10-22 Red Team (D3 item 9) and the 2026-11-22 code review, the radius
+  // field and refusal from the /ship coverage audit; seam=an in-process runtime; no_claim=the chip's drawing.
+  it("edits an {all} fillet's radius and keeps it rounding every edge", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a plate");
+    await finishSketch();
+    const e = await mutated({ op: "solid.extrude", params: { distance: 10, name: "X" } }, "a box");
+    await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 3 } }, "one corner first");
+    const f = await mutated({ op: "solid.fillet", params: { edges: { all: e.feature }, radius: 1 } }, "round every edge");
+    const before = useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3;
+    await editFeature(f.feature);
+    const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(fd).toMatchObject({ edges: [], all: e.feature, editing: f.feature });
+    expect(filletCall({ ...fd, radius: "0" })).toMatch(/^Radius must be a positive length/);
+    useStore.getState().patchDialog({ radius: "0.5 mm" }); // typed into the Radius field
+    const amend = filletCall(useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>);
+    expect(amend).toEqual({ op: "amend", stepId: f.feature, params: { edges: { all: e.feature }, radius: 0.5 } });
+    await mutated(amend as OpCall, "less round, from the dialog");
+    const after = useStore.getState().snapshot!;
+    expect(after.steps.find((x) => x.stepId === f.feature)!.params["edges"]).toEqual({ all: e.feature });
+    expect(after.state.steps.find((x) => x.stepId === f.feature)!.status).toBe("ok");
+    expect(after.state.bodies[0]!.measures.volume_mm3).toBeGreaterThan(before); // a smaller radius takes less away
+    // Clear makes the selection explicit: OK then asks for edges.
+    await editFeature(f.feature);
+    useStore.getState().patchDialog({ edges: [] });
+    const cleared = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
+    expect(cleared.all).toBeUndefined();
+    expect(filletCall(cleared)).toBe("select edges first");
+    useStore.getState().openDialog(null);
+  });
+
+  // Value: protects=Edit Extrude of an "all" step whose sketch has no closed region right now still sends a distance edit
+  // back as "all"; fails_when=extrudeCall asks for a profile before it reads the dialog's all flag; why_new=the 2026-11-22
+  // code review; seam=extrudeCall; no_claim=how the sketch lost its regions.
+  it("sends an \"all\" extrude's distance edit while its sketch lists no regions", () => {
+    const d: Extract<Dialog, { kind: "extrude" }> = { kind: "extrude", sketch: "s1", profiles: [], distance: "12 mm", direction: "one", reverse: false, editing: "e1", all: true };
+    expect(extrudeCall(d)).toEqual({ op: "amend", stepId: "e1", params: { distance: 12, extent: null, direction: null, profiles: "all" } });
+    const { all: _all, ...explicit } = d;
+    expect(extrudeCall(explicit)).toMatch(/^select a profile/);
+  });
+});
+
+describe("an amend that sends an older default extrude back as the default", () => {
+  // Value: protects=TODOS "Edit Feature keeps whole-body and whole-sketch selections" (its 2026-11-16 note): an extrude that
+  // names no profiles but recorded {curves} regions (a log written before defaults recorded the "nested" rule) decides
+  // afresh when an amend sends profiles: null, as Edit Extrude does for a default, so it records the rule and follows Edit
+  // Sketch; an amend that leaves profiles out keeps the regions it recorded; fails_when=the amend reads null as unchanged
+  // and keeps the old regions; why_new=found by the /ship review of the sketcher port; seam=PilotCadOps.fromEntries with
+  // the extrude's record rewritten as an older log wrote it; no_claim=reading an older log file.
+  it("records the default rule for profiles: null and keeps the old regions otherwise", () => {
+    const fresh = new PilotCadOps(kernel, solver);
+    const sk = must(fresh.sketch.create({ plane: "XY" }, meta(fresh, "a sketch"))).feature;
+    must(fresh.execute("sketch.rectangle.two_point", { sketch: sk, p0: [0, 0], p1: [40, 30] }, meta(fresh, "a plate")));
+    must(fresh.sketch.finish({ sketch: sk }, meta(fresh, "done")));
+    const made = must(fresh.solid.extrude({ sketch: sk, distance: 10 }, meta(fresh, "the default"))).feature;
+    const older = fresh.entries().map(({ entry: x }) => (x.kind === "op" && x.stepId === made ? { ...x, decided: { profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] } } : x));
+    const nested = (ops: PilotCadOps) => ops.foldedSteps().find((x) => x.stepId === made)!.nested;
+    const kept = PilotCadOps.fromEntries(kernel, solver, older);
+    expect(nested(kept)).toBeUndefined();
+    must(kept.amend(made, { distance: 12 }, meta(kept, "thicker")));
+    expect(nested(kept)).toBeUndefined(); // profiles left out: the recorded regions stay
+    const asDefault = PilotCadOps.fromEntries(kernel, solver, older);
+    must(asDefault.amend(made, { distance: 12, extent: null, direction: null, profiles: null }, meta(asDefault, "thicker, from Edit Extrude")));
+    expect(nested(asDefault)).toBe(true);
+    expect(asDefault.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(40 * 30 * 12, 6);
   });
 });
 
@@ -4393,7 +4550,11 @@ describe("the replay's presentation", () => {
     await stopReplay();
     free.dispose();
     expect(dialogFields({ kind: "extrude", sketch: null, distance: "10 mm", direction: "symmetric", reverse: true, profiles: [{ curves: ["l1"] }] })).toEqual([["Distance", "10 mm"], ["Direction", "Symmetric"], ["Reverse", "yes"], ["Profiles", "1"]]);
+    // Edit Extrude of an "all" extrude takes every profile its sketch will have, not today's count (/ship review, 2026-11-23).
+    expect(dialogFields({ kind: "extrude", sketch: null, distance: "10 mm", direction: "one", reverse: false, profiles: [{ curves: ["l1"] }], editing: "E1", all: true })).toEqual([["Distance", "10 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]]);
     expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm" })).toEqual([["Radius", "2 mm"], ["Edges", "none"]]);
+    // Edit Fillet of an {all} fillet lists no edges: the card says what its chip says (/ship review, 2026-11-23).
+    expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm", editing: "F1", all: "E1" })).toEqual([["Radius", "2 mm"], ["Edges", "All edges"]]);
     expect(stateAt([{ rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: [] } }], 1).dialog?.dialog?.kind).toBe("measure");
   });
 
