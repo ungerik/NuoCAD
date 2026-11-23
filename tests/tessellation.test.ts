@@ -4,7 +4,7 @@
 
 import { drawRectangle, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
-import { edgeDefects, weldExact } from "../src/kernel/tessellation.js";
+import { edgeDefects, weldGap, weldWithin } from "../src/kernel/tessellation.js";
 import { KernelFailure, type Body, type Tessellation } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { box, bracket, kernel, meta, must, solver } from "./support.js";
@@ -40,7 +40,7 @@ describe("tessellate for print", () => {
     expect(print.indices.length / 3).toBe(12);
     expect(edgeDefects(print.indices)).toEqual({ open: 0, overShared: 0 });
     expect(enclosed(print)).toBeCloseTo(40 * 30 * 20, 6);
-    expect([print.normals.length, print.lines.length, print.edges.length]).toEqual([0, 0, 0]);
+    expect(Object.keys(print).sort()).toEqual(["faces", "indices", "positions", "purpose"]); // nothing for display
     expect(print.faces.map((f) => f.center)).toEqual(display.faces.map((f) => f.center));
     expect(print.faces.reduce((n, f) => n + f.count, 0)).toBe(print.indices.length);
   });
@@ -80,6 +80,19 @@ describe("tessellate for print", () => {
     expect(() => kernel.tessellate(open, "print")).toThrow(KernelFailure);
     expect(() => kernel.tessellate(open, "print")).toThrow(/not closed: 4 open edges/);
   });
+
+  // Value: protects=a plain-JS caller of the old tessellate(body, tolerance) is told so, rather than handed a display
+  // mesh at the default tolerance with a number as its purpose; fails_when=any purpose other than "print" falls
+  // through to display; why_new=the purpose parameter of M1 (review finding); seam=the kernel itself; no_claim=none.
+  it("refuses a purpose or tolerance it does not know", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { distance: 20 });
+    const [b] = ops.displayBodies();
+    const untyped = kernel.tessellate.bind(kernel) as (body: Body, purpose: unknown, tolerance?: unknown) => unknown;
+    expect(() => untyped(b!.body, 0.05)).toThrow(/purpose must be "display" or "print", not 0.05/);
+    expect(() => untyped(b!.body, "print", 0)).toThrow(/tolerance must be a positive number/);
+    expect(() => untyped(b!.body, "display", Number.NaN)).toThrow(KernelFailure);
+  });
 });
 
 describe("edgeDefects", () => {
@@ -96,19 +109,37 @@ describe("edgeDefects", () => {
   });
 });
 
-describe("weldExact", () => {
+describe("weldWithin", () => {
   // Value: protects=points at one position become one vertex, a triangle collapsed by that is dropped, and each
   // face's range moves with the triangles before it; fails_when=face ranges keep their old offsets after a drop, so
   // M4's per-face output and picking name the wrong triangles; why_new=the print tessellation of M1; seam=none;
-  // no_claim=welding within a gap (M3's import).
+  // no_claim=welding within a gap as wide as M3's import needs.
   it("joins equal points, drops collapsed triangles and moves face ranges", () => {
     // Face 0: one triangle; face 1: a sliver collapsed by welding, then a triangle sharing face 0's edge.
     const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0, /* face 1 */ 1, 0, 0, 1, 0, 0, 0, 1, 0, /* */ 1, 0, 0, 1, 1, 0, 0, 1, 0];
     const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8];
     const faces = [{ start: 0, count: 3, center: [0, 0, 0] as const }, { start: 3, count: 6, center: [1, 1, 0] as const }];
-    const w = weldExact(positions, indices, faces);
+    const w = weldWithin(positions, indices, faces, 1e-6);
     expect(Array.from(w.positions)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
     expect(Array.from(w.indices)).toEqual([0, 1, 2, 1, 3, 2]);
     expect(w.faces.map((f) => [f.start, f.count])).toEqual([[0, 3], [3, 3]]);
+  });
+
+  // Value: protects=two faces whose shared edge nodes came out a rounding step apart (a face moved by its own
+  // location, an edge left loose by a boolean) still close up, also where the two points fall on either side of a
+  // grid cell's border; fails_when=only bit-equal points are joined, or only points in the same cell, so a sound
+  // solid is refused as "not closed"; why_new=review finding on the exact weld; seam=none; no_claim=the gap a
+  // kernel's tolerance needs beyond rounding.
+  it("joins points closer than the gap, across a cell border, and keeps points farther apart", () => {
+    const gap = weldGap([1000, 0, 0], 0.01);
+    expect(gap).toBeCloseTo(1000 * 2 ** -17, 12); // rounding at 1000 mm outweighs a thousandth of 0.01
+    const cell = 8 * gap;
+    const near = cell * 5; // a cell border: one point just below it, its twin just above
+    const positions = [near - gap / 4, 0, 0, near + gap / 4, 1e-9, 0, near + 2 * gap, 0, 0];
+    const w = weldWithin(positions, [0, 1, 2], [{ start: 0, count: 3, center: [0, 0, 0] }], gap);
+    expect(w.positions.length / 3).toBe(2);
+    expect(w.indices.length).toBe(0); // the triangle collapsed onto two points
+    const exact = weldWithin([1, 2, 3, Math.fround(1) + 2 ** -23, 2, 3], [], [], weldGap([1, 2, 3], 0.01));
+    expect(exact.positions.length / 3).toBe(1);
   });
 });

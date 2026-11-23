@@ -4,7 +4,7 @@
 // asked for while another is in flight waits for its snapshot, so it never carries a revision that is already stale.
 
 import { create } from "zustand";
-import type { Tessellation } from "../kernel/types";
+import type { DisplayTessellation } from "../kernel/types";
 import type { EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
@@ -164,8 +164,8 @@ export interface AppState {
   readonly ready: boolean;
   readonly startError: string | null;
   readonly snapshot: Snapshot | null;
-  readonly meshes: ReadonlyMap<string, Tessellation>;
-  readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, Tessellation> } | null;
+  readonly meshes: ReadonlyMap<string, DisplayTessellation>;
+  readonly preview: { readonly snapshot: PreviewSnapshot; readonly meshes: ReadonlyMap<string, DisplayTessellation> } | null;
   readonly previewError: string | null;
   /** What the shown preview or preview error answers (previewKey): a dialog commits only what it has seen previewed. */
   readonly previewFor: string | null;
@@ -272,9 +272,9 @@ function internalError(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "reload the page", sideEffects: "none", context: {} };
 }
 
-export function mergeMeshes(prev: ReadonlyMap<string, Tessellation>, snap: Snapshot): Map<string, Tessellation> {
+export function mergeMeshes(prev: ReadonlyMap<string, DisplayTessellation>, snap: Snapshot): Map<string, DisplayTessellation> {
   // The client keeps exactly the meshes the latest snapshot references (the runtime assumes so).
-  const next = new Map<string, Tessellation>();
+  const next = new Map<string, DisplayTessellation>();
   for (const b of snap.bodies) {
     const m = snap.meshes[b.meshId] ?? prev.get(b.meshId);
     if (m) next.set(b.meshId, m);

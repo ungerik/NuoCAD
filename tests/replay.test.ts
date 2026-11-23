@@ -9,7 +9,7 @@ import { PilotCadOps, recordedPicks, type OpResult } from "../src/ops/cadops.js"
 import { canonical, DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.js";
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
 import type { SketchDecision } from "../src/ops/sketchops.js";
-import type { GeometryKernel } from "../src/kernel/types.js";
+import type { GeometryKernel, Tessellation, TessellationFor, TessellationPurpose } from "../src/kernel/types.js";
 import { addCircle, addEllipse, addPoint, emptySketch, isDimension, rectangleTwoPoint, type SketchModel } from "../src/sketch/model.js";
 import { SolverRestarting, type SketchSolver } from "../src/sketch/solver.js";
 import { box, expectClose, kernel, meta, must, refused, solver, kernelReads } from "./support.js";
@@ -646,13 +646,15 @@ describe("memo keys and bound", () => {
 
   it("keeps what a long path uses and trims what it no longer uses", () => {
     let extrudes = 0;
+    const empty: Tessellation = { purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] };
     const stub: GeometryKernel = {
       ...kernelReads(kernel),
       extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
       fillet: (b) => b,
       measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
       topology: () => ({ faces: [], edges: [] }),
-      tessellate: () => ({ purpose: "display", positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines: new Float32Array(), edges: [] }),
+      // Only display meshes are asked for here (the runtime draws them), so the stub gives one for any purpose.
+      tessellate: <P extends TessellationPurpose>() => empty as TessellationFor<P>,
     };
     const replayer = new Replayer(stub, solver);
     const step = (stepId: string, command: string, params: Record<string, unknown>): FoldedStep => ({ stepId, command, params, intent: "x" });

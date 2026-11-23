@@ -5,7 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
-import type { Frame, Tessellation } from "../../kernel/types";
+import type { DisplayTessellation, Frame } from "../../kernel/types";
 import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
@@ -219,7 +219,7 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
 
 // ---- bodies (viewport.rs:577-2211, viewport.wgsl) ----------------------------------------------------------------------
 
-function bodyGeometry(mesh: Tessellation): THREE.BufferGeometry {
+function bodyGeometry(mesh: DisplayTessellation): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
@@ -227,13 +227,13 @@ function bodyGeometry(mesh: Tessellation): THREE.BufferGeometry {
   return g;
 }
 
-function edgePositions(mesh: Tessellation, only?: number): Float32Array {
+function edgePositions(mesh: DisplayTessellation, only?: number): Float32Array {
   if (only === undefined) return mesh.lines;
   const e = mesh.edges[only];
   return e ? mesh.lines.slice(3 * e.start, 3 * (e.start + e.count)) : new Float32Array();
 }
 
-function faceGeometry(mesh: Tessellation, k: number): THREE.BufferGeometry {
+function faceGeometry(mesh: DisplayTessellation, k: number): THREE.BufferGeometry {
   const f = mesh.faces[k];
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
@@ -251,7 +251,7 @@ export type BodyTint = "normal" | "preview_new" | "preview_add";
  * from its faces); or shaded with edges, and the edges behind the model 1 px in `text` at 35% (Shaded with hidden
  * edges).
  */
-export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: BodyView; mesh: Tessellation; tint: BodyTint; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
+export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
   const t = useTokens();
   const draws = styleDraws(style);
   const bodySelected = selection.some((s) => s.kind === "body" && s.body === view.name);
@@ -314,7 +314,7 @@ export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: 
 
 /** A committed body's face hovered while a preview stands in for that body (hover.ts): lit as Body lights a hovered face,
  *  in the colour of the body drawn there, over the preview. */
-export function FaceHover({ mesh, index, tint }: { mesh: Tessellation; index: number; tint: BodyTint }) {
+export function FaceHover({ mesh, index, tint }: { mesh: DisplayTessellation; index: number; tint: BodyTint }) {
   const t = useTokens();
   const baseCss = tint === "preview_new" ? t.preview_new : tint === "preview_add" ? t.preview_add : t.body;
   const color = useMemo(() => lifted(baseCss, FIXED.hover_face_lift), [baseCss]);
@@ -324,7 +324,7 @@ export function FaceHover({ mesh, index, tint }: { mesh: Tessellation; index: nu
 /** The Wireframe outlines of a body's curved faces from where the camera is (viewport.rs refresh_wireframe): worked out
  *  at most once a drawn frame, and only when the view they depend on moved (an orthographic pan or zoom keeps them), into
  *  one line object whose geometry is swapped and whose material is kept. */
-function Silhouettes({ mesh, color }: { mesh: Tessellation; color: string }) {
+function Silhouettes({ mesh, color }: { mesh: DisplayTessellation; color: string }) {
   const group = useRef<THREE.Group>(null);
   const invalidate = useThree((s) => s.invalidate);
   const material = useMemo(() => lineMaterial({ color, width: 1.3 }), [color]);
@@ -366,7 +366,7 @@ function Silhouettes({ mesh, color }: { mesh: Tessellation; color: string }) {
   return <group ref={group} />;
 }
 
-function FaceHighlight({ mesh, index, color, lit }: { mesh: Tessellation; index: number; color: THREE.Vector3; lit: boolean }) {
+function FaceHighlight({ mesh, index, color, lit }: { mesh: DisplayTessellation; index: number; color: THREE.Vector3; lit: boolean }) {
   const geometry = useMemo(() => faceGeometry(mesh, index), [mesh, index]);
   // Pulled toward the eye so it wins over the body's own face (gpu/view.rs:1172-1184: bias -8, slope -1).
   const material = useMemo(() => trackShaded(bodyMaterial({ base: color, lit, offset: -1 })), [color, lit]);
@@ -376,7 +376,7 @@ function FaceHighlight({ mesh, index, color, lit }: { mesh: Tessellation; index:
 }
 
 /** Hover: black 2 px core in a light 5 px halo; selected: blue 3 px core in a 6 px rim (viewport.rs:2071-2077, 2201-2211). */
-export function EdgeHighlight({ mesh, index, kind }: { mesh: Tessellation; index: number; kind: "hover" | "selected" }) {
+export function EdgeHighlight({ mesh, index, kind }: { mesh: DisplayTessellation; index: number; kind: "hover" | "selected" }) {
   const lines = useMemo(() => {
     const pos = edgePositions(mesh, index);
     return kind === "hover"

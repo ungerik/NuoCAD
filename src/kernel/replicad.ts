@@ -26,7 +26,7 @@ import {
   type Shape3D,
 } from "replicad";
 import { homogeneous, homogeneousAt } from "./bezier.js";
-import { edgeDefects, weldExact } from "./tessellation.js";
+import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import {
   KernelFailure,
   MIN_LENGTH_MM,
@@ -43,6 +43,7 @@ import {
   type ProfileLoop,
   type ProfileSegment,
   type Tessellation,
+  type TessellationFor,
   type TessellationPurpose,
   type Topology,
   type Vec2,
@@ -431,8 +432,15 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  tessellate(body: Body, purpose: TessellationPurpose, tolerance = 0.01): Tessellation {
+  tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance = 0.01): TessellationFor<P> {
     refuseIfTrapped("tessellate");
+    // Checked here as well as by the type: a plain-JS caller of the old tessellate(body, tolerance) would pass a number.
+    if (purpose !== "display" && purpose !== "print") {
+      throw new KernelFailure("tessellate", `the purpose must be "display" or "print", not ${JSON.stringify(purpose)}`, `purpose ${String(purpose)}`);
+    }
+    if (!(typeof tolerance === "number" && tolerance > 0 && Number.isFinite(tolerance))) {
+      throw new KernelFailure("tessellate", `the tolerance must be a positive number of mm, not ${String(tolerance)}`, `${purpose}, tolerance ${String(tolerance)}`);
+    }
     const { shape } = body as ReplicadBody;
     let mesh: Tessellation;
     try {
@@ -446,7 +454,7 @@ export class ReplicadKernel implements GeometryKernel {
         if (k !== undefined) faceRanges[k] = { ...faceRanges[k]!, start: g.start, count: g.count };
       }
       if (purpose === "print") {
-        mesh = { purpose, ...weldExact(m.vertices, m.triangles, faceRanges), normals: new Float32Array(), lines: new Float32Array(), edges: [] };
+        mesh = { purpose: "print", ...weldWithin(m.vertices, m.triangles, faceRanges, weldGap(m.vertices, tolerance)) };
       } else {
         const edges = shape.edges;
         const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
@@ -457,7 +465,7 @@ export class ReplicadKernel implements GeometryKernel {
           if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
         }
         mesh = {
-          purpose,
+          purpose: "display",
           positions: Float32Array.from(m.vertices),
           normals: Float32Array.from(m.normals),
           indices: Uint32Array.from(m.triangles),
@@ -475,7 +483,7 @@ export class ReplicadKernel implements GeometryKernel {
         throw new KernelFailure("tessellate", `the print mesh is not closed: ${open} open edges, ${overShared} edges run twice the same way`, `print, tolerance ${tolerance}`);
       }
     }
-    return mesh;
+    return mesh as TessellationFor<P>;
   }
 
   topology(body: Body): Topology {

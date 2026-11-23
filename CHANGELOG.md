@@ -11,14 +11,20 @@ M1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 13: meshes
 a product of their own).
 
 - **`BodyMesh` is renamed `Tessellation`** (`src/kernel/types.ts`, exported from `nuocad/sdk` with
-  `TessellationPurpose`). No alias is kept: no version of the package is tagged yet. A snapshot's `meshes` carry
-  `Tessellation` values, each with a new `purpose` field.
-- **`tessellate(body, purpose, tolerance?)`** takes its purpose, required. `display` is what the viewport drew before
-  (each face with vertices of its own, normals, edge lines, per-face ranges). `print` is one closed mesh: points welded
-  where faces meet (`weldExact`, `src/kernel/tessellation.ts`), triangles that collapse dropped, every triangle facing
-  out, and checked before it is returned: a mesh with open edges or an edge run twice the same way (`edgeDefects`) is a
-  `KernelFailure`, never print output. Its `normals`, `lines` and `edges` are empty. Mesh export (step M4) writes it;
-  mesh bodies (step M2) can check their kind with `edgeDefects`.
+  `TessellationPurpose`, `TessellationFor`, `DisplayTessellation` and `PrintTessellation`). No alias is kept: no
+  version of the package is tagged yet. `Tessellation` is the union of the two kinds, told apart by a new `purpose`
+  field; a snapshot's `meshes` and everything the viewport draws or picks take `DisplayTessellation`, so a print mesh
+  (no normals or edge lines) cannot reach them and still typecheck.
+- **`tessellate(body, purpose, tolerance?)`** takes its purpose, required, and returns the kind it names. `display` is
+  what the viewport drew before (each face with vertices of its own, normals, edge lines, per-face ranges). `print` is
+  one closed mesh: points closer than a tiny gap welded where faces meet (`weldWithin` and `weldGap`,
+  `src/kernel/tessellation.ts`: a thousandth of the tolerance, at least 64 float32 steps at the largest coordinate, so
+  rounding never keeps a shared edge open), triangles that collapse dropped, every triangle facing out, and checked
+  before it is returned: a mesh with open edges or an edge run twice the same way (`edgeDefects`) is a
+  `KernelFailure`, never print output. It has positions, indices and face ranges only. A purpose other than `display`
+  or `print`, or a tolerance that is not a positive number, is a `KernelFailure` too, for plain-JS callers of the old
+  `tessellate(body, tolerance)`. Mesh export (step M4) writes the print mesh; mesh bodies (step M2) can check their
+  kind with `edgeDefects`. `spec/cad-api.ts` declares the same signature.
 
 ## Unreleased: the app bar shows the version (2026-11-23)
 
@@ -104,7 +110,6 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   kept from the viewport, a dialog closed mid-drag). Tried in Chrome: drags of the tip with the preview following, a
   click and a double-click on the stem, Esc and Enter from the canvas box, and a press on the base dot.
 
-
 ## Unreleased: the roadmap step reads both upstream roadmap files (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. Docs only, no code change.
@@ -116,7 +121,6 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   66f97b3ca (#16369, 2026-11-18, inside the pin) left one copy of it, in `docs/roadmap-detail.md`. The milestone table and status now
   move only there. `ROADMAP.md` still lists what works today and each feature milestone's progress count, so its
   diff names the features that shipped or advanced; the step reads both.
-
 
 ## Unreleased: Preferences that persist (2026-11-22)
 
