@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { Icon } from "../icons/Icon";
-import { Menu } from "../shell/Menu";
+import { Menu, NOT_YET } from "../shell/Menu";
 import { useStore } from "../store";
 import { camera, HOME } from "./camera";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "./navMenus";
@@ -16,8 +16,6 @@ export type StickyMode = "orbit" | "pan" | "zoom" | null;
 
 /** The nav bar's sticky mode: Esc ends it before anything else (keys.ts, upstream #4233). */
 export const useNavMode = create<{ mode: StickyMode }>()(() => ({ mode: null }));
-
-const NOT_YET = "not ported to NuoCAD yet";
 
 type OpenMenu = { readonly which: "style" | "display"; readonly anchor: HTMLElement };
 
@@ -30,9 +28,10 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   const [open, setOpen] = useState<OpenMenu | null>(null);
   const toggle = (m: StickyMode) => setMode(mode === m ? null : m);
   const toggleMenu = (which: OpenMenu["which"], anchor: HTMLElement) => setOpen(open?.which === which ? null : { which, anchor });
-  const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null } = {}) => (
+  const btn = (icon: string, title: string, run: ((el: HTMLElement) => void) | null, opts: { active?: boolean; disabled?: string | null; opens?: OpenMenu["which"] } = {}) => (
     <button
       key={icon}
+      {...(opts.opens ? { "aria-haspopup": "menu", "aria-expanded": open?.which === opts.opens } : {})}
       className={opts.active ? "active" : ""}
       title={opts.disabled ?? (run ? title : `${title}\n${NOT_YET}`)}
       aria-label={title}
@@ -45,8 +44,8 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   );
   const menuAt = (anchor: HTMLElement, width: number) => {
     const r = anchor.getBoundingClientRect();
-    // Above the bar, its right edge at the button's (the View menu's pivot, viewport.rs view_menu); the menu flips up
-    // when it would leave the window below.
+    // Above the bar, its bottom 6 px over it and its right edge at the button's (the View menu's pivot, viewport.rs
+    // view_menu): the Menu opens upward from there, so it never covers the bar.
     return { x: Math.max(4, r.right - width), y: r.top - 6 };
   };
   return (
@@ -60,14 +59,15 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
         {btn("lookat", "Look At the open sketch", () => s.requestLookAtSketch())}
         {btn("home", "Home view", () => camera.animateTo({ ...camera.get(), ...HOME }))}
         {btn("perspective", "Perspective / orthographic", () => toggleProjection(settings, sketchOpen), { active: drawnPerspective, disabled: sketchOpen ? PROJECTION_LOCKED : null })}
-        {btn("style", styleTip(settings), (el) => toggleMenu("style", el), { active: open?.which === "style" })}
-        {btn("nav_settings", "Display: graphics, grid, ground shadow, projection", (el) => toggleMenu("display", el), { active: open?.which === "display" })}
+        {btn("style", styleTip(settings), (el) => toggleMenu("style", el), { active: open?.which === "style", opens: "style" })}
+        {btn("nav_settings", "Display: graphics, grid, ground shadow, projection", (el) => toggleMenu("display", el), { active: open?.which === "display", opens: "display" })}
       </div>
       {/* Beside the bar, not in it: the bar's transform would place a fixed menu against the bar, not the window. */}
       {open && (
         <Menu
           {...menuAt(open.anchor, open.which === "style" ? 200 : 300)}
           anchors={[open.anchor]}
+          above
           items={open.which === "style" ? styleMenuItems(settings) : displayMenuItems(settings, sketchOpen)}
           onClose={() => setOpen(null)}
         />

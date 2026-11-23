@@ -7,7 +7,8 @@ import * as THREE from "three";
 import type { BodyMesh } from "../../kernel/types";
 import type { BodyView } from "../../runtime/protocol";
 import type { PlaneName, Sel } from "../store";
-import { project, rayAt, view } from "./view";
+import type { V3 } from "./camera";
+import { rayAt, toScreen, view } from "./view";
 
 const EDGE_PX = 6;
 /** How near (px) a click must land to a body's corner to pick it. */
@@ -96,7 +97,8 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
     for (const b of input.bodies) {
       if (input.hidden.has(b.name)) continue;
       (b.vertices ?? []).forEach((v, k) => {
-        const s = project(v.point);
+        const s = toScreen(v.point);
+        if (!s) return;
         const px = Math.hypot(s.x - x, s.y - y);
         if (px > VERTEX_PX || (best && px >= best.px)) return;
         const world = new THREE.Vector3(...v.point);
@@ -122,13 +124,17 @@ export function pickAt(x: number, y: number, input: PickInput): Pick | null {
         for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
           const a = [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!] as const;
           const c = [mesh.lines[3 * i + 3]!, mesh.lines[3 * i + 4]!, mesh.lines[3 * i + 5]!] as const;
-          const sa = project(a), sc = project(c);
-          const d = segDist(p, new THREE.Vector2(sa.x, sa.y), new THREE.Vector2(sc.x, sc.y));
-          if (d.dist > EDGE_PX || (best && d.dist >= best.px)) continue;
-          const world = new THREE.Vector3(...a).lerp(new THREE.Vector3(...c), d.t);
+          // A segment with an end behind a perspective eye is skipped, as upstream's (its projection would mirror).
+          const sa = toScreen(a), sc = toScreen(c);
+          if (!sa || !sc) continue;
+          const dist = segDist(p, new THREE.Vector2(sa.x, sa.y), new THREE.Vector2(sc.x, sc.y));
+          if (dist > EDGE_PX || (best && dist >= best.px)) continue;
+          // The edge's point under the cursor: nearest the pick ray (viewport.rs ray_segment_closest), not one at the
+          // screen fraction, which perspective puts at the wrong depth.
+          const world = new THREE.Vector3(...raySegmentClosest(ray.origin, ray.direction, a, c));
           const depth = world.clone().sub(ray.origin).dot(ray.direction);
           if (face && !input.wireframe && depth > face.distance + slack) continue;
-          best = { body: b.name, index: k, px: d.dist, point: world };
+          best = { body: b.name, index: k, px: dist, point: world };
         }
       });
     }
@@ -158,9 +164,25 @@ function pickPlane(raycaster: THREE.Raycaster, size: number): Pick | null {
   return best;
 }
 
-function segDist(p: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): { dist: number; t: number } {
+/** The point of segment a–b nearest the line through `o` along `d` (viewport.rs ray_segment_closest): the line runs
+ *  both ways, as upstream's, so an orthographic edge behind the ray's origin is still met. Parallel or degenerate: `a`. */
+export function raySegmentClosest(o: THREE.Vector3, d: THREE.Vector3, a: V3, b: V3): V3 {
+  const u: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const w: V3 = [a[0] - o.x, a[1] - o.y, a[2] - o.z];
+  const dot = (x: V3, y: V3) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  const dv: V3 = [d.x, d.y, d.z];
+  const dd = dot(dv, dv), du = dot(dv, u), uu = dot(u, u);
+  const den = dd * uu - du * du;
+  if (!(Number.isFinite(den) && den > 1e-12 * dd * uu)) return a;
+  const s = (du * dot(dv, w) - dd * dot(u, w)) / den;
+  if (!Number.isFinite(s)) return a;
+  const t = Math.max(0, Math.min(1, s));
+  return [a[0] + u[0] * t, a[1] + u[1] * t, a[2] + u[2] * t];
+}
+
+function segDist(p: THREE.Vector2, a: THREE.Vector2, b: THREE.Vector2): number {
   const ab = b.clone().sub(a);
   const len2 = ab.lengthSq();
   const t = len2 > 0 ? Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / len2)) : 0;
-  return { dist: a.clone().addScaledVector(ab, t).distanceTo(p), t };
+  return a.clone().addScaledVector(ab, t).distanceTo(p);
 }

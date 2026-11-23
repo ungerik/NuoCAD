@@ -6,13 +6,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { useStore } from "../src/ui/store.js";
-import { back, camera, CameraController, DEFAULT_CAMERA, fit, halfHeight, holdMinDistance, HOME, pan, zoomAt, type OrbitCamera, type V3 } from "../src/ui/viewport/camera.js";
+import { back, camera, CameraController, DEFAULT_CAMERA, fit, halfHeight, holdMinDistance, HOME, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "../src/ui/viewport/camera.js";
 import { displayMenuItems, PROJECTION_LOCKED, styleMenuItems, styleTip, toggleProjection } from "../src/ui/viewport/navMenus.js";
-import { pickAt, type PickInput } from "../src/ui/viewport/pick.js";
+import { pickAt, raySegmentClosest, type PickInput } from "../src/ui/viewport/pick.js";
 import { silhouetteCandidates, silhouetteSegments } from "../src/ui/viewport/silhouette.js";
-import { clipPlanes, minZoomDistance, project, syncCamera, view } from "../src/ui/viewport/view.js";
-import { alignedStandardView, DEFAULT_VIEW_SETTINGS, loadViewSettings, perspectiveView, PERSPECTIVE_FOV, storedViewSettings, styleDraws, useViewSettings, type ViewSettings } from "../src/ui/viewport/viewSettings.js";
-import type { MenuItem } from "../src/ui/shell/Menu.js";
+import { clipPlanes, minZoomDistance, project, syncCamera, toScreen, view } from "../src/ui/viewport/view.js";
+import { alignedStandardView, DEFAULT_VIEW_SETTINGS, drawnCamera, loadViewSettings, perspectiveView, PERSPECTIVE_FOV, storedViewSettings, styleDraws, useViewSettings, type ViewSettings } from "../src/ui/viewport/viewSettings.js";
+import { menuPosition, type MenuItem } from "../src/ui/shell/Menu.js";
+import type { BodyMesh } from "../src/kernel/types.js";
+import type { BodyView } from "../src/runtime/protocol.js";
 import { near } from "../src/ui/replay.js";
 import { connected, mutated } from "./ui-support.js";
 
@@ -82,6 +84,23 @@ describe("which projection the view is drawn with", () => {
     c.reproject();
     expect([c.get().perspective, c.goal().perspective]).toEqual([true, true]);
   });
+  // Value: protects=the viewport's projection rule (lib.rs view_fov, camera.rs hold_min_distance): perspective takes the
+  // setting's field of view onto the camera and keeps the eye off the target, orthographic drops the field of view and
+  // the eye's bound, and a camera already drawn so comes back as itself (no re-render from the rule alone);
+  // fails_when=the field of view stays in the store, or the rule allocates a new camera every call; why_new=fov moved
+  // onto the camera; seam=none; no_claim=the three.js camera (draws and picks, below).
+  it("draws a camera with the setting's field of view, or orthographic without one", () => {
+    const s = { ...DEFAULT_VIEW_SETTINGS, perspective: true, perspectiveFov: deg(45) };
+    const p = drawnCamera({ ...DEFAULT_CAMERA, distance: 0.5 }, s, false, 2);
+    expect([p.perspective, p.fov, p.distance]).toEqual([true, deg(45), 2]);
+    expect(drawnCamera(p, s, false, 2)).toBe(p);
+    const o = drawnCamera(p, s, true, 2);
+    expect(o.perspective).toBe(false);
+    expect("fov" in o).toBe(false);
+    expect(o.distance).toBe(2);
+    expect(drawnCamera(o, DEFAULT_VIEW_SETTINGS, false, 2)).toBe(o);
+  });
+
   // Value: protects=a replay reaching a recorded camera whatever the projection: the settings decide it now, so a camera
   // recorded in perspective and shown orthographic is the same place; fails_when=near compares the projection again (a
   // replay would glide to the same camera at every step); why_new=the projection left the camera's hands; seam=none;
@@ -90,20 +109,56 @@ describe("which projection the view is drawn with", () => {
     expect(near(DEFAULT_CAMERA, { ...DEFAULT_CAMERA, perspective: true })).toBe(true);
     expect(near(DEFAULT_CAMERA, { ...DEFAULT_CAMERA, distance: 201 })).toBe(false);
   });
+
+  // Value: protects=the replay following a recorded camera that the perspective rule moves: a camera recorded closer
+  // than a perspective eye may stand is held back (holdMinDistance) and the replay still follows it, and so it does when
+  // the rule moves it again (bounds that grow, the projection switched); a camera the person moves still lets go;
+  // fails_when=the player compares the raw recorded camera (it would let go the moment it placed it) or takes every
+  // reprojection for the person; why_new=the rule moves the camera in perspective; seam=the store's replay state set
+  // directly; no_claim=the replay's pacing and log.
+  it("keeps following a recorded camera the perspective rule holds back", () => {
+    view.bounds = { min: [-50, -50, -50], max: [50, 50, 50] };
+    useViewSettings.setState({ perspective: true });
+    camera.setProjection((c) => drawnCamera(c, useViewSettings.getState(), false, minZoomDistance()));
+    camera.set(DEFAULT_CAMERA);
+    const recorded: OrbitCamera = { ...DEFAULT_CAMERA, target: [5, 5, 5], distance: minZoomDistance() / 4 };
+    const follow = () => useStore.getState().replay?.follow;
+    try {
+      useStore.setState({ replay: { source: null, histories: { everything: [], path: [] }, history: "everything", at: 0, playing: false, track: [{ rev: 0, t: 0, kind: "camera", camera: recorded }], follow: true, docRevision: 0 } });
+      expect(camera.goal().distance).toBeCloseTo(minZoomDistance(), 12);
+      expect(follow()).toBe(true);
+      view.bounds = { min: [-500, -500, -500], max: [500, 500, 500] };
+      camera.reproject();
+      expect(camera.goal().distance).toBeCloseTo(minZoomDistance(), 12);
+      expect(follow()).toBe(true);
+      useViewSettings.setState({ perspective: false });
+      camera.reproject();
+      expect(follow()).toBe(true);
+      camera.set({ ...camera.goal(), yaw: 1 });
+      expect(follow()).toBe(false);
+    } finally {
+      useStore.setState({ replay: null });
+      view.bounds = null;
+    }
+  });
 });
 
 describe("the perspective camera", () => {
   const ortho: OrbitCamera = { ...DEFAULT_CAMERA, target: [3, 4, -2], distance: 150 };
   const persp: OrbitCamera = { ...ortho, perspective: true };
 
-  // Value: protects=camera.rs half_height and the view's scale: orthographic 0.4·d, perspective d·tan(fov/2), so
-  // switching keeps the distance (upstream does not rescale) and a pan moves the target 1:1 at its depth either way;
-  // fails_when=the factor or the field of view changes; why_new=perspective is new; seam=none; no_claim=the drawn pixels.
-  it("keeps the distance across a switch and scales the view by the field of view", () => {
+  // Value: protects=camera.rs half_height and the view's scale: orthographic 0.4·d, perspective d·tan(fov/2) with the
+  // camera's own field of view (a camera without one, recorded before the setting, takes the default), so switching
+  // keeps the distance (upstream does not rescale) and a pan moves the target 1:1 at its depth either way; the settings
+  // store does not reach into the maths; fails_when=the factor or the field of view changes, or halfHeight reads the
+  // store again; why_new=perspective is new; seam=none; no_claim=the drawn pixels.
+  it("keeps the distance across a switch and scales the view by the camera's field of view", () => {
     expect(halfHeight(ortho)).toBeCloseTo(60, 12);
     expect(halfHeight(persp)).toBeCloseTo(150 * Math.tan(PERSPECTIVE_FOV / 2), 12);
+    expect(halfHeight({ ...persp, fov: deg(90) })).toBeCloseTo(150, 9);
+    expect(halfHeight({ ...ortho, fov: deg(90) })).toBeCloseTo(60, 12);
     useViewSettings.setState({ perspectiveFov: deg(90) });
-    expect(halfHeight(persp)).toBeCloseTo(150, 9);
+    expect(halfHeight(persp)).toBeCloseTo(150 * Math.tan(PERSPECTIVE_FOV / 2), 12);
     useViewSettings.setState({ perspectiveFov: PERSPECTIVE_FOV });
     const p = pan(persp, 10, 0, 600);
     expect(Math.hypot(p.target[0] - persp.target[0], p.target[1] - persp.target[1], p.target[2] - persp.target[2])).toBeCloseTo((2 * halfHeight(persp) * 10) / 600, 9);
@@ -199,6 +254,54 @@ describe("the perspective camera", () => {
     syncCamera(camera.get());
     expect(view.camera).toBeInstanceOf(THREE.OrthographicCamera);
   });
+
+  // Value: protects=the origin plane squares drawn and picked at one size (selection.rs origin_size of the half-height)
+  // in either projection; fails_when=the pick size keeps the orthographic 0.4·d in perspective (30% larger than drawn at
+  // the default field of view, so a click beside a plane starts a sketch on it); why_new=perspective changes the
+  // half-height; seam=none; no_claim=the drawn group's scale (scene.tsx reads the same function).
+  it("sizes the origin planes by the view's half-height in either projection", () => {
+    expect(originSize(ortho)).toBeCloseTo(0.15 * 0.4 * 150, 12);
+    expect(originSize(persp)).toBeCloseTo(0.15 * 150 * Math.tan(PERSPECTIVE_FOV / 2), 12);
+  });
+
+  // Value: protects=camera.rs to_screen (no screen point at or behind a perspective eye, w ≤ 0) and pick.ts skipping such
+  // corners and edge segments, as viewport.rs does: a segment behind the eye whose mirrored projection lands under the
+  // cursor is not picked; orthographic has no eye and projects everything; fails_when=picking projects a point behind
+  // the eye again (an edge behind the viewer gets picked or hovered); why_new=perspective is new; seam=a hand-built
+  // mesh; no_claim=faces (raycast, which never meets anything behind the ray's origin).
+  it("never picks an edge behind a perspective eye", () => {
+    view.width = 800;
+    view.height = 600;
+    view.bounds = null;
+    // Looking along +Y from (0, -10, 0) at the origin.
+    const front: OrbitCamera = { ...DEFAULT_CAMERA, target: [0, 0, 0], yaw: 0, pitch: 0, distance: 10, perspective: true };
+    syncCamera(front);
+    expect(toScreen([0, 0, 0])).not.toBeNull();
+    expect(toScreen([0, -20, 0])).toBeNull();
+    // A short edge behind the eye, mirrored onto the screen's centre where the cursor is.
+    const lines = Float32Array.from([-0.5, -20, 0.05, 0.5, -20, 0.05]);
+    const mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines, edges: [{ start: 0, count: 2 }] } as unknown as BodyMesh;
+    const body = { name: "b", meshId: "m", edges: [{}] } as unknown as BodyView;
+    const input: PickInput = { bodies: [body], meshes: new Map([["m", mesh]]), hidden: new Set(), planeSize: 0, accept: new Set(["edge"]), planesXray: false };
+    const mirrored = project([0, -20, 0.05]);
+    expect(Math.hypot(mirrored.x - 400, mirrored.y - 300)).toBeLessThan(6);
+    expect(pickAt(400, 300, input)).toBeNull();
+    syncCamera({ ...front, perspective: false });
+    expect(toScreen([0, -20, 0])).not.toBeNull();
+  });
+
+  // Value: protects=viewport.rs ray_segment_closest with upstream's own cases (the point under the ray, an end beyond
+  // it, a parallel segment's start) and an orthographic edge behind the ray's origin, still met because the line runs
+  // both ways; fails_when=the picked edge point is lerped at the screen fraction (wrong depth in perspective) or the
+  // ray is clamped at its origin; why_new=perspective picking; seam=none; no_claim=which edge wins.
+  it("takes an edge's picked point nearest the pick ray", () => {
+    const o = new THREE.Vector3(0, 0, 10), d = new THREE.Vector3(0, 0, -1);
+    const at = (a: V3, b: V3) => raySegmentClosest(o, d, a, b);
+    at([-5, 0, 0], [5, 0, -4]).forEach((v, i) => expect(v).toBeCloseTo([0, 0, -2][i]!, 9));
+    expect(at([1, 0, 0], [3, 0, 0])).toEqual([1, 0, 0]);
+    expect(at([0, 1, 0], [0, 1, 5])).toEqual([0, 1, 0]);
+    at([-5, 0, 20], [5, 0, 20]).forEach((v, i) => expect(v).toBeCloseTo([0, 0, 20][i]!, 9));
+  });
 });
 
 describe("the visual styles", () => {
@@ -269,6 +372,18 @@ describe("the visual styles", () => {
 });
 
 describe("the navigation bar's menus", () => {
+  // Value: protects=a menu opening above its point (the navigation bar's style and View menus: never over the bar),
+  // flipped below only when the window has no room above, and the ordinary below-right placement unchanged;
+  // fails_when=an above menu opens downward whenever there is room below (it would cover the bar and its toggle);
+  // why_new=the bar's menus are new; seam=none; no_claim=the DOM measurement.
+  it("opens the bar's menus above the bar", () => {
+    expect(menuPosition(500, 700, 200, 150, 1200, 1000, true)).toEqual({ x: 500, y: 550 });
+    expect(menuPosition(500, 100, 200, 150, 1200, 1000, true)).toEqual({ x: 500, y: 100 });
+    expect(menuPosition(1100, 700, 200, 150, 1200, 1000, true)).toEqual({ x: 996, y: 550 });
+    expect(menuPosition(500, 700, 200, 150, 1200, 1000)).toEqual({ x: 500, y: 700 });
+    expect(menuPosition(500, 900, 200, 150, 1200, 1000)).toEqual({ x: 500, y: 750 });
+  });
+
   const rows = (items: MenuItem[]) => items.filter((i): i is Extract<MenuItem, { label: string }> => typeof i === "object" && "label" in i);
 
   // Value: protects=navigation_bar_view.rs style_menu and the slot's tip: the four styles in upstream's order with the

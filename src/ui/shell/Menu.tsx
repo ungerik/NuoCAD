@@ -1,7 +1,7 @@
 // The shared list menu (ui-egui context_menu.rs:1553,1772-1837): 24 px rows with an icon, a label and a right-aligned
-// shortcut, separators and headings; opens below-right of the anchor and flips to stay in the window; Up/Down and
-// Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys; Esc or a press
-// outside closes it (a press on a button that opens it is left to that button, which toggles it).
+// shortcut, separators and headings; opens below-right of the anchor (or above it, `above`) and flips to stay in the
+// window; Up/Down and Enter, which nothing behind the menu sees; one row is lit at a time, by the pointer or the keys;
+// Esc or a press outside closes it (a press on a button that opens it is left to that button, which toggles it).
 // For assistive technology (upstream's AccessKit tree has the same roles): a `menu` of `menuitem` rows (a checked row
 // is a `menuitemcheckbox`), the lit row its active descendant. The menu takes the keyboard focus while open; Tab closes
 // it, as a menu does; closing gives the focus back to where it was. The buttons that open a menu say so themselves
@@ -30,6 +30,9 @@ export type MenuItem =
       readonly run?: () => void;
     };
 
+/** The disabled reason of a control whose upstream feature NuoCAD has not ported yet. */
+export const NOT_YET = "not ported to NuoCAD yet";
+
 /** The keys an open menu takes for itself: nothing behind it (a dialog, the viewport's arrow keys) sees them. */
 export const MENU_KEYS: ReadonlySet<string> = new Set(["Escape", "ArrowDown", "ArrowUp", "Enter"]);
 
@@ -45,8 +48,18 @@ export function pressClosesMenu(target: Node, menu: Element | null, anchors: rea
   return !menu?.contains(target) && !anchors.some((a) => a?.contains(target));
 }
 
-/** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. */
-export function Menu({ x, y, items, onClose, anchors }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[] }) {
+/** Where a menu of size `w` × `h` opens for the point (x, y) in a `vw` × `vh` window: its top-left corner at the point,
+ *  or with `above` its bottom-left corner there; moved in from the window's sides, and flipped to the point's other
+ *  side when it would leave the window there. */
+export function menuPosition(x: number, y: number, w: number, h: number, vw: number, vh: number, above = false): { x: number; y: number } {
+  const left = Math.max(4, Math.min(x, vw - w - 4));
+  if (above) return { x: left, y: y - h < 4 ? Math.min(y, Math.max(4, vh - h - 4)) : y - h };
+  return { x: left, y: y + h > vh - 4 ? Math.max(4, y - h) : y };
+}
+
+/** `anchors`: the buttons that open this menu (a collapsed panel has two); a press on one is left to it. `above`: the
+ *  menu's bottom edge is at `y`, so it opens upward from there (menuPosition). */
+export function Menu({ x, y, items, onClose, anchors, above = false }: { x: number; y: number; items: readonly MenuItem[]; onClose: () => void; anchors?: readonly (Element | null | undefined)[]; above?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ x, y });
   const [lit, setLit] = useState(-1);
@@ -71,8 +84,8 @@ export function Menu({ x, y, items, onClose, anchors }: { x: number; y: number; 
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    setPos({ x: Math.max(4, Math.min(x, innerWidth - r.width - 4)), y: y + r.height > innerHeight - 4 ? Math.max(4, y - r.height) : y });
-  }, [x, y]);
+    setPos(menuPosition(x, y, r.width, r.height, innerWidth, innerHeight, above));
+  }, [x, y, above]);
 
   useEffect(() => {
     const enabled = items.map((it, i) => (typeof it === "object" && "label" in it && !it.disabled ? i : -1)).filter((i) => i >= 0);

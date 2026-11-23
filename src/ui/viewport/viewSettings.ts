@@ -8,7 +8,9 @@
 // into, under upstream's keys and with upstream's reading of a stored value.
 
 import { create } from "zustand";
-import type { OrbitCamera } from "./camera";
+import { drawnWith, holdMinDistance, PERSPECTIVE_FOV, type OrbitCamera } from "./camera";
+
+export { PERSPECTIVE_FOV };
 
 /** The engine's style ids in index order (`ui.visual_style` 0..3), with the menu label (navigation_slots.rs). */
 export const VISUAL_STYLES = [
@@ -26,8 +28,7 @@ export function styleDraws(style: VisualStyle): { faces: boolean; edges: boolean
   return { faces: style !== 2, edges: style !== 1, hiddenEdges: style === 3 };
 }
 
-/** The perspective field of view in radians (prefs.rs PERSPECTIVE_FOV; the preference accepts 15°..90°). */
-export const PERSPECTIVE_FOV = 0.6;
+/** The field of view the `perspective_fov` preference accepts (prefs.rs: 15°..90°; default PERSPECTIVE_FOV). */
 const FOV_RANGE = [(15 * Math.PI) / 180, (90 * Math.PI) / 180] as const;
 
 /** How close (radians) the camera must be to a standard axis view for `autoOrthoFaces` to draw it orthographic
@@ -68,6 +69,12 @@ export function perspectiveView(s: ViewSettings, c: Pick<OrbitCamera, "yaw" | "p
   if (sketchOpen) return false;
   if (s.autoOrthoFaces) return !alignedStandardView(c, ORTHO_FACE_TOLERANCE);
   return s.perspective;
+}
+
+/** How the settings draw camera `c` (the viewport's projection rule; lib.rs view_fov, camera.rs hold_min_distance): in
+ *  perspective with the setting's field of view and the eye at least `min` off the target, or orthographic. */
+export function drawnCamera(c: OrbitCamera, s: ViewSettings, sketchOpen: boolean, min: number): OrbitCamera {
+  return holdMinDistance(drawnWith(c, perspectiveView(s, c, sketchOpen) ? s.perspectiveFov : 0), min);
 }
 
 /** The field of view a stored setting gives: the stored angle inside the accepted range, else the default

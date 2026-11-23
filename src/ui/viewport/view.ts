@@ -87,6 +87,14 @@ export function project(p: V3): { x: number; y: number } {
   return { x: ((v.x + 1) / 2) * view.width, y: ((1 - v.y) / 2) * view.height };
 }
 
+/** World point → CSS pixels in the viewport, or null at or behind a perspective eye, where a projection would mirror it
+ *  onto the screen (camera.rs to_screen: w ≤ 0). */
+export function toScreen(p: V3): { x: number; y: number } | null {
+  const cam = view.camera;
+  if (cam instanceof THREE.PerspectiveCamera && new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(cam.matrixWorldInverse).z >= -1e-12) return null;
+  return project(p);
+}
+
 /** The view ray through a viewport pixel. */
 export function rayAt(x: number, y: number): THREE.Ray {
   const ndc = new THREE.Vector2((x / view.width) * 2 - 1, -(y / view.height) * 2 + 1);

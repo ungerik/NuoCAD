@@ -2,7 +2,7 @@
 // theme.ts). Objects are built imperatively and handed to react-three-fiber as primitives.
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import type { BodyMesh, Frame } from "../../kernel/types";
@@ -10,8 +10,8 @@ import type { SketchView } from "../../ops/cadops";
 import type { BodyView } from "../../runtime/protocol";
 import { useStore, type Sel } from "../store";
 import { FIXED, THEMES, type Tokens } from "../theme";
-import { back, camera, eye, gridStep, halfHeight } from "./camera";
-import { cssColor, disposeLine, lineSegments } from "./lines";
+import { back, camera, eye, gridStep, halfHeight, originSize } from "./camera";
+import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
 import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
 import { bodyMaterial, lifted, srgb } from "./materials";
@@ -174,8 +174,7 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
   const scale = useMemo(
     () => () => {
       const c = camera.get();
-      const size = 0.15 * halfHeight(c); // origin_size: 7.5% of the view height
-      group.current?.scale.setScalar(size);
+      group.current?.scale.setScalar(originSize(c));
       dot.current?.scale.setScalar(9 * pixelSize(c));
     },
     [],
@@ -252,22 +251,24 @@ export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: 
     material.uniforms["base"]!.value = bodySelected ? srgb(FIXED.body_selected) : bodyHover ? lifted(baseCss, FIXED.hover_face_lift) : srgb(baseCss);
   }, [material, bodySelected, bodyHover, baseCss]);
   const edgeColor = draws.faces ? t.body_edge : t.text;
-  const edges = useMemo(() => (draws.edges ? lineSegments(edgePositions(mesh), { color: edgeColor, width: 1.3 }) : null), [mesh, edgeColor, draws.edges]);
+  // The edges' segment pairs, shared by the visible and the hidden pass.
+  const edgePos = useMemo(() => (draws.edges ? edgePositions(mesh) : null), [mesh, draws.edges]);
+  const edges = useMemo(() => (edgePos ? lineSegments(edgePos, { color: edgeColor, width: 1.3 }) : null), [edgePos, edgeColor]);
   // Behind the model only: the depth test passes where a face is nearer than the edge. Pulled toward the eye by more
   // than the faces are pushed back, so a visible edge (at its own depth, or its face's) never passes by roundoff. Opaque,
   // `text` at 35% over the body's colour (upstream blends it translucent over the faces it shows through): a translucent
   // fat line doubles its alpha where a curve's short segments overlap, beading every circle.
   const hiddenEdges = useMemo(() => {
-    if (!draws.hiddenEdges) return null;
+    if (!draws.hiddenEdges || !edgePos) return null;
     const c = srgb(baseCss).lerp(srgb(t.text), 0.35).multiplyScalar(255).round();
-    const l = lineSegments(edgePositions(mesh), { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
+    const l = lineSegments(edgePos, { color: `rgb(${c.x},${c.y},${c.z})`, width: 1 });
     l.material.depthFunc = THREE.GreaterDepth;
     l.material.depthWrite = false;
     l.material.polygonOffset = true;
     l.material.polygonOffsetFactor = -2;
     l.material.polygonOffsetUnits = -16;
     return l;
-  }, [mesh, t.text, baseCss, draws.hiddenEdges]);
+  }, [edgePos, t.text, baseCss, draws.hiddenEdges]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useEffect(() => () => untrack(material), [material]);
   useEffect(() => () => void (edges && disposeLine(edges)), [edges]);
@@ -306,37 +307,49 @@ export function FaceHover({ mesh, index, tint }: { mesh: BodyMesh; index: number
   return <FaceHighlight mesh={mesh} index={index} color={color} lit />;
 }
 
-/** The Wireframe outlines of a body's curved faces from where the camera is (viewport.rs refresh_wireframe). */
+/** The Wireframe outlines of a body's curved faces from where the camera is (viewport.rs refresh_wireframe): worked out
+ *  at most once a drawn frame, and only when the view they depend on moved (an orthographic pan or zoom keeps them), into
+ *  one line object whose geometry is swapped and whose material is kept. */
 function Silhouettes({ mesh, color }: { mesh: BodyMesh; color: string }) {
   const group = useRef<THREE.Group>(null);
-  const update = useMemo(
-    () => () => {
-      const g = group.current;
-      if (!g) return;
-      clearLines(g);
-      const c = camera.get();
-      const segs = silhouetteSegments(candidatesOf(mesh), c.perspective ? { eye: eye(c) } : { towardEye: back(c) });
-      if (!segs.length) return;
-      const l = lineSegments(segs, { color, width: 1.3 });
-      l.frustumCulled = false;
-      g.add(l);
-    },
-    [mesh, color],
-  );
+  const invalidate = useThree((s) => s.invalidate);
+  const material = useMemo(() => lineMaterial({ color, width: 1.3 }), [color]);
+  const drawn = useRef<{ key: string; line: LineSegments2 | null }>({ key: "", line: null });
+  const dirty = useRef(true);
+  const markDirty = useCallback(() => void (dirty.current = true), []);
+  const drop = useCallback(() => {
+    const d = drawn.current;
+    if (d.line) {
+      d.line.removeFromParent();
+      d.line.geometry.dispose();
+    }
+    drawn.current = { key: "", line: null };
+  }, []);
   useEffect(() => {
-    update();
+    dirty.current = true;
+    invalidate();
+    return drop;
+  }, [mesh, material, invalidate, drop]);
+  useEffect(() => () => disposeMaterial(material), [material]);
+  useCameraTick(markDirty);
+  useFrame(() => {
     const g = group.current;
-    return () => void (g && clearLines(g));
-  }, [update]);
-  useCameraTick(update);
+    if (!dirty.current || !g) return;
+    dirty.current = false;
+    const c = camera.get();
+    const v = c.perspective ? { eye: eye(c) } : { towardEye: back(c) };
+    const key = "eye" in v ? `e${v.eye.join(",")}` : `d${v.towardEye.join(",")}`;
+    if (key === drawn.current.key) return;
+    drop();
+    drawn.current.key = key;
+    const segs = silhouetteSegments(candidatesOf(mesh), v);
+    if (!segs.length) return;
+    const l = segmentsWith(segs, material);
+    l.frustumCulled = false;
+    g.add(l);
+    drawn.current.line = l;
+  });
   return <group ref={group} />;
-}
-
-function clearLines(g: THREE.Group): void {
-  for (const child of [...g.children]) {
-    g.remove(child);
-    disposeLine(child as LineSegments2);
-  }
 }
 
 function FaceHighlight({ mesh, index, color, lit }: { mesh: BodyMesh; index: number; color: THREE.Vector3; lit: boolean }) {

@@ -36,7 +36,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
-import { back, camera, fit, holdMinDistance, HOME, lookFrom, ontoSketch, orbit, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
@@ -46,7 +46,7 @@ import { hoverLit } from "./hover";
 import { pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { minZoomDistance, onPlane, syncCamera, view } from "./view";
-import { perspectiveView, useViewSettings } from "./viewSettings";
+import { drawnCamera, useViewSettings } from "./viewSettings";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
  *  decide the projection (an open sketch draws orthographic), and react-three-fiber draws with the camera that gives. */
@@ -62,10 +62,7 @@ function Sync() {
     };
     const sketchOpen = () => useStore.getState().snapshot?.state.activeSketch != null;
     const offCamera = camera.subscribe(apply);
-    camera.setProjection((c) => {
-      const perspective = perspectiveView(useViewSettings.getState(), c, sketchOpen());
-      return holdMinDistance(perspective === c.perspective ? c : { ...c, perspective }, minZoomDistance());
-    });
+    camera.setProjection((c) => drawnCamera(c, useViewSettings.getState(), sketchOpen(), minZoomDistance()));
     const offSettings = useViewSettings.subscribe(() => camera.reproject());
     const offSketch = useStore.subscribe((n, p) => void (n.snapshot?.state.activeSketch !== p.snapshot?.state.activeSketch && camera.reproject()));
     return () => {
@@ -94,7 +91,7 @@ function pickInput(): PickInput | null {
     bodies: s.snapshot.bodies,
     meshes: s.meshes,
     hidden: s.hiddenBodies,
-    planeSize: showPlanes ? 0.15 * 0.4 * camera.get().distance : 0,
+    planeSize: showPlanes ? originSize(camera.get()) : 0,
     accept: new Set(kinds),
     planesXray: choosesPlane,
     wireframe: useViewSettings.getState().visualStyle === 2,

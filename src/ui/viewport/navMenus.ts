@@ -3,10 +3,8 @@
 // the settings button opens. Rows for what NuoCAD has not ported are listed, disabled with the reason, as the toolbar
 // does. English labels from upstream's assets/locales/en.json.
 
-import type { MenuItem } from "../shell/Menu";
+import { NOT_YET, type MenuItem } from "../shell/Menu";
 import { useViewSettings, VISUAL_STYLES, type ViewSettings, type VisualStyle } from "./viewSettings";
-
-const NOT_YET = "not ported to NuoCAD yet";
 
 /** Why the projection controls are inert: a sketch is always drawn orthographic (nav.perspective.sketch, #2144). */
 export const PROJECTION_LOCKED = "Sketch editing uses orthographic view. Finish the sketch to switch perspective.";

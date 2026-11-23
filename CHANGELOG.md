@@ -33,9 +33,16 @@ upstream's at the pin.
   vendored set); the hidden edges are opaque, `text` blended 35% over the body's colour, where upstream blends a
   translucent line over what it crosses (a translucent fat line beads along a circle's short segments); a projection
   switch snaps where upstream blends the field of view in a running animation.
+- **Review fixes:** the camera carries its field of view (camera.rs `fov`), so the camera maths read no global
+  settings; a replay keeps following a recorded camera that the perspective rule holds back from the target;
+  the origin planes are picked at the size they are drawn (`origin_size` of the half-height); corners and edges
+  behind a perspective eye are never picked, and an edge's picked point is the one nearest the pick ray
+  (`ray_segment_closest`); the bar's menus open above it; Wireframe outlines are worked out at most once a frame and
+  only when the view direction or eye moved, into one reused line object.
 - **Checks:** `tests/ui-view-settings.test.ts` (the projection rule with upstream's alignment cases, the perspective
   camera's arithmetic, near planes, zoom anchors and least distance, a pick through a perspective camera, the outline
-  test on an octagonal prism, both menus, the stored keys) and the Wireframe case in `tests/ui.test.ts`'s pick test.
+  test on an octagonal prism, both menus and the bar's menu placement, the stored keys, a replay that follows a held-back
+  camera, the origin plane size, picks behind the eye and upstream's `ray_segment_closest` cases) and the Wireframe case in `tests/ui.test.ts`'s pick test.
   No recorded session: no command of the design log changed. Checked in Chrome on a plate with a boss: each style, the
   View menu, perspective with and without Wireframe, and the lock in an open sketch.
 

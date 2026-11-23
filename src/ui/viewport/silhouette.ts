@@ -4,7 +4,7 @@
 // never take part in picking or modelling.
 
 import type { BodyMesh } from "../../kernel/types";
-import type { V3 } from "./camera";
+import { cross, type V3 } from "./camera";
 
 /** A memory ceiling on the candidates kept per mesh (silhouette.rs MAX_EDGES). */
 const MAX_EDGES = 250_000;
@@ -69,10 +69,6 @@ export function candidatesOf(mesh: BodyMesh): Float64Array {
   let c = candidateCache.get(mesh);
   if (!c) candidateCache.set(mesh, (c = silhouetteCandidates(mesh)));
   return c;
-}
-
-function cross(a: V3, b: V3): V3 {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
 /** `v` divided by its largest component, so dot products stay bounded; null when not finite or zero. */

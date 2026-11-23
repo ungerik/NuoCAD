@@ -2,10 +2,9 @@
 // target, yaw about +Z, pitch, distance and projection; yaw 0 looks along +Y (the Front view's eye is at -Y).
 // Orthographic by default, half-height 0.4 × distance; in perspective the half-height at the target is
 // distance · tan(fov / 2) (camera.rs half_height), so switching projection keeps the distance and the view's scale
-// changes, as upstream. Pure functions plus a small controller with listeners, so overlays (the axis compass) follow
-// the camera without going through React state.
-
-import { useViewSettings } from "./viewSettings";
+// changes, as upstream. The camera carries its field of view, as upstream's (camera.rs fov), so the maths below depend on
+// the camera alone. Pure functions plus a small controller with listeners, so overlays (the axis compass) follow the
+// camera without going through React state.
 
 export type V3 = readonly [number, number, number];
 
@@ -16,14 +15,28 @@ export interface OrbitCamera {
   readonly distance: number;
   /** Drawn in perspective: the controller's projection rule decides it (viewSettings.ts perspectiveView). */
   readonly perspective: boolean;
+  /** The vertical field of view in perspective, radians: the rule sets it from the `perspective_fov` setting; absent,
+   *  PERSPECTIVE_FOV (a camera recorded before the setting existed). */
+  readonly fov?: number;
 }
+
+/** The default perspective field of view in radians (prefs.rs PERSPECTIVE_FOV). */
+export const PERSPECTIVE_FOV = 0.6;
 
 /** Home is the iso view from the front-right-top corner (camera.rs:59-70). */
 export const HOME = { yaw: -Math.PI / 4, pitch: 0.61548 } as const;
 export const DEFAULT_CAMERA: OrbitCamera = { target: [0, 0, 0], ...HOME, distance: 200, perspective: false };
-/** The vertical field of view a camera is drawn with: the `perspective_fov` setting in perspective, else 0 (parallel;
- *  lib.rs view_fov). */
-export const fovOf = (c: Pick<OrbitCamera, "perspective">): number => (c.perspective ? useViewSettings.getState().perspectiveFov : 0);
+/** The vertical field of view a camera is drawn with: its own in perspective, else 0 (parallel; lib.rs view_fov). */
+export const fovOf = (c: Pick<OrbitCamera, "perspective" | "fov">): number => (c.perspective ? (c.fov ?? PERSPECTIVE_FOV) : 0);
+
+/** `c` drawn with the field of view `fov`, 0 for orthographic (lib.rs sets cam.fov to view_fov each frame); `c` itself
+ *  when it is drawn so already. */
+export function drawnWith(c: OrbitCamera, fov: number): OrbitCamera {
+  if (fov > 0) return c.perspective && c.fov === fov ? c : { ...c, perspective: true, fov };
+  if (!c.perspective && c.fov === undefined) return c;
+  const { fov: _, ...rest } = c;
+  return { ...rest, perspective: false };
+}
 const PITCH_LIMIT = Math.PI / 2 - 1e-4;
 
 export const add = (a: V3, b: V3, s = 1): V3 => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
@@ -54,6 +67,9 @@ export const halfHeight = (c: OrbitCamera): number => {
   return fov > 0 ? c.distance * Math.tan(fov / 2) : 0.4 * c.distance;
 };
 export const eye = (c: OrbitCamera): V3 => add(c.target, back(c), c.distance);
+/** Side of the origin plane squares (selection.rs origin_size): 7.5% of the view height, so they are drawn and picked
+ *  at the same size in either projection. */
+export const originSize = (c: OrbitCamera): number => Math.max(0.15 * halfHeight(c), 1e-6);
 
 /** Yaw and pitch that look from direction `d` (the camera's back vector) toward the target. */
 export function lookFrom(d: V3, keepYaw?: number): { yaw: number; pitch: number } {
@@ -162,13 +178,15 @@ export function interpolate(a: OrbitCamera, b: OrbitCamera, t: number, sweep = s
     pitch: a.pitch + (b.pitch - a.pitch) * s,
     distance: a.distance + (b.distance - a.distance) * s,
     perspective: b.perspective,
+    ...(b.fov === undefined ? {} : { fov: b.fov }),
   };
 }
 
-/** Holds the live camera; viewport, compass and navigation read and write it without React re-renders. */
-/** The rule that decides how a camera is drawn (its `perspective`, and the perspective eye's minimum distance). */
+/** The rule that decides how a camera is drawn (its `perspective` and `fov`, and the perspective eye's minimum
+ *  distance). */
 export type Projection = (c: OrbitCamera) => OrbitCamera;
 
+/** Holds the live camera; viewport, compass and navigation read and write it without React re-renders. */
 export class CameraController {
   private cam: OrbitCamera = DEFAULT_CAMERA;
   private projection: Projection = (c) => c;
@@ -190,6 +208,11 @@ export class CameraController {
   setProjection(p: Projection): void {
     this.projection = p;
     this.reproject();
+  }
+
+  /** `c` as the projection rule would show it now (where `set(c)` puts the camera). */
+  projected(c: OrbitCamera): OrbitCamera {
+    return this.projection(c);
   }
 
   /** Applies the projection rule again (a setting changed, a sketch opened or closed), keeping an animation running. */
