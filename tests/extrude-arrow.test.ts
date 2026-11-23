@@ -91,10 +91,11 @@ describe("extrude arrow: steps, lengths and the value box's place", () => {
     expect(draggedDistance({ symmetric: true }, -3.25, 0.5, false)).toBe("-7.00 mm"); // the half -3.5, doubled
   });
 
-  // Value: protects=the arrow standing on the middle of the picked regions merged (upstream merge_regions): points inside
-  // an edge two picked regions share are not on the merged outline; fails_when=a shared bent edge pulls the base towards
-  // it (10.25 instead of 10 here) or the shared edge's ends, still on the outline, are dropped; why_new=the store test
-  // picks regions that share no edge; seam=none; no_claim=upstream's 0.01 mm resampling of the merged outline.
+  // Value: protects=points inside an edge two picked regions share staying out of the arrow's base, as they are off
+  // upstream's merged outline (merge_regions); fails_when=a shared bent edge pulls the base towards it (10.25 instead of
+  // 10 here); why_new=the store test picks regions that share no edge; seam=none; no_claim=the shared edge's ends (this
+  // shape is symmetric, so dropping them gives 10 too), upstream's rejoining of collinear sides at those ends, an island
+  // cancelled against its hole, and upstream's 0.01 mm resampling of the merged outline.
   it("stands the arrow on the merged outline of regions that share an edge", () => {
     const region = (outer: [number, number][], name: string) => ({ outer, holes: [], curves: [], pick: { curves: [name] }, material: true, area: 1 });
     // Two regions meeting along a bent edge (10,0) - (11,3) - (11,7) - (10,10); merged they are the rectangle 20 x 10.
@@ -103,7 +104,7 @@ describe("extrude arrow: steps, lengths and the value box's place", () => {
     const sk = { stepId: "s", frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, profiles: [left, right] } as unknown as SketchView;
     const dialog = (picks: string[]): ExtrudeDialog => ({ kind: "extrude", sketch: "s", distance: "10 mm", direction: "one", reverse: false, profiles: picks.map((c) => ({ curves: [c] })) });
     const base = (picks: string[]) => extrudeArrow(dialog(picks), sk, parseLength)!.base.map((v) => Math.round(v * 1e9) / 1e9);
-    expect(base(["a", "b"])).toEqual([10, 5, 0]); // the six corners of the merged rectangle
+    expect(base(["a", "b"])).toEqual([10, 5, 0]); // the bent edge's two inner points left out
     expect(base(["a"])).toEqual([42 / 6, 5, 0]); // one region alone keeps its whole outline
   });
 

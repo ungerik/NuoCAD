@@ -27,8 +27,10 @@ TODOS.md entry "P1 — Continue the UI port", which cites the same code at `e9b1
   up outside it) ends at the next move, and a dialog closed mid-drag leaves no hover or drag behind.
 - **Not ported:** To Object, All and Two Sides (their extents are not ported), the taper handle, the stops at flat faces
   a drag passes (#2398), wheel stepping over the box and its step note, and the Preferences switch that hides the
-  boxes (#9479). The arrow's base is the mean of the picked regions' outline points with an edge two of them share left
-  out, as upstream's merged outline has it; upstream also resamples that outline every 0.01 mm first.
+  boxes (#9479). The arrow's base is the mean of the picked regions' outline points, leaving out the points inside an
+  edge two of them share. Upstream merges the regions first (`merge_regions`), which also joins collinear sides back
+  into one at that edge's ends, cancels a picked island against its hole and resamples the outline every 0.01 mm, so
+  the base can still differ from upstream's when several regions are picked.
 - **Checks:** `tests/extrude-arrow.test.ts` (upstream's snap step and length texts, the box's place, the keys, and the
   arrow dragged through the store: snapped, free, from the stem, through the plane, Symmetric, reversed, an edit) and
   the recorded session `tests/sessions/extrude-arrow` holding each extrude those drags send;
