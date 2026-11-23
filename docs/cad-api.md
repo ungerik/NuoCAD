@@ -326,7 +326,9 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
   another as its hole and a loop inside that hole as material again (#5172), and records the regions it took (since
   2026-11-16 it records `"nested"`, the rule itself, which replay runs again on the sketch as it stands, so it follows
   Edit Sketch; a step that recorded regions keeps them); a log written earlier recorded none, so its steps keep taking
-  every profile. A repeated profile index, more picks than
+  every profile. Since 2026-11-22 an amend that sends `profiles: null` to a step that names no profiles and recorded
+  regions or nothing (as Edit Extrude's OK does when the selection is the one the default takes) decides afresh and
+  records `"nested"`; Open and replay leave the step as it is. A repeated profile index, more picks than
   the sketch has profiles, an index it does not have, or a pick that is neither an index nor `{curves: [ids]}` is
   refused (`BadParams`, nothing lands; #5023) where the step landed failed. `sketch.constraint.midpoint` with a point picked before its line moves the point to the line's
   middle (#5011) where the line turned about its far end; a recorded step replays what it recorded.

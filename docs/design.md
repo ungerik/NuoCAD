@@ -1196,11 +1196,15 @@ The rules that follow:
   its amend is refused (a dimension step's lands when the same amend sets `driven: false`). Keys
   an amend sends back unchanged, or with their default value, change nothing, and an amend may not remove the value a fix or a
   construction switch took. An extrude keeps its record unless the amend changes its picks or its
-  sketch; a fillet's picks it already had keep the edges they recorded (or the edge a rebind
-  answering them names), they are checked as such, and only new index picks are read as the
+  sketch, or sends a step that names no profiles back as the default (`profiles: null`) while it
+  recorded regions or nothing instead of the `"nested"` rule (a log written before 2026-11-16): that
+  step decides afresh and records the rule, which Open and replay never do (2026-11-22); a fillet's
+  picks it already had keep the edges they recorded (or the edge a rebind answering them names), they are checked as such, and only new index picks are read as the
   document stands. The edit dialogs show what the picks mean (`picks` on the folded steps): the
   fillet dialog sends its picks back as they are, the extrude dialog sends each region by the pick that
-  names it alone (its `{curves}`, or a `{point}` inside it where another region has the same curves); OK commits only once the preview of the current fields on the current design
+  names it alone (its `{curves}`, or a `{point}` inside it where another region has the same curves), and an extrude of
+  `"all"` profiles or an `{all}` fillet goes back as `"all"` or `{all}` until a pick or a clear changes the selection
+  (2026-11-22); OK commits only once the preview of the current fields on the current design
   has answered without an error (pressed earlier, it waits visibly), and a preview whose current
   fields fail shows nothing.
 - A recorded entity on something that is gone: a curve on a gone point, the constraint a
