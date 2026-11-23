@@ -3,7 +3,7 @@
 // Wireframe adds the triangle edges whose two triangles face opposite sides of the camera. Display only: these lines
 // never take part in picking or modelling.
 
-import type { BodyMesh } from "../../kernel/types";
+import type { Tessellation } from "../../kernel/types";
 import { cross, type V3 } from "./camera";
 
 /** A memory ceiling on the candidates kept per mesh (silhouette.rs MAX_EDGES). */
@@ -18,7 +18,7 @@ export type SilhouetteView = { readonly towardEye: V3 } | { readonly eye: V3 };
 /** The shared edges of two triangles that are not coplanar: per edge its two ends and the two triangles' unit normals,
  *  12 numbers. Boundary edges (one triangle) already have drawn edges, and edges of more than two triangles are
  *  ambiguous; both are left out, as upstream. */
-export function silhouetteCandidates(mesh: Pick<BodyMesh, "positions" | "indices">): Float64Array {
+export function silhouetteCandidates(mesh: Pick<Tessellation, "positions" | "indices">): Float64Array {
   const p = mesh.positions, idx = mesh.indices;
   // Rendering vertices split by normals still share a geometric end: key by the coordinates, -0 joined with +0.
   const key = (i: number) => `${p[3 * i]! + 0},${p[3 * i + 1]! + 0},${p[3 * i + 2]! + 0}`;
@@ -62,10 +62,10 @@ export function silhouetteSegments(candidates: Float64Array, view: SilhouetteVie
   return out;
 }
 
-const candidateCache = new WeakMap<BodyMesh, Float64Array>();
+const candidateCache = new WeakMap<Tessellation, Float64Array>();
 
 /** A mesh's candidates, prepared once per mesh: the camera moving needs no adjacency work. */
-export function candidatesOf(mesh: BodyMesh): Float64Array {
+export function candidatesOf(mesh: Tessellation): Float64Array {
   let c = candidateCache.get(mesh);
   if (!c) candidateCache.set(mesh, (c = silhouetteCandidates(mesh)));
   return c;

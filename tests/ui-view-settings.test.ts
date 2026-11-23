@@ -13,7 +13,7 @@ import { silhouetteCandidates, silhouetteSegments } from "../src/ui/viewport/sil
 import { clipPlanes, minZoomDistance, project, syncCamera, toScreen, view } from "../src/ui/viewport/view.js";
 import { alignedStandardView, DEFAULT_VIEW_SETTINGS, drawnCamera, loadViewSettings, perspectiveView, PERSPECTIVE_FOV, storedViewSettings, styleDraws, useViewSettings, type ViewSettings } from "../src/ui/viewport/viewSettings.js";
 import { menuPosition, type MenuItem } from "../src/ui/shell/Menu.js";
-import type { BodyMesh } from "../src/kernel/types.js";
+import type { Tessellation } from "../src/kernel/types.js";
 import type { BodyView } from "../src/runtime/protocol.js";
 import { near } from "../src/ui/replay.js";
 import { connected, mutated } from "./ui-support.js";
@@ -319,7 +319,7 @@ describe("the perspective camera", () => {
     expect(toScreen([0, -20, 0])).toBeNull();
     // A short edge behind the eye, mirrored onto the screen's centre where the cursor is.
     const lines = Float32Array.from([-0.5, -20, 0.05, 0.5, -20, 0.05]);
-    const mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines, edges: [{ start: 0, count: 2 }] } as unknown as BodyMesh;
+    const mesh = { positions: new Float32Array(), normals: new Float32Array(), indices: new Uint32Array(), faces: [], lines, edges: [{ start: 0, count: 2 }] } as unknown as Tessellation;
     const body = { name: "b", meshId: "m", edges: [{}] } as unknown as BodyView;
     const input: PickInput = { bodies: [body], meshes: new Map([["m", mesh]]), hidden: new Set(), planeSize: 0, accept: new Set(["edge"]), planesXray: false };
     const mirrored = project([0, -20, 0.05]);

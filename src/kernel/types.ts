@@ -107,7 +107,7 @@ export interface Measures {
 /** A body's display mesh. `faces[k]` and `edges[k]` follow the body's own face and edge order (the order
  *  `topology(body)` indexes); `center` and `midpoint` are computed as the topology computes them, so a caller
  *  can map a picked triangle or segment to a role. */
-export interface BodyMesh {
+export interface Tessellation {
   /** xyz per vertex. */
   readonly positions: Float32Array;
   readonly normals: Float32Array;
@@ -142,7 +142,7 @@ export interface GeometryKernel {
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;
   /** Triangles and edge polylines for display, within `tolerance` mm of the exact surface. */
-  tessellate(body: Body, tolerance?: number): BodyMesh;
+  tessellate(body: Body, tolerance?: number): Tessellation;
   /** The edge of `body` that passes through `at` (a point an edge's topology reported), as a curve; null when none does. */
   edgeCurve(body: Body, at: Vec3): EdgeCurve | null;
   /** A point on face `index` of `body` itself (its centre may lie in a hole), by which faceGeometry and section find

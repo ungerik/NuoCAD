@@ -30,7 +30,6 @@ import {
   KernelFailure,
   MIN_LENGTH_MM,
   type Body,
-  type BodyMesh,
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
@@ -42,6 +41,7 @@ import {
   type Profile,
   type ProfileLoop,
   type ProfileSegment,
+  type Tessellation,
   type Topology,
   type Vec2,
   type Vec3,
@@ -429,7 +429,7 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  tessellate(body: Body, tolerance = 0.01): BodyMesh {
+  tessellate(body: Body, tolerance = 0.01): Tessellation {
     refuseIfTrapped("tessellate");
     const { shape } = body as ReplicadBody;
     try {
