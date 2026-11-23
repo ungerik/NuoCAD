@@ -1,5 +1,5 @@
 {
-  // The package's type declarations (docs/library.md): emitted from the four entries of src/lib and what they import,
+  // The package's type declarations (docs/library.md): emitted from the entries of src/lib and what they import,
   // beside the JavaScript vite.lib.config.ts builds. The checked options are tsconfig.json's.
   "extends": "./tsconfig.json",
   "compilerOptions": {
@@ -9,5 +9,7 @@
     "rootDir": "src",
     "outDir": "dist/types"
   },
-  "include": ["src/lib/*.ts"]
+  "include": ["src/lib/*.ts"],
+  // The nuocad-mcp command: a bin, not an import, and it reads package.json outside rootDir for its version.
+  "exclude": ["src/lib/nuocad-mcp.ts"]
 }

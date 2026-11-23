@@ -2,7 +2,7 @@
 
 Written 2026-11-22 on the branch that packages NuoCAD (step E1 of
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, `docs/library.md`). Status: **decided** (owner,
-2026-11-22, "Decisions"); nothing here is built. It amends stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` and adds
+2026-11-22, "Decisions"); the tools layer and the runtime side are being built ("Built so far"). It amends stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` and adds
 entries to the package of `docs/library.md`. Nothing below depends on whether NuoCAD is open-sourced.
 
 "What an embedding app needs (Wingwright Studio)" was added later on 2026-11-22, from Studio's requirements for its
@@ -49,6 +49,40 @@ differently:
    its annotations stricter, never looser.
 5. **NuoCAD's own server uses the same parts a host uses.** `nuocad-mcp` is a few lines over the public functions, so
    the default assembly is the documentation of how to assemble one, and is tested as such.
+
+## Built so far
+
+Started 2026-11-22 on branch `ungerik/mcp-library-tools`, ahead of stage 2 (the mutating commands into the registry):
+the parts below talk to the runtime through the protocol only, so stage 2 enriches them without changing them.
+
+- **The runtime side:** the protocol's tag (`nuocad: 1` on every message, `serveRuntime` listening with
+  `addEventListener`; TODOS "Mark the worker protocol as NuoCAD's"), further clients over a `MessagePort` (`connect`),
+  each with its own held meshes (`RuntimeSession`), the pushed revision notice to the other clients (the app redraws
+  what an agent changed), the `commands`, `describe` and `check` messages with the registry counter, a `state` request,
+  the revision a read answered for, and a caller's `operationId` on a mutation.
+- **`nuocad/mcp`:** `toolContext`, `nuocadTools` with `read`, `execute`, `list_commands`, `describe_command`,
+  `get_state`, `amend`, `retract` and `resolve`; `commands`, `exclude`, `prefix` and `override` with the annotation
+  rule; `defineTool`, `wrapTools`, `callTool`, `listTools`, `renderCompact`, `defaultInstructions`;
+  `nuocadResources` (the design's state and log, the commands), `defineResource` (fixed or a URI template),
+  `definePrompt`.
+- **`nuocad/mcp/server`** (2026-11-23): `createServer` over the SDK's low-level `Server` (see "To check"), with the
+  host's name, version, instructions, tools, resources and prompts, `tools/list_changed` on a pushed
+  `commands.changed`, resource subscriptions told of a pushed revision; `serveStdio`; `streamableHttpHandler`, a
+  session and an SDK server per client over one context, with a Host and Origin check against loopback names. The
+  `nuocad-mcp` command (`package.json` `bin`) is the default assembly; `--commands` and `--tools` pick as
+  `nuocadTools` does.
+- **Changed from the sketch below:** the tools are built without a context (`nuocadTools(options)`); the context is
+  passed when they are listed and called (`listTools(tools, ctx)`, `callTool(tools, name, args, ctx)`, a handler's
+  second argument), so `createServer` takes `context` beside `tools`. Reason: a tool is then a value independent of
+  any runtime, as principle 1 has it, and a host tool's handler gets the context the same way NuoCAD's do.
+- **Until stage 2:** a command the registry does not hold yet is listed as mutating with its keys only;
+  `describe_command` says so (`registered: false`) and `check` checks its keys only.
+- **Also changed:** `streamableHttpHandler` takes the server's options, not a built server: an SDK server holds one
+  transport, so the handler builds one per client session. zod is not a peer of NuoCAD's: the SDK depends on it and
+  declares it as its own peer, and NuoCAD imports none of it.
+- **Not built yet:** `batch`, `get_history`, `get_operation`, the file and external tools and their handlers, the
+  runtime pushing `commands.changed` (registration comes with E2; the server already acts on the push), and the
+  extension half of "Testing" (a fixture with a step, a read and an external command).
 
 ## The surface, sketched
 
@@ -369,4 +403,6 @@ These come from "What an embedding app needs" and are the owner's to decide.
 
 - Whether the SDK's high-level server takes a JSON Schema input as it is, or only its own schema objects. If only its
   own, the server layer drives the SDK's low-level server, and a host with a server of its own adds its tools to
-  NuoCAD's list (`defineTool`) instead of the other way round.
+  NuoCAD's list (`defineTool`) instead of the other way round. **Checked 2026-11-23 (SDK 1.32.2):** `McpServer.registerTool`
+  takes zod schemas only, so the server layer drives the low-level `Server`, and a host adds its tools with
+  `defineTool`.

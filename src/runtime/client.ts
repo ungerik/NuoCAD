@@ -1,41 +1,62 @@
-// The UI side of the runtime protocol: promises over a Worker (or any transport with the same shape). A worker that
-// dies (a module load error, an out-of-memory WASM heap) answers every waiting and later request as `failed`.
+// The UI side of the runtime protocol: promises over a Worker, a MessagePort (a further client, serve.ts), or any
+// transport with the same shape. A worker that dies (a module load error, an out-of-memory WASM heap) or a port whose
+// other end closed answers every waiting and later request as `failed`. A message without the protocol's tag is the
+// host's, and is ignored.
 
 import { internal } from "../ops/errors.js";
-import type { Envelope, Hello, Request, Response } from "./protocol.js";
+import { isTagged, PROTOCOL, type Envelope, type Hello, type Pushed, type Request, type Response } from "./protocol.js";
 
 export interface Transport {
   postMessage(message: unknown): void;
   onmessage: ((e: { data: unknown }) => void) | null;
   /** A Worker's error event: the worker is gone. */
   onerror?: ((e: unknown) => void) | null;
+  /** A MessagePort's `close` event (its other end closed or was collected), where the engine fires it. */
+  addEventListener?(type: "close", listener: () => void): void;
+  /** Closes a MessagePort (close()). */
+  close?(): void;
 }
 
 export class RuntimeClient {
   private next = 0;
   private readonly waiting = new Map<number, (r: Response) => void>();
   private dead: string | null = null;
+  private readonly listeners = new Set<(p: Pushed) => void>();
   /** The hello came: requests post at once from then on. */
   private started = false;
   readonly ready: Promise<void>;
+  private refuseReady: (e: Error) => void = () => undefined;
 
-  constructor(private readonly transport: Transport) {
+  private readonly transport: Transport;
+
+  /** Over a Worker running serveRuntime, a MessagePort connected to one (serve.ts), or any Transport. */
+  constructor(transport: Transport | Worker | MessagePort) {
+    // A Worker's and a MessagePort's onmessage take a MessageEvent, which carries the `data` a Transport's is called with.
+    this.transport = transport as Transport;
     this.ready = new Promise((resolve, reject) => {
+      this.refuseReady = reject;
+      const transport = this.transport;
       transport.onerror = (e) => {
         const why = e instanceof Error ? e.message : typeof (e as { message?: unknown })?.message === "string" ? (e as { message: string }).message : "the worker stopped";
-        this.dead = `the CAD runtime stopped: ${why}`;
-        reject(new Error(this.dead));
-        for (const done of this.waiting.values()) done(this.failed());
-        this.waiting.clear();
+        this.stop(`the CAD runtime stopped: ${why}`);
       };
+      // A MessagePort never fires an error event: its `close` event is how a runtime gone (the window reloaded, the
+      // worker crashed) shows on a port. Engines without it leave only close() to end the waiting.
+      if (typeof transport.addEventListener === "function") transport.addEventListener("close", () => this.stop("the CAD runtime stopped: its port closed"));
       transport.onmessage = (e) => {
-        const hello = e.data as Hello;
+        if (!isTagged(e.data) || (e.data["kind"] !== "ready" && e.data["kind"] !== "failed")) return; // not the hello
+        const hello = e.data as unknown as Hello;
         if (hello.kind === "failed") {
           this.dead = `the CAD runtime did not start: ${hello.error}`;
           return reject(new Error(this.dead));
         }
         transport.onmessage = (m) => {
-          const { id, body } = m.data as Envelope<Response>;
+          if (!isTagged(m.data) || typeof m.data["body"] !== "object" || m.data["body"] === null) return;
+          if (typeof m.data["id"] !== "number") {
+            for (const listen of this.listeners) listen(m.data["body"] as Pushed);
+            return;
+          }
+          const { id, body } = m.data as unknown as Envelope<Response>;
           const done = this.waiting.get(id);
           this.waiting.delete(id);
           done?.(body);
@@ -44,6 +65,26 @@ export class RuntimeClient {
         resolve();
       };
     });
+    // A request awaits `ready` itself; a client nobody awaits must not report its stop as an unhandled rejection.
+    this.ready.catch(() => undefined);
+  }
+
+  /** Says goodbye to the runtime (it stops pushing to this client and ends a replay the client runs), then closes a
+   *  MessagePort. Every request still waiting, and every later one, answers `failed`. */
+  async close(): Promise<void> {
+    if (this.dead) return;
+    if (this.started) await this.request({ kind: "disconnect" });
+    this.stop("the client was closed");
+    this.transport.close?.();
+  }
+
+  /** The runtime is gone (or this client closed): every waiting request answers `failed`, and so will every later one. */
+  private stop(why: string): void {
+    if (this.dead) return;
+    this.dead = why;
+    this.refuseReady(new Error(why));
+    for (const done of this.waiting.values()) done(this.failed());
+    this.waiting.clear();
   }
 
   /** Waits for the worker's hello first: a message posted while it still loads its WebAssembly finds no handler and is
@@ -54,8 +95,15 @@ export class RuntimeClient {
     const id = ++this.next;
     return new Promise((resolve) => {
       this.waiting.set(id, resolve);
-      this.transport.postMessage({ id, body } satisfies Envelope<Request>);
+      this.transport.postMessage({ nuocad: PROTOCOL, id, body } satisfies Envelope<Request>);
     });
+  }
+
+  /** Calls `listen` with what the runtime pushes unasked: another client changed the document (`revision`), or a command
+   *  was registered (`commands.changed`). Returns the call that stops it. */
+  onPush(listen: (p: Pushed) => void): () => void {
+    this.listeners.add(listen);
+    return () => void this.listeners.delete(listen);
   }
 
   private failed(): Response {

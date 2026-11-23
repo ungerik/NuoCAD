@@ -7,6 +7,7 @@
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
+import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
@@ -471,6 +472,11 @@ function reaffirmsOlderDefault(step: FoldedStep, params: Record<string, unknown>
   return params["profiles"] === null && step.params["profiles"] === undefined && step.decided?.["profiles"] !== NESTED;
 }
 
+/** The keys an implemented command accepts, or undefined for an id this pilot does not implement. */
+export function commandKeys(id: string): readonly string[] | undefined {
+  return Object.hasOwn(KEYS, id) ? KEYS[id as KeyedCommand] : undefined;
+}
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -917,6 +923,11 @@ export class PilotCadOps implements CadOps {
       if (to === undefined) return fail(disabled("edit.redo", "nothing to redo, or something was appended since", "edit.undo"));
       return this.appendEntry({ kind: "head", to, intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, "");
     });
+  }
+
+  /** The log's revision, without the copy getState makes. */
+  get revision(): number {
+    return this.log.revision;
   }
 
   getState(): State {
@@ -2384,24 +2395,10 @@ function isRebindChoice(c: unknown, bodyRef: boolean): c is { rebind: EntityRef 
 }
 
 
-/** The listed command id nearest to `id` by edit distance (none for an id too long to be a typo). */
-function nearestCommand(id: string): string | null {
-  return id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
-}
-
-function lev(a: string, b: string): number {
-  const m = a.length, n = b.length;
-  const d: number[] = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    let prev = d[0]!;
-    d[0] = i;
-    for (let j = 1; j <= n; j++) {
-      const tmp = d[j]!;
-      d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
-      prev = tmp;
-    }
-  }
-  return d[n]!;
+/** The command id nearest to `id` by edit distance, of every listed command or of `among` (none for an id too long to be
+ *  a typo, or an empty list). */
+export function nearestCommand(id: string, among: readonly string[] = COMMANDS.map((c) => c.id)): string | null {
+  return nearestId(id, among);
 }
 
 function displayBodiesOf(state: ReplayState): DisplayBody[] {

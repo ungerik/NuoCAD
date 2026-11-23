@@ -4,6 +4,58 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: the
+first part of `docs/plans/2026-11-22-mcp-library.md` (the MCP support as a library), ahead of stage 2 of the
+agent-interface plan.
+
+- **`nuocad/mcp`**, a fifth package entry (`src/mcp`, `src/lib/mcp.ts`): NuoCAD's agent tools as values (`read`,
+  `execute`, `list_commands`, `describe_command`, `get_state`, `amend`, `retract`, `resolve`), each a name, a
+  description, a JSON Schema input, annotations and a handler answering `{structured, text}`. `nuocadTools` picks the
+  commands they accept, leaves tools out, prefixes and renames them, and edits their descriptions; an override that
+  would loosen an annotation throws. `defineTool` adds a host's tool, `wrapTools` wraps every call, `callTool` and
+  `listTools` are what a harness without MCP (or a server) calls, `renderCompact` is the text beside the JSON. The
+  tools reach the runtime through the protocol only (`toolContext` over a `CadRuntime` or a `RuntimeClient`), and the
+  entry loads neither the MCP SDK nor the kernel. Resources and prompts are values too: `nuocadResources` (the
+  design's state and log, the command list), `defineResource` (a fixed URI or a template) and `definePrompt`.
+- **`nuocad/mcp/server`**, a sixth entry, over the official MCP SDK (`@modelcontextprotocol/sdk`, a new optional peer
+  dependency; Node only): `createServer` binds tools, resources and prompts to the SDK's low-level `Server` under the
+  host's name, version and instructions (the high-level `McpServer` takes zod schemas only), sends
+  `tools/list_changed` when the runtime pushes a registration and tells subscribed resources of another client's
+  change; `serveStdio`; `streamableHttpHandler`, a Node request handler with a session per client over one design and
+  a Host and Origin check against loopback names (DNS rebinding).
+- **The `nuocad-mcp` command** (`package.json` `bin`): NuoCAD's own server over stdio, opening a `.nuocad` or a
+  log in a headless runtime; `--commands` and `--tools` pick as `nuocadTools` does. The design stays in memory.
+- **Further clients of one runtime:** a worker serving the runtime answers a `connect` message carrying a
+  `MessagePort` (an agent's server beside the page), with its own hello there. Each client is a `RuntimeSession` with
+  its own held meshes; a change through one is pushed to the others (`RuntimeClient.onPush`, `{kind: "revision"}`),
+  and the app redraws what another client changed.
+- **The protocol, tagged:** every message carries `nuocad: 1`; `serveRuntime` and `RuntimeClient` ignore untagged
+  ones, so a host's own messages in the worker are not answered and not taken for the hello. **Breaking:**
+  `WorkerScope` (`nuocad/worker`) takes `addEventListener` instead of `onmessage`, and a hand-written transport must
+  tag what it sends. `RuntimeClient` takes a `Worker` or a `MessagePort` directly.
+- **New protocol messages:** `commands` (filtered by id patterns, with a registry counter), `describe` and `check`
+  (the registry's schemas, so a server in another process lists and checks commands without importing the registry),
+  `state`; a read answers with its revision, and a mutation may carry the caller's `operationId`. `apply` is a
+  mutation answered with its result and revision but no snapshot (what the tools send: no body is meshed for them),
+  `snapshot` with `refresh: true` sends only the meshes the client does not hold (the app's redraw after another
+  client's change), and `disconnect` (`RuntimeClient.close`) ends a client's session. A command the registry does not
+  hold yet is listed as mutating with its keys only (`registered: false`) until stage 2.
+- **A replay is the client's own:** snapshot, state, measure and read answer the client that began it for the prefix
+  shown and every other client for the open design; only that client shows, grows or ends it, and its disconnect ends
+  it. `RuntimeClient` over a `MessagePort` answers waiting requests as `failed` when the port closes. `ToolContext`
+  gets `dispose` (ending the session it opened over a `CadRuntime`), and its revision follows an Open or New.
+- **Checks:** `tests/mcp.test.ts` (the tools over a runtime in process and over a port: a box built and measured,
+  refusals that name the right tool or the nearest id, a retried `operationId`, picks at every door, renames and
+  overrides, wrappers, a host tool, the renderer) and `tests/library.test.ts` (tagged messages, a second client over a
+  `MessageChannel` with pushes and its own meshes, the command messages, `nuocad/mcp` loading no SDK or kernel, the
+  bin built without an export or declarations); `tests/mcp-server.test.ts` (an SDK client against a host's server in
+  memory with its own tool, resource template and prompt, notifications for a change and a registration; two clients
+  over Streamable HTTP sharing a design, foreign Host and Origin refused; `nuocad-mcp` over stdio measuring the
+  plate); a UI test shows the app adopting another client's change. `scripts/package-check.sh` measures the plate
+  through the installed `nuocad-mcp` with an SDK client under Node, and type-checks a host against `nuocad/mcp/server`.
+
 ## Unreleased: the app bar shows the version (2026-11-23)
 
 - The right end of the app bar read "solidcraft UI port", a placeholder from the first port. It now shows `v` and the

@@ -656,10 +656,10 @@ function inProcess(rt: CadRuntime): Transport {
     onmessage: null,
     postMessage(message) {
       const { id, body } = message as Envelope<Request>;
-      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt.handle(body) } }), 0);
     },
   };
-  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, kind: "ready" } }));
   return t;
 }
 
@@ -688,6 +688,36 @@ function screenOf(id: string): { x: number; y: number } {
   const sk = activeSketch()!;
   return projector(sk)(sk.points.find((p) => p.id === id)!.pos)!;
 }
+
+describe("another client of the runtime", () => {
+  // Value: protects=the app draws what another client of its runtime changed (an agent's server beside it, served over a
+  // port): the runtime pushes the revision, and the store fetches and adopts a snapshot; fails_when=the store ignores the
+  // push, adopts it into a client a later connect replaced, or the runtime pushes to nobody; why_new=further clients are
+  // new (docs/plans/2026-11-22-mcp-library.md); seam=a session of CadRuntime with a push; no_claim=the file name an
+  // agent's Open leaves the app with.
+  it("shows the design another client changed", async () => {
+    const rt = new CadRuntime(kernel, solver);
+    const t: Transport = {
+      onmessage: null,
+      postMessage(message) {
+        const { id, body } = message as Envelope<Request>;
+        setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt.handle(body, session) } }), 0);
+      },
+    };
+    const session = rt.connect((p) => setTimeout(() => t.onmessage?.({ data: { nuocad: 1, body: p } }), 0));
+    queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, kind: "ready" } }));
+    endTool();
+    useStore.setState({ dialog: null, selection: [], busy: false, messages: [], status: null, replay: null });
+    await useStore.getState().connect(t);
+    expect(useStore.getState().snapshot?.state.revision).toBe(0);
+    const agent = rt.connect();
+    const r = rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "the agent's sketch", expectedRevision: 0 } }, agent);
+    expect(r.kind === "mutated" && r.ok).toBe(true);
+    await vi.waitFor(() => expect(useStore.getState().snapshot?.state.revision).toBe(1));
+    expect(useStore.getState().snapshot?.state.activeSketch).not.toBeNull();
+    expect(useStore.getState().tab).toBe("SKETCH");
+  });
+});
 
 describe("app state and sketch tools", () => {
   // Value: protects=mutations go to the runtime one at a time, each reading the revision when it is sent, and busy
@@ -1563,7 +1593,7 @@ describe("app state and sketch tools", () => {
     const t: Transport = { postMessage: (m) => void sent.push(m), onmessage: null };
     useStore.setState({ ready: false, startError: null });
     const connecting = useStore.getState().connect(t);
-    t.onmessage!({ data: { kind: "failed", error: "OpenCascade wasm did not load" } });
+    t.onmessage!({ data: { nuocad: 1, kind: "failed", error: "OpenCascade wasm did not load" } });
     await connecting;
     expect(useStore.getState()).toMatchObject({ ready: false, startError: expect.stringContaining("did not start: OpenCascade wasm did not load") });
     expect(sent).toEqual([]);
@@ -1807,7 +1837,7 @@ describe("app state and sketch tools", () => {
   it("answers failed when the worker dies", async () => {
     const t: Transport = { onmessage: null, postMessage: () => undefined };
     const client = new RuntimeClient(t);
-    t.onmessage!({ data: { kind: "ready" } });
+    t.onmessage!({ data: { nuocad: 1, kind: "ready" } });
     await client.ready;
     const waiting = client.request({ kind: "snapshot" });
     t.onerror!({ message: "out of memory" });
@@ -1825,15 +1855,15 @@ describe("app state and sketch tools", () => {
     const asked = first.request({ kind: "snapshot" });
     await Promise.resolve();
     expect(sent).toEqual([]);
-    loading.onmessage!({ data: { kind: "ready" } });
+    loading.onmessage!({ data: { nuocad: 1, kind: "ready" } });
     await first.ready;
     await Promise.resolve();
-    expect(sent).toEqual([{ id: 1, body: { kind: "snapshot" } }]);
+    expect(sent).toEqual([{ nuocad: 1, id: 1, body: { kind: "snapshot" } }]);
     void asked;
     const broken: Transport = { onmessage: null, postMessage: (m) => void sent.push(m) };
     const never = new RuntimeClient(broken);
     const early2 = never.request({ kind: "snapshot" });
-    broken.onmessage!({ data: { kind: "failed", error: "wasm 404" } });
+    broken.onmessage!({ data: { nuocad: 1, kind: "failed", error: "wasm 404" } });
     expect(await early2).toMatchObject({ kind: "failed", error: { what: expect.stringContaining("did not start: wasm 404") } });
     expect(sent).toHaveLength(1);
   });

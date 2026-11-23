@@ -45,17 +45,22 @@ describe("nuocad (the core entry)", () => {
 });
 
 /** Two ends of an in-process channel: the worker's scope and the client's transport, delivering asynchronously as
- *  postMessage does. */
-function channel(): { scope: WorkerScope; transport: Transport } {
+ *  postMessage does. `toWorker` delivers a message to the scope's listeners at once, as the host's own code would post
+ *  it to the worker. */
+function channel(): { scope: WorkerScope; transport: Transport; toWorker(data: unknown): void } {
+  const listeners: ((e: MessageEvent) => void)[] = [];
+  const toWorker = (data: unknown): void => {
+    for (const l of listeners) l({ data } as MessageEvent);
+  };
   const transport: Transport = {
-    postMessage: (data) => queueMicrotask(() => scope.onmessage?.({ data } as MessageEvent)),
+    postMessage: (data) => queueMicrotask(() => toWorker(data)),
     onmessage: null,
   };
   const scope: WorkerScope = {
     postMessage: (data) => queueMicrotask(() => transport.onmessage?.({ data })),
-    onmessage: null,
+    addEventListener: (_type, l) => void listeners.push(l),
   };
-  return { scope, transport };
+  return { scope, transport, toWorker };
 }
 
 describe("nuocad/worker", () => {
@@ -76,11 +81,33 @@ describe("nuocad/worker", () => {
   // answered; fails_when=the envelope is destructured unguarded again; why_new=review finding (red-team, serve.ts);
   // seam=none; no_claim=what a host should post to its worker.
   it("ignores a message that is no request envelope and keeps answering", async () => {
-    const { scope, transport } = channel();
+    const { scope, transport, toWorker } = channel();
     const client = new RuntimeClient(transport);
     await serveRuntime({}, {}, scope);
-    for (const data of [null, 42, "hello", { id: "x", body: {} }, { id: 1 }]) expect(() => scope.onmessage?.({ data } as MessageEvent)).not.toThrow();
+    for (const data of [null, 42, "hello", { id: "x", body: {} }, { id: 1 }, { nuocad: 1, id: "x", body: {} }]) expect(() => toWorker(data)).not.toThrow();
     expect((await client.request({ kind: "measure" })).kind).toBe("measured");
+  });
+
+  // Value: protects=the protocol's tag: a host message shaped like a request ({id, body: {kind: "new"}}) is not answered,
+  // so it cannot clear the open design, and a host message reaching the client before the hello is not taken for the
+  // hello; fails_when=serve.ts or client.ts stops checking `nuocad` (the host's message clears the design, or ready
+  // resolves early and the first request is posted to a worker still loading and never answered); why_new=review finding
+  // of the package (TODOS "Mark the worker protocol as NuoCAD's"); seam=none; no_claim=a host that forges the tag.
+  it("answers only tagged requests, and waits for a tagged hello", async () => {
+    const { scope, transport, toWorker } = channel();
+    const client = new RuntimeClient(transport);
+    transport.onmessage!({ data: { kind: "ready" } }); // the host's own message, before the runtime's hello
+    let early = false;
+    void client.ready.then(() => (early = true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(early).toBe(false);
+    await serveRuntime({}, {}, scope);
+    await client.ready;
+    const read = readProject(new Uint8Array(fs.readFileSync(PLATE)));
+    if (!read.ok) throw new Error(read.error.what);
+    await client.request({ kind: "open", log: read.project.log });
+    toWorker({ id: 99, body: { kind: "new" } }); // shaped like a request, without the tag
+    expect(measuredVolume(await client.request({ kind: "measure" }))).toBeCloseTo(PLATE_VOLUME_MM3, 6);
   });
 
   it("answers a malformed request with a value, not silence", async () => {
@@ -137,6 +164,109 @@ describe("nuocad/worker", () => {
   });
 });
 
+describe("nuocad/worker: further clients over a MessagePort", () => {
+  /** A worker serving the runtime, its UI client on the scope, and a second client connected over a port. */
+  async function twoClients(): Promise<{ ui: RuntimeClient; agent: RuntimeClient; port: MessagePort }> {
+    const { scope, transport, toWorker } = channel();
+    const ui = new RuntimeClient(transport);
+    const { port1, port2 } = new MessageChannel();
+    const served = serveRuntime({}, {}, scope);
+    toWorker({ nuocad: 1, kind: "connect", port: port2 }); // before the runtime loaded: answered once it has
+    await served;
+    const agent = new RuntimeClient(port1);
+    await Promise.all([ui.ready, agent.ready]);
+    return { ui, agent, port: port1 };
+  }
+
+  // Value: protects=a second client of one runtime (an agent's server beside the UI): its own hello on the port, the
+  // same document, a change through it pushed to the UI and not back to itself, and its own held meshes (a snapshot to
+  // the agent carries the meshes the UI already holds); fails_when=connect is ignored or answered before the runtime
+  // loaded, the push goes to the wrong client or none, or the held set stays shared (the agent is sent a body without
+  // its triangles); why_new=further clients are new (docs/plans/2026-11-22-mcp-library.md, "The server a host builds");
+  // seam=none; no_claim=Electron's MessageChannelMain (the host adapts it).
+  it("answers a second client on the same document and pushes each one's changes to the other", async () => {
+    const { ui, agent, port } = await twoClients();
+    try {
+      const pushedToUi: unknown[] = [];
+      const pushedToAgent: unknown[] = [];
+      ui.onPush((p) => pushedToUi.push(p));
+      agent.onPush((p) => pushedToAgent.push(p));
+      const read = readProject(new Uint8Array(fs.readFileSync(PLATE)));
+      if (!read.ok) throw new Error(read.error.what);
+      const opened = await ui.request({ kind: "open", log: read.project.log });
+      if (opened.kind !== "opened" || !opened.ok) throw new Error("the plate did not open");
+      expect(Object.keys(opened.snapshot.meshes)).toHaveLength(1);
+      // The agent holds no mesh yet: its snapshot carries the body's, though the UI holds it.
+      const seen = await agent.request({ kind: "snapshot" });
+      if (seen.kind !== "snapshot") throw new Error("no snapshot");
+      expect(Object.keys(seen.snapshot.meshes)).toEqual(Object.keys(opened.snapshot.meshes));
+      const revision = seen.snapshot.state.revision;
+      await new Promise((r) => setTimeout(r, 10));
+      expect(pushedToAgent).toEqual([{ kind: "revision", revision, document: 1 }]);
+      const r = await agent.request({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "a sketch", expectedRevision: revision } });
+      expect(r.kind === "mutated" && r.ok).toBe(true);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(pushedToUi).toEqual([{ kind: "revision", revision: revision + 1, document: 1 }]);
+      expect(pushedToAgent).toHaveLength(1); // not told of its own change
+    } finally {
+      port.close();
+    }
+  });
+
+  it("pushes nothing for a request that changes nothing", async () => {
+    const { ui, agent, port } = await twoClients();
+    try {
+      const pushed: unknown[] = [];
+      ui.onPush((p) => pushed.push(p));
+      await agent.request({ kind: "measure" });
+      await agent.request({ kind: "mutate", mutation: { call: { op: "solid.extrude", params: { distance: 5 } }, intent: "refused: no sketch", expectedRevision: 0 } });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(pushed).toEqual([]);
+    } finally {
+      port.close();
+    }
+  });
+});
+
+describe("the runtime's commands, describe and check messages", () => {
+  // Value: protects=what a server in another process learns of the commands (list_commands, describe_command and an
+  // external command's check answered through the protocol): the registry's reads with their summaries and schemas,
+  // the implemented commands not in the registry yet listed as mutating with their keys, the filter's patterns, and
+  // refusals with the nearest id; fails_when=a command is missing or listed twice, a schema is not the registry's, or
+  // check runs nothing of the definition's validation; why_new=the messages are new (docs/plans/2026-11-22-mcp-library.md,
+  // "Commands listed across processes"); seam=CadRuntime.handle; no_claim=commands registered at run time (step E2).
+  it("lists, describes and checks commands", async () => {
+    const runtime = await loadCadRuntime();
+    const all = runtime.handle({ kind: "commands" });
+    if (all.kind !== "commands") throw new Error(JSON.stringify(all));
+    expect(all.registry).toBeGreaterThan(0);
+    const ids = all.list.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(all.list.find((c) => c.id === "sketch.inspect")).toMatchObject({ effects: "read-only", signature: "sketch.inspect(sketch?)" });
+    expect(all.list.find((c) => c.id === "solid.extrude")).toMatchObject({ effects: "mutating", summary: "" });
+    const sketch = runtime.handle({ kind: "commands", filter: ["sketch.*", "inspect.measure"] });
+    if (sketch.kind !== "commands") throw new Error(JSON.stringify(sketch));
+    expect(sketch.list.every((c) => c.id.startsWith("sketch.") || c.id === "inspect.measure")).toBe(true);
+    expect(sketch.list.map((c) => c.id)).toContain("inspect.measure");
+    expect(sketch.list.map((c) => c.id)).not.toContain("solid.extrude");
+
+    const d = runtime.handle({ kind: "describe", id: "inspect.measure" });
+    if (d.kind !== "described" || !d.ok) throw new Error(JSON.stringify(d));
+    expect(d.command).toMatchObject({ registered: true, effects: "read-only", params: { type: "object" } });
+    expect(d.command.result).not.toBeNull();
+    const e = runtime.handle({ kind: "describe", id: "solid.extrude" });
+    if (e.kind !== "described" || !e.ok) throw new Error(JSON.stringify(e));
+    expect(e.command).toMatchObject({ registered: false, result: null });
+    expect(Object.keys(e.command.params["properties"] as object)).toContain("distance");
+    expect(runtime.handle({ kind: "describe", id: "sketch.inspekt" })).toMatchObject({ ok: false, error: { code: "UnknownCommand", fix: "did you mean sketch.inspect?" } });
+
+    expect(runtime.handle({ kind: "check", id: "inspect.measure", params: { body: "Plate" } })).toEqual({ kind: "checked", ok: true, params: { body: "Plate" } });
+    expect(runtime.handle({ kind: "check", id: "inspect.measure", params: { bodies: 1 } })).toMatchObject({ ok: false, error: { code: "BadParams", context: { pointer: "/bodies" } } });
+    expect(runtime.handle({ kind: "check", id: "solid.extrude", params: { distance: 5, depth: 1 } })).toMatchObject({ ok: false, error: { code: "BadParams", context: { pointer: "/depth" } } });
+    expect(runtime.handle({ kind: "check", id: "nope.nope", params: {} })).toMatchObject({ ok: false, error: { code: "UnknownCommand" } });
+  });
+});
+
 /** The relative imports of a source file, resolved to files (a `.js` specifier names its `.ts` or `.tsx`). A relative
  *  import with a bundler query (`?raw`, `?worker`) does not resolve, unless `bundler` names its file without the query. */
 function importsOf(file: string, bundler = false): { local: string[]; bare: string[] } {
@@ -177,7 +307,19 @@ function closure(entry: string, bundler = false): { files: Set<string>; packages
 }
 
 describe("the entries a host loads without a DOM", () => {
-  for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts"]) {
+  // Value: protects=nuocad/mcp stays the tools layer alone (docs/plans/2026-11-22-mcp-library.md, "Package"): no MCP SDK,
+  // and none of the op layer, kernel or solver, so a server in another process than the runtime (an Electron main
+  // process) loads no WebAssembly; fails_when=a tools module imports cadops, the registry or a kernel module for a helper
+  // (matchesCommand did live in src/runtime/commands.ts) or the SDK; why_new=the entry is new; seam=none;
+  // no_claim=types, which load nothing.
+  it("src/lib/mcp.ts loads no MCP SDK, op layer, kernel or solver", () => {
+    const { files, packages } = closure("src/lib/mcp.ts");
+    expect([...packages].filter((p) => p.startsWith("@modelcontextprotocol") || p.startsWith("replicad") || p.startsWith("@salusoft89"))).toEqual([]);
+    const outside = [...files].map((f) => path.relative(ROOT, f)).filter((f) => !f.startsWith("src/mcp/") && !f.startsWith("src/lib/"));
+    expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts"]);
+  });
+
+  for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts", "src/lib/mcp.ts", "src/lib/mcp-server.ts", "src/lib/nuocad-mcp.ts"]) {
     it(`${entry} loads nothing of the app and no UI package`, () => {
       const { files, packages } = closure(entry);
       expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => f.startsWith("src/ui/"))).toEqual([]);
@@ -196,15 +338,33 @@ describe("the entries a host loads without a DOM", () => {
 describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
     exports: Record<string, string | { types: string; import: string }>;
+    bin: Record<string, string>;
     dependencies: Record<string, string>;
     peerDependencies: Record<string, string>;
   };
   const tsLib = JSON.parse(fs.readFileSync(path.join(ROOT, "tsconfig.lib.json"), "utf8").replace(/^\s*\/\/.*$/gm, "")) as {
     compilerOptions: { rootDir: string; outDir: string };
     include: string[];
+    exclude?: string[];
   };
   const build = libConfig.build!;
-  const lib = build.lib as { entry: Record<string, string>; cssFileName: string };
+  const allEntries = (build.lib as { entry: Record<string, string> }).entry;
+  /** The entries package.json's bin runs: commands, not imports. */
+  const bins = Object.keys(allEntries).filter((name) => Object.values(pkg.bin).includes(`./${build.outDir}/${name}.js`));
+  const lib = { ...(build.lib as { entry: Record<string, string>; cssFileName: string }), entry: Object.fromEntries(Object.entries(allEntries).filter(([name]) => !bins.includes(name))) };
+
+  // Value: protects=the nuocad-mcp command ships: package.json's bin names a file the build writes, and that entry gets
+  // no export and no declaration (it reads package.json for its version, outside tsconfig.lib.json's rootDir);
+  // fails_when=the bin path drifts from the entry's name, or the entry lands in exports or the declaration build (which
+  // then fails on the JSON import); why_new=the bin is new; seam=none; no_claim=that it runs (scripts/package-check.sh).
+  it("builds the bin package.json names, without an export or declarations", () => {
+    expect(bins).toEqual(["nuocad-mcp"]);
+    for (const name of bins) {
+      expect(Object.keys(pkg.exports)).not.toContain(`./${name}`);
+      expect(tsLib.exclude ?? []).toContain(allEntries[name]);
+      expect(fs.readFileSync(path.join(ROOT, allEntries[name]!), "utf8").startsWith("#!/usr/bin/env node\n")).toBe(true);
+    }
+  });
 
   it("exports each entry vite.lib.config.ts builds, with the declaration tsconfig.lib.json emits for it", () => {
     const subpaths = Object.keys(lib.entry).map((name) => (name === "index" ? "." : `./${name}`));
@@ -234,7 +394,7 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
   // it (scripts/package-check.sh does, on a release tag only); seam=none; no_claim=that the files exist after a build.
   it("ships every export target in the files package.json lists", () => {
     const files = (JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as { files: string[] }).files;
-    const targets = Object.values(pkg.exports).flatMap((e) => (typeof e === "string" ? [e] : [e.types, e.import]));
+    const targets = [...Object.values(pkg.exports).flatMap((e) => (typeof e === "string" ? [e] : [e.types, e.import])), ...Object.values(pkg.bin)];
     const shipped = (target: string): boolean => {
       const rel = path.posix.normalize(target);
       return rel === "package.json" || files.some((f) => rel === f || rel.startsWith(`${f}/`));

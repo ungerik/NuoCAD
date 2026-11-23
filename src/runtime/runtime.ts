@@ -9,24 +9,38 @@ import { parseLog, serializeLog } from "../log/file.js";
 import type { Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
-import type { BodyView, OpCall, PickRef, PreviewSnapshot, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
+import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
+import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
 const MESH_TOLERANCE = 0.01;
+
+/** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
+ *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
+export class RuntimeSession {
+  /** Mesh ids the client holds: those of the last committed snapshot sent to it (the client drops the rest). */
+  held = new Set<string>();
+  constructor(readonly push?: (p: Pushed) => void) {}
+}
 
 export class CadRuntime {
   private _ops: PilotCadOps;
   private readonly meshes = new WeakMap<Body, { id: string; mesh: BodyMesh }>();
   /** Each Body's pick references, with the name, step and extrude they were matched for (refsOf). */
   private readonly refs = new WeakMap<Body, { key: string; faces: PickRef[]; edges: PickRef[]; vertices: (PickRef & { point: Vec3 })[] }>();
-  /** Mesh ids the client holds: those of the last committed snapshot (the client drops the rest). */
-  private held = new Set<string>();
+  /** The session of handle() called without one (tests, a host calling the runtime in process). */
+  private readonly primary = new RuntimeSession();
+  /** Sessions told what another changed (connect). */
+  private readonly sessions = new Set<RuntimeSession>();
+  /** Counts the documents opened (Open, New), so a replacement at the same revision is still a change. */
+  private documents = 0;
   private nextMesh = 0;
   private nextOp = 0;
   /** Prefixes the operationIds the UI's mutations get (from the options' randomness, so a recording is reproducible). */
   private readonly opPrefix: string;
-  /** The replay running, if any: its histories, the player whose memo serves every prefix, and the prefix shown. */
-  private replay: { histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps } | null = null;
+  /** The replay running, if any: the session that began it (the only one shown its prefix), its histories, the player
+   *  whose memo serves every prefix, and the prefix shown. */
+  private replay: { session: RuntimeSession; histories: Record<History, Entry[]>; player: LogPlayer; shown: PilotCadOps } | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -42,9 +56,11 @@ export class CadRuntime {
     return this._ops;
   }
 
-  /** What snapshots and measures answer for: the prefix a replay shows, else the open document. */
-  private get view(): PilotCadOps {
-    return this.replay?.shown ?? this._ops;
+  /** What snapshots, state, measures and reads answer `session` for: the prefix its own replay shows, else the open
+   *  document. Another client (an agent's server beside the replaying UI) keeps seeing the open document, which the
+   *  replay locks against changes but does not replace. */
+  private viewFor(session: RuntimeSession): PilotCadOps {
+    return this.replay?.session === session ? this.replay.shown : this._ops;
   }
 
   /** Whether a replay is running (the document is locked). */
@@ -52,53 +68,106 @@ export class CadRuntime {
     return this.replay !== null;
   }
 
-  /** Answers a request; a defect anywhere (the ops, a snapshot, a malformed request) comes back as `failed`. */
-  handle(req: Request): Response {
+  /** A further client: its own held meshes, and `push` told when another session changes or replaces the document. */
+  connect(push?: (p: Pushed) => void): RuntimeSession {
+    const session = new RuntimeSession(push);
+    this.sessions.add(session);
+    return session;
+  }
+
+  /** Stops telling a session what changed (its port closed, or it said goodbye); a replay it was running ends. */
+  disconnect(session: RuntimeSession): void {
+    this.sessions.delete(session);
+    if (this.replay?.session === session) this.replay = null;
+  }
+
+  /** The open document's revision and how many documents were opened: what a pushed revision carries. */
+  get changeKey(): { readonly revision: number; readonly document: number } {
+    return { revision: this._ops.revision, document: this.documents };
+  }
+
+  /** Answers a request of `session` (the primary one when absent); a defect anywhere (the ops, a snapshot, a malformed
+   *  request) comes back as `failed`. When the request changed or replaced the document, every other connected session
+   *  is pushed the new revision. */
+  handle(req: Request, session: RuntimeSession = this.primary): Response {
+    const before = this.changeKey;
+    let res: Response;
     try {
-      return this.answer(req);
+      res = this.answer(req, session);
     } catch (e) {
-      this.forgetHeld(); // what the client holds is unknown now
-      return { kind: "failed", error: internal(e instanceof Error ? e.message : String(e)) };
+      this.forgetHeld(session); // what the client holds is unknown now
+      res = { kind: "failed", error: internal(e instanceof Error ? e.message : String(e)) };
+    }
+    const after = this.changeKey;
+    if (after.revision !== before.revision || after.document !== before.document) this.pushExcept(session, { kind: "revision", ...after });
+    return res;
+  }
+
+  private pushExcept(from: RuntimeSession, p: Pushed): void {
+    for (const s of this.sessions) {
+      if (s === from || !s.push) continue;
+      try {
+        s.push(p);
+      } catch {
+        // A client gone (a closed port) must not fail the request that changed the document.
+      }
     }
   }
 
-  private answer(req: Request): Response {
+  private answer(req: Request, session: RuntimeSession): Response {
     // A replay is view-only: nothing that changes the construction runs until it ends (the UI refuses first).
-    if (this.replay && (req.kind === "mutate" || req.kind === "preview" || req.kind === "open" || req.kind === "new" || req.kind === "replay.begin")) {
-      const error = disabled(req.kind === "mutate" ? "mutate" : req.kind, "a replay is running", "replay.end");
-      if (req.kind === "mutate") return { kind: "mutated", ok: false, error, snapshot: this.snapshot() };
+    if (this.replay && (req.kind === "mutate" || req.kind === "apply" || req.kind === "preview" || req.kind === "open" || req.kind === "new" || req.kind === "replay.begin")) {
+      const error = this.replay.session === session ? disabled(req.kind, "a replay is running", "replay.end") : replayLocked(req.kind);
+      if (req.kind === "mutate") return { kind: "mutated", ok: false, error, snapshot: this.snapshot(session) };
+      if (req.kind === "apply") return { kind: "applied", ok: false, error, revision: this._ops.revision };
       if (req.kind === "preview") return { kind: "preview", ok: false, error };
       if (req.kind === "replay.begin") return { kind: "replay.begun", ok: false, error };
       return { kind: "opened", ok: false, error };
     }
     switch (req.kind) {
       case "snapshot":
-        this.held.clear(); // a fresh client holds nothing
-        return { kind: "snapshot", snapshot: this.snapshot() };
+        if (!req.refresh) session.held.clear(); // a fresh client holds nothing
+        return { kind: "snapshot", snapshot: this.snapshot(session) };
+      case "state":
+        return { kind: "state", state: this.viewFor(session).getState() };
       case "mutate": {
-        const meta: Meta = { intent: req.mutation.intent, expected_revision: req.mutation.expectedRevision, operationId: this.operationId() };
-        const r = this.guard(() => this.invoke(req.mutation.call, meta));
-        const snapshot = this.snapshot();
+        const r = this.mutation(req.mutation);
+        const snapshot = this.snapshot(session);
         return r.ok ? { kind: "mutated", ok: true, result: r.value, snapshot } : { kind: "mutated", ok: false, error: r.error, snapshot };
+      }
+      case "apply": {
+        const r = this.mutation(req.mutation);
+        const revision = this._ops.revision;
+        return r.ok ? { kind: "applied", ok: true, result: r.value, revision } : { kind: "applied", ok: false, error: r.error, revision };
       }
       case "preview": {
         const r = this.guard(() => this.ops.preview((m) => this.invoke(req.call, m)));
         if (!r.ok) return { kind: "preview", ok: false, error: r.error };
-        const { bodies, meshes } = this.views(r.value.bodies, false);
+        const { bodies, meshes } = this.views(r.value.bodies, session, false);
         const preview: PreviewSnapshot = { result: r.value.result, sketches: r.value.sketches, bodies, meshes };
         return { kind: "preview", ok: true, preview };
       }
       case "measure": {
-        const r = this.view.inspect.measure(req.body ? { body: req.body } : {});
+        const r = this.viewFor(session).inspect.measure(req.body ? { body: req.body } : {});
         return r.ok ? { kind: "measured", ok: true, bodies: r.value.bodies } : { kind: "measured", ok: false, error: r.error };
       }
       case "sketch.inspect": {
-        const r = this.view.sketch.inspect(req.sketch ? { sketch: req.sketch } : {});
+        const r = this.viewFor(session).sketch.inspect(req.sketch ? { sketch: req.sketch } : {});
         return r.ok ? { kind: "sketch.inspected", ok: true, report: r.value } : { kind: "sketch.inspected", ok: false, error: r.error };
       }
       case "read": {
-        const r = this.guard(() => this.view.read(req.id, req.params));
-        return r.ok ? { kind: "read", ok: true, value: r.value } : { kind: "read", ok: false, error: r.error };
+        const r = this.guard(() => this.viewFor(session).read(req.id, req.params));
+        return r.ok ? { kind: "read", ok: true, value: r.value, revision: this._ops.revision } : { kind: "read", ok: false, error: r.error };
+      }
+      case "commands":
+        return { kind: "commands", registry: registryCount(), list: listCommandSummaries(Array.isArray(req.filter) ? req.filter.filter((f) => typeof f === "string") : undefined) };
+      case "describe": {
+        const r = describeCommand(req.id);
+        return r.ok ? { kind: "described", ok: true, command: r.value } : { kind: "described", ok: false, error: r.error };
+      }
+      case "check": {
+        const r = checkCommand(req.id, req.params);
+        return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
         return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
@@ -108,13 +177,15 @@ export class CadRuntime {
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
         this._ops = ops;
-        this.held.clear();
-        return { kind: "opened", ok: true, snapshot: this.snapshot(), warnings: parsed.log.warnings };
+        this.documents++;
+        session.held.clear();
+        return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings: parsed.log.warnings };
       }
       case "new":
         this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
-        this.held.clear();
-        return { kind: "snapshot", snapshot: this.snapshot() };
+        this.documents++;
+        session.held.clear();
+        return { kind: "snapshot", snapshot: this.snapshot(session) };
       case "replay.begin": {
         let entries = this._ops.entries();
         let warnings: readonly string[] = [];
@@ -126,20 +197,20 @@ export class CadRuntime {
         }
         const player = new LogPlayer(this.kernel, this.solver);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
-        this.replay = { histories, player, shown: player.at(histories.everything, 0) };
+        this.replay = { session, histories, player, shown: player.at(histories.everything, 0) };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
         const list = (h: Entry[]): ReplayEntry[] => h.map((e) => ({ index: index.get(e)!, kind: e.kind, intent: e.intent, at: e.at, ...(e.kind === "op" ? { command: e.command } : {}) }));
         return { kind: "replay.begun", ok: true, histories: { everything: list(histories.everything), path: list(histories.path) }, warnings };
       }
       case "replay.show": {
-        if (!this.replay) return { kind: "replay.shown", ok: false, error: disabled("replay.show", "no replay is running", "replay.begin") };
+        if (this.replay?.session !== session) return { kind: "replay.shown", ok: false, error: disabled("replay.show", "this client runs no replay", "replay.begin") };
         const list = isHistory(req.history) ? this.replay.histories[req.history] : undefined;
         if (!list || !Number.isInteger(req.upTo) || req.upTo < 0 || req.upTo > list.length) return { kind: "replay.shown", ok: false, error: badParams("replay.show", "/upTo", `an entry count from 0 to ${list?.length ?? 0} of history everything or path`, [req.history, req.upTo]) };
         this.replay.shown = this.replay.player.at(list, req.upTo);
-        return { kind: "replay.shown", ok: true, history: req.history, upTo: req.upTo, snapshot: this.snapshot() };
+        return { kind: "replay.shown", ok: true, history: req.history, upTo: req.upTo, snapshot: this.snapshot(session) };
       }
       case "replay.grow": {
-        const rp = this.replay;
+        const rp = this.replay?.session === session ? this.replay : null;
         const list = isHistory(req.history) ? rp?.histories[req.history] : undefined;
         const e = list?.[req.upTo - 1];
         if (!rp || !e || !(req.fraction > 0 && req.fraction <= 1)) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "a running replay, an entry of its history and a fraction in (0, 1]", [req.history, req.upTo, req.fraction]) };
@@ -148,32 +219,43 @@ export class CadRuntime {
         const before = rp.player.at(list!, req.upTo - 1);
         const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
-        const { bodies, meshes } = this.views(r.value.bodies, false);
+        const { bodies, meshes } = this.views(r.value.bodies, session, false);
         return { kind: "replay.grown", ok: true, preview: { result: r.value.result, sketches: r.value.sketches, bodies, meshes } };
       }
       case "replay.end":
-        this.replay = null;
-        this.held.clear();
-        return { kind: "snapshot", snapshot: this.snapshot() };
+        // Only the client that began a replay ends it; another one's end answers the open document, which it sees anyway.
+        if (this.replay?.session === session) this.replay = null;
+        session.held.clear();
+        return { kind: "snapshot", snapshot: this.snapshot(session) };
+      case "disconnect":
+        this.disconnect(session);
+        return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, mutate, preview, measure, read, log, open, new or replay.*", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, mutate, apply, preview, measure, read, commands, describe, check, log, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 
-  /** Forget which meshes the client holds (an answer it never received): the next snapshot sends every mesh. */
-  forgetHeld(): void {
-    this.held.clear();
+  /** Forget which meshes a client holds (an answer it never received): its next snapshot sends every mesh. */
+  forgetHeld(session: RuntimeSession = this.primary): void {
+    session.held.clear();
   }
 
-  /** The committed design as the client draws it. Meshes the client already holds are not sent again. */
-  snapshot(): Snapshot {
-    const shown = this.view;
+  /** The committed design as a client draws it. Meshes the client already holds are not sent again. */
+  snapshot(session: RuntimeSession = this.primary): Snapshot {
+    const shown = this.viewFor(session);
     const state: State = shown.getState();
     const steps = shown.foldedSteps();
     const sketches = shown.sketches();
     // Last, so the held set changes only once everything else in the snapshot is built.
-    const { bodies, meshes } = this.views(shown.displayBodies(), true);
+    const { bodies, meshes } = this.views(shown.displayBodies(), session, true);
     return { state, steps, sketches, bodies, meshes };
+  }
+
+  /** Runs a mutation with its meta (the runtime mints the operationId the caller did not send). */
+  private mutation(m: Mutation): Result<OpResult> {
+    const given = m.operationId;
+    const meta: Meta = { intent: m.intent, expected_revision: m.expectedRevision, operationId: typeof given === "string" && given ? given : this.operationId() };
+    return this.guard(() => this.invoke(m.call, meta));
   }
 
   private invoke(call: OpCall, meta: Meta): Result<OpResult> {
@@ -208,21 +290,21 @@ export class CadRuntime {
     return `ui-${this.opPrefix}-${++this.nextOp}`;
   }
 
-  /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the client's held set. */
-  private views(display: readonly DisplayBody[], commit: boolean): { bodies: BodyView[]; meshes: Record<string, BodyMesh> } {
-    const steps = this.view.getState().steps;
+  /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the session's held set. */
+  private views(display: readonly DisplayBody[], session: RuntimeSession, commit: boolean): { bodies: BodyView[]; meshes: Record<string, BodyMesh> } {
+    const steps = this.viewFor(session).getState().steps;
     const meshes: Record<string, BodyMesh> = {};
     const ids = new Set<string>();
     const bodies = display.map((b) => {
       const { id, mesh } = this.meshOf(b.body);
       ids.add(id);
-      if (!this.held.has(id)) meshes[id] = mesh;
+      if (!session.held.has(id)) meshes[id] = mesh;
       // The extrude that made this body: its roles are what a fillet references, on whichever body is current.
       const extrude = steps.find((s) => s.command === "solid.extrude" && s.bodyName === b.name && s.topology);
       const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, extrude?.topology, commit);
       return { name: b.name, step: b.step, meshId: id, faces, edges, vertices };
     });
-    if (commit) this.held = ids;
+    if (commit) session.held = ids;
     return { bodies, meshes };
   }
 
@@ -264,6 +346,18 @@ export function growCall(e: Entry, fraction: number): Extract<OpCall, { op: "sol
   if (e.command === "solid.extrude" && typeof p["distance"] === "number") return { op: "solid.extrude", params: { ...(p as Extract<OpCall, { op: "solid.extrude" }>["params"]), distance: p["distance"] * fraction } };
   if (e.command === "solid.fillet" && typeof p["radius"] === "number") return { op: "solid.fillet", params: { ...(p as Extract<OpCall, { op: "solid.fillet" }>["params"]), radius: p["radius"] * fraction } };
   return null;
+}
+
+/** A change refused because another client is replaying the design: it ends there, not here. */
+function replayLocked(id: string): ErrorBase {
+  return {
+    code: "Disabled",
+    what: `${id} is not available: another client (the app) is replaying the design's history, which locks it`,
+    fix: "wait until that replay ends; read get_state again then",
+    recovery: "retry once the replay has ended; until then reads answer for the open design",
+    sideEffects: "none",
+    context: { id, precondition: "no replay is running" },
+  };
 }
 
 /** A file Open refused: what is wrong with it, with the loader's code and line in the context. */

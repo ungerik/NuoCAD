@@ -1,0 +1,109 @@
+// `nuocad-mcp`: NuoCAD's own MCP server, the default assembly of the library's parts (docs/plans/2026-11-22-mcp-library.md,
+// principle 5): the default tools and resources over a headless runtime, served over stdio. A client that starts a
+// command (Claude Code, Claude Desktop) runs it:
+//
+//   nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>]
+//
+//   --commands sketch.*,inspect.*   the commands the tools accept (ids, or prefixes ending in *); default all
+//   --tools read,execute,get_state  the tools served, by their default names; default all
+//
+// The design is opened from the file when one is given, else it starts empty; it lives in memory and is not written
+// back (a file tool is not built yet). Exit 0 when the client leaves · 1 the file is refused or the runtime does not
+// start · 2 usage.
+
+import fs from "node:fs";
+import { version } from "../../package.json";
+import { readDesignFile } from "../project/container.js";
+import { loadCadRuntime } from "../runtime/load.js";
+import { toolContext } from "./context.js";
+import { nuocadResources } from "./resources.js";
+import { serveStdio } from "./server.js";
+import { DEFAULT_TOOLS, defaultInstructions, nuocadTools, type DefaultToolName } from "./tools.js";
+
+export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>]";
+
+export interface CliArgs {
+  readonly file: string | null;
+  readonly commands: readonly string[] | null;
+  readonly tools: readonly DefaultToolName[] | null;
+}
+
+/** The arguments, or what is wrong with them. */
+export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true } {
+  let file: string | null = null;
+  let commands: string[] | null = null;
+  let tools: DefaultToolName[] | null = null;
+  const list = (flag: string, v: string | undefined): string[] | string => {
+    const items = (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    return items.length ? items : `${flag} needs a comma-separated list`;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--help" || a === "-h") return { ok: false, error: USAGE, help: true };
+    if (a === "--commands") {
+      const v = list(a, argv[++i]);
+      if (typeof v === "string") return { ok: false, error: v };
+      commands = v;
+    } else if (a === "--tools") {
+      const v = list(a, argv[++i]);
+      if (typeof v === "string") return { ok: false, error: v };
+      const unknown = v.find((t) => !(DEFAULT_TOOLS as readonly string[]).includes(t));
+      if (unknown) return { ok: false, error: `--tools: no tool ${unknown}; the tools are ${DEFAULT_TOOLS.join(", ")}` };
+      tools = v as DefaultToolName[];
+    } else if (a.startsWith("-")) return { ok: false, error: `unknown flag ${a}` };
+    else if (file !== null) return { ok: false, error: `one design file at most (got ${file} and ${a})` };
+    else file = a;
+  }
+  return { ok: true, args: { file, commands, tools } };
+}
+
+/** Runs the server until the client leaves; answers the exit code for a start that failed. */
+export async function main(argv: readonly string[]): Promise<number | null> {
+  const parsed = parseArgs(argv);
+  if (!parsed.ok) {
+    process.stderr.write(`${parsed.help ? "" : `${parsed.error}\n`}${USAGE}\n`);
+    return parsed.help ? 0 : 2;
+  }
+  const { file, commands, tools } = parsed.args;
+  let log: string | null = null;
+  if (file !== null) {
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(fs.readFileSync(file));
+    } catch (e) {
+      process.stderr.write(`cannot read ${file}: ${e instanceof Error ? e.message : String(e)}\n`);
+      return 1;
+    }
+    const read = readDesignFile(bytes);
+    if (!read.ok) {
+      process.stderr.write(`${read.code}: ${read.what}\n`);
+      return 1;
+    }
+    log = read.project.log;
+  }
+  let runtime;
+  try {
+    runtime = await loadCadRuntime();
+  } catch (e) {
+    process.stderr.write(`the CAD runtime did not start: ${e instanceof Error ? e.message : String(e)}\n`);
+    return 1;
+  }
+  if (log !== null) {
+    const opened = runtime.handle({ kind: "open", log });
+    if (opened.kind !== "opened" || !opened.ok) {
+      process.stderr.write(`${file}: ${opened.kind === "opened" && !opened.ok ? opened.error.what : "not opened"}\n`);
+      return 1;
+    }
+  }
+  const exclude = tools ? DEFAULT_TOOLS.filter((t) => !tools.includes(t)) : [];
+  await serveStdio({
+    name: "nuocad",
+    version,
+    context: toolContext(runtime),
+    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude }),
+    resources: nuocadResources(),
+    instructions: defaultInstructions(),
+  });
+  process.stderr.write(`nuocad-mcp ${version}: serving ${file ?? "an empty design"} over stdio\n`);
+  return null;
+}

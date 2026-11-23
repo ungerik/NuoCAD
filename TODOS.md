@@ -84,20 +84,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
 - **Effort:** human XL / CC L. **Priority:** P1. **Depends on:** nothing.
 
-## P1 — Mark the worker protocol as NuoCAD's
-
-- **What:** `src/runtime/serve.ts` and `src/runtime/client.ts` exchange untagged messages: `serveRuntime` answers any
-  `{id: number, body: object}` in its worker, and `RuntimeClient` takes the first message that is not a failed hello as
-  the hello. Tag both directions (e.g. `{nuocad: 1, …}`), check the tag on both ends, and let `serveRuntime` listen with
-  `addEventListener` instead of taking over `onmessage`.
-- **Why:** The worker is a host's own module (`nuocad/worker`, `docs/library.md`). A host message shaped like a request
-  (`{id, body: {kind: "new"}}`) clears the open design; a host message posted before the WebAssembly loads is read as
-  the hello, the first request is lost and `ready` never resolves. Found by the review of the package (Codex
-  adversarial pass, 2026-11-22); deferred by the owner (decision D3) to the MCP library work, whose further clients of a
-  worker's runtime (`docs/plans/2026-11-22-mcp-library.md`, a `connect` message carrying a port) change the same
-  protocol.
-- **Effort:** human S / CC S. **Priority:** P1. **Depends on:** nothing; best done with the MCP library's ports.
-
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
 - **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`) and S1 (spline curves, done: see Completed). E2 (the step registry) is next on the extension path.
@@ -107,8 +93,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
-## P2 — The MCP support as a library (the plan)
+## P1 — The MCP support as a library (the plan; in progress)
 
+- **Taken (2026-11-22):** branch `ungerik/mcp-library-tools` builds the runtime side, the `nuocad/mcp` tools layer,
+  and (2026-11-23) the server layer and the `nuocad-mcp` command (the plan's "Built so far"), ahead of stage 2. Next:
+  `batch`, `get_history`, `get_operation`, a file tool (so `nuocad-mcp` can save), the external tool with host
+  handlers (needs E2 for external commands). Known gap: the app does not notice when another client opens a different
+  file (it adopts the new design but keeps the old file name).
 - **What:** `docs/plans/2026-11-22-mcp-library.md`: stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` built as parts a host picks from, changes and extends: `nuocad/mcp` (the tools as values, the context they run in, the renderer, wrappers; no MCP SDK), `nuocad/mcp/server` (an MCP server and transports over a tool list) and the `nuocad-mcp` command as their default assembly.
 - **Why:** The owner wants the MCP functionality usable as a library (2026-11-22): Wingwright Studio and other hosts serve NuoCAD's tools beside their own, limit them to some commands, and agent harnesses without MCP call the same tools.
 - **Pros:** One tool list for NuoCAD's server, a host's server and harnesses without MCP; commands registered by extensions reach agents without new tools.
@@ -547,6 +538,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## Completed
 
+### Mark the worker protocol as NuoCAD's (P1)
+
+Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1`, both ends check it, and
+`serveRuntime` listens with `addEventListener`; `tests/library.test.ts` sends a host message shaped like a request
+(not answered) and one before the hello (not taken for it).
 ### P2 — Edit Feature keeps whole-body and whole-sketch selections
 
 - **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)
