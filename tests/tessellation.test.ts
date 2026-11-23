@@ -2,7 +2,7 @@
 // `print` tessellation (src/kernel/replicad.ts tessellate) and the mesh work it is built from (src/kernel/tessellation.ts).
 // Mesh export (step M4) writes the print tessellation; mesh bodies (step M2) check their kind with edgeDefects.
 
-import { drawRectangle, type Sketch } from "replicad";
+import { drawRectangle, makeBox, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
 import { edgeDefects, weldGap, weldWithin } from "../src/kernel/tessellation.js";
 import { KernelFailure, type Body, type Tessellation } from "../src/kernel/types.js";
@@ -73,12 +73,17 @@ describe("tessellate for print", () => {
   // Value: protects=a shape that does not close is refused with a KernelFailure rather than written to a printer;
   // fails_when=the check is skipped and an open mesh is returned as print output; why_new=the purpose parameter of
   // M1; seam=an open replicad face handed to the kernel as a body (no command builds one yet); no_claim=mesh bodies.
-  it("refuses an open shape", () => {
+  // Extended: Value: protects=two boxes fused along one edge (no open edge, but four triangles at that edge) are
+  // refused too; fails_when=the refusal looks at open edges only; why_new=the open face has open edges, so it never
+  // reaches the over-shared count alone; seam=a replicad fuse handed to the kernel as a body; no_claim=mesh bodies.
+  it("refuses an open shape, and one whose faces meet four at an edge", () => {
     const face = (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face();
     const open = { __brand: "Body", shape: face } as unknown as Body;
     expect(kernel.tessellate(open, "display").indices.length).toBe(6);
     expect(() => kernel.tessellate(open, "print")).toThrow(KernelFailure);
     expect(() => kernel.tessellate(open, "print")).toThrow(/not closed: 4 open edges/);
+    const pinched = { __brand: "Body", shape: makeBox([0, 0, 0], [10, 10, 10]).fuse(makeBox([10, 10, 0], [20, 20, 10])) } as unknown as Body;
+    expect(() => kernel.tessellate(pinched, "print")).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
   });
 
   // Value: protects=a plain-JS caller of the old tessellate(body, tolerance) is told so, rather than handed a display
@@ -141,5 +146,32 @@ describe("weldWithin", () => {
     expect(w.indices.length).toBe(0); // the triangle collapsed onto two points
     const exact = weldWithin([1, 2, 3, Math.fround(1) + 2 ** -23, 2, 3], [], [], weldGap([1, 2, 3], 0.01));
     expect(exact.positions.length / 3).toBe(1);
+  });
+
+  // Value: protects=weldGap is the larger of a thousandth of the tolerance and the rounding at the largest coordinate,
+  // whichever side of the origin that coordinate lies; fails_when=the tolerance floor is dropped (max turned min), or
+  // the abs is dropped so a part at negative coordinates welds only bit-equal points; why_new=the test above reaches
+  // only the rounding branch at a positive coordinate; seam=none; no_claim=the gap a printer needs.
+  it("widens the gap to a thousandth of the tolerance, and to rounding at negative coordinates", () => {
+    expect(weldGap([1, 0, 0], 0.01)).toBeCloseTo(0.01 * 1e-3, 12); // 2^-17 at 1 mm is smaller
+    expect(weldGap([0, -1000, 0], 0.01)).toBeCloseTo(1000 * 2 ** -17, 12);
+  });
+
+  // Value: protects=twins that straddle a grid cell's corner (apart on all three axes, so in a diagonal neighbour
+  // cell) at negative coordinates still become one vertex; fails_when=the neighbour loop looks only along single axes
+  // or misses the far corner cell, or negative cells are floored wrong, so a sound solid near an edge is refused as
+  // "not closed"; why_new=the test above crosses a border on one axis only, at positive x; seam=none;
+  // no_claim=hash collisions between cells (distance test only).
+  it("joins twins across a cell corner at negative coordinates", () => {
+    const gap = 1e-3;
+    const corner = -5 * 8 * gap; // a corner of the grid: cells are 8 gaps wide
+    const below = corner - gap / 4, above = corner + gap / 4;
+    // Point 0 just below the corner on every axis, point 1 just above it; points 2 and 3 far away.
+    const positions = [below, below, below, above, above, above, 1, 0, 0, 0, 1, 0];
+    const faces = [{ start: 0, count: 3, center: [0, 0, 0] as const }, { start: 3, count: 3, center: [0, 0, 0] as const }];
+    const w = weldWithin(positions, [0, 2, 3, 1, 2, 3], faces, gap);
+    expect(w.positions.length / 3).toBe(3);
+    expect(Array.from(w.indices)).toEqual([0, 1, 2, 0, 1, 2]);
+    expect(w.faces.map((f) => [f.start, f.count])).toEqual([[0, 3], [3, 3]]);
   });
 });
