@@ -18,7 +18,8 @@ agent-interface plan.
   `listTools` are what a harness without MCP (or a server) calls, `renderCompact` is the text beside the JSON. The
   tools reach the runtime through the protocol only (`toolContext` over a `CadRuntime` or a `RuntimeClient`), and the
   entry loads neither the MCP SDK nor the kernel. Resources and prompts are values too: `nuocadResources` (the
-  design's state and log, the command list), `defineResource` (a fixed URI or a template) and `definePrompt`.
+  design's state and log, the command list, which lists what the tools run when given their pick and handlers),
+  `defineResource` (a fixed URI or a template, each segment one decoded segment) and `definePrompt`.
 - **`nuocad/mcp/server`**, a sixth entry, over the official MCP SDK (`@modelcontextprotocol/sdk`, a new optional peer
   dependency; Node only): `createServer` binds tools, resources and prompts to the SDK's low-level `Server` under the
   host's name, version and instructions (the high-level `McpServer` takes zod schemas only), sends
@@ -28,6 +29,7 @@ agent-interface plan.
 - **The `nuocad-mcp` command** (`package.json` `bin`): NuoCAD's own server over stdio, opening a `.nuocad` or a
   log in a headless runtime; `--commands` and `--tools` pick as `nuocadTools` does. Its `file` tool saves the design
   back (`file.save`) and opens another (`doc.open`), inside the design file's directory only (`nodeFileHandlers`).
+  Without the MCP SDK installed it names the `npm install` line and exits 1.
 - **More tools:** `batch` (several mutations as one change, all or none, `$<n>` naming what an earlier step made; the
   first refused or unbuildable step rolls the rest back and names its index), `get_history` (the log's entries, with
   their unit and whether they are on the path), `get_operation`, and `file` and `external`, which run file-io and
