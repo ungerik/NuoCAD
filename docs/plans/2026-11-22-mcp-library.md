@@ -71,9 +71,10 @@ the parts below talk to the runtime through the protocol only, so stage 2 enrich
   session and an SDK server per client over one context, with a Host and Origin check against loopback names. The
   `nuocad-mcp` command (`package.json` `bin`) is the default assembly; `--commands` and `--tools` pick as
   `nuocadTools` does.
-- **Changed from the sketch below:** the tools are built without a context (`nuocadTools(options)`); the context is
-  passed when they are listed and called (`listTools(tools, ctx)`, `callTool(tools, name, args, ctx)`, a handler's
-  second argument), so `createServer` takes `context` beside `tools`. Reason: a tool is then a value independent of
+- **Changed from the sketch below:** the tools are built without a context (`nuocadTools(options)`, and likewise
+  `nuocadResources(options)`, given the tools' `commands`, `files` and `external`, and `defaultInstructions(options)`);
+  the context is passed when they are listed and called (`listTools(tools, ctx)`, `callTool(tools, name, args, ctx)`,
+  a handler's second argument), so `createServer` takes `context` beside `tools`. Reason: a tool is then a value independent of
   any runtime, as principle 1 has it, and a host tool's handler gets the context the same way NuoCAD's do.
 - **Until stage 2:** a command the registry does not hold yet is listed as mutating with its keys only;
   `describe_command` says so (`registered: false`) and `check` checks its keys only.
@@ -92,7 +93,8 @@ the parts below talk to the runtime through the protocol only, so stage 2 enrich
 - **Changed from the extensions plan:** a generated step keeps the step id its command minted (the extension step
   records `{local: stepId}` in `decided.generated`), not an id derived from the owner's and the local name; an amend in
   place keeps it all the same. A builder runs in the runtime's process, not a worker of its own (that plan's open
-  point "Where a builder runs"). Units advance the revision once per entry, and are undone as one.
+  point "Where a builder runs"). It reads the steps on the path before its step, their params as amended
+  (`BuildContext`), not measures of the steps it refers to (that plan's "The builder"). Units advance the revision once per entry, and are undone as one.
 - **Not built:** Studio's W11 (its own repository). From the extensions plan's E2 and E3, beyond what this plan needs:
   the log header's `requires` and a file opening "without the extension", `release` of owned steps, the builder
   worker and the lock file, versions checked against a file.

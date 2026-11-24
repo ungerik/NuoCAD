@@ -28,11 +28,11 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 
 | Entry | What | Loads a DOM? |
 |---|---|---|
-| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), the log file (`parseLog`, `serializeLog`) and the project zip (`readProject`, `writeProject`, `readDesignFile`) | no |
+| `nuocad` | The CAD runtime: `loadCadRuntime`, `CadRuntime` (one request/response protocol), `PilotCadOps` (the operations, called directly), `RuntimeClient` and `Transport` (the UI's end), `registerExtension` (for a runtime in process: "Extensions"), the log file (`parseLog`, `serializeLog`) and the project zip (`readProject`, `writeProject`, `readDesignFile`) | no |
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler` ("An MCP server of your own"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` ("An MCP server of your own"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad` ("An MCP server of your own") | no |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, or `"light"`; the user's choice in Preferences wins) and `preferences` (where the user's settings are kept, below) | yes |
 | `nuocad/ui/style.css` | The app's stylesheet | — |
@@ -225,7 +225,9 @@ void serveRuntime({ occt, planegcs });
   step itself, as one change (one undo; a generated step refused or not built lands nothing). An `amend` of its values
   rebuilds by difference by local name (a changed step amended in place, keeping its id, a new one landed, a vanished
   one retracted) and reports `changed.values`, JSON Pointers into the values. The steps it owns are locked: amend its
-  values instead. Opening a design never runs a builder.
+  values instead. Opening a design never runs a builder. A builder's second argument (`BuildContext`) holds the step's
+  id and the steps on the path before it (their params, as amended), never its own steps or later ones, so what it
+  generated never feeds back into a rebuild.
 - **A read** (`read-only`, with `read`) answers through `read`. **An external command** has schemas only: the host's
   handler runs it through the `external` tool, after the runtime checked its params.
 - A command registered after clients connected reaches them: the runtime pushes the new count and an MCP server sends
@@ -243,13 +245,14 @@ import { defaultInstructions, defineResource, nuocadResources, nuocadTools, tool
 import { createServer, serveStdio, streamableHttpHandler } from "nuocad/mcp/server";
 
 const ctx = toolContext(new RuntimeClient(port)); // the window's worker, over a MessagePort; or a CadRuntime in process
+const pick = { commands: ["sketch.*", "solid.*", "inspect.*"] }; // for the tools and nuocad://commands alike
 const options = {
   name: "my-app",
   version: "1.0.0",
   context: ctx,
   instructions: `${defaultInstructions()}\nNotes of my app.`,
-  tools: nuocadTools({ commands: ["sketch.*", "solid.*", "inspect.*"] }),
-  resources: [...nuocadResources(), defineResource({ uriTemplate: "my-app://parts/{name}", name: "parts", read: readPart })],
+  tools: nuocadTools(pick),
+  resources: [...nuocadResources(pick), defineResource({ uriTemplate: "my-app://parts/{name}", name: "parts", read: readPart })],
 };
 
 await serveStdio(options); // a client that starts a command
@@ -265,10 +268,11 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   the list, `false` turns the check off behind a proxy that checks. A session ends with the client's DELETE (the SDK
   client's `terminateSession()`), or when `maxSessions` (64) pushes it out; `handler.close()` ends them all.
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
-  [--tools read,execute,…]`. It opens the file in a headless runtime and serves NuoCAD's tools and resources over
-  stdio, with the `file` tool: `file.save` writes the design back (or to another `.nuocad` or `.jsonl` path) and
-  `doc.open` opens another, both only inside the design file's directory. For Claude Code:
-  `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
+  [--tools read,execute,…]`. It opens the file in a headless runtime (without one it starts an empty design) and
+  serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
+  another `.nuocad` or `.jsonl` path) and `doc.open` opens another, both only inside the design file's directory (else
+  the working directory). It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
+  `npm install` line and exits 1. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
 
 ## Building and checking the package
 

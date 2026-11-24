@@ -184,6 +184,12 @@ tool calls in §8 describe the earlier decision and are rewritten when that stag
 (§1, `src/ops/commands/`) are generated into the overlay from its definition, so the tool schema an MCP server sends
 for it and the check the runtime applies are one rule.
 
+**Built 2026-11-23** (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"; `docs/library.md`, "Agent tools"): the
+generic tools of that decision (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`,
+`get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`) in `nuocad/mcp`, served by
+`nuocad/mcp/server` and the `nuocad-mcp` command. The rewrite of the paragraphs below, §1's tool names and §8's tool
+calls is still to do.
+
 Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
 from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the
 non-catalogue tools `execute`, `batch`, `list_commands`, `get_state`, `get_history`,
@@ -361,6 +367,5 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
-rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
-reader yet), `parameters.*` and the `ExpressionEvaluator`, the
+rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`, the
 `to`/`through_all` extents.
