@@ -83,8 +83,9 @@ NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
     that had already put them back), and a revision before the track's first display event shows the person's own
     settings rather than a later recorded one (`src/ui/replay.ts`).
   Tests: `tests/sketcher-ui.test.ts`, `tests/spline.test.ts`, `tests/ellipse.test.ts`, `tests/ui.test.ts`; more from
-  the /ship coverage audit for toggle_driven at zero, a freed reference typed negative, a cycle of arcs a Concentric
-  joins, and the Tangents a fit point spline still refuses (`tests/sketch-create.test.ts`, `tests/sketch-faults.test.ts`).
+  the /ship coverage audit for toggle_driven at zero (`tests/sketch-create.test.ts`), a freed reference typed negative
+  (`tests/sketcher-ui.test.ts`), a cycle of arcs a Concentric joins (`tests/sketch-faults.test.ts`) and the Tangents a fit
+  point spline still refuses (`tests/spline.test.ts`).
 
 
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
