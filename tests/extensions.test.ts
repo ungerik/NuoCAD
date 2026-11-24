@@ -152,6 +152,33 @@ describe("an extension step", () => {
     expectClose(volumes(ops)["Plate"]!, 40 * 20 * 5);
   });
 
+  // Value: protects=a builder reads only the steps on the path before its extension step (BuildContext), on an amend
+  // as when it first lands: not the steps it generated, and not the steps made after it; fails_when=buildSteps hands
+  // the builder every live step, so a builder that reads its context rebuilds differently on each amend or depends on
+  // later geometry; why_new=the fixture's builder ignores its context; seam=registerExtension (a second test
+  // extension); no_claim=none beyond protects.
+  it("shows its builder the steps before it, on an amend too", () => {
+    const seen: string[][] = [];
+    registerExtension({ id: "test.context", version: "1.0.0", commands: [defineCommand({
+      id: "test.context/mark", effects: "mutating", summary: "A sketch that records what its builder saw.", params: object({ a: length() }), result: object({}),
+      build: (_v, ctx) => {
+        seen.push(ctx.steps.map((s) => s.stepId));
+        return [{ local: "s", command: "sketch.create", params: { plane: "XY" } }, { local: "f", command: "sketch.finish", params: {} }];
+      },
+    })] });
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.execute("sketch.create", { plane: "XY" }, meta(ops, "the person's sketch")));
+    must(ops.execute("sketch.finish", {}, meta(ops, "done")));
+    const before = ops.foldedSteps().map((s) => s.stepId);
+    const mark = must(ops.execute("test.context/mark", { a: 1 }, meta(ops, "a mark")));
+    must(ops.execute("sketch.create", { plane: "XZ" }, meta(ops, "a later sketch")));
+    must(ops.execute("sketch.finish", {}, meta(ops, "done")));
+    seen.length = 0;
+    must(ops.amend(mark.feature, { a: 2 }, meta(ops, "another mark")));
+    expect(seen.length).toBeGreaterThan(0);
+    for (const s of seen) expect(s).toEqual(before);
+  });
+
   // Value: protects=an extension's read answers from the document (here a plate step's values) through read(id), and a
   // log holding an extension step saves and opens again building the same plate without running the builder;
   // fails_when=read ignores registered reads, the loader refuses the extension command or the unit/owner fields, or

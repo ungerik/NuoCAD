@@ -134,6 +134,19 @@ await client.close();
 EOF
 node mcp-client.mjs
 
+step "run nuocad-mcp without its optional peer, the MCP SDK: it names the install instead of crashing"
+mv node_modules/@modelcontextprotocol "$WORK/mcp-sdk-aside"
+set +e
+NO_SDK=$(node_modules/.bin/nuocad-mcp plate.nuocad 2>&1 </dev/null)
+NO_SDK_EXIT=$?
+set -e
+mv "$WORK/mcp-sdk-aside" node_modules/@modelcontextprotocol
+if [[ $NO_SDK_EXIT -ne 1 || $NO_SDK != *"npm install @modelcontextprotocol/sdk"* ]]; then
+  printf 'nuocad-mcp without the SDK: exit %s, %s\n' "$NO_SDK_EXIT" "$NO_SDK" >&2
+  exit 1
+fi
+echo "nuocad-mcp without the SDK: exit 1, names the install"
+
 step "type-check a host against the declarations"
 cat >"$HOST/src/host.ts" <<'EOF'
 import { loadCadRuntime, type CadRuntime } from "nuocad";

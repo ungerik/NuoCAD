@@ -1247,7 +1247,11 @@ export class PilotCadOps implements CadOps {
     const refused = (what: string, detail?: unknown): Result<never> => fail({ code: "EvaluationFailed", what: `the builder of ${def.id}${def.extension ? ` (extension ${def.extension.id} ${def.extension.version})` : ""} ${what}`, recovery: "change the step's values; if it fails again, report it to the extension's author", sideEffects: "none", context: { command: def.id, ...(detail !== undefined ? { detail } : {}) } });
     let out: readonly GeneratedStep[];
     try {
-      const steps = this.folded.steps.filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
+      // The steps on the path before the extension step (BuildContext): on an amend, those before the first step it
+      // generated, so neither its own steps nor the ones after it reach the builder, and its output stays the same.
+      const all = this.folded.steps;
+      const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
+      const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
       out = def.build!(structuredClone(values), { stepId, steps });
     } catch (e) {
       return refused(`failed: ${e instanceof Error ? e.message : String(e)}`);
