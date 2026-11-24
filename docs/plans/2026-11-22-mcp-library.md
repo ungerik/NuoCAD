@@ -52,7 +52,7 @@ differently:
 
 ## Built so far
 
-Started 2026-11-22 on branch `ungerik/mcp-library-tools`, ahead of stage 2 (the mutating commands into the registry):
+Started 2026-11-22 on branch `ungerik/mcp-library-tools` and merged 2026-11-23 as #41, ahead of stage 2 (the mutating commands into the registry):
 the parts below talk to the runtime through the protocol only, so stage 2 enriches them without changing them.
 
 - **The runtime side:** the protocol's tag (`nuocad: 1` on every message, `serveRuntime` listening with

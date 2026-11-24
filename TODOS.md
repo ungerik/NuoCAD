@@ -7,57 +7,54 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
 - **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
 
-## P1 — What can be built in parallel (analysis of 2026-11-22)
+## P1 — What can be built in parallel (analysis of 2026-11-24)
 
-- **What:** Which entries of this file can run as their own Conductor workspace now, which wait for a branch in
-  flight, and which wait for an owner decision. Two branches were open when this was written:
-  - `ungerik/sketch-features-finish` closed "Sketch packages: where the merged features collide" and "what the
-    parallel merges left" (Completed) and holds "Sketch: what the 2026-11-22 round left" (below). It changes
-    `src/sketch/**`, `src/ui/sketch/**`, `src/ops/sketchops.ts`, `src/ops/links.ts` and `src/ops/cadops.ts`.
-  - `ungerik/ai-mcp-support-improve` (the agent interface: a command registry, reads and change reports) changes
-    `src/ops/registry.ts`, `schema.ts`, `replay.ts`, `rows.ts`, `notices.ts`, `src/runtime/**`,
-    `src/sketch/inspect.ts` and `src/sketch/planegcs.ts`.
+- **What:** Which entries of this file can run as their own Conductor workspace now, and which wait for an owner
+  decision. Nothing is in flight: the rounds of 2026-11-22 to 24 merged #33 to #41 (the UI ports, the selection
+  fixes, the roadmap pointer, M1, the MCP library with parts of E2 and E3, and the sketch round's fixes). Groups that
+  share files are named, so two workspaces in one group run one after the other.
 
-  **Can start now, touching neither branch's files:**
-  - Step E1 of the extensions plan (packaging: entry points, a build that emits, a version, a package an npm project
-    installs; `package.json` is still the private `nuocad-port-tooling`), S. Wingwright Studio's W1 waits for it.
-  - Step M1 of the extensions plan (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose), S. M2 (mesh
-    bodies) and M4 (mesh export) wait for it. **Done 2026-11-23** on branch `ungerik/tessellation-rename`. E1 and M1 can share one workspace.
-  - "Continue the UI port" (2): the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`), M.
-  - "Continue the UI port" (4): perspective, visual styles and the nav-bar settings, M.
-  - "Continue the UI port" (5), its open half: Preferences that persist, M. About fifteen parked upstream tool
-    changes that are a preference upstream wait for it ("Sketch-tool UI commits triaged at 578451de", "With
-    Preferences").
-    **Done 2026-11-22** on branch `ungerik/persistent-preferences`: the Preferences window, its storage
-    (`src/ui/prefs.ts`; a host's storage through `mountNuoCAD`), twelve parked items; what is left is listed in "With
-    Preferences". The nav-bar settings (perspective, visual style) can persist as top-level keys beside
-    `preferences` in the same stored object (upstream's place for them); `parseStored` already keeps such keys. Upstream's `LICENSE-BRAND` (2026-11-10) puts `crates/ui-kit` (the Preferences window's design among
-    it), `crates/look` (icons) and `crates/theme` under permission: the window takes behaviour from `ui-egui` (MIT)
-    only, and later UI ports should check what they take against it.
-  - "Continue the UI port" (6): styled tooltips and the Ubuntu font, S.
-  - The small UI ports of "Upstream changes found at 2741cd9a": Ctrl/Cmd+1…7 views, trackpad swipe and pinch, a
-    "select…" refusal as a hint, tooltip help for Combine, Loft, Mirror, the patterns and Sweep, S.
-  - "Edit Feature keeps whole-body and whole-sketch selections", "Fillet hover and clicks pick against the committed
-    bodies while a preview is drawn", "Accessibility of the app shell", S each.
-  - The roadmap pointer of "Upstream changes found at 578451de": AGENTS.md, guide §13.3–13.4 and the
-    `solidcraft-sync` skill diff only `ROADMAP.md`; upstream moved the milestone status to `docs/roadmap-detail.md`.
-  - The P3 entries that touch only `src/ui/icons`, `scripts/gen-ui-assets.ts` or the toolbar (icon allowlist, the
-    palette from TOML, collapsing panels in a narrow window).
+  **UI (`src/ui/**`), each its own workspace:**
+  - The view settings stored with the Preferences: perspective, visual style, grid, field of view and auto-ortho
+    reset on every reload; `src/ui/viewport/viewSettings.ts`'s load/store seam into `src/ui/prefs.ts` under
+    upstream's top-level keys ("Continue the UI port" (4)), S.
+  - "Continue the UI port" (3): box selection, Select Other, the selection filter, rename (F2) and the remaining
+    context-menu items (`context_menu.rs`, `select_other.rs`), M to L; splits into box selection with Select Other,
+    and the filter with rename and the menu (both touch `src/ui/viewport/pick.ts` and `menus.ts`: one after the
+    other).
+  - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
+    Preferences switch and `merge_regions` for several picked regions, M. To Object, All, Two Sides, the taper and
+    face stops need new `solid.extrude` parameters: they belong to the solid-command group below.
+  - The UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"): picking model
+    edges and corners in the 3D view with the constraint tools and Dimension, Dimension to an axis or edge, Mirror
+    about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
 
-  **Mostly independent, better after `ungerik/ai-mcp-support-improve` merges:** step 1 of the workshop-plate slice
-  (`solid.hole`, through holes on a face, oracle cases 84 and 88; `docs/plans/2026-11-14-workshop-plate-slice.md`),
-  the first step of milestone 2. It adds a command, so it touches the new command registry.
+  **Sketch core (`src/sketch/**`, `src/ops/sketchops.ts`), one after the other:** projecting ellipses and splines
+  ("Reference geometry: what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet");
+  sketch names matched ignoring ASCII case, `solid.extrude` by name and the profile check with a spline ("Upstream
+  changes found at 578451de"); "planegcs runs out of memory far below MAX_ENTITIES"; the "Not ported, M or more"
+  commits of "Sketch-tool UI commits triaged at 578451de".
 
-  **After `ungerik/sketch-features-finish` merges (same files):** the items of "Sketch: what the 2026-11-22 round
-  left", each S except the 3D-view picking of model edges (M); projecting ellipses and splines ("Reference geometry:
-  what the 2026-11-19 port left"); free-form offsets ("Offset: what is not ported yet"); sketch names matched ignoring
-  ASCII case and `solid.extrude` by name ("Upstream changes found at 578451de"); the profile check with a spline (same
-  entry); the "Not ported, M or more" commits of "Sketch-tool UI commits triaged at 578451de"; "planegcs runs out of
-  memory far below MAX_ENTITIES" (also after the other branch, which changes `planegcs.ts`).
+  **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
+  the extensions plan (loft, `solid.mirror`, revolve and combine; only extrude and fillet exist); step 1 of the
+  workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
+  `MeshSurface`) and M4 (mesh export, `file.save_mesh`), which also touch `src/runtime/protocol.ts`.
 
-  **After `ungerik/ai-mcp-support-improve` merges (replay and runtime):** "Incremental replay", "get_state payload",
-  "One document's WebAssembly trap stops every document", "Exposure-policy eval", "One operationId per user action",
-  "Sketch edits replay twice and clone the model per step".
+  **Runtime and replay (`src/runtime/**`, `src/ops/replay.ts`), one after the other:** "Incremental replay",
+  "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap
+  stops every document", "One operationId per user action".
+
+  **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** what E2 and E3 left (`requires`,
+  `release`, opening without the extension, the builder worker; "Extensions, mesh bodies and assemblies").
+
+  **Agents:** "Exposure-policy eval" and "Live count_tokens run for D12" can run against the MCP server #41 built;
+  they change no source.
+
+  **Alone:** stage 2 of the agent interface (every command in the registry) rewrites `src/ops/**`, which the sketch,
+  solid and runtime groups edit; run it with none of them in flight, or after them.
+
+  **Stale:** PR #6 (`ungerik/solidcraft-sync-fixes`, sync tooling, open since 2026-11-16) no longer merges; rebase
+  it onto `main` after #38's roadmap change, or close it.
 
   **Waiting for an owner decision:**
   - Follow upstream's shell redesign (#2016) or not ("Upstream's shell redesign" below): it holds the UI triage of
@@ -67,18 +64,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     later is additive.
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
 - **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
-  which files a branch in flight holds keeps the next parallel round from colliding the same way.
-- **Context:** Several agents edit this file at once (two chats share the `ungerik/sketch-features-finish`
-  checkout); a new workspace should name the entry it takes in its first commit here, so the next agent reading
-  this file sees it taken. Recommended first round: E1 with M1, Preferences, and the extrude arrow manipulator.
-  Rewrite this entry when either branch merges.
+  which files each group holds keeps the next parallel round from colliding the same way.
+- **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
+  commit here, so the next agent reading this file sees it taken. Recommended next round, one from each group: the
+  view settings in the Preferences, box selection with Select Other, projecting ellipses and splines, K2
+  (`solid.mirror`) and incremental replay. Rewrite this entry when a round merges.
 - **Effort:** none itself; per item as named. **Priority:** P1. **Depends on:** nothing.
 
 ## P1 — Continue the UI port (milestone 1, guide §16)
 
-- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 on branch `ungerik/extrude-arrow-manipulator` for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist; (6) styled tooltips and the Ubuntu font upstream renders with.
-- **(6) landed 2026-11-22** (branch `ungerik/small-ui-ports`): the UI renders in Ubuntu Light, egui's default face that upstream renders with (`src/ui/assets/fonts/SOURCE.md`), and every tooltip shows in egui's popup frame with its timing and placement (`src/ui/tooltip.ts`).
-- **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22, and what that round left of (1) is in "Sketch: what the 2026-11-22 round left".
+- **What:** The app shell and the pilot commands' UI landed 2026-10-20 (`src/ui`, ported from `crates/ui-egui` at `e9b1a077`), and the sketch tools the same day (lines, circles, arcs, points, constraints, dimensions, profiles). Dragging points and curves (`sketch.drag`) landed 2026-11-15. Next, in order: (1) the rest of the sketcher (snapping a dragged point on release, `drag_snap.rs` as `sketch.drag`'s `constraint`, and the material-point grab of a line, LineGrab, landed 2026-11-16; Extend for arcs, two curves and into empty space, with its preview, 2026-11-17; Break at a shared end and Trim along a path (`sketch.trim.path`), with the Trim drag, 2026-11-18): fillets and chamfers of lines that share no end, of a whole line and of arc corners (line corners, chamfers and the rounded rectangle landed 2026-11-16; the rest 2026-11-18), the rest of `profiles.rs` (splitting crossing curves into profiles, with `{point}` picks, landed 2026-11-17; the 1e-4 mm end-to-end joins and tangent joins held by point-on-curve constraints (#14256) landed 2026-11-18, and the loose-end markers the same day), the construction drawing mode and line types (Normal and Construction landed 2026-11-18; Centerline and Infinite wait for those line types), and sketch axes as constraint targets (landed 2026-11-22 in the core, with model edges as operands; the UI half is in "Sketch: what the 2026-11-22 round left" below; the overlay's `paramsSchema` for the sketch vocabulary landed 2026-11-18); (2) the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`; ported 2026-11-22 in #34 for One Side, Reverse and Symmetric: what waits for To Object, All, Two Sides and the taper, and the face stops (#2398), wheel stepping and the boxes' Preferences switch, is in its CHANGELOG entry; the arrow's base for several picked regions still differs from upstream's until `merge_regions` is ported onto the outlines: collinear sides are not rejoined at a shared edge's ends and a picked island is not cancelled against its hole); (3) box selection, Select Other, the selection filter, rename (F2) and the remaining context-menu items (`context_menu.rs`, `select_other.rs`); (4) perspective, visual styles and the nav-bar settings (`viewport.rs:3580-3693`; landed 2026-11-22 from 578451de in #37, the settings in memory behind `viewSettings.ts`'s load/store seam; storing them with the Preferences of `src/ui/prefs.ts` under upstream's top-level keys (`perspective`, `auto_ortho_faces`, `visual_style`, `grid`, `perspective_fov`) is next, as they reset on every reload until then; ground shadow, ambient occlusion, the graphics preset, origin axes across the view, view angles, the tool at the cursor and the agent cursor wait, listed disabled in the View menu); (5) saving and opening a document (the log; landed 2026-11-18 as File › New, Open, Save and Save As with the `.nuocad` project file), and Preferences that persist (landed 2026-11-22 in #35: `src/ui/prefs.ts`, a host's storage through `mountNuoCAD`); (6) styled tooltips and the Ubuntu font upstream renders with.
+- **(6) landed 2026-11-22** (#36): the UI renders in Ubuntu Light, egui's default face that upstream renders with (`src/ui/assets/fonts/SOURCE.md`), and every tooltip shows in egui's popup frame with its timing and placement (`src/ui/tooltip.ts`).
+- **Why:** The owner's order is a human-usable app before any AI workflow (uc4c); the user could not sketch by hand until (1) landed. The eight sketch packages merged 2026-11-21 and milestone 1's checks pass (guide §16); what the merges left was fixed on 2026-11-22 (#31) and what that round left on 2026-11-23 (#40), except the UI half in "Sketch: what the 2026-11-22 round left".
 - **Pros:** Each step is a slice a person can test in the browser.
 - **Cons:** (1) is core work as well as UI work; the porting guide's §8 governs it.
 - **Context:** Specs of the upstream UI, written from the egui source with receipts, are in the session notes (`.context/solidcraft-ui/specs/`, not committed). Known differences from upstream are noted where they occur: the timeline does not roll back while a feature is edited (the preview replays the whole path instead), disabled toolbar icons are dimmed (upstream does not dim them), dimension texts cannot be dragged (`sketch.dimension_text`), glyph icons use the toolbar's colour roles rather than `glyph_text`, and values are numbers (no expressions or parameters).
@@ -86,28 +83,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23) and S1 (spline curves, done: see Completed). E2 (the step registry) is next on the extension path. M2 (mesh bodies) and M4 (mesh export) can start.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) and M4 (mesh export) can start.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
-## P1 — The MCP support as a library (the plan; in progress)
+## P2 — The MCP support as a library (the plan): what is left
 
-- **Taken (2026-11-22):** branch `ungerik/mcp-library-tools` builds the plan's NuoCAD side (the plan's "Built so
-  far"): the runtime side, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp` with the file tool, `batch`,
+- **Built 2026-11-23 (#41),** ahead of stage 2 of the agent-interface plan (the plan's "Built so far"): the runtime side, `nuocad/mcp`, `nuocad/mcp/server`, `nuocad-mcp` with the file tool, `batch`,
   `get_history`, `get_operation`, the external tool, and the parts of E2 and E3 the plan names (registration,
   extension steps, reads and external commands, `defineCommand` in `nuocad/sdk`). Left: Studio's W11 in its own
-  repository; from E2 and E3, `requires`, `release`, opening without the extension and the builder worker. Known gap:
+  repository; from E2 and E3, `requires`, `release`, opening without the extension and the builder worker; the
+  "What an embedding app needs" section's three open points. Known gap:
   the app does not notice when another client opens a different file (it adopts the new design but keeps the old
   file name).
 - **What:** `docs/plans/2026-11-22-mcp-library.md`: stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` built as parts a host picks from, changes and extends: `nuocad/mcp` (the tools as values, the context they run in, the renderer, wrappers; no MCP SDK), `nuocad/mcp/server` (an MCP server and transports over a tool list) and the `nuocad-mcp` command as their default assembly.
 - **Why:** The owner wants the MCP functionality usable as a library (2026-11-22): Wingwright Studio and other hosts serve NuoCAD's tools beside their own, limit them to some commands, and agent harnesses without MCP call the same tools.
 - **Pros:** One tool list for NuoCAD's server, a host's server and harnesses without MCP; commands registered by extensions reach agents without new tools.
 - **Cons:** A public tools API to keep stable from stage 4 on; an optional peer dependency on the MCP SDK.
-- **Context:** Decided by the owner 2026-11-22 (the plan's "Decisions"): the official MCP SDK as an optional peer dependency of `nuocad/mcp/server` only, the tool value as the neutral shape for every harness, and no replacing a default tool's handler (wrap it, or exclude it and define one's own). Its section "What an embedding app needs (Wingwright Studio)" is proposed for the owner's review (2026-11-22): a host's name, resources and prompts in `createServer`, handlers for an extension's external commands, commands listed through the runtime protocol across processes, and three open points (entity kinds of an extension, where an extension's read runs, external commands without a handler). Studio's matching step W11 is pending in its plan. Waits where stage 4 waits: stage 2 (every command in the registry) and the agent-interface plan's open decision 1 (when stage 4 is built).
-- **Effort:** about +2 days human / +2 h CC on stage 4, and about +3 days human / +3 h CC more for what an embedding app needs. **Priority:** P2. **Depends on:** stage 2 of the agent-interface plan; E1 (packaging, done); E2 and E3 for an extension's commands.
+- **Context:** Decided by the owner 2026-11-22 (the plan's "Decisions"): the official MCP SDK as an optional peer dependency of `nuocad/mcp/server` only, the tool value as the neutral shape for every harness, and no replacing a default tool's handler (wrap it, or exclude it and define one's own). Its section "What an embedding app needs (Wingwright Studio)" is proposed for the owner's review (2026-11-22): a host's name, resources and prompts in `createServer`, handlers for an extension's external commands, commands listed through the runtime protocol across processes, and three open points (entity kinds of an extension, where an extension's read runs, external commands without a handler). Studio's matching step W11 is pending in its plan. Built before stage 2 (every command in the registry): the tools reach the runtime through its protocol only, so stage 2 enriches them without changing them.
+- **Effort:** about +2 days human / +2 h CC on stage 4, and about +3 days human / +3 h CC more for what an embedding app needs. **Priority:** P2. **Depends on:** nothing for the known gap; the rest of E2 and E3 for `requires`, `release` and the builder worker.
 
 ## P2 — Sketch: what the 2026-11-22 round left
 
@@ -126,11 +123,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `docs/plans/2026-11-21-agent-interface.md`: one definition per command in `src/ops/commands/`, from which
   validation, types, dispatch, the catalogue overlay and the MCP tools are derived, in six stages. Stage 1 is built
-  (branch `ungerik/ai-mcp-support-improve`, 2026-11-21): the schema builder and the registry seeded with four reads (`sketch.inspect` and `sketch.solve` are #23's, with
+  (#29, 2026-11-21): the schema builder and the registry seeded with four reads (`sketch.inspect` and `sketch.solve` are #23's, with
   stage 1's fields on top: which coordinates are still free, the loose ends, profile material and picks), a change report (`changed`, `notices`) on every
   mutation result, and refusals that explain. Stages 2 to 6 (every command in the registry with dry run and
   postconditions, sight and diagnosis for solids, the MCP adapter with an eval, agent-shaped authoring, vision) are
-  outlined and each gets its own spec. The MCP adapter includes the voice notes recorded for construction steps: which
+  outlined and each gets its own spec; stage 4's adapter was built ahead of stage 2 as a library (#41, "The MCP
+  support as a library"). The MCP adapter includes the voice notes recorded for construction steps: which
   step each follows, a transcript stored in the project, and the audio on request (the plan's "Voice notes").
 - **Why:** An agent can change a sketch today and cannot read it, and an edit that wrecks the shape answers `ok` (the
   plan's "What the probes found"). A command is declared by hand in ten places; an MCP layer would be an eleventh.
@@ -210,7 +208,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The 212 upstream commits from `ui.baseline` `2741cd9a8b0b` to `578451de9388` that touch the sketch tools (`tools.rs`, `dim_view*`, `drag_snap.rs`, `tool_modifiers.rs`, `snap_wake.rs`, `sketch_*`) were triaged on 2026-11-18 (package 7; the rest of the UI since `2741cd9a` is still untriaged and `ui.baseline` did not move). The CHANGELOG entry "Sketch tools as upstream's, from 578451de" lists what was ported. These remain:
   - **Found by the 2026-11-18 QA pass (minor):** a tool's shortcut letters go into a focused value box once a shape is started (upstream's boxes take parameter names, so this may stay); editing a placed dimension has no live redraw before Enter (only a new one has); after a value edit the text can land on its own extension line; X with a line midpoint selected switches the drawing mode, as upstream's does (a midpoint is no curve); the readout can cover a glyph or the nav bar, and the fillet box covers half the readout; after a wheel zoom the readout and a glyph's label keep their old place until the pointer moves; dimension text stays full size on a sketch zoomed far out, where the glyphs hide.
   - **Unblocked, package 5's core inputs landed 2026-11-21 (#23); ported 2026-11-22:** the snap onto the crossing of two curves, "X", sent as `x:<a>+<b>:x,y` (43565cd33, #4967; 53941c82e, #15387); the Centre Point Arc following the cursor round either way, with `clockwise` on `sketch.arc.center_point` (a95f30f18, #6645). Landed with package 5 (#23): Tangent from a line's end point (6a1fe7468's second half, #12092: the Tangent tool picks end points, which the core now takes).
-  - **With Preferences (each off by default upstream, or a setting NuoCAD would need):** ported 2026-11-22 with the Preferences window (branch `ungerik/persistent-preferences`, CHANGELOG "Preferences that persist"): Shift drawing a Two-Point or Center Rectangle as a square with an Equal (502f725f9, #18146; the Equal is its own undo step here, upstream folds it into the rectangle's), angle labels with Angle decimals (9c891e89e), dimension text size and colour (c1500382e), the quick double Esc preference (6f5894683), the first dimension scaling off (3bcd93e2c), model keys kept out of sketches (6be5be7f0), the view turned for Extrude and back and a sketch's open and exit views (f0d47e1d2, 8ac4c0360, 94b399e98, 436ee9509; Edit Sketch turns to face the sketch too), Preferences above the value boxes (18b00a419), hiding glyphs zoomed out as a setting with upstream's span rule (8f67c7fb9). Left, each M or more even with Preferences: the line tool's tangent arc on a held key (8f259d5b8, a new tool mode); aligning with other points while drawing (791abbd9b, new inference); press-and-drag drawing one line (a4274f9b5, a drag gesture in the Line tool); dimensions as drawn (3a951bc8c, auto-dimensioning every shape); the Dimension value window (7bd66b7c0, a new widget with step arrows); the OK/Cancel corner of the view (4a0d51972, a viewport overlay for every dialog); viewport theme (ab80a410a, light view in a dark window: theme split in `theme.ts`); origin plane names (83ac98ac7, names across browser, dialogs and commands); a tool's shortcut cycling its creation modes (5ca7c2fb, waits for tool families, "With features NuoCAD has not ported"). The settings these need are added to `src/ui/prefs.ts` `FIELDS` and a page row in `src/ui/dialogs/prefsPages.ts`.
+  - **With Preferences (each off by default upstream, or a setting NuoCAD would need):** ported 2026-11-22 with the Preferences window (#35, CHANGELOG "Preferences that persist"): Shift drawing a Two-Point or Center Rectangle as a square with an Equal (502f725f9, #18146; the Equal is its own undo step here, upstream folds it into the rectangle's), angle labels with Angle decimals (9c891e89e), dimension text size and colour (c1500382e), the quick double Esc preference (6f5894683), the first dimension scaling off (3bcd93e2c), model keys kept out of sketches (6be5be7f0), the view turned for Extrude and back and a sketch's open and exit views (f0d47e1d2, 8ac4c0360, 94b399e98, 436ee9509; Edit Sketch turns to face the sketch too), Preferences above the value boxes (18b00a419), hiding glyphs zoomed out as a setting with upstream's span rule (8f67c7fb9). Left, each M or more even with Preferences: the line tool's tangent arc on a held key (8f259d5b8, a new tool mode); aligning with other points while drawing (791abbd9b, new inference); press-and-drag drawing one line (a4274f9b5, a drag gesture in the Line tool); dimensions as drawn (3a951bc8c, auto-dimensioning every shape); the Dimension value window (7bd66b7c0, a new widget with step arrows); the OK/Cancel corner of the view (4a0d51972, a viewport overlay for every dialog); viewport theme (ab80a410a, light view in a dark window: theme split in `theme.ts`); origin plane names (83ac98ac7, names across browser, dialogs and commands); a tool's shortcut cycling its creation modes (5ca7c2fb, waits for tool families, "With features NuoCAD has not ported"). The settings these need are added to `src/ui/prefs.ts` `FIELDS` and a page row in `src/ui/dialogs/prefsPages.ts`.
   - **Triaged again on 2026-11-22, their features landed 2026-11-21:**
     - **Ported 2026-11-22:** 80fb02f0b (the Ellipse tool's radius boxes), b5d931ff4 (Trim keeps a released offset's
       distance), 12cf0b295 in part (a Project click on nothing says so), 07fa5e4f1 (Project's line type), 3bab870ae,
@@ -242,7 +240,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Done 2026-11-18 (package 5), first-dimension scaling:** dimension text positions scale about the pivot too.
   - **The UI triage for this pin is not done:** 1,184 commits touched `crates/ui-egui/src` (and 307 icon files changed) since `2741cd9a`; the "Upstream's shell redesign" decision above still holds the vendored assets at `e9b1a077`. Triage them in a separate pass, as for the previous pins ("UI changes ported from …" in the CHANGELOG).
   - **New in-scope ids:** `construct.axis`, `construct.plane`, `construct.plane.axis_point`, `construct.point` (the `construct.` prefix; `not_started`).
-  - **Done 2026-11-16 (branch `ungerik/solidcraft-sync-fixes-v1`): the sync tool's report was noisy.** Ported units are now grouped per source file (one entry for the 22 sketch commands), and params keys follow the `key?:` / clause-start `key:` grammar (143 type-level changes at 0.42 became 118 real ones). Filtering a file's commits by the command's spec or `fn` lines was not done.
+  - **Done 2026-11-16 (#8): the sync tool's report was noisy.** Ported units are now grouped per source file (one entry for the 22 sketch commands), and params keys follow the `key?:` / clause-start `key:` grammar (143 type-level changes at 0.42 became 118 real ones). Filtering a file's commits by the command's spec or `fn` lines was not done.
 - **Why:** The ledger tracks command contracts; behaviour inside them, UI commits and new test data are easy to lose between pin moves.
 - **Context:** Upstream replaced its kernel (truck) with solidcore, its Rust port of NVIDIA's SMLib (Apache-2.0), between the pins; NuoCAD is unaffected (OCCT), and solidcore's face splitting (one cylindrical face per through-hole) is closer to OCCT's than truck's was. `17-loft`'s expected value moved from FreeCAD's 35125.50 mm³ to an analytic ruled loft of 35080.73 mm³: when `solid.loft` is ported, check which ruling OCCT's loft makes before choosing the tolerance.
 - **Effort:** human M / CC S per bullet, except the slice (its own plan) and the UI triage (human M / CC M). **Priority:** P2. **Depends on:** nothing.
@@ -529,7 +527,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   player applying no `display` event; Tangent Arc from a fit point spline's end refused; an ellipse whose centre is
   dimensioned to fixed geometry shrinking; Offset of an open chain after a mirroring Redefine keeping the side of its
   walk; and the UI half of sketch axes and model edges as operands (still open, under the entry's own title above).
-- **Completed:** 2026-11-23, branch `ungerik/sketch-round-fixes` (CHANGELOG, "what the 2026-11-22 sketch round left"),
+- **Completed:** 2026-11-23, #40 (CHANGELOG, "what the 2026-11-22 sketch round left"),
   one commit per item: the arc closing a cycle about one centre held without its implied radius
   (`src/sketch/planegcs-arcs.ts`); `toggle_driven` flipping a negative distance as upstream's `parameters.change`; the
   player showing the recorded display settings, the viewer's own coming back; Tangent to a fit point spline held per
@@ -539,11 +537,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   chains keep their walk's side as NuoCAD's do (`tests/sketch-offset.test.ts` pins it); upstream's closed loops do too,
   which is the fault NuoCAD's `keepSide` fixes, filed under "File the solidcraft inconsistencies as upstream issues".
 
-### Mark the worker protocol as NuoCAD's (P1)
+### P1 — Mark the worker protocol as NuoCAD's
 
-Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1`, both ends check it, and
-`serveRuntime` listens with `addEventListener`; `tests/library.test.ts` sends a host message shaped like a request
-(not answered) and one before the hello (not taken for it).
+- **What:** The worker's messages were untagged: a host message shaped like a request cleared the open design, and one
+  posted before the WebAssembly loaded was read as the hello.
+- **Completed:** 2026-11-22, #41 (with the MCP library): every message carries `nuocad: 1`, both ends check it, and
+  `serveRuntime` listens with `addEventListener`; `tests/library.test.ts` sends a host message shaped like a request
+  (not answered) and one before the hello (not taken for it).
 
 ### P2 — Edit Feature keeps whole-body and whole-sketch selections
 
@@ -553,7 +553,7 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Cons:** Touches the dialog state, `editFeature`, `extrudeCall`/`filletCall` and the viewport's selection patching.
 - **Context:** /ship re-run Red Team 2026-10-22 (D3 item 9, deferred). The dialogs have sent `{curves}` picks since the UI port.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
-- **Completed:** 2026-11-22, branch `ungerik/edit-fillet-selection-fixes` (CHANGELOG, the 2026-11-22 Edit Feature and Fillet hover entry). The dialogs carry an `all` flag that a pick or clear drops (upstream `profile_selection_changed`); an amend with `profiles: null` re-derives an older default's decision.
+- **Completed:** 2026-11-22, #33 (CHANGELOG, the 2026-11-22 Edit Feature and Fillet hover entry). The dialogs carry an `all` flag that a pick or clear drops (upstream `profile_selection_changed`); an amend with `profiles: null` re-derives an older default's decision.
 
 ### P2 — Fillet hover and clicks pick against the committed bodies while a preview is drawn
 
@@ -561,7 +561,7 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Why:** After the first pick the edge lit under the cursor is not the one a click picks (2026-10-25 Red Team, third pass).
 - **Context:** Edit Fillet has the same mismatch. A browser check is needed: the unit lane has no WebGL.
 - **Effort:** human S / CC S. **Priority:** P2. **Depends on:** nothing.
-- **Completed:** 2026-11-22, branch `ungerik/edit-fillet-selection-fixes`. Picking stays on the committed bodies, as upstream's `view_pick`; the hovered edge is lit over the preview from the committed mesh (`src/ui/viewport/hover.ts`), as upstream's `build_highlight`. Checked in the browser.
+- **Completed:** 2026-11-22, #33. Picking stays on the committed bodies, as upstream's `view_pick`; the hovered edge is lit over the preview from the committed mesh (`src/ui/viewport/hover.ts`), as upstream's `build_highlight`. Checked in the browser.
 
 ### P3 — Collapse toolbar panels as upstream does in a narrow window
 
@@ -571,7 +571,7 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Cons:** Measuring panel widths in React.
 - **Context:** /ship pre-landing review pass 3, 2026-10-20 (design; owner decision: keep scrolling for now).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
-- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. `src/ui/shell/toolbarFit.ts` ports `fit` (e9b1a077, #2108) and the toolbar draws its plan: Sketch > Create's labels shorten and go, panels hand buttons to their drop-down one at a time and collapse to one button over a caret, and the last panels go into a » menu; the strip no longer scrolls. The » menu lists its panels under headings, where upstream nests submenus (NuoCAD's menu has none). `tests/ui-toolbar.test.ts` checks upstream's fill_width_tests invariants over NuoCAD's SOLID and SKETCH panels at 700 to 1920 px. Found meanwhile: below about 650 px the window's grid column is wider than the window (the browser and viewport row's minimum width), so the toolbar fits the app's width rather than its own; and in a narrow window the app bar's document tab runs under its right-hand buttons, which upstream's test also checks (not ported).
+- **Completed:** 2026-11-22, #36. `src/ui/shell/toolbarFit.ts` ports `fit` (e9b1a077, #2108) and the toolbar draws its plan: Sketch > Create's labels shorten and go, panels hand buttons to their drop-down one at a time and collapse to one button over a caret, and the last panels go into a » menu; the strip no longer scrolls. The » menu lists its panels under headings, where upstream nests submenus (NuoCAD's menu has none). `tests/ui-toolbar.test.ts` checks upstream's fill_width_tests invariants over NuoCAD's SOLID and SKETCH panels at 700 to 1920 px. Found meanwhile: below about 650 px the window's grid column is wider than the window (the browser and viewport row's minimum width), so the toolbar fits the app's width rather than its own; and in a narrow window the app bar's document tab runs under its right-hand buttons, which upstream's test also checks (not ported).
 
 ### P3 — Allowlist the vendored icon markup
 
@@ -581,7 +581,7 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Cons:** An allowlist must keep up with the masters' markup.
 - **Context:** /ship pre-landing review pass 2, 2026-10-20 (security, informational; deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
-- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. `src/ui/icons/allowlist.ts` names the elements (geometry, groups, `defs`, masks, clip paths, `title`) and the attributes (geometry, paint, transforms, `id`, `mask`, `clip-path`) a master may carry, `url()` only to `#id`, and no comment, doctype, entity or processing instruction. `scripts/gen-ui-assets.ts` stops before writing anything when an upstream master carries more, and `renderIcon` draws such a master as nothing. `tests/ui-assets.test.ts` passes every vendored master, refuses twelve hostile ones and runs the script against a stand-in upstream.
+- **Completed:** 2026-11-22, #36. `src/ui/icons/allowlist.ts` names the elements (geometry, groups, `defs`, masks, clip paths, `title`) and the attributes (geometry, paint, transforms, `id`, `mask`, `clip-path`) a master may carry, `url()` only to `#id`, and no comment, doctype, entity or processing instruction. `scripts/gen-ui-assets.ts` stops before writing anything when an upstream master carries more, and `renderIcon` draws such a master as nothing. `tests/ui-assets.test.ts` passes every vendored master, refuses twelve hostile ones and runs the script against a stand-in upstream.
 
 ### P3 — Generate the icon palette from upstream's TOML
 
@@ -591,7 +591,7 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Cons:** One more generated file.
 - **Context:** /ship pre-landing review pass 2, 2026-10-20 (simplification advisory on older code, deferred by the owner).
 - **Effort:** human S / CC S. **Priority:** P3. **Depends on:** nothing.
-- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. `bun scripts/gen-ui-assets.ts --palette` reads the vendored `palette.toml` and `aliases.toml` with `Bun.TOML.parse` into `src/ui/generated/icon-palette.json` (also written by a full run); `render.ts` builds its role, accent, alias and default-accent tables from it, and the regex TOML reader is gone. `--palette --check` fails a stale JSON (`tests/ui-assets.test.ts` runs it). All 269 masters render identically in both themes and every accent. `theme.ts` still hand-copies `palettes.rs` (Rust, not TOML), so the shell redesign entry's re-run note now applies to it alone. Found meanwhile: a full run at `e9b1a077` reproduces the icons and TOML byte for byte but rewrites `src/ui/generated/commands.json` from the moved `docs/generated` catalogue, so re-vendor only with the shell redesign, as the script header says.
+- **Completed:** 2026-11-22, #36. `bun scripts/gen-ui-assets.ts --palette` reads the vendored `palette.toml` and `aliases.toml` with `Bun.TOML.parse` into `src/ui/generated/icon-palette.json` (also written by a full run); `render.ts` builds its role, accent, alias and default-accent tables from it, and the regex TOML reader is gone. `--palette --check` fails a stale JSON (`tests/ui-assets.test.ts` runs it). All 269 masters render identically in both themes and every accent. `theme.ts` still hand-copies `palettes.rs` (Rust, not TOML), so the shell redesign entry's re-run note now applies to it alone. Found meanwhile: a full run at `e9b1a077` reproduces the icons and TOML byte for byte but rewrites `src/ui/generated/commands.json` from the moved `docs/generated` catalogue, so re-vendor only with the shell redesign, as the script header says.
 
 ### P2 — Accessibility of the app shell
 
@@ -601,7 +601,7 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Cons:** The viewport itself stays pointer-first.
 - **Context:** /ship pre-landing review 2026-10-20 (design/a11y, deferred item 14).
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** nothing.
-- **Completed:** 2026-11-22, branch `ungerik/small-ui-ports`. Menus are `menu`s of `menuitem` and `menuitemcheckbox` rows (disabled rows `aria-disabled`, the lit row the active descendant), take the focus while open, close on Tab and give the focus back; every button that opens one carries `aria-haspopup` and `aria-expanded` from its first render. Dialogs and the Sketch Report are `dialog`s named by their title, with named fold buttons; the sketch palette is a named region. The S box is a combobox over a listbox of options. Icons beside a label are hidden from assistive technology, and the styled tooltip (`role="tooltip"`) describes its element while it shows. Dialogs do not trap the focus: they are not modal (the viewport takes picks while one is open, as upstream's do), so a dialog takes the focus only from nothing or from the button that started it (never from a field), Tab may leave it, and it gives the focus back on closing (`src/ui/shell/focus.ts`). `tests/ui-a11y.test.ts`. Left: the viewport stays pointer-first, and the browser tree and timeline have no tree or list roles yet.
+- **Completed:** 2026-11-22, #36. Menus are `menu`s of `menuitem` and `menuitemcheckbox` rows (disabled rows `aria-disabled`, the lit row the active descendant), take the focus while open, close on Tab and give the focus back; every button that opens one carries `aria-haspopup` and `aria-expanded` from its first render. Dialogs and the Sketch Report are `dialog`s named by their title, with named fold buttons; the sketch palette is a named region. The S box is a combobox over a listbox of options. Icons beside a label are hidden from assistive technology, and the styled tooltip (`role="tooltip"`) describes its element while it shows. Dialogs do not trap the focus: they are not modal (the viewport takes picks while one is open, as upstream's do), so a dialog takes the focus only from nothing or from the button that started it (never from a field), Tab may leave it, and it gives the focus back on closing (`src/ui/shell/focus.ts`). `tests/ui-a11y.test.ts`. Left: the viewport stays pointer-first, and the browser tree and timeline have no tree or list roles yet.
 
 ### P1 and P2 — Sketch packages: where the merged features collide, and what the parallel merges left
 
@@ -625,4 +625,4 @@ Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1
 - **Cons:** Touches every layer of the sketcher; the solver question below may limit which constraints a spline takes.
 - **Context:** Wingwright Studio's sketch plan found that planegcs 1.1.7 does not solve spline curves, so it made the control points solver points and kept the curve out of constraints (`docs/2d-sketch-editor-plan.md` on Studio's branch `ungerik/2d-shape-editor`). Check that against the version pinned here before choosing what Tangent and Coincident mean on a spline.
 - **Effort:** CC M. **Priority:** P1. **Depends on:** nothing.
-- **Completed:** branch `ungerik/sketch-spline-ellipse` (2026-11-19), with `sketch.ellipse` and `sketch.constraint.curvature`. Open: which constraints a fit point spline's curve takes (planegcs has no natural cubic); see the PR.
+- **Completed:** #21 (2026-11-19), with `sketch.ellipse` and `sketch.constraint.curvature`. Open: which constraints a fit point spline's curve takes (planegcs has no natural cubic); see the PR.

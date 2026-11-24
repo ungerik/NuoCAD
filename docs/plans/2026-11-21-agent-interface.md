@@ -252,7 +252,9 @@ kernel seam to say more (stage 3).
 ```
 
 Stage 3 uses only the read path of stage 1, so it can run beside stage 2. Stage 4 is the first
-that needs an owner decision on timing (open decision 1).
+that needs an owner decision on timing (open decision 1). Built so far: stage 1 (#29, 2026-11-21) and stage 4's
+adapter as a library, ahead of stage 2 (#41, 2026-11-23; `2026-11-22-mcp-library.md`, "Built so far"), whose
+tools reach the runtime through its protocol only, so stage 2 enriches them without changing them.
 
 | Stage | What it adds | Depends on | Effort (human / CC) |
 |---|---|---|---|
@@ -915,6 +917,7 @@ generated entries are restored by `git revert` with the rest.
    app before any AI workflow. Stages 1 to 3 change the op layer that tests and the UI use, and
    stand on their own. Recommended: build 1 to 3 as they fit beside the UI port, and decide stage 4
    when the sketcher's open units of "Continue the UI port" (`TODOS.md`) are in.
+   Overtaken 2026-11-23: the owner had stage 4 built as a library (#41) before stage 2.
 2. **Commands upstream does not have.** A whole sketch in one call and `{inside, outside}` picks
    have no upstream id. Recommended: a call that is only a shorter way to say several commands is an
    expander into a batch, so the log holds upstream's vocabulary alone; a new param on an upstream
