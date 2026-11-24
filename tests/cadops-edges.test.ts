@@ -906,7 +906,7 @@ describe("Step 11 adversarial review fixes", () => {
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => kernel.fillet(...a),
       topology: (b) => kernel.topology(b),
-      tessellate: (b, t) => kernel.tessellate(b, t),
+      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       measure: () => { throw new KernelFailure("measure", "out of bounds memory access", "body measures"); },
     };
     const ops = new PilotCadOps(broken, solver);
@@ -960,7 +960,7 @@ describe("Step 11 adversarial review fixes", () => {
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
       topology: (b) => kernel.topology(b),
-      tessellate: (b, t) => kernel.tessellate(b, t),
+      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       measure: (b) => { if (filleted.has(b)) { throws++; throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } return kernel.measure(b); },
     };
     const ops = new PilotCadOps(picky, solver);

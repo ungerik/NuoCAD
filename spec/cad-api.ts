@@ -357,7 +357,9 @@ export interface GeometryKernel {
   transform(body: Body, matrix: readonly number[]): Body;
   section(body: Body, plane: Frame): readonly { readonly points: readonly Vec3[] }[];
   measure(body: Body): Measures;
-  tessellate(body: Body, tolerance: number): { readonly positions: Float32Array; readonly indices: Uint32Array };
+  /** `display`: triangles with normals and edge lines for the viewport; `print`: one closed mesh, refused unless
+   *  closed (src/kernel/types.ts TessellationPurpose, step M1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md). */
+  tessellate(body: Body, purpose: "display" | "print", tolerance?: number): { readonly purpose: "display" | "print"; readonly positions: Float32Array; readonly indices: Uint32Array };
   topology(body: Body): Topology;
 }
 

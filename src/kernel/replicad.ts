@@ -26,11 +26,11 @@ import {
   type Shape3D,
 } from "replicad";
 import { homogeneous, homogeneousAt } from "./bezier.js";
+import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import {
   KernelFailure,
   MIN_LENGTH_MM,
   type Body,
-  type BodyMesh,
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
@@ -42,6 +42,9 @@ import {
   type Profile,
   type ProfileLoop,
   type ProfileSegment,
+  type Tessellation,
+  type TessellationFor,
+  type TessellationPurpose,
   type Topology,
   type Vec2,
   type Vec3,
@@ -429,37 +432,68 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  tessellate(body: Body, tolerance = 0.01): BodyMesh {
+  tessellate<P extends TessellationPurpose>(body: Body, purpose: P, tolerance = 0.01): TessellationFor<P> {
     refuseIfTrapped("tessellate");
+    // Checked here as well as by the type: a plain-JS caller of the old tessellate(body, tolerance) would pass a number.
+    if (purpose !== "display" && purpose !== "print") {
+      throw new KernelFailure("tessellate", `the purpose must be "display" or "print", not ${JSON.stringify(purpose)}`, `purpose ${String(purpose)}`);
+    }
+    if (!(typeof tolerance === "number" && tolerance > 0 && Number.isFinite(tolerance))) {
+      throw new KernelFailure("tessellate", `the tolerance must be a positive number of mm, not ${String(tolerance)}`, `${purpose}, tolerance ${String(tolerance)}`);
+    }
     const { shape } = body as ReplicadBody;
+    let mesh: Tessellation;
+    let gap = 0;
     try {
       // replicad tags each mesh group with its face's or edge's hash code; the topology order is shape.faces/edges.
-      const faces = shape.faces, edges = shape.edges;
+      const faces = shape.faces;
       const faceAt = new Map(faces.map((f, k) => [f.hashCode, k]));
-      const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
       const m = shape.mesh({ tolerance, angularTolerance: 0.3 });
-      const em = shape.meshEdges({ tolerance, angularTolerance: 0.3 });
       const faceRanges = faces.map((f) => ({ start: 0, count: 0, center: tuple(f.center) }));
       for (const g of m.faceGroups) {
         const k = faceAt.get(g.faceId);
         if (k !== undefined) faceRanges[k] = { ...faceRanges[k]!, start: g.start, count: g.count };
       }
-      const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.pointAt(0.5)) }));
-      for (const g of em.edgeGroups) {
-        const k = edgeAt.get(g.edgeId);
-        if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
+      if (purpose === "print") {
+        gap = weldGap(m.vertices, tolerance);
+        mesh = { purpose: "print", ...weldWithin(m.vertices, m.triangles, faceRanges, gap) };
+      } else {
+        const edges = shape.edges;
+        const edgeAt = new Map(edges.map((e, k) => [e.hashCode, k]));
+        const em = shape.meshEdges({ tolerance, angularTolerance: 0.3 });
+        const edgeRanges = edges.map((e) => ({ start: 0, count: 0, midpoint: tuple(e.pointAt(0.5)) }));
+        for (const g of em.edgeGroups) {
+          const k = edgeAt.get(g.edgeId);
+          if (k !== undefined) edgeRanges[k] = { ...edgeRanges[k]!, start: g.start, count: g.count };
+        }
+        mesh = {
+          purpose: "display",
+          positions: Float32Array.from(m.vertices),
+          normals: Float32Array.from(m.normals),
+          indices: Uint32Array.from(m.triangles),
+          faces: faceRanges,
+          lines: Float32Array.from(em.lines),
+          edges: edgeRanges,
+        };
       }
-      return {
-        positions: Float32Array.from(m.vertices),
-        normals: Float32Array.from(m.normals),
-        indices: Uint32Array.from(m.triangles),
-        faces: faceRanges,
-        lines: Float32Array.from(em.lines),
-        edges: edgeRanges,
-      };
     } catch (e) {
-      throw explain("tessellate", e, `tolerance ${tolerance}`);
+      throw explain("tessellate", e, `${purpose}, tolerance ${tolerance}`);
     }
+    if (purpose === "print") {
+      // Points closer than the gap become one: past the tolerance, features smaller than the gap would vanish unseen.
+      if (gap > tolerance) {
+        throw new KernelFailure("tessellate", `the body lies too far from the origin to print within ${tolerance} mm: its weld gap is ${gap.toPrecision(3)} mm; move it nearer the origin or ask for a coarser tolerance`, `print, tolerance ${tolerance}`);
+      }
+      // No triangles count no open edge, yet enclose nothing: a body far smaller than the weld gap welds to a point.
+      if (!mesh.indices.length) {
+        throw new KernelFailure("tessellate", "the print mesh is empty: welding left no triangles", `print, tolerance ${tolerance}`);
+      }
+      const { open, overShared } = edgeDefects(mesh.indices);
+      if (open || overShared) {
+        throw new KernelFailure("tessellate", `the print mesh is not closed: ${open} open edges, ${overShared} edges run twice the same way`, `print, tolerance ${tolerance}`);
+      }
+    }
+    return mesh as TessellationFor<P>;
   }
 
   topology(body: Body): Topology {

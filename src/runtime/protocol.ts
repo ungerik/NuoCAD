@@ -3,7 +3,7 @@
 // carries the messages in the browser; tests call CadRuntime directly.
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
-import type { BodyMesh, Measures, Vec3 } from "../kernel/types.js";
+import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
 import type { BatchStep, HistoryLine, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
@@ -80,14 +80,14 @@ export interface Snapshot {
   readonly sketches: readonly SketchView[];
   readonly bodies: readonly BodyView[];
   /** Meshes the client does not have yet, by id. */
-  readonly meshes: Readonly<Record<string, BodyMesh>>;
+  readonly meshes: Readonly<Record<string, DisplayTessellation>>;
 }
 
 export interface PreviewSnapshot {
   readonly result: OpResult;
   readonly sketches: readonly SketchView[];
   readonly bodies: readonly BodyView[];
-  readonly meshes: Readonly<Record<string, BodyMesh>>;
+  readonly meshes: Readonly<Record<string, DisplayTessellation>>;
 }
 
 export type Request =

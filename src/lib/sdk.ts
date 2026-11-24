@@ -40,7 +40,7 @@ export type { CommandDescription, CommandSummary, Connect, Pushed } from "../run
 export type { BodyView, Envelope, Hello, Mutation, OpCall, PickRef, PreviewSnapshot, ReplayEntry, Request, Response, Snapshot, StepParams } from "../runtime/protocol.js";
 export type { ErrorBase, ErrorCode, Result, SideEffects } from "../ops/errors.js";
 export type { History } from "../ops/player.js";
-export type { BodyMesh, Measures, Vec3 } from "../kernel/types.js";
+export type { DisplayTessellation, Measures, PrintTessellation, Tessellation, TessellationFor, TessellationPurpose, Vec3 } from "../kernel/types.js";
 export type { EntityRef, ResolutionChoice } from "../log/document.js";
 export type { SketchInspected } from "../sketch/inspect.js";
 export type { Transport } from "../runtime/client.js";

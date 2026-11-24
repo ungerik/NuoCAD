@@ -4,7 +4,7 @@
 // picked through the model (viewport.rs:943, 1986).
 
 import * as THREE from "three";
-import type { BodyMesh } from "../../kernel/types";
+import type { DisplayTessellation } from "../../kernel/types";
 import type { BodyView } from "../../runtime/protocol";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
@@ -16,9 +16,9 @@ const VERTEX_PX = 8;
 
 /** Raycast meshes by the mesh data they were built from: mesh ids restart with a new runtime, the data does not. They
  *  are never drawn, so they hold no GPU memory and go with their mesh. */
-const pickMeshes = new WeakMap<BodyMesh, THREE.Mesh>();
+const pickMeshes = new WeakMap<DisplayTessellation, THREE.Mesh>();
 
-function meshFor(mesh: BodyMesh): THREE.Mesh {
+function meshFor(mesh: DisplayTessellation): THREE.Mesh {
   let m = pickMeshes.get(mesh);
   if (!m) {
     const g = new THREE.BufferGeometry();
@@ -33,7 +33,7 @@ function meshFor(mesh: BodyMesh): THREE.Mesh {
 }
 
 /** The face whose index range holds triangle `tri` (ranges are in index-buffer units, three per triangle). */
-export function faceOfTriangle(mesh: BodyMesh, tri: number): number {
+export function faceOfTriangle(mesh: DisplayTessellation, tri: number): number {
   const at = tri * 3;
   for (let k = 0; k < mesh.faces.length; k++) {
     const f = mesh.faces[k]!;
@@ -54,7 +54,7 @@ export function planeCorners(name: PlaneName, size: number): THREE.Vector3[] {
 
 export interface PickInput {
   readonly bodies: readonly BodyView[];
-  readonly meshes: ReadonlyMap<string, BodyMesh>;
+  readonly meshes: ReadonlyMap<string, DisplayTessellation>;
   readonly hidden: ReadonlySet<string>;
   /** Side of the origin plane squares; 0 when the origin is hidden. */
   readonly planeSize: number;

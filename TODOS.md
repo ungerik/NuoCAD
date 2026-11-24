@@ -22,7 +22,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - Step E1 of the extensions plan (packaging: entry points, a build that emits, a version, a package an npm project
     installs; `package.json` is still the private `nuocad-port-tooling`), S. Wingwright Studio's W1 waits for it.
   - Step M1 of the extensions plan (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose), S. M2 (mesh
-    bodies) and M4 (mesh export) wait for it. E1 and M1 can share one workspace.
+    bodies) and M4 (mesh export) wait for it. **Done 2026-11-23** on branch `ungerik/tessellation-rename`. E1 and M1 can share one workspace.
   - "Continue the UI port" (2): the extrude arrow manipulator and its canvas value box (`canvas.rs:378-587`), M.
   - "Continue the UI port" (4): perspective, visual styles and the nav-bar settings, M.
   - "Continue the UI port" (5), its open half: Preferences that persist, M. About fifteen parked upstream tool
@@ -86,7 +86,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`) and S1 (spline curves, done: see Completed). E2 (the step registry) is next on the extension path.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23) and S1 (spline curves, done: see Completed). E2 (the step registry) is next on the extension path. M2 (mesh bodies) and M4 (mesh export) can start.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
