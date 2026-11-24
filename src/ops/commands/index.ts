@@ -2,13 +2,55 @@
 // so a bundler sees every one. Importing this module loads no WASM and touches no DOM (scripts/gen-catalogue.ts
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
-import type { AnyCommandDef } from "../registry.js";
+import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
+import { docOpen, fileSave } from "./file.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, fileSave, docOpen];
 
-/** Every definition by its id. */
-export const REGISTRY: ReadonlyMap<string, AnyCommandDef> = new Map(DEFINITIONS.map((d) => [d.id, d]));
+const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
+
+/** Every definition by its id: NuoCAD's own, then those extensions registered (registerExtension). */
+export const REGISTRY: ReadonlyMap<string, AnyCommandDef> = registry;
+
+/** The extensions registered, by id. */
+const extensions = new Map<string, ExtensionDef>();
+let registrations = DEFINITIONS.length;
+const listeners = new Set<(count: number) => void>();
+
+/** How many commands were registered, NuoCAD's own included: a client keeps the command list it got per count. */
+export function registryCount(): number {
+  return registrations;
+}
+
+/** Calls `listen` with the new count after each registration. Returns the call that stops it. */
+export function onRegistered(listen: (count: number) => void): () => void {
+  listeners.add(listen);
+  return () => void listeners.delete(listen);
+}
+
+/**
+ * Registers an extension's commands (steps, reads, external commands) in this process, where its runtime runs: an
+ * embedding app calls it in its worker before serving the runtime, so the first document can use them. Every runtime of
+ * the process sees them, and each pushes the new count to its clients, whose tool descriptions refresh. Throws on a
+ * malformed extension or an id already registered: nothing of it is registered then.
+ */
+export function registerExtension(ext: ExtensionDef): void {
+  const bad = extensionError(ext);
+  if (bad) throw new Error(bad);
+  if (extensions.has(ext.id)) throw new Error(`extension ${ext.id} is registered already (version ${extensions.get(ext.id)!.version})`);
+  const taken = ext.commands.find((d) => registry.has(d.id));
+  if (taken) throw new Error(`command ${taken.id} is registered already`);
+  extensions.set(ext.id, ext);
+  for (const def of ext.commands) registry.set(def.id, { ...def, extension: { id: ext.id, version: ext.version } });
+  registrations += ext.commands.length;
+  for (const listen of [...listeners]) listen(registrations);
+}
+
+/** The extensions registered in this process. */
+export function registeredExtensions(): readonly { id: string; version: string }[] {
+  return [...extensions.values()].map((e) => ({ id: e.id, version: e.version }));
+}

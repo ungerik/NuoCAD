@@ -1,4 +1,4 @@
-// The package build (docs/library.md): the four entries of src/lib as ES modules in dist/lib, for an embedding app
+// The package build (docs/library.md): the six entries and the nuocad-mcp command of src/lib as ES modules in dist/lib, for an embedding app
 // that installs NuoCAD built and never compiles it (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
 // Dependencies stay imports: the peers (OCCT, planegcs, React, three) are the host's single copy, so OCCT loads once,
 // and the .wasm files come from them, emitted by the host's bundler. Type declarations come from tsconfig.lib.json.
@@ -6,7 +6,8 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import pkg from "./package.json" with { type: "json" };
 
-const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)];
+// Node's own modules (the MCP server's transports) stay imports too.
+const external = [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies), "node:"];
 
 export default defineConfig({
   // Relative asset URLs (the UI's project-reading worker), resolved against the module that loads them in the host.
@@ -23,13 +24,22 @@ export default defineConfig({
     sourcemap: false,
     copyPublicDir: false,
     lib: {
-      entry: { index: "src/lib/index.ts", sdk: "src/lib/sdk.ts", ui: "src/lib/ui.ts", worker: "src/lib/worker.ts" },
+      entry: {
+        index: "src/lib/index.ts",
+        sdk: "src/lib/sdk.ts",
+        ui: "src/lib/ui.ts",
+        worker: "src/lib/worker.ts",
+        mcp: "src/lib/mcp.ts",
+        "mcp/server": "src/lib/mcp-server.ts",
+        // package.json's bin, not an export: no declarations (tsconfig.lib.json leaves it out).
+        "nuocad-mcp": "src/lib/nuocad-mcp.ts",
+      },
       formats: ["es"],
       cssFileName: "style",
     },
     rollupOptions: {
       // A subpath of a dependency (`three/examples/jsm/...`, `react-dom/client`) is external too.
-      external: (id) => external.some((dep) => id === dep || id.startsWith(`${dep}/`)),
+      external: (id) => external.some((dep) => id === dep || id.startsWith(dep.endsWith(":") ? dep : `${dep}/`)),
     },
   },
 });

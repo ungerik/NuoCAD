@@ -77,7 +77,7 @@ export interface ErrorBase<Code extends ErrorCode = ErrorCode> {
   readonly traceId?: string;
 }
 
-export type ErrorCode = "UnknownCommand" | "Disabled" | "BadParams" | "Conflict" | "UnresolvedReference" | "KernelFailed" | "EvaluationFailed" | "Internal";
+export type ErrorCode = "UnknownCommand" | "Disabled" | "BadParams" | "Conflict" | "UnresolvedReference" | "KernelFailed" | "EvaluationFailed" | "Internal" | "Unavailable";
 
 export interface UnknownCommandError extends ErrorBase<"UnknownCommand"> { readonly context: { readonly id: string; readonly nearest: string | null }; readonly sideEffects: "none" }
 export interface DisabledError extends ErrorBase<"Disabled"> { readonly context: { readonly id: string; readonly precondition: string; readonly satisfiedBy: string }; readonly sideEffects: "none" }

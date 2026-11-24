@@ -1,0 +1,475 @@
+// NuoCAD's default tools (stage 4 of docs/plans/2026-11-21-agent-interface.md, built as
+// docs/plans/2026-11-22-mcp-library.md has it): a few generic tools, not a tool per command. `read` takes every
+// read-only command and `execute` every mutating one, each as {id, params}; `batch` several mutations as one change;
+// `file` and `external` the file-io and external commands the host passes handlers for (the runtime runs neither);
+// list_commands and describe_command carry the schemas on demand. A host picks some of them, limits the commands they accept, renames and re-describes them, and wraps
+// them; it never replaces a handler (decision of 2026-11-22: a replaced handler would keep NuoCAD's annotations without
+// NuoCAD's behaviour).
+
+import type { ResolutionChoice } from "../log/document.js";
+import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
+import { matchesCommand, nearestId } from "../ops/ids.js";
+import type { CommandSummary, OpCall } from "../runtime/protocol.js";
+import type { BatchStep } from "../ops/cadops.js";
+import type { ToolContext, ToolMeta } from "./context.js";
+import { answer, defineTool, looserAnnotations, refusal, type Description, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
+
+/** The default tools by their default names. */
+export const DEFAULT_TOOLS = ["read", "execute", "batch", "list_commands", "describe_command", "get_state", "get_history", "get_operation", "amend", "retract", "resolve", "file", "external"] as const;
+export type DefaultToolName = (typeof DEFAULT_TOOLS)[number];
+
+/** A change to one default tool: its name, title, description (or a function of the default one) or annotations, which
+ *  may only be stricter than the default's. */
+export interface ToolOverride {
+  readonly name?: string;
+  readonly title?: string;
+  readonly description?: string | ((defaultDescription: string) => string);
+  readonly annotations?: ToolAnnotations;
+}
+
+/** What a host's handler of a file-io or external command answers: the result, a text for the model (default the
+ *  compact rendering), and the revision of the design it read or wrote, so an agent knows which state it describes. */
+export interface HandlerResult {
+  readonly structured: unknown;
+  readonly text?: string;
+  readonly revision?: number;
+  /** A refusal instead of a result (a path the host does not write, say): a tool error with this value. */
+  readonly error?: ErrorBase;
+}
+
+/** Runs a file-io or external command outside the runtime: its params arrive checked against the command's schema (the
+ *  runtime's `check`), and the context reads the design (`ctx.read`, `ctx.request`). An external handler changes the
+ *  design only through `ctx.execute`. A throw becomes a tool error. */
+export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext) => Promise<HandlerResult>;
+
+export interface NuocadToolsOptions {
+  /** The commands the tools accept, as patterns (an id, or a prefix ending in `*`). Outside them, read and execute
+   *  refuse an id as unknown (with the nearest inside), and list_commands and describe_command do not show it. Default:
+   *  every command. */
+  readonly commands?: readonly string[];
+  /** Default tools left out, by their default names. */
+  readonly exclude?: readonly DefaultToolName[];
+  /** Put before every default tool's name (`cad_` gives cad_read, cad_execute): for a server with tools of its own. */
+  readonly prefix?: string;
+  /** Changes to default tools, by their default names. An override that would tell a client less than the truth (mark a
+   *  mutating tool read-only, say) throws when the list is built. */
+  readonly override?: Partial<Record<DefaultToolName, ToolOverride>>;
+  /** Handlers of file-io commands (`file.save`, `doc.open`), by command id: the `file` tool runs them. Without any, the
+   *  tool is left out; a file-io command without a handler is hidden from list_commands and describe_command. */
+  readonly files?: Readonly<Record<string, CommandHandler>>;
+  /** Handlers of external commands an extension registered, by command id: the `external` tool runs them. Without any,
+   *  the tool is left out; an external command without a handler is hidden and refused as Unavailable. */
+  readonly external?: Readonly<Record<string, CommandHandler>>;
+}
+
+const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+/** A mutation changes the design (undoable, in the log) and nothing outside it. */
+const MUTATING: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+/** A file command writes or replaces files and the open design, which undo does not bring back. */
+const FILE_IO: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
+/** An external command runs outside NuoCAD (an analysis in another process): what it reaches is the host's. */
+const EXTERNAL: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+
+const META_PROPERTIES = {
+  intent: { type: "string", description: "Why: one line, kept in the design's history" },
+  expected_revision: { type: "integer", minimum: 0, description: "The revision the call was decided on (from the last result or get_state); a stale one is refused as a Conflict" },
+  operationId: { type: "string", description: "Optional: an id for this call, so a retry after a lost answer returns the committed result instead of acting twice" },
+} as const;
+
+/** Whether a server built with these options runs the command: inside the pick, and a file-io or external one only
+ *  with a handler. The tools and the commands resource show the same commands. */
+export function commandServed(options: Pick<NuocadToolsOptions, "commands" | "files" | "external">, id: string, effects?: CommandSummary["effects"]): boolean {
+  const pick = options.commands;
+  if (pick && !matchesCommand(id, pick)) return false;
+  return effects === "file-io" ? Object.hasOwn(options.files ?? {}, id) : effects === "external" ? Object.hasOwn(options.external ?? {}, id) : true;
+}
+
+/** NuoCAD's default tools, picked and changed by `options`. Each runs in the context it is called with. */
+export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
+  const pick = options.commands;
+  const files = options.files ?? {};
+  const external = options.external ?? {};
+  const allowed = (id: string, effects?: CommandSummary["effects"]): boolean => commandServed(options, id, effects);
+  const nameOf = (t: DefaultToolName): string => options.override?.[t]?.name ?? `${options.prefix ?? ""}${t}`;
+  const shown = (commands: readonly CommandSummary[]): CommandSummary[] => commands.filter((c) => allowed(c.id, c.effects));
+  const has = (t: DefaultToolName): boolean =>
+    !options.exclude?.includes(t) && (t !== "file" || Object.keys(files).length > 0) && (t !== "external" || Object.keys(external).length > 0);
+  /** The tool that takes a command of this effect class, by its name in this list. */
+  const toolFor = (effects: CommandSummary["effects"]): string => {
+    const t: DefaultToolName = effects === "read-only" ? "read" : effects === "mutating" ? "execute" : effects === "file-io" ? "file" : "external";
+    return has(t) ? nameOf(t) : `none of these tools (a ${effects} command this server does not run)`;
+  };
+
+  /** The command `id` names inside the pick, or the refusal: unknown (with the nearest inside), or sent to the wrong
+   *  tool (naming the right one). */
+  const lookUp = async (ctx: ToolContext, id: unknown, effects: CommandSummary["effects"], tool: string): Promise<ErrorBase | null> => {
+    if (typeof id !== "string" || !id) return badParams(tool, "/id", "a command id from list_commands", id);
+    let all = await ctx.commands();
+    // An id the kept list lacks may have been registered since: ask the runtime once more before refusing it.
+    if (!all.some((c) => c.id === id)) all = await ctx.commands(true);
+    const list = shown(all);
+    const found = list.find((c) => c.id === id);
+    if (!found) {
+      // Registered, but this server runs none of it: say so, rather than suggesting another id.
+      const hidden = all.find((c) => c.id === id && (c.effects === "external" || c.effects === "file-io") && (!pick || matchesCommand(id, pick)));
+      if (hidden) return unavailable(id, hidden.effects);
+      return unknownCommand(id, nearestId(id, list.map((c) => c.id)));
+    }
+    if (found.effects !== effects) return badParams(tool, "/id", `a ${effects} command; ${id} is ${found.effects}: call ${toolFor(found.effects)}`, id);
+    return null;
+  };
+
+  const metaOf = (ctx: ToolContext, tool: string, args: Record<string, unknown>): ToolMeta | ErrorBase => {
+    const intent = args["intent"];
+    const rev = args["expected_revision"];
+    const op = args["operationId"];
+    if (typeof intent !== "string" || !intent.trim()) return badParams(tool, "/intent", "a line saying why", intent);
+    if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 0) return badParams(tool, "/expected_revision", "the revision of the last result or get_state", rev);
+    if (op !== undefined && (typeof op !== "string" || !op)) return badParams(tool, "/operationId", "a non-empty string, or absent", op);
+    const meta = ctx.meta(intent, rev);
+    return typeof op === "string" ? { ...meta, operationId: op } : meta;
+  };
+  const isError = (v: ToolMeta | ErrorBase): v is ErrorBase => "code" in v;
+  // A Result, not params-or-error: the agent's params may have any keys, `code` and `recovery` among them.
+  const paramsOf = (tool: string, args: Record<string, unknown>): Result<Record<string, unknown>> => {
+    const p = args["params"] ?? {};
+    return typeof p === "object" && !Array.isArray(p) && p !== null ? { ok: true, value: p as Record<string, unknown> } : { ok: false, error: badParams(tool, "/params", "an object of the command's params", p) };
+  };
+  const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta): Promise<ToolResult> => {
+    const r = await ctx.mutate(call, meta);
+    return r.ok ? answer({ ...r.value, operationId: meta.operationId }) : refusal(r.error);
+  };
+  /** A step's command, when the pick holds it: amend and retract change a step of that command. */
+  const stepOutside = async (ctx: ToolContext, tool: string, stepId: unknown): Promise<ErrorBase | null> => {
+    if (typeof stepId !== "string" || !stepId) return badParams(tool, "/step_id", "a step id from get_state", stepId);
+    if (!pick) return null;
+    const state = await ctx.state();
+    if (!state.ok) return state.error;
+    const step = state.value.steps.find((s) => s.stepId === stepId);
+    return step && !allowed(step.command) ? badParams(tool, "/step_id", `a step of a command this server accepts; ${stepId} is a ${step.command}`, stepId) : null;
+  };
+  /** A conflict's step, when the pick holds its command: a resolution rebinds that step's reference or retracts it. */
+  const conflictOutside = async (ctx: ToolContext, tool: string, key: string): Promise<ErrorBase | null> => {
+    if (!pick) return null;
+    const state = await ctx.state();
+    if (!state.ok) return state.error;
+    const conflict = state.value.conflicts.find((c) => c.conflictKey === key);
+    const step = conflict && state.value.steps.find((s) => s.stepId === conflict.ownerStep);
+    return step && !allowed(step.command) ? badParams(tool, "/conflict_key", `a conflict of a step of a command this server accepts; ${key} is of ${step.stepId}, a ${step.command}`, key) : null;
+  };
+
+  /** Runs a file-io or external command through the host's handler: params checked by the runtime first. */
+  const handled = async (ctx: ToolContext, tool: string, effects: "file-io" | "external", args: Record<string, unknown>): Promise<ToolResult> => {
+    const bad = await lookUp(ctx, args["id"], effects, tool);
+    if (bad) return refusal(bad);
+    const id = args["id"] as string;
+    const params = paramsOf(tool, args);
+    if (!params.ok) return refusal(params.error);
+    const checked = await ctx.check(id, params.value);
+    if (!checked.ok) return refusal(checked.error);
+    const handler = (effects === "file-io" ? files : external)[id]!;
+    let r: HandlerResult;
+    try {
+      r = await handler(checked.value as Record<string, unknown>, ctx);
+    } catch (e) {
+      return refusal({ code: "Internal", what: `${id} failed in the host: ${e instanceof Error ? e.message : String(e)}`, recovery: "retry; if it fails again, report it to the host's author", sideEffects: effects === "file-io" ? "unknown" : "none", context: { id } });
+    }
+    if (r.error) return refusal(r.error);
+    const structured = r.revision !== undefined && isRecord(r.structured) ? { ...r.structured, revision: r.revision } : r.revision !== undefined ? { value: r.structured, revision: r.revision } : r.structured;
+    return r.text !== undefined ? { structured, text: r.text } : answer(structured);
+  };
+
+  const ids = (commands: readonly CommandSummary[], effects: CommandSummary["effects"]): string =>
+    shown(commands)
+      .filter((c) => c.effects === effects)
+      .map((c) => c.id)
+      .join(", ") || "(none)";
+
+  const defaults: Record<DefaultToolName, { description: Description; inputSchema: Record<string, unknown>; annotations: ToolAnnotations; handler: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolResult> }> = {
+    read: {
+      description: (c) => `Run a read-only command: it answers from the design and changes nothing. Its params' schema: describe_command. Commands: ${ids(c, "read-only")}.`,
+      inputSchema: { type: "object", properties: { id: { type: "string", description: "A read-only command id" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
+      annotations: READ_ONLY,
+      async handler(args, ctx) {
+        const bad = await lookUp(ctx, args["id"], "read-only", nameOf("read"));
+        if (bad) return refusal(bad);
+        const params = paramsOf(nameOf("read"), args);
+        if (!params.ok) return refusal(params.error);
+        const r = await ctx.read(args["id"] as string, params.value);
+        return r.ok ? answer(r.value) : refusal(r.error);
+      },
+    },
+    execute: {
+      description: (c) => `Run a command that changes the design: it lands in the history, undoable. Its params' schema: describe_command. Commands: ${ids(c, "mutating")}.`,
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string", description: "A mutating command id" }, params: { type: "object", description: "The command's params" }, ...META_PROPERTIES },
+        required: ["id", "intent", "expected_revision"],
+        additionalProperties: false,
+      },
+      annotations: MUTATING,
+      async handler(args, ctx) {
+        const tool = nameOf("execute");
+        const bad = await lookUp(ctx, args["id"], "mutating", tool);
+        if (bad) return refusal(bad);
+        const params = paramsOf(tool, args);
+        if (!params.ok) return refusal(params.error);
+        const meta = metaOf(ctx, tool, args);
+        if (isError(meta)) return refusal(meta);
+        return mutation(ctx, { op: "execute", id: args["id"] as string, params: params.value }, meta);
+      },
+    },
+    batch: {
+      description: (c) =>
+        `Run several commands that change the design as one change: all land, or none (the first refused or unbuildable step rolls back the rest, naming its index). A step names what an earlier one made: "$0" is step 0's step id, "$0.created.curves.1" a value of its result. One undo takes the batch back. Commands: ${ids(c, "mutating")}.`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          steps: {
+            type: "array",
+            minItems: 1,
+            maxItems: 200,
+            items: {
+              type: "object",
+              properties: { id: { type: "string", description: "A mutating command id" }, params: { type: "object", description: "The command's params" }, intent: { type: "string", description: "Why this step; default the batch's intent" } },
+              required: ["id"],
+              additionalProperties: false,
+            },
+          },
+          ...META_PROPERTIES,
+        },
+        required: ["steps", "intent", "expected_revision"],
+        additionalProperties: false,
+      },
+      annotations: MUTATING,
+      async handler(args, ctx) {
+        const tool = nameOf("batch");
+        const steps = args["steps"];
+        if (!Array.isArray(steps) || steps.length === 0) return refusal(badParams(tool, "/steps", "a list of steps {id, params?, intent?}", steps));
+        const out: BatchStep[] = [];
+        for (const [i, st] of steps.entries()) {
+          if (st === null || typeof st !== "object" || Array.isArray(st)) return refusal(badParams(tool, `/steps/${i}`, "a step {id, params?, intent?}", st));
+          const step = st as Record<string, unknown>;
+          const extra = Object.keys(step).find((k) => k !== "id" && k !== "params" && k !== "intent");
+          if (extra !== undefined) return refusal(badParams(tool, `/steps/${i}/${extra}`, "absent: a step takes id, params and intent", step[extra]));
+          const bad = await lookUp(ctx, step["id"], "mutating", tool);
+          if (bad) return refusal({ ...bad, context: { ...bad.context, index: i } });
+          out.push({ command: step["id"] as string, ...(step["params"] !== undefined ? { params: step["params"] as Record<string, unknown> } : {}), ...(step["intent"] !== undefined ? { intent: step["intent"] as string } : {}) });
+        }
+        const meta = metaOf(ctx, tool, args);
+        if (isError(meta)) return refusal(meta);
+        return mutation(ctx, { op: "batch", steps: out }, meta);
+      },
+    },
+    list_commands: {
+      description: "List the commands, each with its effect class and a one-line signature. Filter by patterns (an id, or a prefix ending in *: sketch.*); list a namespace rather than everything.",
+      inputSchema: { type: "object", properties: { filter: { type: "array", items: { type: "string" }, description: "Patterns: an id, or a prefix ending in * (sketch.*)" } }, additionalProperties: false },
+      annotations: READ_ONLY,
+      async handler(args, ctx) {
+        const filter = args["filter"];
+        if (filter !== undefined && (!Array.isArray(filter) || !filter.every((f) => typeof f === "string"))) return refusal(badParams(nameOf("list_commands"), "/filter", "a list of patterns", filter));
+        const list = shown(await ctx.commands()).filter((c) => !filter || matchesCommand(c.id, filter as string[]));
+        return answer({ commands: list.map((c) => ({ id: c.id, effects: c.effects, signature: c.signature, summary: c.summary })) });
+      },
+    },
+    describe_command: {
+      description: "Describe one command: its summary, effect class, params and result as JSON Schema, and what the port supports and refuses of it.",
+      inputSchema: { type: "object", properties: { id: { type: "string", description: "A command id from list_commands" } }, required: ["id"], additionalProperties: false },
+      annotations: READ_ONLY,
+      async handler(args, ctx) {
+        const id = args["id"];
+        if (typeof id !== "string" || !id) return refusal(badParams(nameOf("describe_command"), "/id", "a command id from list_commands", id));
+        // A command this server does not run is refused here: outside the pick as unknown (the runtime's refusal would
+        // suggest the nearest of all commands), a file-io or external one without a handler as unavailable.
+        let all = await ctx.commands();
+        if (!all.some((c) => c.id === id)) all = await ctx.commands(true);
+        const inside = shown(all).map((c) => c.id);
+        if (!inside.includes(id)) {
+          const hidden = all.find((c) => c.id === id && (!pick || matchesCommand(id, pick)));
+          if (hidden) return refusal(unavailable(id, hidden.effects));
+          if (pick) return refusal(unknownCommand(id, nearestId(id, inside)));
+        }
+        const r = await ctx.describe(id);
+        return r.ok ? answer(r.value, describeText(r.value, toolFor(r.value.effects))) : refusal(r.error);
+      },
+    },
+    get_state: {
+      description: "The design's state: its revision, the steps with their status, the bodies with their measures, the conflicts, and the open sketch.",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      annotations: READ_ONLY,
+      async handler(_args, ctx) {
+        const r = await ctx.state();
+        return r.ok ? answer(r.value) : refusal(r.error);
+      },
+    },
+    get_history: {
+      description: "How the design was built: the log's entries after a revision (default all), oldest first, each with its kind, step, command, intent and time, whether it is on the design's path (undone entries are not), and the change (unit) and extension step it belongs to.",
+      inputSchema: { type: "object", properties: { since: { type: "integer", minimum: 0, description: "Only entries after this revision" }, limit: { type: "integer", minimum: 1, maximum: 500, description: "At most this many, the latest (default 500)" } }, additionalProperties: false },
+      annotations: READ_ONLY,
+      async handler(args, ctx) {
+        const tool = nameOf("get_history");
+        const since = args["since"], limit = args["limit"];
+        if (since !== undefined && !(Number.isInteger(since) && (since as number) >= 0)) return refusal(badParams(tool, "/since", "a revision (an integer from 0)", since));
+        if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1)) return refusal(badParams(tool, "/limit", "an integer from 1 to 500", limit));
+        const r = await ctx.request({ kind: "history", ...(since !== undefined ? { since: since as number } : {}), ...(limit !== undefined ? { limit: limit as number } : {}) });
+        if (r.kind !== "history") return refusal(r.kind === "failed" ? r.error : internal(`unexpected runtime answer ${r.kind}`));
+        const { kind: _k, ...history } = r;
+        void _k;
+        return answer(history);
+      },
+    },
+    get_operation: {
+      description: "What became of a change sent with an operationId (after a lost answer, say): committed, with the revision and its result while it is kept, or unknown (it never landed, so it can be sent again).",
+      inputSchema: { type: "object", properties: { operationId: { type: "string", description: "The operationId the change was sent with" } }, required: ["operationId"], additionalProperties: false },
+      annotations: READ_ONLY,
+      async handler(args, ctx) {
+        const op = args["operationId"];
+        if (typeof op !== "string" || !op) return refusal(badParams(nameOf("get_operation"), "/operationId", "the operationId a change was sent with", op));
+        const r = await ctx.request({ kind: "operation", operationId: op });
+        if (r.kind !== "operation") return refusal(r.kind === "failed" ? r.error : internal(`unexpected runtime answer ${r.kind}`));
+        return answer(r.operation);
+      },
+    },
+    file: {
+      description: (c) => `Run a file command: save the design to a file or open one in its place. The host decides which paths it reads and writes. Opening replaces the design, and neither is undone by undo. Commands: ${ids(c, "file-io")}.`,
+      inputSchema: { type: "object", properties: { id: { type: "string", description: "A file-io command id" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
+      annotations: FILE_IO,
+      handler: (args, ctx) => handled(ctx, nameOf("file"), "file-io", args),
+    },
+    external: {
+      description: (c) => `Run an external command: the host runs it outside the CAD runtime (an analysis, say) and answers with the revision of the design it read. It changes nothing in the design itself. Commands: ${ids(c, "external")}.`,
+      inputSchema: { type: "object", properties: { id: { type: "string", description: "An external command id" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
+      annotations: EXTERNAL,
+      handler: (args, ctx) => handled(ctx, nameOf("external"), "external", args),
+    },
+    amend: {
+      description: "Change the params of a step already in the design (an Edit Feature): the steps after it rebuild.",
+      inputSchema: {
+        type: "object",
+        properties: { step_id: { type: "string", description: "The step's id (get_state)" }, params: { type: "object", description: "The params to change" }, ...META_PROPERTIES },
+        required: ["step_id", "params", "intent", "expected_revision"],
+        additionalProperties: false,
+      },
+      annotations: MUTATING,
+      async handler(args, ctx) {
+        const tool = nameOf("amend");
+        const outside = await stepOutside(ctx, tool, args["step_id"]);
+        if (outside) return refusal(outside);
+        const params = paramsOf(tool, args);
+        if (!params.ok) return refusal(params.error);
+        const meta = metaOf(ctx, tool, args);
+        if (isError(meta)) return refusal(meta);
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: params.value }, meta);
+      },
+    },
+    retract: {
+      description: "Take a step out of the design (Delete): the steps after it rebuild without it; undo brings it back.",
+      inputSchema: { type: "object", properties: { step_id: { type: "string", description: "The step's id (get_state)" }, ...META_PROPERTIES }, required: ["step_id", "intent", "expected_revision"], additionalProperties: false },
+      annotations: MUTATING,
+      async handler(args, ctx) {
+        const tool = nameOf("retract");
+        const outside = await stepOutside(ctx, tool, args["step_id"]);
+        if (outside) return refusal(outside);
+        const meta = metaOf(ctx, tool, args);
+        if (isError(meta)) return refusal(meta);
+        return mutation(ctx, { op: "retract", stepId: args["step_id"] as string }, meta);
+      },
+    },
+    resolve: {
+      description: "Answer a conflict (get_state's conflicts): rebind the reference to another entity, or retract the step that holds it.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          conflict_key: { type: "string", description: "The conflict's key (get_state)" },
+          choice: { type: "object", description: "{rebind: an entity reference} or {retract: true}" },
+          ...META_PROPERTIES,
+        },
+        required: ["conflict_key", "choice", "intent", "expected_revision"],
+        additionalProperties: false,
+      },
+      annotations: MUTATING,
+      async handler(args, ctx) {
+        const tool = nameOf("resolve");
+        const key = args["conflict_key"];
+        if (typeof key !== "string" || !key) return refusal(badParams(tool, "/conflict_key", "a conflict's key from get_state", key));
+        const outside = await conflictOutside(ctx, tool, key);
+        if (outside) return refusal(outside);
+        const meta = metaOf(ctx, tool, args);
+        if (isError(meta)) return refusal(meta);
+        return mutation(ctx, { op: "resolve", conflictKey: key, choice: args["choice"] as ResolutionChoice }, meta);
+      },
+    },
+  };
+
+  const tools: Tool[] = [];
+  for (const t of DEFAULT_TOOLS) {
+    if (!has(t)) continue;
+    const base = defaults[t];
+    const o = options.override?.[t];
+    if (o?.annotations) {
+      const looser = looserAnnotations(base.annotations, o.annotations);
+      if (looser) throw new Error(`override of ${t}: ${looser}; an override may make annotations stricter, never looser`);
+    }
+    const description: Description = !o?.description
+      ? base.description
+      : typeof o.description === "string"
+        ? o.description
+        : typeof base.description === "string"
+          ? o.description(base.description)
+          : ((f, b) => (c: readonly CommandSummary[]) => f(b(c)))(o.description, base.description);
+    tools.push(
+      defineTool({
+        name: nameOf(t),
+        ...(o?.title !== undefined ? { title: o.title } : {}),
+        description,
+        inputSchema: base.inputSchema,
+        annotations: { ...base.annotations, ...o?.annotations },
+        handler: base.handler,
+      }),
+    );
+  }
+  const names = tools.map((t) => t.name);
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice) throw new Error(`two tools are named ${twice}`);
+  return tools;
+}
+
+/** A file-io or external command this server has no handler for: registered, but nothing here runs it. */
+function unavailable(id: string, effects: string): ErrorBase {
+  return {
+    code: "Unavailable",
+    what: `${id} is registered, but nothing in this server runs it (an ${effects} command needs a handler from the host)`,
+    recovery: "use another command; the host must pass a handler for this one",
+    sideEffects: "none",
+    context: { id, effects },
+  };
+}
+
+function internal(what: string): ErrorBase {
+  return { code: "Internal", what, recovery: "retry; if it fails again, report it", sideEffects: "unknown", context: {} };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function describeText(d: { id: string; effects: string; summary: string; signature: string; params: unknown; result: unknown; supported: readonly string[]; rejected: readonly string[]; registered: boolean }, tool: string): string {
+  const lines = [`${d.signature} — ${d.effects}, call through ${tool}`];
+  if (d.summary) lines.push(d.summary);
+  if (!d.registered) lines.push("Its params are listed by name only: their types are not described yet.");
+  lines.push(`params: ${JSON.stringify(d.params)}`);
+  if (d.result) lines.push(`result: ${JSON.stringify(d.result)}`);
+  if (d.supported.length) lines.push(`supported: ${d.supported.join("; ")}`);
+  if (d.rejected.length) lines.push(`not supported: ${d.rejected.join("; ")}`);
+  return lines.join("\n");
+}
+
+/** The server instructions NuoCAD's tools come with: how the tools fit together. A host extends or replaces the text. */
+export function defaultInstructions(options: Pick<NuocadToolsOptions, "prefix" | "override"> = {}): string {
+  const n = (t: DefaultToolName): string => options.override?.[t]?.name ?? `${options.prefix ?? ""}${t}`;
+  return [
+    "NuoCAD: a parametric CAD design built from a history of steps (sketches, extrudes, fillets). Lengths are in mm, angles in degrees.",
+    `Find commands with ${n("list_commands")} (filter by namespace: sketch.*, solid.*, inspect.*), and read one's params with ${n("describe_command")} before the first call to it.`,
+    `${n("read")} runs read-only commands; ${n("execute")} runs commands that change the design. Every change carries an intent (why, one line) and the expected_revision it was decided on: take it from the last result or ${n("get_state")}. A stale revision is refused as a Conflict; read the state again and decide anew.`,
+    `${n("batch")} runs several changes as one, all or none. ${n("get_history")} shows how the design was built; after a lost answer, ${n("get_operation")} says whether a change landed.`,
+    `A refusal says what was wrong, the fix, and whether anything changed (side effects). ${n("amend")} changes a step already made, ${n("retract")} takes one out, ${n("resolve")} answers a conflict. A step an extension step generated is changed through that step's values.`,
+  ].join("\n");
+}

@@ -43,6 +43,76 @@ export interface CommandDef<P = unknown, R = unknown> {
    *  skips schema validation and reference resolution, and PilotCadOps answers with the handler of that name, which
    *  holds the checks it always had. Stage 2 removes it. */
   readonly ownChecks?: "measureRead" | "exportDxfRead" | "inspectRead" | "solveRead";
+  /** An extension step (effects `mutating`): turns the step's values into ordinary NuoCAD steps
+   *  (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "The builder"). Pure: the same values give the same list. */
+  readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
+  /** The extension that registered this command (absent for NuoCAD's own). */
+  readonly extension?: { readonly id: string; readonly version: string };
+}
+
+/** One step a builder generates: an ordinary NuoCAD command and its params, under a local name that is stable across
+ *  rebuilds (`section-3`, `skin`), so an amend of the extension step changes the same step rather than a new one. */
+export interface GeneratedStep {
+  readonly local: string;
+  readonly command: string;
+  readonly params: Record<string, unknown>;
+  /** One line for the step's history entry; default the extension step's intent. */
+  readonly intent?: string;
+}
+
+/** What a builder may read: the extension step's id and the steps on the path before it (their params, as amended). It
+ *  writes nothing and runs no kernel. */
+export interface BuildContext {
+  readonly stepId: string;
+  readonly steps: readonly { readonly stepId: string; readonly command: string; readonly params: Readonly<Record<string, unknown>> }[];
+}
+
+/** An extension: an id in reverse-domain form (`studio.wingwright.wing`), a semantic version, and its commands, each
+ *  named `<extension id>/<command>` (the extensions plan's recommended grammar, apart from upstream's dotted ids). */
+export interface ExtensionDef {
+  readonly id: string;
+  readonly version: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly commands: readonly CommandDef<any, any>[];
+}
+
+const EXTENSION_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+const COMMAND_NAME = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/;
+const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+
+/** What is wrong with an extension's definition, or null. */
+export function extensionError(ext: ExtensionDef): string | null {
+  if (typeof ext?.id !== "string" || !EXTENSION_ID.test(ext.id)) return `extension id ${JSON.stringify(ext?.id)}: reverse-domain, lower case (studio.wingwright.wing)`;
+  if (typeof ext.version !== "string" || !SEMVER.test(ext.version)) return `extension ${ext.id}: version ${JSON.stringify(ext.version)} is no semantic version (1.2.3)`;
+  if (!Array.isArray(ext.commands) || ext.commands.length === 0) return `extension ${ext.id}: no commands`;
+  for (const def of ext.commands) {
+    const name = typeof def?.id === "string" && def.id.startsWith(`${ext.id}/`) ? def.id.slice(ext.id.length + 1) : null;
+    if (name === null || !COMMAND_NAME.test(name)) return `extension ${ext.id}: command id ${JSON.stringify(def?.id)} is not ${ext.id}/<name> (a lower-case name)`;
+    if (typeof def.summary !== "string" || !def.summary) return `${def.id}: no summary`;
+    if (def.params?.kind !== "object" || !def.result) return `${def.id}: params is an object schema and result a schema (defineCommand with the schema builder)`;
+    if (def.ownChecks) return `${def.id}: ownChecks is NuoCAD's own`;
+    switch (def.effects) {
+      case "mutating":
+        if (typeof def.build !== "function" || def.read) return `${def.id}: a step (mutating) has a build function and no read`;
+        break;
+      case "read-only":
+        if (typeof def.read !== "function" || def.build) return `${def.id}: a read (read-only) has a read function and no build`;
+        break;
+      case "external":
+        if (def.read || def.build) return `${def.id}: an external command has no implementation in the runtime (the host's handler runs it)`;
+        break;
+      default:
+        return `${def.id}: effects ${JSON.stringify(def.effects)}: an extension adds steps (mutating), reads (read-only) or external commands`;
+    }
+  }
+  const ids = ext.commands.map((d) => d.id);
+  const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+  return twice ? `extension ${ext.id}: two commands are named ${twice}` : null;
+}
+
+/** Whether an id names an extension's command (`<extension id>/<name>`). */
+export function isExtensionCommand(id: string): boolean {
+  return id.includes("/");
 }
 
 /** A definition, typed by its schemas. */

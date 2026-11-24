@@ -371,6 +371,10 @@ export class Replayer {
       return { result: { ...base, status: "retracted", memoHit: false } };
     }
     if (isSketchEdit(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
+    // An extension step builds nothing itself: the steps its builder generated are ordinary steps of the log, which
+    // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
+    // steps in the log"). Opening never runs a builder.
+    if (step.command.includes("/")) return { result: { ...base, status: "ok", memoHit: false } };
     switch (step.command) {
       case "sketch.edit": {
         // Upstream edit_sketch: a finished sketch opens again for editing. Its consumers wait for its next finish

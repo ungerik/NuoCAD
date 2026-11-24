@@ -7,9 +7,10 @@
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
 
+import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
 import type { DxfExport } from "../sketch/dxf.js";
-import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type ResolutionChoice } from "../log/document.js";
+import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -33,8 +34,9 @@ import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
+import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
-import { resolveReferences, sketchOf, type ReadContext } from "./registry.js";
+import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
@@ -87,7 +89,24 @@ export interface OpResult {
   readonly changed?: Changed;
   /** What the change may not have meant (src/ops/notices.ts); never a refusal. Absent when there is none. */
   readonly notices?: readonly Notice[];
+  /** An extension step: the steps its builder generated, by their local names (each the step id it has in the design). */
+  readonly generated?: Readonly<Record<string, string>>;
+  /** A batch: each step's result, in order (the batch's own fields are its last step's, with the final revision). */
+  readonly batch?: readonly OpResult[];
 }
+
+/** One step of a batch: a mutating command, its params (`$<n>` and `$<n>.<path>` strings name what step n made, as in a
+ *  recorded session), and its own intent (default the batch's). */
+export interface BatchStep {
+  readonly command: string;
+  readonly params?: Record<string, unknown>;
+  readonly intent?: string;
+}
+
+/** The most steps one batch takes. */
+export const MAX_BATCH_STEPS = 200;
+/** The most steps one extension builder may generate. */
+export const MAX_GENERATED_STEPS = 500;
 
 export interface State {
   readonly revision: number;
@@ -310,6 +329,21 @@ export type HistoryEntry =
   | { readonly revision: number; readonly kind: "resolution"; readonly conflictKey: string; readonly intent: string }
   | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string };
 
+/** A log entry as get_history lists it: HistoryEntry with where it sits (its index, whether it is on the effective path,
+ *  root to head), when, under which operationId, the unit it belongs to, and an owned step's owner and local name. */
+export type HistoryLine = HistoryEntry & {
+  readonly index: number;
+  readonly at: string;
+  readonly operationId: string;
+  readonly onPath: boolean;
+  readonly unit?: string;
+  readonly owner?: string;
+  readonly local?: string;
+};
+
+/** The most entries one history read lists. */
+export const MAX_HISTORY = 500;
+
 type Edit<C extends SketchEditCommand> = (params: SketchEditParams[C], meta: Meta) => Result<OpResult>;
 
 export interface CadOps {
@@ -426,8 +460,10 @@ const KEYS = {
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
-/** The same commands named as the catalogue overlay names them, then the registry's reads that have no keys here. */
-const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.keys()].filter((id) => !(id in KEYS))].map((id) => {
+/** The same commands named as the catalogue overlay names them, then the registry's reads that have no keys here (NuoCAD's
+ *  own, at load: an extension's commands are listed by the runtime, src/runtime/commands.ts). */
+// The registry's file-io commands are the host's to run (the MCP file tool), so the ops do not list them.
+const COMMANDS: readonly { id: string; method: string; toolName: string }[] = [...Object.keys(KEYS), ...[...REGISTRY.values()].filter((d) => !(d.id in KEYS) && d.effects === "read-only").map((d) => d.id)].map((id) => {
   const [ns, ...rest] = id.split(".");
   return { id, method: `ops.${ns}.${rest.join("_").replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase())}`, toolName: id.replace(/\./g, "_") };
 });
@@ -471,6 +507,19 @@ function reaffirmsOlderDefault(step: FoldedStep, params: Record<string, unknown>
   return params["profiles"] === null && step.params["profiles"] === undefined && step.decided?.["profiles"] !== NESTED;
 }
 
+/** The commands a log may name now: COMMAND_IDS and the extension steps registered in this process. An extension whose
+ *  steps a file uses but which is not registered is refused by the loader, naming the command. */
+export function loadableCommands(): ReadonlySet<string> {
+  const out = new Set(COMMAND_IDS);
+  for (const d of REGISTRY.values()) if (d.effects === "mutating" && d.build) out.add(d.id);
+  return out;
+}
+
+/** The keys an implemented command accepts, or undefined for an id this pilot does not implement. */
+export function commandKeys(id: string): readonly string[] | undefined {
+  return Object.hasOwn(KEYS, id) ? KEYS[id as KeyedCommand] : undefined;
+}
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -480,6 +529,12 @@ export class PilotCadOps implements CadOps {
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
   private draft: { state: ReplayState } | null = null;
+  /** The change the entries appended now belong to (a batch, an extension step), tagged on each entry (EntryMeta.unit). */
+  private unit: string | null = null;
+  /** The extension step and local name the op appended now is generated for (an extension step's build). */
+  private owning: Owned | null = null;
+  /** The extension step whose rebuild may amend and retract the steps it owns (owned steps are locked otherwise). */
+  private regenerating: string | null = null;
   private previews = 0;
 
   /** The clock entries are stamped with and step ids are minted from (ms since the epoch), and the randomness of a
@@ -788,7 +843,11 @@ export class PilotCadOps implements CadOps {
         return id === "edit.undo" ? this.undo(meta) : this.redo(meta);
       }
       default: {
-        if (REGISTRY.get(id)?.effects === "read-only") return fail(badParams(id, "/", "a read: call read(id, params); it takes no meta", undefined));
+        const def = REGISTRY.get(id);
+        if (def?.effects === "read-only") return fail(badParams(id, "/", "a read: call read(id, params); it takes no meta", undefined));
+        if (def?.effects === "file-io") return fail(badParams(id, "/", "a file command: the host runs it (the MCP file tool), since the runtime holds no files", undefined));
+        if (def?.effects === "external") return fail(badParams(id, "/", "an external command: the host runs it (the MCP external tool); the runtime never does", undefined));
+        if (def?.build) return this.extensionStep(def, params, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         return fail(unknownCommand(id, nearestCommand(id)));
       }
@@ -799,6 +858,10 @@ export class PilotCadOps implements CadOps {
     return this.mutate("amend", { stepId, params }, meta, () => {
       const target = this.liveStep("amend", stepId);
       if (!target.ok) return target;
+      const locked = this.ownedLock("amend", stepId);
+      if (locked) return fail(locked);
+      const ext = REGISTRY.get(target.value.command);
+      if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
@@ -844,6 +907,9 @@ export class PilotCadOps implements CadOps {
     return this.mutate("retract", { stepId }, meta, () => {
       const target = this.liveStep("retract", stepId);
       if (!target.ok) return target;
+      const locked = this.ownedLock("retract", stepId);
+      if (locked) return fail(locked);
+      if (REGISTRY.get(target.value.command)?.build) return this.retractExtension(stepId, meta);
       if (target.value.command === "sketch.finish") {
         // Reopening an earlier sketch while a later one exists would leave it neither open nor finished.
         const later = this.laterSketch(stepId);
@@ -919,6 +985,11 @@ export class PilotCadOps implements CadOps {
     });
   }
 
+  /** The log's revision, without the copy getState makes. */
+  get revision(): number {
+    return this.log.revision;
+  }
+
   getState(): State {
     const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
     return {
@@ -943,7 +1014,30 @@ export class PilotCadOps implements CadOps {
     return COMMANDS.map((c) => ({ ...c }));
   }
 
-  /** The log itself, for tests and for a future get_history. */
+  /** The log's entries appended after revision `since` (default 0: all), oldest first, at most `limit` (default and
+   *  cap MAX_HISTORY; past it, the latest are listed and the rest counted in `omitted`). Undone entries are listed too,
+   *  off the path. */
+  history(since = 0, limit = MAX_HISTORY): { revision: number; head: number; entries: HistoryLine[]; omitted: number } {
+    const n = Math.max(1, Math.min(MAX_HISTORY, Number.isInteger(limit) ? limit : MAX_HISTORY));
+    const after = this.log.since(Number.isInteger(since) ? since : 0);
+    const shown = after.slice(-n);
+    const onPath = new Set(this.log.path().map((e) => e.index));
+    const entries = shown.map((e): HistoryLine => {
+      const x = e.entry;
+      return {
+        ...historyEntry(e),
+        index: e.index,
+        at: x.at,
+        operationId: x.operationId,
+        onPath: x.kind === "head" ? false : onPath.has(e.index),
+        ...(x.unit !== undefined ? { unit: x.unit } : {}),
+        ...(x.kind === "op" && x.owner !== undefined ? { owner: x.owner, local: x.local! } : {}),
+      };
+    });
+    return { revision: this.log.revision, head: this.log.head, entries, omitted: after.length - shown.length };
+  }
+
+  /** The log itself, for tests. */
   entries(): readonly LogEntry[] {
     return structuredClone([...this.log.all()]);
   }
@@ -1048,6 +1142,260 @@ export class PilotCadOps implements CadOps {
     } finally {
       this.draft = outer;
     }
+  }
+
+  /**
+   * A batch (docs/cad-api.md §5): mutating commands run in order as one change under one operationId. Each step may name
+   * what an earlier one made (`$<n>`, `$<n>.<path>`). The first step refused or not built (failed, skipped, in conflict)
+   * aborts the batch: nothing of it stays, the revision is unchanged, and the refusal names the step (`index`,
+   * `command`, `completed`, `rolled_back`). One undo takes the whole batch back.
+   */
+  batch(steps: readonly BatchStep[], meta: Meta): Result<OpResult> {
+    return this.mutate("batch", { steps }, meta, () => {
+      if (!Array.isArray(steps) || steps.length === 0 || steps.length > MAX_BATCH_STEPS) return fail(badParams("batch", "/steps", `a list of 1 to ${MAX_BATCH_STEPS} steps`, Array.isArray(steps) ? `${steps.length} steps` : steps));
+      for (const [i, st] of steps.entries()) {
+        const bad = this.batchStepError(st, i);
+        if (bad) return fail(bad);
+      }
+      if (this.draft) return fail(disabled("batch", "a preview shows one step", "the batch itself"));
+      return this.inUnit(meta, (next) => {
+        const results: OpResult[] = [];
+        for (const [i, st] of steps.entries()) {
+          const abort = (e: ErrorBase): Result<OpResult> => fail({ ...e, what: `batch step ${i} (${st.command}): ${e.what}`, sideEffects: "none", recovery: `fix step ${i}, then send the whole batch again (nothing of it landed)`, context: { ...e.context, index: i, command: st.command, completed: i, rolled_back: true } });
+          let params: Record<string, unknown>;
+          try {
+            params = substituteRefs(st.params ?? {}, results as unknown as Record<string, unknown>[]) as Record<string, unknown>;
+          } catch (e) {
+            return abort(badParams("batch", `/steps/${i}/params`, "a reference $<n> or $<n>.<path> to an earlier step of this batch", e instanceof Error ? e.message : String(e)));
+          }
+          const r = this.execute(st.command, params, next(st.intent));
+          if (!r.ok) return abort(r.error);
+          const notBuilt = this.notBuilt(st.command, r.value);
+          if (notBuilt) return abort(notBuilt);
+          results.push(r.value);
+        }
+        const last = results.at(-1)!;
+        return ok({ ...last, operationId: meta.operationId, batch: results });
+      });
+    });
+  }
+
+  /** What is wrong with a batch step before anything runs: an object with a mutating command a batch may hold. */
+  private batchStepError(st: BatchStep, i: number): ErrorBase | null {
+    if (st === null || typeof st !== "object" || Array.isArray(st)) return badParams("batch", `/steps/${i}`, "a step {command, params?, intent?}", st);
+    const extra = Object.keys(st).find((k) => k !== "command" && k !== "params" && k !== "intent");
+    if (extra !== undefined) return badParams("batch", `/steps/${i}/${brief(extra)}`, "absent: a step takes command, params and intent", (st as unknown as Record<string, unknown>)[extra]);
+    if (typeof st.command !== "string" || !st.command) return badParams("batch", `/steps/${i}/command`, "a mutating command id from list_commands", st.command);
+    if (st.params !== undefined && (st.params === null || typeof st.params !== "object" || Array.isArray(st.params))) return badParams("batch", `/steps/${i}/params`, "an object of the command's params", st.params);
+    if (st.intent !== undefined && (typeof st.intent !== "string" || !st.intent.trim() || st.intent.length > MAX_INTENT_CHARS)) return badParams("batch", `/steps/${i}/intent`, `a line saying why, at most ${MAX_INTENT_CHARS} characters`, st.intent);
+    if (st.command === "edit.undo" || st.command === "edit.redo") return badParams("batch", `/steps/${i}/command`, "a step that builds: undo and redo are not batchable (docs/cad-api.md §5)", st.command);
+    const def = REGISTRY.get(st.command);
+    if (def && def.effects !== "mutating") return badParams("batch", `/steps/${i}/command`, `a mutating command; ${st.command} is ${def.effects}`, st.command);
+    if (!def && !COMMAND_IDS.has(st.command)) return unknownCommand(st.command, nearestCommand(st.command));
+    return null;
+  }
+
+  /** Why a landed step counts as not built in a batch or a build (failed, skipped, in conflict), or null. */
+  private notBuilt(command: string, r: OpResult): ErrorBase | null {
+    const ev = r.evaluation;
+    if (ev.status === "ok") return null;
+    if (ev.error) return ev.error;
+    const why = ev.reason ?? ev.conflict?.phrase ?? `the step would be ${ev.status}`;
+    return { code: "EvaluationFailed", what: `${command} would be ${ev.status}: ${why}`, recovery: "change the params, or the steps it builds on", sideEffects: "none", context: { status: ev.status, ...(ev.conflict ? { conflict: ev.conflict } : {}) } };
+  }
+
+  /**
+   * Runs `run` as one change: each mutation it makes gets `next(intent)` (its intent, the revision before it, an
+   * operationId under the unit's), and its entries are tagged with the unit, so undo takes them back together. A refusal
+   * puts the log, the state and the committed results back as they were before the unit: nothing of it is published.
+   */
+  private inUnit(meta: Meta, run: (next: (intent?: string) => Meta) => Result<OpResult>): Result<OpResult> {
+    const outer = this.unit;
+    const mark = this.log.mark();
+    const folded = this.folded, state = this.state;
+    const committed = new Set(this.committed.keys());
+    const rollback = (): void => {
+      this.log.rollback(mark);
+      this.folded = folded;
+      this.state = state;
+      for (const k of [...this.committed.keys()]) if (!committed.has(k)) this.committed.delete(k);
+    };
+    this.unit = outer ?? meta.operationId;
+    let n = 0;
+    const next = (intent?: string): Meta => ({ intent: intent ?? meta.intent, expected_revision: this.log.revision, operationId: `${meta.operationId}#${n++}` });
+    try {
+      const r = run(next);
+      if (!r.ok) rollback();
+      return r;
+    } catch (e) {
+      rollback();
+      throw e;
+    } finally {
+      this.unit = outer;
+    }
+  }
+
+  /** The refusal of an amend or retract of a step an extension step generated, unless its owner's rebuild makes it. */
+  private ownedLock(id: string, stepId: string): ErrorBase | null {
+    const owner = this.folded.steps.find((s) => s.stepId === stepId)?.owner;
+    if (owner === undefined || owner === this.regenerating) return null;
+    return disabled(id, `step ${stepId} was generated by extension step ${owner}, which manages it`, `an amend of ${owner} (its values), or a retract of it`);
+  }
+
+  /** The steps an extension's builder makes of `values`, checked: unique local names, NuoCAD's own mutating commands. */
+  private buildSteps(def: AnyCommandDef, values: Record<string, unknown>, stepId: string): Result<readonly GeneratedStep[]> {
+    const refused = (what: string, detail?: unknown): Result<never> => fail({ code: "EvaluationFailed", what: `the builder of ${def.id}${def.extension ? ` (extension ${def.extension.id} ${def.extension.version})` : ""} ${what}`, recovery: "change the step's values; if it fails again, report it to the extension's author", sideEffects: "none", context: { command: def.id, ...(detail !== undefined ? { detail } : {}) } });
+    let out: readonly GeneratedStep[];
+    try {
+      // The steps on the path before the extension step (BuildContext): on an amend, those before the first step it
+      // generated, so neither its own steps nor the ones after it reach the builder, and its output stays the same.
+      const all = this.folded.steps;
+      const first = all.findIndex((s) => s.owner === stepId || s.stepId === stepId);
+      const steps = (first < 0 ? all : all.slice(0, first)).filter((s) => !this.folded.retracted.has(s.stepId)).map((s) => ({ stepId: s.stepId, command: s.command, params: structuredClone(s.params) }));
+      out = def.build!(structuredClone(values), { stepId, steps });
+    } catch (e) {
+      return refused(`failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!Array.isArray(out) || out.length > MAX_GENERATED_STEPS) return refused(`returned ${Array.isArray(out) ? `${out.length} steps, more than ${MAX_GENERATED_STEPS}` : "no list of steps"}`);
+    const seen = new Set<string>();
+    for (const [i, g] of out.entries()) {
+      if (g === null || typeof g !== "object" || typeof g.local !== "string" || !g.local || g.local.length > MAX_ID_CHARS) return refused(`returned step ${i} without a local name`, g);
+      if (seen.has(g.local)) return refused(`returned two steps named ${g.local}`);
+      seen.add(g.local);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
+    }
+    return ok(out);
+  }
+
+  /** An extension step (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Extension steps in the log"): its values
+   *  checked, its builder run, each generated step landed as an ordinary op owned by it, then the step itself, which
+   *  records the local names and the step ids they got. One unit: a generated step refused or not built lands nothing. */
+  private extensionStep(def: AnyCommandDef, values: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    return this.mutate(def.id, values, meta, () => {
+      const bad = validate(def.id, def.params, values ?? {}) ?? def.check?.(values) ?? null;
+      if (bad) return fail(bad);
+      if (this.draft) return fail(disabled(def.id, "a preview shows one step, and an extension step lands several", "the step itself"));
+      const stepId = this.mintStep();
+      const built = this.buildSteps(def, values, stepId);
+      if (!built.ok) return built;
+      return this.inUnit(meta, (next) => {
+        const generated: Record<string, string> = {};
+        for (const g of built.value) {
+          const r = this.generate(def, stepId, g, next(g.intent));
+          if (!r.ok) return r;
+          generated[g.local] = r.value;
+        }
+        const r = this.appendOp(def.id, values, next(), stepId, { extension: def.extension?.version ?? null, generated });
+        return r.ok ? ok({ ...r.value, operationId: meta.operationId, generated }) : r;
+      });
+    });
+  }
+
+  /** One generated step landed for its owner: its step id, or why it was refused or did not build. */
+  private generate(def: AnyCommandDef, owner: string, g: GeneratedStep, meta: Meta): Result<string> {
+    const outer = this.owning;
+    this.owning = { owner, local: g.local };
+    let r: Result<OpResult>;
+    try {
+      r = this.execute(g.command, g.params, meta);
+    } finally {
+      this.owning = outer;
+    }
+    const error = !r.ok ? r.error : this.notBuilt(g.command, r.value);
+    if (error) return fail({ ...error, what: `${def.id}: its step ${g.local} (${g.command}): ${error.what}`, context: { ...error.context, local: g.local, command: g.command } });
+    return ok((r as { ok: true; value: OpResult }).value.feature);
+  }
+
+  /** An amend of an extension step: its new values built, the steps it owns changed by difference by local name (a
+   *  changed one amended, a new one landed, a vanished one retracted, an unchanged one left alone), then the values
+   *  amended. One unit. The result's `changed.values` lists the values that changed, as JSON Pointers. */
+  private rebuildExtension(def: AnyCommandDef, stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    if (params === null || typeof params !== "object" || Array.isArray(params)) return fail(badParams("amend", "/params", "an object of the step's values", params));
+    const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+    const values: Record<string, unknown> = { ...step.params, ...params };
+    for (const [k, v] of Object.entries(values)) if (v === null) delete values[k];
+    const bad = validate(def.id, def.params, values) ?? def.check?.(values) ?? null;
+    if (bad) return fail({ ...bad, context: { ...bad.context, amend: stepId } });
+    if (this.draft) return fail(disabled("amend", "a preview shows one step, and an extension step rebuilds several", "the amend itself"));
+    const built = this.buildSteps(def, values, stepId);
+    if (!built.ok) return built;
+    const before = (step.decided?.["generated"] ?? {}) as Record<string, string>;
+    // A builder is pure, so its last list is its output for the values as they were: a key it set then and leaves out
+    // now is removed, while a key the command filled in itself (a sketch edit's open sketch) stays.
+    const was = this.buildSteps(def, step.params, stepId);
+    const builtBefore = new Map((was.ok ? was.value : []).map((g) => [g.local, g.params]));
+    const valuesChanged = valueChanges(step.params, values);
+    return this.inUnit(meta, (next) => {
+      const outer = this.regenerating;
+      this.regenerating = stepId;
+      try {
+        const generated: Record<string, string> = {};
+        for (const g of built.value) {
+          const id = before[g.local];
+          const live = id !== undefined ? this.state.steps.find((s) => s.stepId === id && s.status !== "retracted") : undefined;
+          const current = live ? this.folded.steps.find((s) => s.stepId === id) : undefined;
+          if (current && current.command === g.command) {
+            const change: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(g.params)) if (canonical(v) !== canonical(current.params[k])) change[k] = v;
+            for (const k of Object.keys(builtBefore.get(g.local) ?? {})) if (!(k in g.params) && k in current.params) change[k] = null;
+            if (Object.keys(change).length) {
+              const r = this.amend(id!, change, next(g.intent));
+              const error = !r.ok ? r.error : this.notBuilt(g.command, r.value);
+              if (error) return fail({ ...error, what: `${def.id}: its step ${g.local} (${g.command}): ${error.what}`, context: { ...error.context, local: g.local } });
+            }
+            generated[g.local] = id!;
+            continue;
+          }
+          if (current) {
+            const r = this.retract(id!, next(g.intent));
+            if (!r.ok) return r;
+          }
+          const r = this.generate(def, stepId, g, next(g.intent));
+          if (!r.ok) return r;
+          generated[g.local] = r.value;
+        }
+        for (const [local, id] of Object.entries(before)) {
+          if (local in generated) continue;
+          if (!this.state.steps.some((s) => s.stepId === id && s.status !== "retracted")) continue;
+          const r = this.retract(id, next());
+          if (!r.ok) return r;
+        }
+        const entry: Entry = { kind: "amend", stepId, params: json(params), decided: json({ extension: def.extension?.version ?? null, generated }), ...this.entryMeta(next()) };
+        const r = this.appendEntry(entry, meta, stepId);
+        if (!r.ok) return r;
+        return ok({ ...r.value, operationId: meta.operationId, generated, changed: { ...r.value.changed, values: valuesChanged } });
+      } finally {
+        this.regenerating = outer;
+      }
+    });
+  }
+
+  /** A retract of an extension step: the steps it owns go with it, as one unit. */
+  private retractExtension(stepId: string, meta: Meta): Result<OpResult> {
+    const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+    const owned = Object.values((step.decided?.["generated"] ?? {}) as Record<string, string>);
+    return this.inUnit(meta, (next) => {
+      const outer = this.regenerating;
+      this.regenerating = stepId;
+      try {
+        // Latest first: a later generated step may read an earlier one.
+        for (const id of [...owned].reverse()) {
+          if (!this.state.steps.some((s) => s.stepId === id && s.status !== "retracted")) continue;
+          const r = this.retract(id, next());
+          if (!r.ok) return r;
+        }
+        const r = this.appendEntry({ kind: "retract", stepId, ...this.entryMeta(next()) }, meta, stepId);
+        return r.ok ? ok({ ...r.value, operationId: meta.operationId }) : r;
+      } finally {
+        this.regenerating = outer;
+      }
+    });
+  }
+
+  /** The meta fields an entry records for `meta`. */
+  private entryMeta(meta: Meta): { intent: string; operationId: string; at: string } {
+    return { intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
   }
 
   /**
@@ -1689,6 +2037,8 @@ export class PilotCadOps implements CadOps {
   }
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
+    if (this.unit !== null) entry = { ...entry, unit: this.unit };
+    if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
     const log = this.draft ? this.log.clone() : this.log;
     const prior = this.state;
@@ -1969,6 +2319,8 @@ function repeatedIndex(id: string, profiles: unknown): ErrorBase | null {
  *  document: paramsError's keys, ranges, list and id bounds, and a fillet's reference count. A log from a file can then
  *  hand replay nothing a call could not, and anything a call could, so a saved design always opens again. */
 export function loadedParamsError(id: string, params: Record<string, unknown>, sent?: Record<string, unknown>): string | null {
+  const ext = isExtensionCommand(id) ? REGISTRY.get(id) : undefined;
+  if (ext?.build) return validate(id, ext.params, params)?.what ?? null;
   if (!(id in KEYS)) return null;
   // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
@@ -2384,24 +2736,10 @@ function isRebindChoice(c: unknown, bodyRef: boolean): c is { rebind: EntityRef 
 }
 
 
-/** The listed command id nearest to `id` by edit distance (none for an id too long to be a typo). */
-function nearestCommand(id: string): string | null {
-  return id.length > 200 ? null : (COMMANDS.map((c) => c.id).sort((a, b) => lev(a, id) - lev(b, id))[0] ?? null);
-}
-
-function lev(a: string, b: string): number {
-  const m = a.length, n = b.length;
-  const d: number[] = Array.from({ length: n + 1 }, (_, j) => j);
-  for (let i = 1; i <= m; i++) {
-    let prev = d[0]!;
-    d[0] = i;
-    for (let j = 1; j <= n; j++) {
-      const tmp = d[j]!;
-      d[j] = Math.min(d[j]! + 1, d[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
-      prev = tmp;
-    }
-  }
-  return d[n]!;
+/** The command id nearest to `id` by edit distance, of every listed command or of `among` (none for an id too long to be
+ *  a typo, or an empty list). */
+export function nearestCommand(id: string, among: readonly string[] = COMMANDS.map((c) => c.id)): string | null {
+  return nearestId(id, among);
 }
 
 function displayBodiesOf(state: ReplayState): DisplayBody[] {
@@ -2410,4 +2748,24 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
     const topology = topo.get(b.step);
     return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}) };
   });
+}
+
+/** The values that differ between an extension step's values before and after, as JSON Pointers below the values with
+ *  what they were and are (absent: undefined, left out of the JSON). Lists and objects are compared down to their
+ *  leaves; at most 100 are listed. */
+export function valueChanges(before: unknown, after: unknown, path = ""): { path: string; from?: unknown; to?: unknown }[] {
+  const out: { path: string; from?: unknown; to?: unknown }[] = [];
+  const walk = (a: unknown, b: unknown, at: string): void => {
+    if (out.length >= 100) return;
+    const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object";
+    if (isObj(a) && isObj(b) && Array.isArray(a) === Array.isArray(b)) {
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+      for (const k of keys) walk(a[k], b[k], `${at}/${k.replace(/~/g, "~0").replace(/\//g, "~1")}`);
+      return;
+    }
+    if (canonical(a ?? null) === canonical(b ?? null) && (a === undefined) === (b === undefined)) return;
+    out.push({ path: at || "/", ...(a !== undefined ? { from: a } : {}), ...(b !== undefined ? { to: b } : {}) });
+  };
+  walk(before, after, path);
+  return out;
 }

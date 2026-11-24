@@ -123,6 +123,7 @@ never thrown across the interface or the MCP boundary:
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
+| `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
 
 The four failure outcomes and their next safe actions are in the guide, §7.
 
@@ -164,6 +165,12 @@ The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
   `rolled_back: true`, and `revision` unchanged.
 - One `operationId` for the whole batch.
 
+**Built 2026-11-23** (`PilotCadOps.batch`, the MCP `batch` tool): the rules above, with references written as in a
+recorded session (`src/runtime/record.ts`, one resolver for both as stage 5 of the agent-interface plan has it): `"$2"`
+is step 2's `feature`, `"$2.created.curves.0"` a value of its result. The `$ref` form of the example file below is not
+accepted at run time. The batch's entries carry `unit` (its operationId), so one undo takes it back; each step may carry
+its own `intent`.
+
 `spec/examples/plate.batch.json` is the example in this form; `scripts/lib/validate-batch.ts`
 checks it against the overlay and the `$ref` rule (`scripts/test.sh` runs it).
 
@@ -176,6 +183,12 @@ command's schema is read with `describe_command`. The design is stage 4 of
 tool calls in §8 describe the earlier decision and are rewritten when that stage is built. A registry command's schemas
 (§1, `src/ops/commands/`) are generated into the overlay from its definition, so the tool schema an MCP server sends
 for it and the check the runtime applies are one rule.
+
+**Built 2026-11-23** (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"; `docs/library.md`, "Agent tools"): the
+generic tools of that decision (`read`, `execute`, `batch`, `list_commands`, `describe_command`, `get_state`,
+`get_history`, `get_operation`, `amend`, `retract`, `resolve`, `file`, `external`) in `nuocad/mcp`, served by
+`nuocad/mcp/server` and the `nuocad-mcp` command. The rewrite of the paragraphs below, §1's tool names and §8's tool
+calls is still to do.
 
 Every catalogue entry in the basic set is a tool named `<namespace>_<rest>` with its JSON Schema
 from the overlay (`inspect.measure` → `inspect_measure`; there are no alias tools), plus the
@@ -354,6 +367,5 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
-rule, blend-face roles, batch (no runtime yet), `get_history` (the pilot keeps the log but has no
-reader yet), `parameters.*` and the `ExpressionEvaluator`, the
+rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`, the
 `to`/`through_all` extents.

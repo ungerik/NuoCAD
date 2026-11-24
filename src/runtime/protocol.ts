@@ -3,12 +3,13 @@
 // carries the messages in the browser; tests call CadRuntime directly.
 
 import type { EntityRef, ResolutionChoice } from "../log/document.js";
-import type { Measures, DisplayTessellation, Vec3 } from "../kernel/types.js";
-import type { OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
+import type { DisplayTessellation, Measures, Vec3 } from "../kernel/types.js";
+import type { BatchStep, HistoryLine, OperationStatus, OpResult, SketchEditParams, SketchView, State } from "../ops/cadops.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
 import type { SketchInspected } from "../ops/commands/sketch.inspect.js";
+import type { Effects } from "../ops/registry.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
 export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.edit"; readonly command: C; readonly params: SketchEditParams[C] } }[SketchEditCommand];
@@ -22,6 +23,8 @@ export type OpCall =
   | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string } }
   | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
+  /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
+  | { readonly op: "batch"; readonly steps: readonly BatchStep[] }
   | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown> }
   | { readonly op: "retract"; readonly stepId: string }
   | { readonly op: "resolve"; readonly conflictKey: string; readonly choice: ResolutionChoice }
@@ -33,6 +36,9 @@ export interface Mutation {
   readonly intent: string;
   /** The revision the UI last saw: a stale write is a Conflict, as for any writer. */
   readonly expectedRevision: number;
+  /** The caller's id for this mutation, so a retry after a lost answer is answered with the committed result; the runtime
+   *  mints one when absent (the UI's). */
+  readonly operationId?: string;
 }
 
 /** What a viewport pick on face or edge `k` of a body's mesh refers to, as a fillet or a later command takes it. */
@@ -85,14 +91,25 @@ export interface PreviewSnapshot {
 }
 
 export type Request =
-  | { readonly kind: "snapshot" }
+  /** The design as the client draws it, with every mesh; `refresh`: the client still holds the meshes of the last
+   *  snapshot it was sent (a redraw after another client's change), so only the others are sent. */
+  | { readonly kind: "snapshot"; readonly refresh?: boolean }
+  /** The document's state alone (getState): what a snapshot holds without the sketches, bodies and meshes drawn. */
+  | { readonly kind: "state" }
+  /** The log's entries after revision `since` (default 0), at most `limit` (PilotCadOps.history). */
+  | { readonly kind: "history"; readonly since?: number; readonly limit?: number }
+  /** What became of a mutation sent with `operationId`: committed (with its result while it is kept), or unknown. */
+  | { readonly kind: "operation"; readonly operationId: string }
   | { readonly kind: "mutate"; readonly mutation: Mutation }
+  /** A mutation answered with its result and the revision after it, without a snapshot: for a client that draws nothing
+   *  (an agent's tools), so no body is meshed or sent for it. */
+  | { readonly kind: "apply"; readonly mutation: Mutation }
   | { readonly kind: "preview"; readonly call: OpCall }
   | { readonly kind: "measure"; readonly body?: string }
   /** sketch.inspect of a sketch (default: the open one), for the Sketch Report window. */
   | { readonly kind: "sketch.inspect"; readonly sketch?: string }
   /** A read-only command of the registry (src/ops/commands/: sketch.inspect, sketch.solve, inspect.measure,
-   *  sketch.export_dxf) by id; during a replay it answers for the prefix shown. */
+   *  sketch.export_dxf) by id; during the client's own replay it answers for the prefix shown. */
   | { readonly kind: "read"; readonly id: string; readonly params: unknown }
   /** The document's log as a file (src/log/file.ts), for Save. */
   | { readonly kind: "log" }
@@ -101,8 +118,10 @@ export type Request =
   /** Replaces the document with an empty one (New Design). */
   | { readonly kind: "new" }
   /** Starts a replay (docs/plans/2026-11-18-construction-replay.md step 3) of the open document's log, or of a log file
-   *  watched without replacing the document. Until replay.end, every mutation, preview, open and new is refused, and
-   *  snapshot and measure answer for the prefix shown. */
+   *  watched without replacing the document. Until replay.end (or the client's disconnect), every client's mutation,
+   *  preview, open and new is refused. Snapshot, state, measure and read answer the client that began it for the prefix
+   *  shown, and every other client for the open document. replay.show, replay.grow and replay.end act on the client's
+   *  own replay only. */
   | { readonly kind: "replay.begin"; readonly log?: string }
   /** Shows the design after the first `upTo` entries of a history. */
   | { readonly kind: "replay.show"; readonly history: History; readonly upTo: number }
@@ -110,7 +129,41 @@ export type Request =
   | { readonly kind: "replay.end" }
   /** The entry `upTo` of a history (an extrude or a fillet) as it grows: the design before it with that step previewed
    *  at `fraction` (0..1] of its distance or radius. Nothing is shown or kept; the answer has the shape of a preview. */
-  | { readonly kind: "replay.grow"; readonly history: History; readonly upTo: number; readonly fraction: number };
+  | { readonly kind: "replay.grow"; readonly history: History; readonly upTo: number; readonly fraction: number }
+  /** The commands an agent can call, each with its effect class and a one-line signature
+   *  (docs/plans/2026-11-22-mcp-library.md, "Commands listed across processes"). `filter` keeps the ids that match one
+   *  of its patterns (an id, or a prefix ending in `*`: `sketch.*`); absent, every command. */
+  | { readonly kind: "commands"; readonly filter?: readonly string[] }
+  /** One command's summary, effect class and JSON Schemas, as describe_command answers it. */
+  | { readonly kind: "describe"; readonly id: string }
+  /** Checks a command's params against its definition without running it (an external command's, before its handler). */
+  | { readonly kind: "check"; readonly id: string; readonly params: unknown }
+  /** The client is done: the runtime stops pushing to it and ends a replay it was running. RuntimeClient.close sends it,
+   *  since a MessagePort's close event does not fire in every engine. */
+  | { readonly kind: "disconnect" };
+
+/** A command as list_commands shows it. */
+export interface CommandSummary {
+  readonly id: string;
+  readonly effects: Effects;
+  /** One sentence; empty for a command not in the registry yet (stage 2 of the agent-interface plan moves them). */
+  readonly summary: string;
+  /** `id(key, key?)`: the params' keys, `?` marking an optional one (unmarked for a command not in the registry yet). */
+  readonly signature: string;
+}
+
+/** A command as describe_command shows it. */
+export interface CommandDescription extends CommandSummary {
+  /** JSON Schema 2020-12 of the params. A command not in the registry yet has only its keys, without types. */
+  readonly params: Readonly<Record<string, unknown>>;
+  /** JSON Schema 2020-12 of the result, or null where it is not described yet. */
+  readonly result: Readonly<Record<string, unknown>> | null;
+  /** What the port covers and refuses of the upstream command. */
+  readonly supported: readonly string[];
+  readonly rejected: readonly string[];
+  /** Whether a definition in the registry describes it: false for an implemented command stage 2 has not moved yet. */
+  readonly registered: boolean;
+}
 
 /** One entry as the replay bar lists it: its index in the log, kind, intent, time and command (an op's). */
 export interface ReplayEntry {
@@ -123,15 +176,22 @@ export interface ReplayEntry {
 
 export type Response =
   | { readonly kind: "snapshot"; readonly snapshot: Snapshot }
+  | { readonly kind: "state"; readonly state: State }
+  | { readonly kind: "history"; readonly revision: number; readonly head: number; readonly entries: readonly HistoryLine[]; readonly omitted: number }
+  | { readonly kind: "operation"; readonly operation: OperationStatus }
   | { readonly kind: "mutated"; readonly ok: true; readonly result: OpResult; readonly snapshot: Snapshot }
   | { readonly kind: "mutated"; readonly ok: false; readonly error: ErrorBase; readonly snapshot: Snapshot }
+  /** `revision`: the open document's revision after the mutation, landed or refused. */
+  | { readonly kind: "applied"; readonly ok: true; readonly result: OpResult; readonly revision: number }
+  | { readonly kind: "applied"; readonly ok: false; readonly error: ErrorBase; readonly revision: number }
   | { readonly kind: "preview"; readonly ok: true; readonly preview: PreviewSnapshot }
   | { readonly kind: "preview"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "measured"; readonly ok: true; readonly bodies: readonly { name: string; measures: Measures }[] }
   | { readonly kind: "measured"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "sketch.inspected"; readonly ok: true; readonly report: SketchInspected }
   | { readonly kind: "sketch.inspected"; readonly ok: false; readonly error: ErrorBase }
-  | { readonly kind: "read"; readonly ok: true; readonly value: unknown }
+  /** `revision`: the open document's revision (also while the client's own replay shows it a prefix). */
+  | { readonly kind: "read"; readonly ok: true; readonly value: unknown; readonly revision: number }
   | { readonly kind: "read"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "log"; readonly log: string; readonly revision: number }
   | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
@@ -142,14 +202,55 @@ export type Response =
   | { readonly kind: "replay.shown"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "replay.grown"; readonly ok: true; readonly preview: PreviewSnapshot }
   | { readonly kind: "replay.grown"; readonly ok: false; readonly error: ErrorBase }
+  /** `registry` counts the registrations so far: a client keeps the list it got per count. */
+  | { readonly kind: "commands"; readonly registry: number; readonly list: readonly CommandSummary[] }
+  | { readonly kind: "described"; readonly ok: true; readonly command: CommandDescription }
+  | { readonly kind: "described"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "checked"; readonly ok: true; readonly params: unknown }
+  | { readonly kind: "checked"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "disconnected" }
   /** A defect: the runtime could not answer (whether a mutation landed is unknown until the next snapshot). */
   | { readonly kind: "failed"; readonly error: ErrorBase };
 
+/** The protocol's tag and version: every message of the runtime protocol carries `nuocad: PROTOCOL`, so a host's own
+ *  messages in the same worker or port are never taken for the runtime's, and the runtime's never for the host's. */
+export const PROTOCOL = 1;
+
 /** Worker envelope: a request id so concurrent calls resolve to their own answers. */
 export interface Envelope<T> {
+  readonly nuocad: typeof PROTOCOL;
   readonly id: number;
   readonly body: T;
 }
 
-/** The worker's first message: ready, or why the WASM modules did not load. */
-export type Hello = { readonly kind: "ready" } | { readonly kind: "failed"; readonly error: string };
+/** The runtime's first message on each connection: ready, or why the WASM modules did not load. */
+export type Hello =
+  | { readonly nuocad: typeof PROTOCOL; readonly kind: "ready" }
+  | { readonly nuocad: typeof PROTOCOL; readonly kind: "failed"; readonly error: string };
+
+/** What the runtime tells a client unasked: an envelope without an id. */
+export type Pushed =
+  /** Another client changed or replaced the document (a mutation, Open, New): `revision` is the log's revision now, and
+   *  `document` counts the documents opened, so a client also notices a replacement at the same revision. */
+  | { readonly kind: "revision"; readonly revision: number; readonly document: number }
+  /** A command was registered (extensions, step E2): `registry` is the new count. */
+  | { readonly kind: "commands.changed"; readonly registry: number };
+
+export interface Push {
+  readonly nuocad: typeof PROTOCOL;
+  readonly body: Pushed;
+}
+
+/** Posted to a worker serving the runtime: answer a further client on `port` (an agent's server beside the UI). The
+ *  port gets its own hello and is answered by the same runtime; a mutation through either reaches the other as a
+ *  pushed revision. Post it with the port in the transfer list. */
+export interface Connect {
+  readonly nuocad: typeof PROTOCOL;
+  readonly kind: "connect";
+  readonly port: MessagePort;
+}
+
+/** Whether a message carries the protocol's tag. */
+export function isTagged(data: unknown): data is { readonly nuocad: typeof PROTOCOL } & Record<string, unknown> {
+  return typeof data === "object" && data !== null && (data as { nuocad?: unknown }).nuocad === PROTOCOL;
+}

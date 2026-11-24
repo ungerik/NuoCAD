@@ -20,10 +20,10 @@ function inProcess(rt: CadRuntime): Transport {
     onmessage: null,
     postMessage(message) {
       const { id, body } = message as Envelope<Request>;
-      setTimeout(() => t.onmessage?.({ data: { id, body: rt.handle(body) } }), 0);
+      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt.handle(body) } }), 0);
     },
   };
-  queueMicrotask(() => t.onmessage?.({ data: { kind: "ready" } }));
+  queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, kind: "ready" } }));
   return t;
 }
 

@@ -8,6 +8,7 @@ import type { GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { serializeLog } from "../log/file.js";
+import { substituteRefs } from "../ops/refs.js";
 import type { OpCall } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
 
@@ -40,7 +41,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
   for (const [i, c] of file.calls.entries()) {
     let call: OpCall;
     try {
-      call = substitute(c.call, results) as OpCall;
+      call = substituteRefs(c.call, results as unknown as (Record<string, unknown> | null)[]) as OpCall;
     } catch (e) {
       return { ok: false, what: `call ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
     }
@@ -58,22 +59,4 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     results.push(r.result);
   }
   return { ok: true, log: serializeLog(rt.ops.entries(), SAVED) };
-}
-
-/** A copy of `v` with each `$<n>[.<path>]` string replaced by what call n answered. */
-function substitute(v: unknown, results: readonly (OpResult | null)[]): unknown {
-  if (typeof v === "string") {
-    const m = /^\$(\d+)(?:\.(.+))?$/.exec(v);
-    if (!m) return v;
-    const r = results[Number(m[1])];
-    if (!r) throw new Error(`${v} names call ${m[1]}, which is not an earlier call that landed`);
-    if (!m[2]) return r.feature;
-    let x: unknown = r;
-    for (const k of m[2].split(".")) x = x !== null && typeof x === "object" ? (x as Record<string, unknown>)[k] : undefined;
-    if (x === undefined) throw new Error(`${v}: call ${m[1]}'s result has no ${m[2]}`);
-    return x;
-  }
-  if (Array.isArray(v)) return v.map((x) => substitute(x, results));
-  if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, substitute(x, results)]));
-  return v;
 }

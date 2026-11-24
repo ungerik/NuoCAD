@@ -33,7 +33,7 @@ function heldRuntime(): { transport: Transport; hello(h: Hello): void } {
     postMessage(message) {
       const { id, body } = message as Envelope<Request>;
       rt ??= new CadRuntime(kernel, solver);
-      setTimeout(() => transport.onmessage?.({ data: { id, body: rt!.handle(body) } }), 0);
+      setTimeout(() => transport.onmessage?.({ data: { nuocad: 1, id, body: rt!.handle(body) } }), 0);
     },
   };
   return { transport, hello: (h) => transport.onmessage?.({ data: h }) };
@@ -103,7 +103,7 @@ describe("mountNuoCAD", () => {
     useStore.setState({ startError: null, ready: false });
     const runtime = heldRuntime();
     const m = mount(runtime.transport);
-    runtime.hello({ kind: "failed", error: "no WebAssembly" });
+    runtime.hello({ nuocad: 1, kind: "failed", error: "no WebAssembly" });
     await expect(m.ready).resolves.toBeUndefined();
     expect(useStore.getState().startError).toBe("the CAD runtime did not start: no WebAssembly");
     expect(useStore.getState().ready).toBe(false);
@@ -122,7 +122,7 @@ describe("mountNuoCAD", () => {
     gone.unmount();
     gone.unmount();
     expect(dispose).toHaveBeenCalledTimes(1);
-    runtime.hello({ kind: "ready" });
+    runtime.hello({ nuocad: 1, kind: "ready" });
     await gone.ready;
     expect(start).not.toHaveBeenCalled();
     // The unmounted mount's connect set ready; start from a clean state so the next assertion can fail.
@@ -142,7 +142,7 @@ describe("mountNuoCAD", () => {
   it("connects again when mounted again on the same runtime", async () => {
     const runtime = heldRuntime();
     const first = mount(runtime.transport);
-    runtime.hello({ kind: "ready" });
+    runtime.hello({ nuocad: 1, kind: "ready" });
     await first.ready;
     first.unmount();
     const again = mount(runtime.transport);
@@ -160,7 +160,7 @@ describe("mountNuoCAD", () => {
     const opened = { name: "plate.nuocad", savedRevision: 3, project: null, handle: {} as never };
     const runtime = heldRuntime();
     const first = mount(runtime.transport);
-    runtime.hello({ kind: "ready" });
+    runtime.hello({ nuocad: 1, kind: "ready" });
     await first.ready;
     useStore.setState({ doc: opened });
     first.unmount();
@@ -180,9 +180,9 @@ describe("mountNuoCAD", () => {
     const late = heldRuntime();
     const gone = useStore.getState().connect(early.transport);
     const current = useStore.getState().connect(late.transport);
-    late.hello({ kind: "failed", error: "no WebAssembly" });
+    late.hello({ nuocad: 1, kind: "failed", error: "no WebAssembly" });
     await current;
-    early.hello({ kind: "ready" });
+    early.hello({ nuocad: 1, kind: "ready" });
     await gone;
     expect(useStore.getState().startError).toBe("the CAD runtime did not start: no WebAssembly");
     expect(useStore.getState().ready).toBe(false);
@@ -229,7 +229,7 @@ describe("mountNuoCAD", () => {
   it("reports a dead runtime when mounted again on it", async () => {
     const runtime = heldRuntime();
     const first = mount(runtime.transport);
-    runtime.hello({ kind: "ready" });
+    runtime.hello({ nuocad: 1, kind: "ready" });
     await first.ready;
     first.unmount();
     runtime.transport.onerror?.(new Error("out of memory"));

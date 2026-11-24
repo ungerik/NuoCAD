@@ -346,16 +346,65 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "path: a NuoCAD log container, or a STEP/IGES/3MF/STL/OBJ file (opened as a new design holding the file as an import step)"
+        "path: a NuoCAD project file (.nuocad) or a bare log (log.jsonl)"
       ],
       "rejectedModes": [
-        "FreeCAD, Rhino and glTF files",
-        "names: solid|product|instance (no components)"
+        "STEP, IGES, 3MF, STL, OBJ, drawings and point clouds (no imports yet)",
+        "up, names, units, origin, folder, reuse_import, history, reader, read_only, verify"
       ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": true
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "the file to open. The host decides which paths it reads"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text"
+          },
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the revision of the design opened"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000,
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "path",
+          "revision",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "document.inspect": {
       "canonicalId": "document.inspect",
@@ -576,19 +625,62 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "path"
+        "path (default the design's own file)"
       ],
       "rejectedModes": [
-        "format: container|json (NuoCAD writes its log container only)",
+        "format: container|json (NuoCAD writes its project container only)",
         "compression",
         "cache",
-        "preview"
+        "preview",
+        "overwrite",
+        "sign, signing_key"
       ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": true,
-      "note": "Maps to persisting the log; the native document is the entry stream."
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text",
+            "description": "where to save; default the design's own file. The host decides which paths it writes"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "x-kind": "text"
+          },
+          "bytes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the file's size"
+          },
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the revision saved"
+          }
+        },
+        "required": [
+          "path",
+          "bytes",
+          "revision"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "note": "Maps to persisting the log; the native document is the entry stream.",
+      "registry": true
     },
     "file.save_mesh": {
       "canonicalId": "file.save_mesh",

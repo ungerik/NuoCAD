@@ -388,7 +388,20 @@ export const useStore = create<AppState>()((set, get) => {
     replay: null,
 
     async connect(transport) {
-      const c = clients.get(transport) ?? new RuntimeClient(transport);
+      let c = clients.get(transport);
+      if (!c) {
+        const fresh = new RuntimeClient(transport);
+        // Another client of the runtime (an agent's server beside the app) changed the design: draw it as it is now,
+        // after the edits queued here have answered. The meshes held stay: only the bodies it changed are sent.
+        fresh.onPush((p) => {
+          if (p.kind !== "revision" || client !== fresh) return;
+          void enqueue(async () => {
+            const r = await fresh.request({ kind: "snapshot", refresh: true });
+            if (client === fresh && r.kind === "snapshot") adopt(r.snapshot);
+          });
+        });
+        c = fresh;
+      }
       clients.set(transport, c);
       client = c;
       set({ ready: false, startError: null });

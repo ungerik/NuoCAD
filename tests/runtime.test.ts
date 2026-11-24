@@ -250,7 +250,7 @@ describe("the runtime's read request", () => {
     mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     mutate(rt, { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the outline");
     const r = rt.handle({ kind: "read", id: "sketch.solve", params: {} });
-    expect(r).toEqual({ kind: "read", ok: true, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "planegcs", profiles: 1 } });
+    expect(r).toEqual({ kind: "read", ok: true, revision: 2, value: { status: "solved", dof: 2, failing: [], redundant: [], solver: "planegcs", profiles: 1 } });
     const v = rt.ops.read("sketch.solve", {});
     expect(v.ok && v.value).toEqual(r.kind === "read" && r.ok ? r.value : null);
     expect(rt.handle({ kind: "read", id: "sketch.lin", params: {} })).toMatchObject({ kind: "read", ok: false, error: { code: "UnknownCommand" } });
@@ -266,6 +266,76 @@ describe("the runtime's read request", () => {
     expect(rt.handle({ kind: "replay.begin" }).kind).toBe("replay.begun");
     expect(rt.handle({ kind: "replay.show", history: "path", upTo: 2 })).toMatchObject({ ok: true });
     expect(rt.handle({ kind: "read", id: "sketch.inspect", params: {} })).toMatchObject({ kind: "read", ok: true, value: { open: true, finished: false, dof: 2 } });
+  });
+
+  // Value: protects=a replay is the client's own: the client that began it is shown the prefix, every other client
+  // (an agent beside the UI) reads the open design with its true revision, only the owner shows or ends it, another's
+  // change is refused with a fix that does not tell it to end the user's replay, and the owner's disconnect ends it;
+  // fails_when=the replay is runtime-wide again (an agent measures a 2-step prefix labelled with the open revision);
+  // why_new=code review of the MCP library branch (finding 1); seam=CadRuntime.handle with two sessions.
+  it("shows a replay only to the client that began it", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const ui = rt.connect();
+    const agent = rt.connect();
+    plate(rt);
+    const open = rt.ops.getState();
+    expect(rt.handle({ kind: "replay.begin" }, ui).kind).toBe("replay.begun");
+    expect(rt.handle({ kind: "replay.show", history: "path", upTo: 2 }, ui)).toMatchObject({ ok: true });
+    expect(rt.handle({ kind: "read", id: "sketch.inspect", params: {} }, ui)).toMatchObject({ ok: true, value: { open: true } });
+    const state = rt.handle({ kind: "state" }, agent);
+    expect(state.kind === "state" && state.state).toMatchObject({ revision: open.revision, steps: { length: open.steps.length } });
+    const measured = rt.handle({ kind: "read", id: "inspect.measure", params: {} }, agent);
+    expect(measured).toMatchObject({ ok: true, revision: open.revision, value: { bodies: [{ measures: { volume_mm3: expect.closeTo(40 * 30 * 10, 6) } }] } });
+    expect(rt.handle({ kind: "replay.show", history: "path", upTo: 1 }, agent)).toMatchObject({ ok: false, error: { code: "Disabled" } });
+    const refused = rt.handle({ kind: "apply", mutation: { call: { op: "undo" }, intent: "x", expectedRevision: open.revision } }, agent);
+    expect(refused).toMatchObject({ kind: "applied", ok: false, revision: open.revision, error: { code: "Disabled", fix: expect.stringMatching(/^wait/) } });
+    rt.handle({ kind: "replay.end" }, agent); // not the agent's replay to end
+    expect(rt.replaying).toBe(true);
+    rt.disconnect(ui);
+    expect(rt.replaying).toBe(false);
+  });
+
+  // Value: protects=apply answers a mutation's result and revision (landed or refused) without building a snapshot;
+  // fails_when=the tools' mutations mesh every new body again; why_new=code review (finding 8); seam=CadRuntime.handle.
+  it("applies a mutation without a snapshot", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const snapshot = vi.spyOn(rt, "snapshot");
+    const r = rt.handle({ kind: "apply", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "a sketch", expectedRevision: 0 } });
+    expect(r).toMatchObject({ kind: "applied", ok: true, revision: 1, result: { revision: 1 } });
+    expect(rt.handle({ kind: "apply", mutation: { call: { op: "sketch.cancel", params: {} }, intent: "stale", expectedRevision: 0 } })).toMatchObject({ kind: "applied", ok: false, revision: 1, error: { code: "Conflict" } });
+    expect(snapshot).not.toHaveBeenCalled();
+  });
+
+  // Value: protects=a refresh snapshot sends only the meshes the client does not hold (the UI's redraw after an agent's
+  // change), a plain one sends them all, and a disconnect request stops the pushes; fails_when=every agent mutation
+  // resends every mesh to the UI, or a session that said goodbye is still pushed to; why_new=code review (findings 7
+  // and 10); seam=CadRuntime.handle with two sessions.
+  it("refreshes with only the new meshes, and stops pushing after a disconnect", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const pushes: unknown[] = [];
+    const ui = rt.connect((p) => pushes.push(p));
+    const agent = rt.connect();
+    rt.handle({ kind: "snapshot" }, ui);
+    plate(rt);
+    const first = rt.handle({ kind: "snapshot", refresh: true }, ui);
+    if (first.kind !== "snapshot") throw new Error(first.kind);
+    const plateMesh = first.snapshot.bodies[0]!.meshId;
+    expect(Object.keys(first.snapshot.meshes)).toEqual([plateMesh]);
+    const apply = (call: OpCall, intent: string): Response => rt.handle({ kind: "apply", mutation: { call, intent, expectedRevision: rt.ops.revision } }, agent);
+    apply({ op: "sketch.create", params: { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "another");
+    apply({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, "its outline");
+    apply({ op: "sketch.finish", params: {} }, "done");
+    apply({ op: "solid.extrude", params: { distance: 5, name: "Other" } }, "a second body");
+    const refreshed = rt.handle({ kind: "snapshot", refresh: true }, ui);
+    if (refreshed.kind !== "snapshot") throw new Error(refreshed.kind);
+    expect(refreshed.snapshot.bodies).toHaveLength(2);
+    expect(Object.keys(refreshed.snapshot.meshes)).toEqual(refreshed.snapshot.bodies.filter((b) => b.meshId !== plateMesh).map((b) => b.meshId));
+    const full = rt.handle({ kind: "snapshot" }, ui);
+    expect(full.kind === "snapshot" && Object.keys(full.snapshot.meshes)).toHaveLength(2);
+    expect(rt.handle({ kind: "disconnect" }, ui)).toEqual({ kind: "disconnected" });
+    const pushed = pushes.length;
+    apply({ op: "undo" }, "after the goodbye");
+    expect(pushes).toHaveLength(pushed);
   });
 
   // Value: protects=a read that throws answers {kind: "read", ok: false} with an Internal error, as a mutation and a

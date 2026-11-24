@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Checks the built package as an embedding app gets it (docs/library.md): packs the tarball, installs it with npm into
 # a fresh project that has only Node (no bun, no TypeScript 7), and there
-#   1. opens tests/sessions/plate.nuocad through `nuocad` under Node and checks the plate's volume;
+#   1. opens tests/sessions/plate.nuocad through `nuocad` under Node and checks the plate's volume, builds a box
+#      through the agent tools of `nuocad/mcp`, and measures the plate through the `nuocad-mcp` command with a client
+#      of the MCP SDK (an optional peer, installed with the others);
 #   2. type-checks a host's code against the shipped declarations (moduleResolution bundler and nodenext);
 #   3. bundles a host page with Vite: `nuocad/ui`, its stylesheet, and a worker serving `nuocad/worker` with the
 #      .wasm files of the peer packages, and checks both .wasm files were emitted.
@@ -81,12 +83,84 @@ console.log(`plate: ${measured.bodies[0].name} ${volume.toFixed(3)} mm³`);
 EOF
 node plate.mjs
 
+step "build a box through the agent tools (nuocad/mcp) under Node"
+cat >"$HOST/tools.mjs" <<'EOF'
+import { loadCadRuntime, registerExtension } from "nuocad";
+import { callTool, nuocadTools, toolContext } from "nuocad/mcp";
+import { defineCommand, length, object } from "nuocad/sdk";
+
+const ctx = toolContext(await loadCadRuntime());
+const tools = nuocadTools();
+for (const [id, params] of [["sketch.create", { plane: "XY" }], ["sketch.rectangle.two_point", { p0: [0, 0], p1: [40, 30] }], ["sketch.finish", {}], ["solid.extrude", { distance: 20 }]]) {
+  const r = await callTool(tools, "execute", { id, params, intent: id, expected_revision: ctx.revision }, ctx);
+  if (r.isError) throw new Error(`${id}: ${r.text}`);
+}
+const m = await callTool(tools, "read", { id: "inspect.measure" }, ctx);
+const volume = m.structured?.value?.bodies?.[0]?.measures.volume_mm3 ?? NaN;
+if (Math.abs(volume - 24000) > 1e-6) throw new Error(`box volume ${volume}: ${m.text}`);
+console.log(`tools: a box of ${volume.toFixed(3)} mm³`);
+
+// An extension defined with nuocad/sdk and registered in this process, its step run through the same tools.
+const plate = defineCommand({
+  id: "check.parts/plate", effects: "mutating", summary: "A plate.", params: object({ size: length() }), result: object({}),
+  build: (v) => [
+    { local: "s", command: "sketch.create", params: { plane: "XY" } },
+    { local: "r", command: "sketch.rectangle.two_point", params: { p0: [100, 0], p1: [100 + v.size, v.size] } },
+    { local: "f", command: "sketch.finish", params: {} },
+    { local: "b", command: "solid.extrude", params: { distance: 1, name: "Plate" } },
+  ],
+});
+registerExtension({ id: "check.parts", version: "1.0.0", commands: [plate] });
+const ext = await callTool(tools, "execute", { id: "check.parts/plate", params: { size: 10 }, intent: "a plate", expected_revision: ctx.revision }, ctx);
+if (ext.isError) throw new Error(`extension step: ${ext.text}`);
+console.log(`extension: ${Object.keys(ext.structured.generated).length} steps generated`);
+EOF
+node tools.mjs
+
+step "serve the plate with the nuocad-mcp command and measure it through an MCP client"
+cat >"$HOST/mcp-client.mjs" <<'EOF'
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const client = new Client({ name: "package-check", version: "0" });
+await client.connect(new StdioClientTransport({ command: "node_modules/.bin/nuocad-mcp", args: ["plate.nuocad"], stderr: "inherit" }));
+const { tools } = await client.listTools();
+if (!tools.some((t) => t.name === "execute")) throw new Error(`tools: ${tools.map((t) => t.name).join(", ")}`);
+const r = await client.callTool({ name: "read", arguments: { id: "inspect.measure" } });
+const volume = r.structuredContent?.value?.bodies?.[0]?.measures.volume_mm3 ?? NaN;
+if (Math.abs(volume - 19585.398163397447) > 1e-6) throw new Error(`plate volume ${volume}`);
+console.log(`nuocad-mcp: ${tools.length} tools, the plate ${volume.toFixed(3)} mm³`);
+await client.close();
+EOF
+node mcp-client.mjs
+
+step "run nuocad-mcp without its optional peer, the MCP SDK: it names the install instead of crashing"
+mv node_modules/@modelcontextprotocol "$WORK/mcp-sdk-aside"
+set +e
+NO_SDK=$(node_modules/.bin/nuocad-mcp plate.nuocad 2>&1 </dev/null)
+NO_SDK_EXIT=$?
+set -e
+mv "$WORK/mcp-sdk-aside" node_modules/@modelcontextprotocol
+if [[ $NO_SDK_EXIT -ne 1 || $NO_SDK != *"npm install @modelcontextprotocol/sdk"* ]]; then
+  printf 'nuocad-mcp without the SDK: exit %s, %s\n' "$NO_SDK_EXIT" "$NO_SDK" >&2
+  exit 1
+fi
+echo "nuocad-mcp without the SDK: exit 1, names the install"
+
 step "type-check a host against the declarations"
 cat >"$HOST/src/host.ts" <<'EOF'
 import { loadCadRuntime, type CadRuntime } from "nuocad";
 import type { Request, Response, Snapshot } from "nuocad/sdk";
 import { mountNuoCAD, type MountOptions } from "nuocad/ui";
 import { serveRuntime, type WasmLocations } from "nuocad/worker";
+import { nuocadTools, toolContext, type Tool, type ToolContext } from "nuocad/mcp";
+import { createServer, streamableHttpHandler, type HttpHandler } from "nuocad/mcp/server";
+
+export const server = (ctx: ToolContext) => createServer({ name: "host", version: "1.0.0", context: ctx, tools: nuocadTools() });
+export const http = (ctx: ToolContext): HttpHandler => streamableHttpHandler({ name: "host", version: "1.0.0", context: ctx, tools: nuocadTools() });
+
+export const sketchTools: Tool[] = nuocadTools({ commands: ["sketch.*"], prefix: "cad_" });
+export const context = (runtime: CadRuntime): ToolContext => toolContext(runtime);
 
 export async function volumes(): Promise<number[]> {
   const runtime: CadRuntime = await loadCadRuntime();

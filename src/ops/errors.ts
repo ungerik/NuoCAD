@@ -25,7 +25,9 @@ export type ErrorCode =
   | "UnresolvedReference"
   | "KernelFailed"
   | "EvaluationFailed"
-  | "Internal";
+  | "Internal"
+  /** A command registered but run by nothing here (an external or file-io command its host passed no handler for). */
+  | "Unavailable";
 
 export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorBase };
 
