@@ -8,9 +8,8 @@ of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's c
 are outside the ledger's scope today. The rest is NuoCAD's own.
 
 The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`. Its steps
-name the steps of this plan they wait for; "What Studio waits for" below is the same dependency
-seen from here. A change to a step id or to a contract in "Design" here is a change to that plan
-too.
+name the steps of this plan they wait for; this plan does not track where Studio stands. A change
+to a step id or to a contract in "Design" here is a change to that plan too.
 
 ## What it is
 
@@ -190,8 +189,8 @@ document without appending, for example a wing's area, aspect ratio and mean aer
 from its step values. An **external command** (`external`) has schemas and no implementation: the
 host runs it, as Studio runs its AeroSandbox analysis, through a handler it passes to its MCP
 server. The runtime never runs one. How a handler reads the document and returns its result is
-in `docs/plans/2026-11-22-mcp-library.md`, "What an embedding app needs" (added 2026-11-22 for
-Studio's MCP step).
+in `docs/plans/2026-11-22-mcp-library.md`, "What an embedding app needs" (added 2026-11-22 from
+Studio's requirements).
 
 ### The builder
 
@@ -436,7 +435,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app; an extension step as a `CommandDef` whose `build` is its builder, its reads run with the builders, and its change report listing which values changed. **Partly done** 2026-11-23: the builder contract, regeneration by difference, the lock on owned steps, registration in code, `changed.values`. Open: the builder worker (builders and reads run in the runtime's process) | E2 | M |
-| **E4** | The wing: Studio's wing builder as a registered extension generating one half, its result checked against Studio's numeric references. Built in Studio's repository (its step W2); the mirrored half is a mirrored placement (A1) | E3, K1 | M |
+| **E4** | The wing: Studio's wing builder as a registered extension generating one half, its result checked against Studio's numeric references. Built in Studio's repository; the mirrored half is a mirrored placement (A1) | E3, K1 | M |
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
 | **E7** | The SDK's UI: generated dialogs and context-menu entries, widgets as data, canvases of the extension's own | E3 | L |
@@ -460,24 +459,6 @@ of `docs/plans/2026-11-21-agent-interface.md` delivers `nuocad/mcp` and `nuocad/
 host's options, the protocol messages that list and describe commands across processes, and the
 handlers for external commands. E2 and E3 deliver what it serves of an extension: its reads and
 external commands in the one registry, and the change report of its steps.
-
-## What Studio waits for
-
-Step ids on the right are those of `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
-
-| Here | Studio's step |
-|---|---|
-| E1 | W1: Studio depends on NuoCAD and both run on one replicad |
-| E3, K1 | W2: one half of the wing as an extension (this plan's E4) |
-| K1, K3 | W3: bodies, revolved parts and control surfaces as extensions |
-| A1, A2 | W4: the aircraft as an assembly, with mirrored placements |
-| E2 | W5: the `.wingwright` file, examples and importers |
-| E7, and E8 if chosen | W6: Studio's editors on the SDK's UI |
-| E5, E6 | W7: the Wingwright extensions as signed zips |
-| M2, M3, M4, milestone 4 (STEP) | W8: imported parts |
-| P1, A3, K3 | W9: parts with parameters, the landing gear first |
-| V1 | W10: analysis results as overlays |
-| Agent-interface stage 4, E2, E3 | W11 (proposed 2026-11-22, pending in Studio's plan): Studio's MCP server, `wingwright-studio`, built with `createServer` in Electron's main process over the window's runtime, with NuoCAD's tools, the Wingwright reads and the AeroSandbox analysis as an external command |
 
 ## Done when
 

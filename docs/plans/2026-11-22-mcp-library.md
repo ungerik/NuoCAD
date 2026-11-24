@@ -2,11 +2,11 @@
 
 Written 2026-11-22 on the branch that packages NuoCAD (step E1 of
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, `docs/library.md`). Status: **decided** (owner,
-2026-11-22, "Decisions"); built on this repository's side except Studio's W11 ("Built so far"). It amends stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` and adds
+2026-11-22, "Decisions"); built, except what E2 and E3 leave ("Built so far"). It amends stage 4 (the MCP adapter) of `docs/plans/2026-11-21-agent-interface.md` and adds
 entries to the package of `docs/library.md`. Nothing below depends on whether NuoCAD is open-sourced.
 
-"What an embedding app needs (Wingwright Studio)" was added later on 2026-11-22, from Studio's requirements for its
-MCP step (W11 in Studio's `docs/studio-on-nuocad-plan.md`). That section is **proposed**, for the owner's review; the
+"What an embedding app needs" was added later on 2026-11-22, from the requirements of the first embedding app,
+Wingwright Studio, for an MCP server of its own. That section is **proposed**, for the owner's review; the
 points that are the owner's to decide are under "Open, with a recommendation each".
 
 ## What the owner asked (2026-11-22)
@@ -95,7 +95,7 @@ the parts below talk to the runtime through the protocol only, so stage 2 enrich
   place keeps it all the same. A builder runs in the runtime's process, not a worker of its own (that plan's open
   point "Where a builder runs"). It reads the steps on the path before its step, their params as amended
   (`BuildContext`), not measures of the steps it refers to (that plan's "The builder"). Units advance the revision once per entry, and are undone as one.
-- **Not built:** Studio's W11 (its own repository). From the extensions plan's E2 and E3, beyond what this plan needs:
+- **Not built:** from the extensions plan's E2 and E3, beyond what this plan needs:
   the log header's `requires` and a file opening "without the extension", `release` of owned steps, the builder
   worker and the lock file, versions checked against a file.
 
@@ -160,20 +160,22 @@ schemas, `execute` runs it. That is the preferred way to extend, since the comma
 and is usable from the UI and from tests. A host tool (`defineTool`) is for what is not a command: a lookup in the
 host's own data, a picture, a call that composes several commands the way stage 5's expanders do.
 
-## What an embedding app needs (Wingwright Studio)
+## What an embedding app needs
 
-Proposed 2026-11-22, for the owner's review. Wingwright Studio (`ungerik/WingwrightStudio`) wants an MCP server that
-reuses NuoCAD's tools and adds its own aviation commands. The parts above let a host pick, change and extend the tools.
+Proposed 2026-11-22, for the owner's review. An embedding app may want an MCP server of its own that reuses NuoCAD's
+tools and adds its own commands; the example throughout is the first such app, Wingwright Studio, with its aviation
+commands. An app's server is built in the app's repository, not here. The parts above let a host pick, change and extend the tools.
 They do not yet let it bring its own resources and prompts, run a command outside the runtime, or list commands that
 were registered in another process. This section closes those six gaps.
 
-### How Studio runs
+### The example: an Electron app with its runtime in a worker
 
 - As a browser build and as an Electron app. In Electron the MCP listener lives in the main process (Node). NuoCAD's
   runtime runs in a Web Worker in the app window (`nuocad/worker`), and Studio registers its extensions there before
   the first document opens.
-- Studio's aviation tools are extensions registered in code: `studio.wingwright.wing`, `.body` and `.revolved`. Each
-  adds an extension step whose builder generates ordinary NuoCAD steps.
+- Its aviation tools are extensions registered in code. An extension adds steps (each with a builder that generates
+  ordinary NuoCAD steps), reads, external commands, or a mix of them: a wing extension has a step and reads, and an
+  airfoil extension may hold nothing but an external command (`registerExtension` asks for one command of any kind).
 - Aerodynamic analysis (AeroSandbox) runs in a Python helper process that the main process starts. It is not CAD
   runtime work, so it never runs in the worker.
 
@@ -181,7 +183,7 @@ So the server and the runtime are in different processes, the commands an agent 
 cannot import them, and one of those commands runs beside the server instead of in the runtime.
 
 ```ts
-// Studio's Electron main process (W11 in Studio's plan), sketched.
+// An Electron main process (Studio's case), sketched.
 import { RuntimeClient } from "nuocad";
 import { nuocadTools, nuocadResources, toolContext, defineResource, definePrompt, defaultInstructions } from "nuocad/mcp";
 import { createServer, streamableHttpHandler } from "nuocad/mcp/server";
@@ -325,8 +327,8 @@ entity tables that its generated steps changed (bodies, faces). Whether an exten
 ### 6. The MCP SDK as a shared package
 
 `@modelcontextprotocol/sdk` stays an optional peer dependency of `nuocad/mcp/server` only ("Decisions"). It is a
-shared package under the rule of the extensions plan's "Embedding": NuoCAD's and Studio's `package.json` keep it at the
-same range, and Studio's "Shared packages" list gains it with W11. If the SDK makes zod a peer dependency of its own,
+shared package under the rule of the extensions plan's "Embedding": NuoCAD's and an embedding app's `package.json` keep
+it at the same range. If the SDK makes zod a peer dependency of its own,
 zod is shared too ("To check when stage 4 is specified").
 
 ### Where each part lands
@@ -339,7 +341,6 @@ zod is shared too ("To check when stage 4 is specified").
 | Further clients of a worker's runtime over a `MessagePort`; the pushed revision notice | stage 4 |
 | One registry; reads and external commands in the registry and the manifest; `defineCommand` and the schema builder in `nuocad/sdk` | E2 (built 2026-11-23 for what this plan needs; the zip manifest is E5) |
 | An extension step as a `CommandDef` whose `build` is its builder; extension reads run with builders; `changed.values` | E3 |
-| Studio's server: `wingwright-studio` over the window's runtime, the airfoil resource, the analysis handler | Studio's W11, waiting for stage 4, E2 and E3 |
 
 Effort: about +3 days human / +3 h CC on top of stage 4 and E2 [estimated].
 

@@ -301,8 +301,8 @@ generic tools, not a tool per command (owner, 2026-11-21); this replaces gate de
   values a host picks from, changes and extends, `nuocad/mcp/server` binds a tool list to the
   official MCP SDK (an optional peer dependency), and the stdio server is their default assembly.
   The design and its decisions: `2026-11-22-mcp-library.md`.
-- What an embedding app sets (proposed 2026-11-22 for Wingwright Studio's MCP step, W11 in its
-  plan; `2026-11-22-mcp-library.md`, "What an embedding app needs"): `createServer` takes the
+- What an embedding app sets (proposed 2026-11-22 from Wingwright Studio's requirements;
+  `2026-11-22-mcp-library.md`, "What an embedding app needs"): `createServer` takes the
   server's name and version, its instructions, the host's own resources and prompts, and the
   tools; the transport is stdio or Streamable HTTP (a handler the host mounts, in Electron's main
   process for Studio); the runtime is in process or a `RuntimeClient` over a `Transport`, and a
