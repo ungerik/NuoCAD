@@ -227,7 +227,7 @@ describe("sketch.arc.tangent", () => {
     must(ops.sketch.arcTangent({ start: "a1.end", end: [10, 30] }, meta(ops, "second arc")));
     expect(refused(ops.sketch.arcTangent({ start: "mid:l1", end: [5, 5] }, meta(ops, "a midpoint")), "BadParams").what).toContain("end point of a line or arc");
     must(ops.sketch.point({ point: [50, 50] }, meta(ops, "a lone point")));
-    expect(refused(ops.sketch.arcTangent({ start: "p1", end: [60, 60] }, meta(ops, "from a lone point")), "BadParams").what).toContain("no line or arc ends at");
+    expect(refused(ops.sketch.arcTangent({ start: "p1", end: [60, 60] }, meta(ops, "from a lone point")), "BadParams").what).toContain("no line, arc or spline ends at");
   });
 });
 
@@ -416,6 +416,74 @@ describe("sketch.toggle_driven", () => {
     refused(ops.sketch.toggleDriven({ constraint: id, driven: false, value: 40 }, meta(ops, "40 long while pinned at 30")), "BadParams");
     expect(view(ops).report.status).toBe("ok");
     must(ops.sketch.toggleDriven({ constraint: id, driven: false, value: 30 }, meta(ops, "30, as it is")));
+  });
+
+  // Value: protects=a negative value typed into a dimension whose step holds no value (AutoConstrain's, a freed driven
+  // one) flips its free side to the other side of its reference at the magnitude, as upstream's parameters.change does
+  // (parameters.rs normalize_negative_dimension → Sketch::flip_for_negative_dimension, #17503), and the dimension keeps
+  // the magnitude; a replay flips again from the sketch as it stands; fails_when=toggle_driven refuses a negative value,
+  // or stores it negative; why_new=TODOS "Sketch: what the 2026-11-22 round left" (the inline editor asked for a length
+  // above zero there); seam=none; no_claim=expressions (not ported).
+  it("flips a sided distance typed negative to the other side, keeping the magnitude", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    const dims = must(ops.sketch.autoConstrain({}, meta(ops, "constrain it"))).created!.dimensions;
+    const dx = dims.find((id) => view(ops).constraints.find((c) => c.id === id)!.kind.kind === "distance_x")!;
+    must(ops.sketch.toggleDriven({ constraint: dx, driven: false, value: -14 }, meta(ops, "14 to the left of the origin")));
+    expectClose(pos(ops, "c1.center"), [-14, 15], 1e-6);
+    expect(view(ops).constraints.find((c) => c.id === dx)).toMatchObject({ driven: false, kind: { kind: "distance_x", value: expect.closeTo(14, 9) } });
+    expect(view(ops).report.status).toBe("ok");
+    // Undo and redo replay the step: it flips again from the circle back on the right, landing on the left.
+    must(ops.edit.undo(meta(ops, "back")));
+    expectClose(pos(ops, "c1.center"), [20, 15], 1e-6);
+    must(ops.edit.redo(meta(ops, "forward")));
+    expectClose(pos(ops, "c1.center"), [-14, 15], 1e-6);
+
+    // A freed reference distance drives again at a negative value: the free end goes to the other side.
+    must(ops.sketch.line({ points: [[50, 0], [60, 0]], infer: false }, meta(ops, "a line")));
+    must(ops.sketch.constraintFix({ entities: ["l1.start"] }, meta(ops, "its start pinned")));
+    const ref = must(ops.sketch.dimension({ entities: ["l1.start", "l1.end"], driven: true }, meta(ops, "a reference distance"))).created!.dimensions[0]!;
+    must(ops.sketch.toggleDriven({ constraint: ref, driven: false, value: -8 }, meta(ops, "8, the other way")));
+    expectClose(pos(ops, "l1.start"), [50, 0], 1e-6);
+    expectClose(pos(ops, "l1.end"), [42, 0], 1e-6);
+    expect(view(ops).constraints.find((c) => c.id === ref)).toMatchObject({ driven: false, kind: { value: expect.closeTo(8, 9) } });
+  });
+
+  // Value: protects=a negative value where no flip applies is refused naming why, as sketch.dimension refuses it: a
+  // diameter (a size is never negative), and a distance whose two sides are both fixed; fails_when=the negative value is
+  // stored and handed to the solver; why_new=the flip above; seam=none; no_claim=zero for a sided distance (taken as
+  // sketch.dimension takes it).
+  it("refuses a negative size, and a negative distance whose sides are both fixed", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    const dims = must(ops.sketch.autoConstrain({}, meta(ops, "constrain it"))).created!.dimensions;
+    const kind = (id: string) => view(ops).constraints.find((c) => c.id === id)!.kind.kind;
+    const diameter = dims.find((id) => kind(id) === "diameter")!;
+    expect(refused(ops.sketch.toggleDriven({ constraint: diameter, driven: false, value: -12 }, meta(ops, "a negative size")), "BadParams").what).toMatch(/never negative/);
+    must(ops.sketch.line({ points: [[50, 0], [60, 0]], infer: false }, meta(ops, "a line")));
+    const ref = must(ops.sketch.dimension({ entities: ["l1.start", "l1.end"], driven: true }, meta(ops, "a reference distance"))).created!.dimensions[0]!;
+    must(ops.sketch.constraintFix({ entities: ["l1.start", "l1.end"] }, meta(ops, "both ends pinned")));
+    expect(refused(ops.sketch.toggleDriven({ constraint: ref, driven: false, value: -10 }, meta(ops, "the other way, pinned")), "BadParams").what).toMatch(/neither side can move/);
+    expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=zero typed into a sided distance through toggle_driven drives it at zero, as sketch.dimension takes
+  // it (the point lands on its reference), while a size at zero is still refused; fails_when=the length-above-zero check
+  // this branch narrowed to sizes applies to distances again, or the sided branch lets a zero diameter through;
+  // why_new=the tests above type negative values only (the refusal test's no_claim); seam=none; no_claim=which side a
+  // later negative value takes from zero (flipForNegative's default side).
+  it("takes zero for a sided distance, and refuses it for a size", () => {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    const dims = must(ops.sketch.autoConstrain({}, meta(ops, "constrain it"))).created!.dimensions;
+    const kind = (id: string) => view(ops).constraints.find((c) => c.id === id)!.kind.kind;
+    const dx = dims.find((id) => kind(id) === "distance_x")!;
+    const diameter = dims.find((id) => kind(id) === "diameter")!;
+    expect(refused(ops.sketch.toggleDriven({ constraint: diameter, driven: false, value: 0 }, meta(ops, "no size")), "BadParams").what).toMatch(/greater than zero/);
+    must(ops.sketch.toggleDriven({ constraint: dx, driven: false, value: 0 }, meta(ops, "on the y axis")));
+    expectClose(pos(ops, "c1.center"), [0, 15], 1e-6);
+    expect(view(ops).constraints.find((c) => c.id === dx)).toMatchObject({ driven: false, kind: { kind: "distance_x", value: 0 } });
+    expect(view(ops).report.status).toBe("ok");
   });
 });
 

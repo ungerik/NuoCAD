@@ -1,5 +1,5 @@
 {
-  "description": "Ellipses on one XY sketch: one with its axes through a minor point, one tilted without axes, its minor radius dimensioned, a line made tangent to it, a point onto it, one mirrored (its copy equal to it), a fourth made equal to it and its major end dragged in past its radius across; refused Break, Concentric and Equal to a line; then an extrude of every region.",
+  "description": "Ellipses on one XY sketch: one with its axes through a minor point, one tilted without axes, its minor radius dimensioned, a line made tangent to it, a point onto it, one mirrored (its copy equal to it), a fourth made equal to it and its major end dragged in past its radius across; refused Break, Concentric and Equal to a line; then an extrude of every region; and an ellipse with its axes whose centre is dimensioned 50 from the y axis, moving whole and keeping 8 by 4 (fixed 2026-11-23).",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "an ellipse with its axes", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [0, 0], "major": [10, 0], "minor": [0, 4] } } },
@@ -19,6 +19,10 @@
     { "intent": "its major end in past its radius across", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "e4.major", "to": [82, 0] } } },
     { "intent": "equal to a line", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.constraint.equal", "params": { "a": "e4", "b": "$4.created.curves.0" } } },
     { "intent": "the finished ellipses", "call": { "op": "sketch.finish", "params": {} } },
-    { "intent": "every region 2 mm", "call": { "op": "solid.extrude", "params": { "distance": 2 } } }
+    { "intent": "every region 2 mm", "call": { "op": "solid.extrude", "params": { "distance": 2 } } },
+    { "intent": "a sketch for an ellipse placed by its centre", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an ellipse with its axes", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [60, 32], "major": [68, 32], "minor_radius": 4 } } },
+    { "intent": "its centre 50 from the y axis: it moves whole, 8 by 4", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$20.created.points.0", "y"], "value": 50 } } },
+    { "intent": "done with it", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

@@ -109,36 +109,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Decided by the owner 2026-11-22 (the plan's "Decisions"): the official MCP SDK as an optional peer dependency of `nuocad/mcp/server` only, the tool value as the neutral shape for every harness, and no replacing a default tool's handler (wrap it, or exclude it and define one's own). Its section "What an embedding app needs (Wingwright Studio)" is proposed for the owner's review (2026-11-22): a host's name, resources and prompts in `createServer`, handlers for an extension's external commands, commands listed through the runtime protocol across processes, and three open points (entity kinds of an extension, where an extension's read runs, external commands without a handler). Studio's matching step W11 is pending in its plan. Waits where stage 4 waits: stage 2 (every command in the registry) and the agent-interface plan's open decision 1 (when stage 4 is built).
 - **Effort:** about +2 days human / +2 h CC on stage 4, and about +3 days human / +3 h CC more for what an embedding app needs. **Priority:** P2. **Depends on:** stage 2 of the agent-interface plan; E1 (packaging, done); E2 and E3 for an extension's commands.
 
-## P1 — Sketch: what the 2026-11-22 round left
+## P2 — Sketch: what the 2026-11-22 round left
 
-- **What:** The round that closed "where the merged features collide" and "what the parallel merges left" (Completed,
-  below) left these:
-  - **A mirrored broken circle fails after a Move:** two arcs sharing both ends, mirrored, then `sketch.move` of one
-    of them: planegcs reports success but lists the arcs as conflicting, so the step lands failed. Older than the
-    round; the fix for a mirrored single arc (`src/sketch/planegcs-mirror.ts`) does not cover it.
-  - **Sketch axes and model edges as operands, the UI half:** the core takes `x` / `y`, `{edge}`, `{vertex}`,
-    `{axis}` and `{midpoint: {edge}}`, and the browser's origin axes feed Coincident, Collinear, Tangent and Symmetry.
-    Not yet: picking model edges and corners in the 3D view with the constraint tools and Dimension, with their hover
-    preview; Dimension taking an axis or an edge; a selected axis and curve applying when the tool starts (#15461);
-    Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
-    amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
-    reply; the operand types in `spec/cad-api.ts`.
-  - **A negative value typed into a dimension edited through `sketch.toggle_driven`** (AutoConstrain's, a fillet's,
-    a rounded rectangle's) does not flip it to the other side, as upstream's `parameters.change` does; the inline
-    editor asks for a length above zero there.
-  - **The replay player applies no `display` event:** tracks record the Projected Geometries switch, the construction
-    drawing mode and the Sketch Report window, but replaying them changes nothing on screen (as for the older fields).
-  - **Tangent Arc from a fit point spline's end** is refused until a Tangent to a fit point spline holds (upstream
-    draws it; `splineRefusal` in `src/sketch/spline.ts`).
-  - **An ellipse whose centre is dimensioned to fixed geometry shrinks** (`e1.center` to `y` or a model edge: the
-    ellipse at [60, 32], major end [68, 32], minor radius 4, ends 3.16 × 3.01). Upstream moves only the dimensioned
-    point too; keeping the ellipse's size would be NuoCAD's own.
-  - **Offset of an open chain after a mirroring Redefine** keeps the side of its walk: an open chain has no inside,
-    so `keepSide` (`src/sketch/offset.ts`) does not turn it. Upstream records no side at all and, read not run, shows
-    the closed-loop fault this round fixed; a candidate for "File the solidcraft inconsistencies as upstream issues".
-- **Why:** Each was found while fixing its neighbour and is outside that fix.
-- **Effort:** human M / CC M in all, S each except the 3D-view picking (M). **Priority:** P1 for the broken circle, P2 for
-  the rest. **Depends on:** nothing.
+- **What:** One item is left (the rest were fixed 2026-11-23: Completed, "Sketch: what the 2026-11-22 round left, but
+  the UI half"). **Sketch axes and model edges as operands, the UI half:** the core takes `x` / `y`, `{edge}`, `{vertex}`,
+  `{axis}` and `{midpoint: {edge}}`, and the browser's origin axes feed Coincident, Collinear, Tangent and Symmetry.
+  Not yet: picking model edges and corners in the 3D view with the constraint tools and Dimension, with their hover
+  preview; Dimension taking an axis or an edge; a selected axis and curve applying when the tool starts (#15461);
+  Mirror about `{axis}`; the first dimension scaling a sketch that holds an axis line (upstream exempts them); an
+  amend sending a pick by index (recorded by role only when the step lands); the value a dimension measures in its
+  reply; the operand types in `spec/cad-api.ts`.
+- **Why:** Found while fixing its neighbours in the 2026-11-22 round, outside that fix; the core half landed then.
+- **Effort:** human M / CC M (the 3D-view picking). **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The agent interface (MCP), derived from one command registry (the plan)
 
@@ -382,7 +364,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
-- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP. Receipts: `docs/solidcraft-investigation.md` §16.
+- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both). Receipts: `docs/solidcraft-investigation.md` §16.
 - **Why:** Good citizenship toward the project whose code NuoCAD takes; fixes flow back into the vocabulary NuoCAD ports.
 - **Pros:** Cheap; builds a relationship with upstream.
 - **Cons:** Outward-facing; the owner decides tone and timing.
@@ -540,11 +522,29 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## Completed
 
+### P1 and P2 — Sketch: what the 2026-11-22 round left, but the UI half
+
+- **What:** What the round that closed "where the merged features collide" left: a mirrored broken circle failing after
+  a Move (P1); a negative value typed into a dimension edited through `sketch.toggle_driven` not flipping it; the replay
+  player applying no `display` event; Tangent Arc from a fit point spline's end refused; an ellipse whose centre is
+  dimensioned to fixed geometry shrinking; Offset of an open chain after a mirroring Redefine keeping the side of its
+  walk; and the UI half of sketch axes and model edges as operands (still open, under the entry's own title above).
+- **Completed:** 2026-11-23, branch `ungerik/sketch-round-fixes` (CHANGELOG, "what the 2026-11-22 sketch round left"),
+  one commit per item: the arc closing a cycle about one centre held without its implied radius
+  (`src/sketch/planegcs-arcs.ts`); `toggle_driven` flipping a negative distance as upstream's `parameters.change`; the
+  player showing the recorded display settings, the viewer's own coming back; Tangent to a fit point spline held per
+  solve pass and Tangent Arc from its end, as upstream; a dimension on an ellipse's centre holding it so it keeps its
+  size as upstream's solve does (the entry's claim that upstream moves only that point held only for an ellipse without
+  axes). The open chain is left as it is: upstream's `OffsetChain` records only the walk-relative distance, so its open
+  chains keep their walk's side as NuoCAD's do (`tests/sketch-offset.test.ts` pins it); upstream's closed loops do too,
+  which is the fault NuoCAD's `keepSide` fixes, filed under "File the solidcraft inconsistencies as upstream issues".
+
 ### Mark the worker protocol as NuoCAD's (P1)
 
 Done 2026-11-22 on `ungerik/mcp-library-tools`: every message carries `nuocad: 1`, both ends check it, and
 `serveRuntime` listens with `addEventListener`; `tests/library.test.ts` sends a host message shaped like a request
 (not answered) and one before the hello (not taken for it).
+
 ### P2 — Edit Feature keeps whole-body and whole-sketch selections
 
 - **What:** Edit Feature opens an `{all}` fillet with no edges (OK then asks to select edges) and an extrude whose profiles are `"all"` with today's regions, which OK sends back as `{curves}` picks. Carry an `all` flag through the extrude and fillet dialogs: prefill it from the step and send `{all}`/`"all"` back (or leave the key out of the amend) unless the user changes the selection. (Since 2026-11-16 an extrude that names no profiles goes back as the default and keeps its `"nested"` rule; an older one that recorded `{curves}` regions for its default keeps them when Edit Extrude sends `profiles: null`, because the amend reads null and absent alike: re-derive the decision there too. Found by the /ship review of the sketcher port.)

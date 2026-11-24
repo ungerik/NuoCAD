@@ -27,7 +27,8 @@ import { autoConstrain } from "../sketch/autoConstrain.js";
 import { edgeDimension } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
-import { endLeg, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
+import { ellipseAxisLines } from "../sketch/ellipse.js";
 import {
   addArc,
   addCircle,
@@ -77,6 +78,7 @@ import {
   type SketchCircle,
   type SketchConstraint,
   type SketchCurve,
+  type SketchEllipse,
   type SketchLink,
   type SketchModel,
   type SketchPoint,
@@ -1137,11 +1139,24 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       // `value` (mm, or degrees for an angle): the value it drives at, where upstream's dimension editor follows the
       // switch with parameters.change in the same undo step (dim_view.rs make_driving, #10018); parameters are not
       // ported, so the one step takes it.
-      const typed = p["value"];
-      if (typed !== undefined) {
+      const raw = p["value"];
+      let typed: number | undefined;
+      if (raw !== undefined) {
         if (want) throw new RangeError("value applies when the dimension drives again (driven: false)");
-        if (typeof typed !== "number" || !Number.isFinite(typed) || Math.abs(typed) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
-        if (!isAngle(c.kind) && !(typed > 0)) throw new RangeError("value must be a length greater than zero");
+        if (typeof raw !== "number" || !Number.isFinite(raw) || Math.abs(raw) > MAX_TYPED_VALUE) throw new RangeError("value must be a number (mm, or degrees for an angle; expressions are not ported)");
+        // A distance with sides takes zero, and a negative one flips its free side to the other side of its reference at
+        // the magnitude, which the dimension keeps (upstream parameters.rs normalize_negative_dimension, the
+        // parameters.change that follows make_driving; #17503). The step records no decision, so a replay flips again
+        // from the sketch as it then stands, as a dimension step's recorded flip does.
+        typed = raw;
+        if (!isAngle(c.kind) && flipsWhenNegative(c.kind)) {
+          if (typed < 0) {
+            if (!flipForNegative(m, c.kind, -typed)) throw new RangeError("a negative distance flips its free side, and neither side can move (both are fixed)");
+            typed = -typed;
+          }
+        } else if (!isAngle(c.kind) && !(typed > 0)) {
+          throw new RangeError(typed < 0 ? "a negative value flips a distance to the other side; a length, radius, diameter or arc length is never negative" : "value must be a length greater than zero");
+        }
       }
       // Already driving (an earlier switch to a reference undone or retracted): the value still applies, so the step keeps
       // its intent on replay rather than failing. Strict as the switch to driving is, so a value the sketch cannot meet is
@@ -1835,10 +1850,9 @@ function widthArg(p: Record<string, unknown>): number {
 }
 
 /** The direction leaving curve `c` at its end point `q`, continuing the curve past that end (upstream leaving_dir); null
- *  when `q` is not an end of a line, arc or control point spline. An arc's stored ends run counter-clockwise, whichever
- *  way it was drawn; a control point spline leaves its ends along its end legs (a clamped B-spline's end tangent). A fit
- *  point spline has an end direction too upstream, but NuoCAD holds no tangency to one (spline.ts splineRefusal), so a
- *  tangent arc does not leave it (tangentArc says why). */
+ *  when `q` is not an end of a line, an arc or a spline that is not periodic. An arc's stored ends run counter-clockwise,
+ *  whichever way it was drawn; a control point spline leaves its ends along its end legs (a clamped B-spline's end
+ *  tangent), a fit point spline along its natural cubic's end tangent (spline.ts fitEndDirection). */
 export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | null {
   const unit = (v: Vec2): Vec2 | null => {
     const l = Math.hypot(v[0], v[1]);
@@ -1849,7 +1863,11 @@ export function leavingDir(m: SketchModel, c: SketchCurve, q: string): Vec2 | nu
     return q === c.end ? unit(sub(b, a)) : q === c.start ? unit(sub(a, b)) : null;
   }
   if (c.type === "spline") {
-    if (!c.control || c.periodic || (q !== c.points[0] && q !== c.points.at(-1))) return null;
+    if (c.periodic || (q !== c.points[0] && q !== c.points.at(-1))) return null;
+    if (!c.control) {
+      const into = fitEndDirection(m, c, q);
+      return into && [-into[0], -into[1]];
+    }
     const leg = endLeg(c, q);
     return unit(sub(pointById(m, leg.end).pos, pointById(m, leg.next).pos));
   }
@@ -1882,8 +1900,8 @@ export function tangentStart(m: SketchModel, picked: string, curve?: string): { 
   return null;
 }
 
-/** Upstream arc_tangent: an arc leaving the end of a line, an arc or a control point spline along it, to `end` (coordinates, or a point it then
- *  ends on, so a chain can close), held tangent to that curve. */
+/** Upstream arc_tangent: an arc leaving the end of a line, an arc or a spline along it, to `end` (coordinates, or a
+ *  point it then ends on, so a chain can close), held tangent to that curve. */
 function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => Created): SketchEdit {
   const startRef = p["start"];
   // A snapped place that is no point yet ("on:l3:…", "mid:l1") is no end to start from (upstream #10653).
@@ -1894,17 +1912,7 @@ function tangentArc(m: SketchModel, p: Record<string, unknown>, created: () => C
   const end = endRef !== undefined ? pointById(m, endRef).pos : vec2(endV, "end");
   const curve = p["curve"] !== undefined ? curveRef(m, p["curve"], "curve") : undefined;
   const from = tangentStart(m, picked, curve);
-  if (!from) {
-    // A fit point spline ending there (at the picked point's place, as tangentStart looks): NuoCAD holds no tangency to
-    // one, where upstream draws the arc.
-    const here = pointById(m, picked).pos, tol = 1e-6 * Math.max(Math.hypot(here[0], here[1]), 1);
-    const endsHere = (q: string | undefined) => q !== undefined && dist(pointById(m, q).pos, here) <= tol;
-    const fit = (curve !== undefined ? [curveById(m, curve)] : m.curves.filter((c) => !c.construction)).find(
-      (c) => c.type === "spline" && !c.control && !c.periodic && (endsHere(c.points[0]) || endsHere(c.points.at(-1))),
-    );
-    if (fit) throw new RangeError(`${fit.id} is a fit point spline: its direction at an end depends on all its points, so an arc cannot be held tangent to it yet; a tangent arc leaves a line, an arc or a control point spline`);
-    throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line or arc ends at `start`");
-  }
+  if (!from) throw new RangeError(curve !== undefined ? "`start` is not an end of that curve" : "no line, arc or spline ends at `start`");
   const s0 = pointById(m, from.point).pos;
   const t = tangentArcCentre(leavingDir(m, from.curve, from.point)!, s0, end);
   if (!t) throw new RangeError("the end is straight ahead: draw a line instead");
@@ -2043,6 +2051,43 @@ function holdOf(m: SketchModel, ents: readonly Ent[]): { points: string[]; radii
     }
   }
   return { points, radii, lines };
+}
+
+/**
+ * What a dimension that names an ellipse's centre holds, so the ellipse keeps its size as upstream's solve keeps it
+ * (TODOS "An ellipse whose centre is dimensioned to fixed geometry shrinks"). Upstream solves a new dimension with
+ * nothing held, by least-change steps in its own variables (an ellipse's centre, major end and minor radius): nothing
+ * asks the minor radius to change, so it stays, and an ellipse with its major axis line (its centre bisecting it) moves
+ * whole, the axis's midpoint spreading the centre's move over its ends. planegcs solves an ellipse through a hidden
+ * focus and its minor radius, where the least change reshapes it (a centre dimensioned 10 mm along shrank the ellipse,
+ * or the dimension was refused). So an ellipse with a major axis line moves whole (the mover try that keeps its major
+ * axis and radius, holdTries), and one without moves its centre alone, its major end and minor radius held. Undefined
+ * when the dimension names no ellipse's centre; a try that does not solve falls back to the ordinary solve.
+ */
+function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
+  const refs = constraintRefs(k);
+  const named = new Set(refs.points);
+  // A dimension that also names the ellipse itself, a point of it or of its axis lines (the centre to its own major end),
+  // or a point Coincident with one, measures its size: the centre and the major end share the change, and only the minor
+  // radius is held, which nothing asks to change (holding the major end too met the value by sliding the centre the
+  // whole way).
+  const groups = coincidentGroups(m), root = (q: string) => groups.get(q) ?? q;
+  const namedRoots = new Set([...named].map(root));
+  const ownSize = (e: SketchEllipse) => {
+    const axes = ellipseAxisLines(m, e);
+    const own = [e.major, ...[axes.major, axes.minor].flatMap((l) => (l ? curvePoints(curveById(m, l)) : []))];
+    return refs.curves.includes(e.id) || own.some((q) => root(q) !== root(e.center) && namedRoots.has(root(q)));
+  };
+  const ellipses = m.curves.filter((c): c is SketchEllipse => c.type === "ellipse" && c.link === undefined && named.has(c.center));
+  if (!ellipses.length) return undefined;
+  const sized = ellipses.filter(ownSize);
+  const whole = ellipses.filter((e) => !sized.includes(e) && ellipseAxisLines(m, e).major !== undefined);
+  const alone = ellipses.filter((e) => !sized.includes(e) && !whole.includes(e));
+  return {
+    points: alone.map((e) => e.major),
+    radii: [...alone, ...sized].map((e) => e.id),
+    ...(whole.length ? { mover: holdOf(m, whole.map((e) => ({ curve: e.id }))) } : {}),
+  };
 }
 
 /** Hold `stay` while `mover` moves (one pick order of upstream apply_in_order). */
@@ -2234,10 +2279,12 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   // The distance holds one end of the line; it stays parallel to the axis so the whole line keeps that distance, unless
   // something already sets its direction.
   if (keepParallel && !directionFixed(m, keepParallel.line)) addConstraint(m, { kind: "parallel", a: keepParallel.line, b: keepParallel.to });
+  const ellipses = ellipseCentreHold(m, k);
   return {
     created: created(),
     strict: true,
     constraint: c.id,
+    ...(ellipses ? { holdFirst: ellipses } : {}),
     ...(p["if_redundant"] === "driven" ? { drivenIfRedundant: true } : {}),
     ...(scaled !== undefined ? { scaled } : {}),
     ...(scaledAbout ? { scaledAbout } : {}),

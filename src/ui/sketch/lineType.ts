@@ -33,6 +33,18 @@ export function useDrawingLineType(): LineType {
   return sketch !== null && sketch === active ? mode : 0;
 }
 
+/** The drawing mode and the sketch it was set in, as they stand: a replay keeps the person's own to put back. */
+export type DrawingMode = { readonly mode: LineType; readonly sketch: string | null };
+
+export function drawingMode(): DrawingMode {
+  return useMode.getState();
+}
+
+/** Puts a drawing mode in place without a status line: a replay showing the recorded one, or putting the person's back. */
+export function setDrawingMode(m: DrawingMode): void {
+  useMode.setState({ mode: m.mode, sketch: m.sketch });
+}
+
 /** Switches the drawing line type, with upstream's status hint. */
 export function setDrawingLineType(m: LineType): void {
   const s = useStore.getState();

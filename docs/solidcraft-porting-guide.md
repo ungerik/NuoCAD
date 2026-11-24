@@ -29,8 +29,9 @@ the move-the-pin runbook (§13.4); the companion feature table (§9); the comman
 Where to look first: `src/ops/cadops.ts` (the six pilot methods and the log verbs),
 `tests/pilot.test.ts` (the oracle cases and the acceptance scenario, written as an agent would
 call the ops), `src/kernel/replicad.ts` (the only file that knows OCCT), `src/sketch/planegcs.ts`
-(the only file that loads the solver; `planegcs-ellipse.ts`, `planegcs-freeform.ts`, `planegcs-pattern.ts` and
-`planegcs-mirror.ts` build its primitives for ellipses, splines, pattern relations and mirrored arcs), `src/log/document.ts` (the append-only log).
+(the only file that loads the solver; `planegcs-ellipse.ts`, `planegcs-freeform.ts`, `planegcs-pattern.ts`,
+`planegcs-mirror.ts` and `planegcs-arcs.ts` build its primitives for ellipses, splines, pattern relations, mirrored arcs
+and arcs closing a cycle about one centre), `src/log/document.ts` (the append-only log).
 
 **Cheat sheet, pilot subset** (solidcraft term → NuoCAD term):
 
@@ -409,7 +410,7 @@ corpus. **What to port later**: residuals and the LM loop (`MAX_ITERS 500`, λ f
 ellipses came early, 2026-11-18, for step S1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`).
 
 **Mapping to planegcs** (`src/sketch/planegcs.ts`): point → `point {x, y, fixed}`; line → `line
-{p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules`;
+{p1_id, p2_id}`; circle → `circle {c_id, radius}`; arc → `arc {c_id, start_id, end_id, …}` + `arc_rules` (since 2026-11-23 the arc closing a cycle of arcs about one centre, such as a broken circle's last piece, is held by `arc_rules` less its end's radius, which the cycle already holds: `src/sketch/planegcs-arcs.ts`);
 horizontal/vertical → `horizontal_l`/`vertical_l` (`_pp` for points); coincident and concentric →
 `p2p_coincident`; point on curve → `point_on_line_pl`/`point_on_circle`/`point_on_arc`; midpoint →
 `p2p_symmetric_ppp`; symmetry about a line → `p2p_symmetric_ppl` (since 2026-11-22 a mirrored arc's end that its
@@ -445,10 +446,18 @@ collapses the axis; a failed solve tries the other layout of up to eight ellipse
 radius (the minor radius, upstream's) → `equal` on `radmin`, or `p2p_distance` from the major end to a focus (the drawn
 major end is then planegcs's minor vertex, as far from each focus as the major radius); Equal of two ellipses (NuoCAD's:
 upstream refuses it, and Mirror ties a copied ellipse with it) → those two terms equal, as `equal`, a `p2p_distance` to
-`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius. A spline's curve has no primitive (planegcs has no natural
+`radmin`, or `equal_length` of two hidden lines. A drag that moves an ellipse's centre or major end holds its radius, and a dimension naming its centre (since 2026-11-23) moves an ellipse with its major axis line whole and one without it by its centre alone, its major end and radius held (one that also names its major end or an axis line's end measures its size: only the radius is held) (upstream's least-change solve keeps the size in its own variables; planegcs's focus encoding would reshape it). A spline's curve has no primitive (planegcs has no natural
 cubic): its points are ordinary points and `model.ts` refuses constraints on the curve. Tangent with a control point
 spline at a shared end → its next control point on the line (`point_on_line_pl`), the other spline's next control point
-on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Curvature
+on its end leg (`point_on_line_ppp`), or the end leg as a hidden line held to an arc by `angle_via_point`; Tangent
+with a fit point spline (not periodic) at a shared end (since 2026-11-23) → `p2p_angle` holding a line's direction, an
+arc's radius at the end (square) or a control point spline's end leg at the spline's natural cubic end direction as the
+solve starts, a pass that moved the spline followed by one with the spline's points held where it left them, then
+turn passes with nothing held that hold the Tangent by `l2l_angle_pppp` between the spline's end chord and that vector,
+its angle corrected by the secant of the Tangent's error, which either curve may meet (so a fixed line turns the
+spline) and whose report is the sketch's own (at most 16; `solveFollowingFitEnds`; the freedom probes read the Tangent
+by its chord angle too, `fitTurnAngles`), since the direction depends on every fit point and no planegcs primitive
+expresses it; two fit point splines are refused; Curvature
 (`smooth`) → `parallel` for two lines, `p2p_coincident` of the centres for two arcs, the spline's next two control points
 on the line for a line and a control point spline (`src/sketch/planegcs-freeform.ts`). When DogLeg does not converge and nothing conflicts in a sketch without pattern copies and of at most
 150 points, Levenberg-Marquardt and then BFGS try again, as FreeCAD's sketcher does, and their answer stands only when
@@ -1002,7 +1011,7 @@ as an implementation commitment.
 | Milestone | Units (ledger rows) | Done when |
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
-| 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left is in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
+| 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
 | 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |

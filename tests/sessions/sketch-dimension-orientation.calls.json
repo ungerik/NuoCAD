@@ -1,5 +1,5 @@
 {
-  "description": "sketch.dimension as upstream's recipes send it (sketch.rs:3686-3692 at 578451de): a slider beside a fixed base placed by orientation vertical and by type distance_x, a point's type offset from the base, an aligned distance as a reference; refusals of a line with an ellipse and of a Tangent Arc from a fit point spline, and a Tangent Arc from a control point spline's end, its leg then bent. Then a plate whose top is projected under it: Fix on the projected outline adds nothing, and Polygon over it is refused naming none of its own constraints; a line to a circle's edge with a type upstream ignores there, and a refused sweep dimension.",
+  "description": "sketch.dimension as upstream's recipes send it (sketch.rs:3686-3692 at 578451de): a slider beside a fixed base placed by orientation vertical and by type distance_x, a point's type offset from the base, an aligned distance as a reference; a refusal of a line with an ellipse, a Tangent Arc from a control point spline's end, its leg then bent, and one from a fit point spline's end (refused until 2026-11-23, as upstream now). Then a plate whose top is projected under it: Fix on the projected outline adds nothing, and Polygon over it is refused naming none of its own constraints; a line to a circle's edge with a type upstream ignores there, and a refused sweep dimension.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Slider" } } },
     { "intent": "the base", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [40, 0]], "infer": false } } },
@@ -18,7 +18,7 @@
     { "intent": "an arc leaving its end", "call": { "op": "sketch.edit", "command": "sketch.arc.tangent", "params": { "start": "$13.created.points.3", "end": [90, 60] } } },
     { "intent": "bend its last leg", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$13.created.points.2", "to": [74, 26] } } },
     { "intent": "a fit point spline", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[50, -30], [60, -20], [70, -30], [80, -20]] } } },
-    { "intent": "an arc from its end is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.arc.tangent", "params": { "start": "$16.created.points.3", "end": [90, 0] } } },
+    { "intent": "an arc from its end, tangent to it (as upstream; refused before 2026-11-23)", "call": { "op": "sketch.edit", "command": "sketch.arc.tangent", "params": { "start": "$16.created.points.3", "end": [90, 0] } } },
     { "intent": "done with the slider", "call": { "op": "sketch.finish", "params": { } } },
     { "intent": "a plate outline on XZ", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Plate" } } },
     { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },

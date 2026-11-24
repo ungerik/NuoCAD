@@ -1080,6 +1080,33 @@ describe("a driven dimension nothing fixes any more", () => {
       expect(r.kind === "preview" ? r.ok : false, JSON.stringify(params)).toBe(false);
     }
   });
+
+  // Value: protects=the freed editor takes a negative value for a sided distance: Enter drives it in one
+  // sketch.toggle_driven step that flips the free end to the other side at the magnitude (upstream's parameters.change
+  // after make_driving); fails_when=applyDimensionEdit's freed call stops counting as flipping and the editor asks for a
+  // length above zero, as before this branch; why_new=the AutoConstrain test below types negative into a driving
+  // dimension (dimensionEditCall), not a freed one; seam=none; no_claim=the flip itself (sketch-create.test.ts).
+  it("drives a freed reference distance typed negative on the other side", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[5, 5], [25, 5]], infer: false } }, "a line");
+    await mutated({ op: "sketch.edit", command: "sketch.constraint.fix", params: { entities: ["l1.start"] } }, "fix its start");
+    await mutated({ op: "sketch.edit", command: "sketch.dimension", params: { entities: ["l1.start", "l1.end"], driven: true } }, "a reference distance");
+    const dim = activeSketch()!.constraints.find((c) => c.kind.kind === "distance")!.id;
+    startDimensionEdit(dim);
+    for (let i = 0; i < 50 && !useDimEdit.getState().id; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useDimEdit.getState()).toMatchObject({ id: dim, freed: true });
+    const steps = rt.ops.foldedSteps().length;
+    useDimEdit.setState({ text: "-8" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(useStore.getState().status?.error ?? false).toBe(false);
+    expect(useDimEdit.getState().id).toBeNull();
+    expect(rt.ops.foldedSteps().length).toBe(steps + 1);
+    const end = activeSketch()!.points.find((p) => p.id === "l1.end")!.pos;
+    expect(Math.hypot(end[0] + 3, end[1] - 5)).toBeLessThan(1e-6);
+    const c = activeSketch()!.constraints.find((x) => x.id === dim)!;
+    expect(c).toMatchObject({ driven: false, kind: { kind: "distance", value: expect.closeTo(8, 9) } });
+  });
 });
 
 describe("double-clicking another dimension while editing", () => {
@@ -1391,6 +1418,47 @@ describe("fixes from the package 7 /ship review", () => {
     // keeps the step's intent).
     await mutated({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: other!, driven: false, value: 12 } }, "12 long");
     expect((activeSketch()!.constraints.find((x) => x.id === other)!.kind as { value: number }).value).toBeCloseTo(12, 9);
+  });
+
+  // Value: protects=a negative value typed into a dimension whose step holds no value (AutoConstrain's) flips its free side
+  // through sketch.toggle_driven, and a later edit (an amend of that toggle step) reads its sign from the side the point is
+  // on now, as upstream's parameters.change: negative flips back, positive keeps the side; a negative size is still
+  // refused by the editor; fails_when=the editor asks for a length above zero on the toggle_driven path (TODOS "Sketch:
+  // what the 2026-11-22 round left"), or the amend of the toggle step is not counted as flipping; why_new=the core flip
+  // (sketch-create.test.ts); seam=dimensionEditCall's flips, applyDimensionEdit.
+  it("flips an AutoConstrain distance typed negative, and back on a second edit", async () => {
+    const rt = await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a circle");
+    await mutated({ op: "sketch.edit", command: "sketch.auto_constrain", params: {} }, "constrain it");
+    const kinds = new Map(activeSketch()!.constraints.map((c) => [c.kind.kind, c.id] as const));
+    const centre = () => activeSketch()!.points.find((p) => p.id === "c1.center")!.pos;
+    startDimensionEdit(kinds.get("distance_x")!);
+    useDimEdit.setState({ text: "-14" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    expect(useDimEdit.getState().id).toBeNull();
+    expect(centre()[0]).toBeCloseTo(-14, 6);
+    const steps = rt.ops.foldedSteps().length;
+    startDimensionEdit(kinds.get("distance_x")!);
+    useDimEdit.setState({ text: "-9" });
+    await applyDimensionEdit();
+    await useStore.getState().settled();
+    // An amend of the toggle step: read from the side the centre is on now, so -9 turns it back to the right.
+    expect(rt.ops.foldedSteps().length).toBe(steps);
+    expect(centre()[0]).toBeCloseTo(9, 6);
+    // A positive value keeps the side, from the left as from the right.
+    for (const [typed, x] of [["4", 4], ["-6", -6], ["11", -11]] as const) {
+      startDimensionEdit(kinds.get("distance_x")!);
+      useDimEdit.setState({ text: typed });
+      await applyDimensionEdit();
+      await useStore.getState().settled();
+      expect(centre()[0], typed).toBeCloseTo(x, 6);
+    }
+    startDimensionEdit(kinds.get("diameter")!);
+    useDimEdit.setState({ text: "-6" });
+    await applyDimensionEdit();
+    expect(useDimEdit.getState().id).toBe(kinds.get("diameter")); // refused in the editor: a size is never negative
+    useDimEdit.setState({ id: null });
   });
 
   // Value: protects=dimensionAmend's toggle lookup against Cancel Sketch: a toggle_driven step of a cancelled Edit Sketch

@@ -10,11 +10,12 @@ import { coincidentGroups, constraintRefs, curveById, curvePoints, dist, isDimen
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type SolveOptions, type SolveReport } from "./solver.js";
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
-import { smoothPrims, splineTangentPrims } from "./planegcs-freeform.js";
+import { FREE_PASS, fitTurnAngles, smoothPrims, solveFollowingFitEnds, splineTangentPrims, type FitPass } from "./planegcs-freeform.js";
 import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms } from "./offset.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
 import { mirroredArcEnds } from "./planegcs-mirror.js";
+import { cycleClosingArcs } from "./planegcs-arcs.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -146,12 +147,19 @@ export class PlanegcsSolver implements SketchSolver {
   solve(model: SketchModel, options: SolveOptions = {}): SolveReport {
     return this.guarded(() => {
       prunePatterns(model);
-      return model.offsets?.length ? solveFollowingSources(model, options, (m, o) => this.solveOnce(m, o)) : this.solveOnce(model, options);
+      // A Tangent to a fit point spline holds the direction each solve starts from: solved again while it moves, some
+      // passes holding the spline's points or turning its end chord (planegcs-freeform.ts). The pass's own holds are not
+      // the caller's: a mirror axis still resists moving under them.
+      return solveFollowingFitEnds(model, (pass) => {
+        const once = (m: SketchModel, o: SolveOptions) => this.solveOnce(m, o, pass);
+        return model.offsets?.length ? solveFollowingSources(model, options, once) : once(model, options);
+      });
     });
   }
 
-  /** One solve, an ellipse's axes tried the other way round where the first layout fails. */
-  private solveOnce(model: SketchModel, options: SolveOptions = {}): SolveReport {
+  /** One solve, an ellipse's axes tried the other way round where the first layout fails; `pass` is a fit point spline
+   *  Tangent's pass (solveFollowingFitEnds). */
+  private solveOnce(model: SketchModel, options: SolveOptions = {}, pass: FitPass = FREE_PASS): SolveReport {
     // Upstream 2f2cf36d3 (#17852, #18189): a mirror axis resists moving, so it stays put when the geometry it mirrors is
     // edited. planegcs has no per-variable weights: the solve first holds the axes' ends, and its result stands when it
     // solves; an edit the axis must follow (a dimension on the axis itself) falls through to the ordinary solve. Not
@@ -161,16 +169,20 @@ export class PlanegcsSolver implements SketchSolver {
       const trial = structuredClone(model);
       const trialAims = aimsOf(trial, options);
       const trialLayouts = new Map([...trialAims].map(([id, aim]) => [id, layoutFor(aim)]));
-      const held = this.attempt(trial, options, trialLayouts, trialAims, undefined, axes.flatMap((id) => pinPoint(`#axis.${id}`, id, pointById(model, id).pos)));
+      const held = this.attempt(trial, options, pass, trialLayouts, trialAims, undefined, axes.flatMap((id) => pinPoint(`#axis.${id}`, id, pointById(model, id).pos)));
       if (held.status === "ok") {
         model.points = trial.points;
         model.curves = trial.curves;
+        // The solve below starts where the held one ended: a fit point spline Tangent held by the direction the spline
+        // has now would turn the other curve (and the axis) to it, so it is held by its chord angle as it stands, met
+        // already (solveFollowingFitEnds follows a direction that moved).
+        if (!pass.turn.size) pass = { ...pass, turn: fitTurnAngles(model) };
       }
     }
     const aims = aimsOf(model, options);
     const layouts = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
     const raw: string[] = [];
-    const first = this.attempt(model, options, layouts, aims, raw);
+    const first = this.attempt(model, options, pass, layouts, aims, raw);
     // A layout holds an ellipse's axes in their order through a solve (planegcs-ellipse.ts): a target past the other
     // half-axis fails in the one chosen, and may hold in the other. One ellipse is flipped per try, the others keeping
     // theirs: flipping all would reseed an ellipse the step never touched (and reshape it). Ellipses a constraint or a
@@ -184,18 +196,18 @@ export class PlanegcsSolver implements SketchSolver {
     // layout's plain failure: the edit is then refused instead of landing unsolved.
     let ranged = first.reason ? first : null;
     for (const id of tries) {
-      const next = this.attempt(model, options, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])), aims);
+      const next = this.attempt(model, options, pass, new Map([...layouts].map(([e, major]) => [e, e === id ? !major : major])), aims);
       if (next.status === "ok") return next;
       ranged ??= next.reason ? next : null;
     }
     return ranged ?? first;
   }
 
-  /** One solve in layouts `L`, with `pins` held too; `raw` receives planegcs's conflicting ids as it gives them (hidden
-   *  ones too). */
-  private attempt(model: SketchModel, options: SolveOptions, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, raw?: string[], pins: Primitive[] = []): SolveReport {
+  /** One solve in layouts `L` and fit pass `pass`, with `pins` held too; `raw` receives planegcs's conflicting ids as it
+   *  gives them (hidden ones too). */
+  private attempt(model: SketchModel, options: SolveOptions, pass: FitPass, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, raw?: string[], pins: Primitive[] = []): SolveReport {
     const extra: Primitive[] = [];
-    for (const id of options.hold ?? []) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
+    for (const id of new Set([...(options.hold ?? []), ...pass.hold])) extra.push(...pinPoint(`#hold.${id}`, id, pointById(model, id).pos));
     for (const id of options.holdRadii ?? []) {
       const c = curveById(model, id);
       extra.push(...pinRadius(model, L, `#hold.${id}`, c, radiusOf(model, c)));
@@ -205,7 +217,8 @@ export class PlanegcsSolver implements SketchSolver {
     for (const [id, radius] of options.toward?.radii ?? []) extra.push(...pinRadius(model, L, `#drag.${id}`, curveById(model, id), radius, true));
     extra.push(...pins);
     const terms = offsetSolveTerms(model);
-    let s = this.system(model, extra, L, aims, terms);
+    const built: SystemOptions = { turn: pass.turn, closing: closingArcsOnce(model, terms) };
+    let s = this.system(model, extra, L, aims, terms, built);
     try {
       let status: number = s.gcs.solve();
       const converged = (st: number) => st === 0 || st === 1;
@@ -225,7 +238,7 @@ export class PlanegcsSolver implements SketchSolver {
             }
           }
         } else {
-          ({ s, status } = this.fallBack(s, status, model, extra, L, options, terms));
+          ({ s, status } = this.fallBack(s, status, model, extra, L, options, terms, built));
         }
       }
       const all = s.gcs.get_gcs_conflicting_constraints().map(String);
@@ -271,11 +284,11 @@ export class PlanegcsSolver implements SketchSolver {
    * other error is that algorithm failing. Returns the system that stands (the one given when nothing better solved) and
    * its status; a replaced system is destroyed here.
    */
-  private fallBack(s: System, status: number, model: SketchModel, extra: Primitive[], L: EllipseLayouts, options: SolveOptions, terms: OffsetSolveTerms): { s: System; status: number } {
+  private fallBack(s: System, status: number, model: SketchModel, extra: Primitive[], L: EllipseLayouts, options: SolveOptions, terms: OffsetSolveTerms, built: SystemOptions): { s: System; status: number } {
     const converged = (st: number) => st === 0 || st === 1;
     for (const algorithm of [Algorithm.LevenbergMarquardt, Algorithm.BFGS]) {
       if (converged(status) || s.gcs.get_gcs_conflicting_constraints().length) break;
-      const alt = this.system(model, extra, L, aimsOf(model, options), terms);
+      const alt = this.system(model, extra, L, aimsOf(model, options), terms, built);
       let check: System | null = null;
       try {
         let st: number;
@@ -289,7 +302,7 @@ export class PlanegcsSolver implements SketchSolver {
         const trial = structuredClone(model);
         writeSolution(trial, alt, L);
         // Each ellipse in the same layout, seeded where the other algorithm left it.
-        check = this.system(trial, extra, L, aimsOf(trial, options), terms);
+        check = this.system(trial, extra, L, aimsOf(trial, options), terms, built);
         const confirmed = check.gcs.solve();
         if (!converged(confirmed)) continue;
         s.gcs.destroy_gcs_module();
@@ -380,8 +393,11 @@ export class PlanegcsSolver implements SketchSolver {
     const aims = aimsOf(model, {});
     const L = new Map([...aims].map(([id, aim]) => [id, layoutFor(aim)]));
     const terms = offsetSolveTerms(model);
+    // Built once per probe and pin: the arcs closing a cycle depend on the sketch's topology only. A fit point spline
+    // Tangent is held by its chord angle as the sketch stands, an equation in both curves (planegcs-freeform.ts).
+    const built: SystemOptions = { closing: closingArcsOnce(model, terms), turn: fitTurnAngles(model) };
     const dofWith = (extra: Primitive[]): number => {
-      const s = this.system(model, extra, L, aims, terms);
+      const s = this.system(model, extra, L, aims, terms, built);
       try {
         s.gcs.solve();
         return s.system.dof();
@@ -416,20 +432,23 @@ export class PlanegcsSolver implements SketchSolver {
   }
 
   /** The planegcs system of the model and `extra`, each ellipse in its layout and seeded at its aim. */
-  private system(model: SketchModel, extra: Primitive[], L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, terms: OffsetSolveTerms): System {
+  private system(model: SketchModel, extra: Primitive[], L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, terms: OffsetSolveTerms, built: SystemOptions = {}): System {
     const prims: Primitive[] = [];
     // Pattern copies nothing else refers to are placed after the solve (planegcs-pattern.ts).
     const plan = patternPlan(model, extra);
     const { out } = plan;
     for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
-    for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims));
+    // The arc closing a cycle about one centre is held without its end's radius, which the cycle already holds
+    // (planegcs-arcs.ts).
+    const closing = (built.closing ?? closingArcsOnce(model, terms))(out);
+    for (const c of model.curves) if (!out.has(c.id)) prims.push(...curvePrims(model, c, L, aims, closing.has(c.id)));
     // Linked reference geometry keeps its size: its points are fixed, and a linked circle's radius is held (sketch/link.ts).
     for (const c of model.curves) if (c.link !== undefined && c.type === "circle") prims.push(...pinRadius(model, L, `#link.${c.id}`, c, c.r));
     // A mirrored arc's end its centre and other end already place is held by the arc's sweep (planegcs-mirror.ts).
     const mirrored = mirroredArcEnds(model, out);
     for (const c of model.constraints) {
       if (out.has(c.id) || terms.ignored.has(c.id)) continue;
-      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : (mirrored.get(c.id) ?? constraintPrims(model, c, L))));
+      prims.push(...(c.kind.kind === "pattern_point" ? patternPrims(model, c, plan.relaxed) : (mirrored.get(c.id) ?? constraintPrims(model, c, L, built.turn))));
     }
     prims.push(...plan.extra);
     for (const id of terms.heldRadii) prims.push(...pinRadius(model, L, `#offset.${id}`, curveById(model, id), radiusOf(model, curveById(model, id))));
@@ -445,6 +464,25 @@ export class PlanegcsSolver implements SketchSolver {
     }
     return { gcs, system, patternCopies: model.constraints.some((c) => c.kind.kind === "pattern_point" && !out.has(c.id)), points: prims.filter((x) => x.type === "point").length };
   }
+}
+
+/** How a system is built beyond the model: a fit point spline Tangent's turn pass (planegcs-freeform.ts), and the arcs
+ *  closing a cycle for each set of pattern copies left out (closingArcsOnce), shared by the systems of one solve or probe. */
+interface SystemOptions {
+  readonly turn?: ReadonlyMap<string, number>;
+  readonly closing?: (out: ReadonlySet<string>) => ReadonlySet<string>;
+}
+
+/** cycleClosingArcs of `model`, computed once for each set of pattern copies left out (sketches without patterns leave
+ *  none out): the systems of one solve or probe differ by their pins only. */
+function closingArcsOnce(model: SketchModel, terms: OffsetSolveTerms): (out: ReadonlySet<string>) => ReadonlySet<string> {
+  const known = new Map<string, Set<string>>();
+  return (out) => {
+    const key = [...out].sort().join("\n");
+    let closing = known.get(key);
+    if (!closing) known.set(key, (closing = cycleClosingArcs(model, out, (id) => !terms.ignored.has(id))));
+    return closing;
+  };
 }
 
 /** The free end points of every line a symmetry mirrors about. */
@@ -531,7 +569,9 @@ function aimsOf(m: SketchModel, options: SolveOptions): Map<string, EllipseAim> 
   return out;
 }
 
-function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>): Primitive[] {
+/** The planegcs primitives of curve `c`; an arc that `closesCycle` (planegcs-arcs.ts) is held by its rules but its end's
+ *  distance from the centre. */
+function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: ReadonlyMap<string, EllipseAim>, closesCycle = false): Primitive[] {
   switch (c.type) {
     case "line": return [{ id: c.id, type: "line", p1_id: c.start, p2_id: c.end }];
     case "circle": return [{ id: c.id, type: "circle", c_id: c.center, radius: c.r }];
@@ -540,9 +580,15 @@ function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: Rea
       const a0 = Math.atan2(s[1] - ctr[1], s[0] - ctr[0]);
       let a1 = Math.atan2(e[1] - ctr[1], e[0] - ctr[0]);
       while (a1 <= a0) a1 += 2 * Math.PI;
+      const arc = { id: c.id, type: "arc", c_id: c.center, start_id: c.start, end_id: c.end, radius: Math.hypot(s[0] - ctr[0], s[1] - ctr[1]), start_angle: a0, end_angle: a1 };
+      if (!closesCycle) return [arc, { id: `${c.id}#rules`, type: "arc_rules", a_id: c.id }];
+      // arc_rules less its last term (FreeCAD's System::addConstraintArcRules: each end at its angle, each at the radius).
+      const param = (prop: string) => ({ o_id: c.id, prop });
       return [
-        { id: c.id, type: "arc", c_id: c.center, start_id: c.start, end_id: c.end, radius: Math.hypot(s[0] - ctr[0], s[1] - ctr[1]), start_angle: a0, end_angle: a1 },
-        { id: `${c.id}#rules`, type: "arc_rules", a_id: c.id },
+        arc,
+        { id: `${c.id}#rules1`, type: "p2p_angle", p1_id: c.center, p2_id: c.start, angle: param("start_angle") },
+        { id: `${c.id}#rules2`, type: "p2p_angle", p1_id: c.center, p2_id: c.end, angle: param("end_angle") },
+        { id: `${c.id}#rules3`, type: "p2p_distance", p1_id: c.center, p2_id: c.start, distance: param("radius") },
       ];
     }
     // A spline's curve is not in the solver: its points are (model.ts splineRefusal keeps constraints off the curve).
@@ -551,7 +597,7 @@ function curvePrims(m: SketchModel, c: SketchCurve, L: EllipseLayouts, aims: Rea
   }
 }
 
-function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts): Primitive[] {
+function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts, turn?: ReadonlyMap<string, number>): Primitive[] {
   const k = c.kind;
   // A driven (reference) dimension measures and constrains nothing: planegcs would count its value as one more
   // free parameter, so it stays out of the system and refreshDriven sets its value after the solve.
@@ -587,7 +633,7 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts)
     }
     case "tangent": {
       // A control point spline, through its end leg (planegcs-freeform.ts).
-      if (type(k.a) === "spline" || type(k.b) === "spline") return splineTangentPrims(m, c as SketchConstraint & { kind: { kind: "tangent" } }, driving);
+      if (type(k.a) === "spline" || type(k.b) === "spline") return splineTangentPrims(m, c as SketchConstraint & { kind: { kind: "tangent" } }, driving, turn);
       const at = sharedEnd(m, k.a, k.b) ?? endOnCurve(m, k.a, k.b);
       if (at) return one({ type: "angle_via_point", crv1_id: k.a, crv2_id: k.b, p_id: at.point, angle: at.angle });
       let [a, b] = [k.a, k.b];

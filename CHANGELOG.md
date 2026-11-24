@@ -4,6 +4,89 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: what the 2026-11-22 sketch round left (2026-11-23)
+
+**solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee` (upstream read there).
+NuoCAD fixes of TODOS "Sketch: what the 2026-11-22 round left".
+
+- **A mirrored broken circle solves after a Move** (P1): a circle broken into pieces, the pieces mirrored, then a Move of
+  one piece landed failed, planegcs naming every arc conflicting. planegcs holds each arc by four rules (each end at its
+  angle and at the radius); arcs about one centre whose ends close a cycle repeat one radius equation, and with the
+  copies' cycle beside the originals' its diagnosis judged them conflicting. The arc closing each cycle is now held by
+  its rules less its end's radius (`src/sketch/planegcs-arcs.ts`); the geometry and the degrees of freedom are as
+  before. Tests: `tests/sketch-faults.test.ts`, and the steps appended to the recorded session `sketch-faults`.
+- **A negative value typed into a dimension whose step holds no value flips it**: `sketch.toggle_driven` with a negative
+  `value` on a distance (distance, horizontal, vertical, point to line), as the inline editor sends it for
+  AutoConstrain's dimensions and a freed reference, moves the free side to the other side of its reference at the
+  magnitude, which the dimension keeps, as upstream's `parameters.change` does (`parameters.rs`
+  `normalize_negative_dimension`, the same `flip_for_negative_dimension` that `sketch.dimension` ports); a size typed
+  negative is refused naming why, and so is a distance whose two sides are fixed. The step records no decision, so a
+  replay flips again from the sketch as it then stands. The inline editor takes the negative value there
+  (it asked for a length above zero). Tests: `tests/sketch-create.test.ts`, `tests/sketcher-ui.test.ts`, and the steps
+  appended to the recorded session `dimension-edits`.
+- **The replay player shows the recorded display settings**: each revision shown puts the session track's `display`
+  event on screen while the replay follows the recording: hidden bodies, the origin, the Projected Geometries switch,
+  the construction drawing mode and the Sketch Report window (a track older than a field shows its default). The theme
+  and snapping stay the viewer's (the theme is a Preference; snapping changes only drawing, which a replay refuses). The
+  person's own settings come back when the replay ends, before its state clears, so the session recorder does not log
+  them as a change (`src/ui/replay.ts`). Tests: `tests/ui.test.ts`; tried in Chrome through File › Replay Construction,
+  stepping back to the revision with the report open and ending the replay.
+- **Tangent to a fit point spline, and Tangent Arc from its end**, as upstream: `sketch.constraint.tangent` of a fit
+  point spline and a line, an arc or a control point spline at an end they share holds the other curve along the
+  spline's natural cubic end direction (`spline.ts` `fitEndDirection`, upstream `spline_end_tangent_mode`), and
+  `sketch.arc.tangent` leaves a fit point spline's end along it (upstream `leaving_dir`'s Spline arm). That direction
+  depends on every fit point, which no planegcs primitive expresses. Each solve holds it as the solve starts (one
+  `p2p_angle`), and the solve runs again while it moves, as when a fit point is dragged, with the spline's points held
+  where the first pass put them so only the other curve turns (`planegcs-freeform.ts` `solveFollowingFitEnds`; left
+  free, the spline's end turned its direction back and forth and a drag was refused as held). Two fit point splines are still refused, and a periodic one has no end.
+  `addArc` places a new arc's end with `Math.sqrt` rather than `Math.hypot`, so the recorded end is the same in every
+  JavaScript engine (it differed in the last bit between Bun and Node). Tests: `tests/sketch-tangent-arc.test.ts`,
+  `tests/spline.test.ts`; the recorded session `sketch-dimension-orientation` draws the arc it refused (its later
+  entries move one revision).
+- **An ellipse whose centre is dimensioned keeps its size**: a dimension from an ellipse's centre to fixed geometry
+  (a sketch axis, a model edge) reshaped it: the 8 × 4 ellipse at [60, 32] ended 5.23 × 4.83 with its centre at x = 70,
+  and x = 50 was refused. TODOS said upstream moves only the dimensioned point too; read at the pin, upstream solves the
+  new dimension with nothing held, by least-change steps in its own variables (centre, major end, minor radius): the
+  minor radius stays, and an ellipse with its major axis line moves whole, the axis's midpoint spreading the centre's
+  move over its ends, while one without it moves its centre alone. planegcs encodes an ellipse by a hidden focus and its
+  minor radius, where the least change reshapes it, so the dimension now records a hold that gives upstream's outcome
+  (`ellipseCentreHold` in `src/ops/sketchops.ts`). Not covered: without axes, a centre moved to within the minor radius
+  of the major end still turns the axis. Tests: `tests/ellipse.test.ts`, and steps appended to the recorded session
+  `ellipses`.
+- **Offset of an open chain after a mirroring Redefine: left as upstream has it.** An open chain has no inside, and
+  upstream's `OffsetChain` records only the walk-relative distance (`redefine_sketch` refreshes the projections and the
+  offsets with no side kept), so a copy of a projected edge keeps its walk's side when Redefine turns the sketch over,
+  in upstream and in NuoCAD (`tests/sketch-offset.test.ts` pins it). Upstream's closed loops do the same, which puts a
+  copy made inside a projected face outside it (NuoCAD's `keepSide` fixed that on 2026-11-22); filed in TODOS under
+  "File the solidcraft inconsistencies as upstream issues". The UI half of sketch axes and model edges as operands stays
+  open in TODOS.
+- **Fixes from the code review of this round:**
+  - A later value edit of a dimension made driving by `sketch.toggle_driven` (an amend of that step) reads its sign from
+    the side the point is on now, as upstream's `parameters.change` and `sketch.dimension`'s amend do: a positive value
+    keeps the side, a negative one turns it over. The step replays from the sketch before it, so the amend records its
+    value signed as whether that replay flips (`cadops.ts` `toggledValueOnAmend`); it was read against the side before
+    the first flip (typing 9 after -14 jumped back to the right). The recorded session `dimension-edits` now amends to
+    10 (stays left) and then to -10 (back to the right), recorded again for it.
+  - Tangent to a fit point spline. The solve's report is a pass's with nothing held (the held pass pinned every spline
+    point, so the degrees of freedom dropped by two a point and a Fix could be named redundant); passes end with turn
+    passes that hold the Tangent by the angle between the spline's end chord and the other curve, so when the other
+    curve cannot turn (both ends fixed) the spline's end turns instead of the edit being refused; a solve that fails
+    puts back the driven values, offsets and id counters as well as the points; the passes' own holds no longer turn
+    off the mirror axis's hold, nor does the solve after the axis-held try re-read the direction and turn the axis. The
+    Sketch Report's freedoms read the Tangent the same way (`planegcs-freeform.ts` `solveFollowingFitEnds`,
+    `fitTurnAngles`; `planegcs.ts`). The arcs closing a cycle are computed once per solve or freedom probe rather than
+    once per system built.
+  - A dimension from an ellipse's centre to its own major end (or an axis line's end, or a point Coincident with one)
+    measures the ellipse's size, so the centre and the major end share the change and only the minor radius is held
+    (`ellipseCentreHold`); the centre hold slid the centre the whole way.
+  - The replay player: Esc while a replay begins ends it cleanly (the person's display settings were kept after an end
+    that had already put them back), and a revision before the track's first display event shows the person's own
+    settings rather than a later recorded one (`src/ui/replay.ts`).
+  Tests: `tests/sketcher-ui.test.ts`, `tests/spline.test.ts`, `tests/ellipse.test.ts`, `tests/ui.test.ts`; more from
+  the /ship coverage audit for toggle_driven at zero, a freed reference typed negative, a cycle of arcs a Concentric
+  joins, and the Tangents a fit point spline still refuses (`tests/sketch-create.test.ts`, `tests/sketch-faults.test.ts`).
+
+
 ## Unreleased: NuoCAD's agent tools and MCP server as a library, and further clients of one runtime (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee`. NuoCAD's own work: the

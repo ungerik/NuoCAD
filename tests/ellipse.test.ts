@@ -397,3 +397,77 @@ describe("ellipses the third review pass found faults in", () => {
     expect(refused(ops.sketch.break({ curve: "e1", at: [-10, 0] }, meta(ops, "break it")), "BadParams").what).toContain(SPLINE_UNCUT);
   });
 });
+
+describe("an ellipse whose centre is dimensioned", () => {
+  // Value: protects=a dimension from an ellipse's centre to fixed geometry (the sketch's y axis here) keeps the ellipse's
+  // size as upstream's least-change solve does: with its axes it moves whole, without them only the centre moves, its
+  // major end and minor radius staying (sketchops ellipseCentreHold); fails_when=the dimension is solved with nothing held
+  // and planegcs's focus-and-radius encoding reshapes it (TODOS "Sketch: what the 2026-11-22 round left": the 8 × 4
+  // ellipse at [60, 32] ended 5.23 × 4.83 with its centre at x = 70, and x = 50 was refused); why_new=that entry;
+  // seam=sketchops ellipseCentreHold, replay solveEdit's tries; no_claim=a centre moved past the major end within the
+  // minor radius without axes (the axis turns there).
+  it("moves an ellipse with its axes whole, and one without its axes by its centre alone, keeping the minor radius", () => {
+    for (const value of [50, 70]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4 }, meta(ops, "an ellipse with its axes")));
+      must(ops.sketch.dimension({ entities: ["e1.center", "y"], value }, meta(ops, `its centre ${value} from y`)));
+      expect(view(ops).report, String(value)).toMatchObject({ status: "ok", redundant: [] });
+      const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+      expect(c[0]).toBeCloseTo(value, 9);
+      expect(Math.abs(c[1] - 32), `${value}: it slides along x`).toBeLessThan(1e-2);
+      expectClose([mj[0] - c[0], mj[1] - c[1]], [8, 0], 1e-6);
+      expect(ellipse(ops).r).toBeCloseTo(4, 6);
+      // Undo and redo replay the recorded hold: the same place.
+      must(ops.edit.undo(meta(ops, "back")));
+      must(ops.edit.redo(meta(ops, "forward")));
+      expectClose(pos(ops, "e1.major"), mj, 1e-6);
+    }
+    for (const [axis, value] of [["y", 50], ["x", 30]] as const) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4, axes: false }, meta(ops, "an ellipse without axes")));
+      must(ops.sketch.dimension({ entities: ["e1.center", axis], value }, meta(ops, `its centre ${value} from ${axis}`)));
+      expect(view(ops).report.status).toBe("ok");
+      expect(pos(ops, "e1.center")[axis === "y" ? 0 : 1]).toBeCloseTo(value, 9);
+      expectClose(pos(ops, "e1.major"), [68, 32], 1e-9);
+      expect(ellipse(ops).r).toBeCloseTo(4, 9);
+    }
+  });
+
+  // Value: protects=a dimension from an ellipse's centre to its own major end measures the ellipse's size: the centre and
+  // the major end share the change and the minor radius stays, as upstream's least-change solve; fails_when=
+  // ellipseCentreHold holds the major end too (the centre slid the whole way, keeping the size), or holds nothing
+  // (planegcs reshaped the minor radius to 4.28); why_new=/code-review of the ellipse-centre fix; seam=sketchops
+  // ellipseCentreHold.
+  it("resizes an ellipse when its centre is dimensioned to its own major end", () => {
+    for (const axes of [false, true]) {
+      const ops = open();
+      must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4, axes }, meta(ops, "an ellipse")));
+      must(ops.sketch.dimension({ entities: ["e1.center", "e1.major"], value: 10 }, meta(ops, "its major radius 10")));
+      expect(view(ops).report.status, String(axes)).toBe("ok");
+      const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+      expect(Math.hypot(mj[0] - c[0], mj[1] - c[1])).toBeCloseTo(10, 9);
+      // The least change splits the 2 mm between the centre and the major end (planegcs moves the end about 0.4 mm),
+      // where the hold slid the centre the whole way from a major end that stayed put.
+      expect(Math.hypot(mj[0] - 68, mj[1] - 32), `${axes}: the major end moved`).toBeGreaterThan(0.1);
+      expect(ellipse(ops).r).toBeCloseTo(4, 6);
+    }
+  });
+
+  // Value: protects=a point Coincident with an ellipse's major end counts as that end for ellipseCentreHold: a dimension
+  // from the centre to it resizes the ellipse as one to e1.major does; fails_when=the own-size test compares point ids
+  // only, holds the major end, and the centre slides the whole way (found by the /ship Red Team, reproduced: the major
+  // end moved 3.7e-11); why_new=the test above names e1.major itself; seam=sketchops ellipseCentreHold; no_claim=points
+  // tied by constraints other than Coincident.
+  it("resizes an ellipse when its centre is dimensioned to a point coincident with its major end", () => {
+    const ops = open();
+    must(ops.sketch.ellipse({ center: [60, 32], major: [68, 32], minor_radius: 4, axes: false }, meta(ops, "an ellipse")));
+    must(ops.sketch.line({ points: [[68, 32], [80, 40]], connect: false, infer: false }, meta(ops, "a line from beside it")));
+    must(ops.sketch.constraintCoincident({ a: "l1.start", b: "e1.major" }, meta(ops, "the line on its major end")));
+    must(ops.sketch.dimension({ entities: ["e1.center", "l1.start"], value: 10 }, meta(ops, "the centre 10 from the line's start")));
+    expect(view(ops).report.status).toBe("ok");
+    const c = pos(ops, "e1.center"), mj = pos(ops, "e1.major");
+    expect(Math.hypot(mj[0] - c[0], mj[1] - c[1])).toBeCloseTo(10, 9);
+    expect(Math.hypot(mj[0] - 68, mj[1] - 32), "the major end moved").toBeGreaterThan(0.1);
+    expect(ellipse(ops).r).toBeCloseTo(4, 6);
+  });
+});
