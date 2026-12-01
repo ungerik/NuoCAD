@@ -171,6 +171,9 @@ The design is "Part libraries".
 32. **A user's own assembly, saved with its slots and parameters, is a library entry like any
     other.** Publishing entries to other people needs the extension store, which stays out of this
     plan.
+33. **An extension's context-menu entry triggers an action of the extension on the selected part
+    or assembly.** This says what decision 10's context-menu entries do. The design is "UI the SDK
+    offers", "Context-menu entries".
 
 ## Open, with a recommendation each
 
@@ -440,6 +443,24 @@ loft K1, the mesh steps M2 and M3) are the first to diverge `canonicalId` from `
 A drag of a widget previews through the builder without writing and lands as one unit on release,
 as `docs/design.md` "Widget drags" has it for every step.
 
+**Context-menu entries** (decision 33, added 2026-12-01). An entry in the manifest has a label,
+what it applies to, and the action it triggers:
+
+- **What it applies to:** a step of the extension's own (a wing), or a part or an assembly of one
+  of its library's kinds. NuoCAD shows the entry when the selection is one: the step itself, its
+  component or occurrence, or a body or a face it generated. An entry may also name a kind of
+  another library its extension uses, so an aviation extension can offer an action on any servo.
+- **The action** is a command of the extension, called with the selection (the step and, for a
+  part, the occurrence's path), or one of the extension's screens opened with it. A step or an
+  amend lands as one unit, as from anywhere else. A read shows its answer. A screen is a generated
+  dialog or a canvas of the extension's own: a wing editor, or a library's selection screen that
+  picks another record and ends in a swap ("Part libraries", "A swap").
+- **The entry is only a way to reach a command.** What it triggers is in the registry, so an
+  agent reaches the same action through `execute` or `read`, and nothing happens through a menu
+  that the log does not show.
+- **Without the extension** its entries are absent; NuoCAD's own entries for a locked step
+  (`release`) stay.
+
 ### Embedding
 
 The package gets three entries: the core (kernel adapter, sketch, ops, log, runtime; no DOM), the
@@ -653,6 +674,8 @@ registry" hold for libraries as they stand; this section says what is added.
 - **Browsing** is two reads, `partlib.kinds` and `partlib.records`. The second filters by a kind's
   parameters (a range of a number, a text) and answers a page at a time. The browser in the UI and
   its filter fields are generated from the kind's schema, as dialogs are ("UI the SDK offers").
+  A library may bring a selection screen of its own and offer it from the context menu of a placed
+  part ("UI the SDK offers", "Context-menu entries"; E7).
 
 #### Interfaces
 
@@ -854,7 +877,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E4** | The wing: Studio's wing builder as a registered extension generating one half in a component of its own, its result checked against Studio's numeric references. Built in Studio's repository; the mirrored half is a mirrored placement of that component (A1) | E3, K1 | M |
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
-| **E7** | The SDK's UI: generated dialogs and context-menu entries, widgets as data, canvases of the extension's own | E3 | L |
+| **E7** | The SDK's UI: generated dialogs, context-menu entries that trigger an action of the extension on the selected step, part or assembly, widgets as data, canvases of the extension's own | E3 | L |
 | **E8** | NuoCAD's viewport and tools as components a host places in its own shell (only if "whose app shell" is answered that way) | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
