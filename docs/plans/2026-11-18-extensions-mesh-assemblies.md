@@ -10,6 +10,9 @@ Three of its parts are port units seen in one picture: solids (milestone 2 of th
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
 NuoCAD's own.
 
+Part libraries were added 2026-12-01 ("Decisions (owner, 2026-12-01)", "Part libraries" under
+"Design", steps K4 and L1 to L6); none of it is built.
+
 The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`. Its steps
 name the steps of this plan they wait for; this plan does not track where Studio stands. A change
 to a step id or to a contract in "Design" here is a change to that plan too.
@@ -32,6 +35,11 @@ To carry an aircraft, NuoCAD also needs four things it lacks: components, triang
 primitive, assemblies, and parameters. Components come first: an assembly is components placed in
 their parents, and an extension builds its part inside a component of its own, so the part can be
 placed, placed again mirrored, and reused (decision 24).
+
+On these three rest **part libraries** (added 2026-12-01): packages of stock parts and assemblies
+that are browsed, inserted as placed components and swapped, with the geometry joined to a part
+following it. NuoCAD builds the mechanism and knows no aviation. Its own libraries are general
+mechanical parts, fasteners first; Studio's library of RC components is a library like any other.
 
 ## What exists today
 
@@ -67,6 +75,9 @@ placed, placed again mirrored, and reused (decision 24).
   assemblies reference across parts as open question 2. The ledger's scope holds none of upstream's
   `component.*` (35 commands at the `54dafd85` pin), `occurrence.*` (9), `joint.*` (21) or
   `assembly.*` (8).
+- **No part library** (as of 2026-12-01). The ledger's scope leaves out upstream's `parts.*`
+  (standard parts), `library.*` (appearances and materials) and `assembly.bom`. `solid.hole` is
+  in scope and `not_started`. A body has no material.
 
 ## Decisions (owner, 2026-11-18)
 
@@ -125,6 +136,41 @@ placed, placed again mirrored, and reused (decision 24).
     them: a component is a part inside one design, with its own origin, steps, bodies and
     sketches, and child components. An extension step that makes a part builds it inside a
     component of its own, which an assembly places like any other component.
+
+## Decisions (owner, 2026-12-01): part libraries
+
+Made in a planning session in Wingwright Studio's repository; the numbers continue the list above.
+The design is "Part libraries".
+
+24. **The part-library mechanism is built in NuoCAD, with no aviation knowledge in it.** NuoCAD has
+    general libraries of its own: screws and other fasteners, general mechanical parts. Studio's
+    library of RC components is an ordinary NuoCAD library with aviation content and loads in
+    standalone NuoCAD like any other.
+25. **A library is a package of part kinds and part records.** A kind declares parameters and
+    named interfaces: a bolt pattern, a shaft axis, a mating face. A screw's interface is its axis
+    and head seat; a motor's is its bolt pattern and propeller face. Records are data, so adding a
+    part needs no code.
+26. **Every library gets three functions from NuoCAD:** browse and filter; insert a part as a
+    placed component; swap a part for another of the same kind.
+27. **A swap keeps one chosen interface fixed in space,** and everything joined to the part
+    regenerates. Whoever places a part chooses which interface; NuoCAD attaches no meaning to the
+    choice.
+28. **Mating features are generated from an interface** and follow the part bolted there:
+    clearance holes, counterbores, a tapping drill by material. This is general mechanical
+    engineering and belongs to NuoCAD.
+29. **Libraries use each other.** A motor's M3 pattern and the thickness of its mount let NuoCAD's
+    fastener library choose the screws, and they appear in the bill of materials.
+30. **A library entry is a part or an assembly.** An assembly holds parts from other libraries and
+    custom constructed parts, with the linkage between them. Outward it has what a part has
+    (parameters, interfaces, one interface fixed on a swap), so it is inserted and swapped like a
+    part. Inside it has typed slots ("any servo", "any motor"); changing the part in a slot
+    regenerates the custom parts around it, which read the interface values of their neighbours.
+31. **An assembly with every dimension a parameter is an entry too:** a generic mechanism a user
+    builds by milling, turning or printing, with pins, bearings, springs and screws from NuoCAD's
+    general libraries.
+32. **A user's own assembly, saved with its slots and parameters, is a library entry like any
+    other.** Publishing entries to other people needs the extension store, which stays out of this
+    plan.
 
 ## Open, with a recommendation each
 
@@ -185,6 +231,68 @@ placed, placed again mirrored, and reused (decision 24).
 - **The stored form of a mesh.** Recommended: one binary asset per mesh with every vertex once and
   triangles indexing them; the format chosen in M2.
 
+The points below came with part libraries (2026-12-01). "Part libraries" is written to their
+recommendations.
+
+- **How a library entry gets into a design:** as steps the insertion owns, or as a linked design
+  with parameter values (A3). Recommended: owned steps. A linked design is replayed with its
+  values and written to nothing ("Assemblies"), so an extension step inside it (a mount generated
+  by an extension's code) could follow a changed slot only by running its builder when the file
+  opens, which "Extension steps in the log" rules out. As owned steps an entry needs nothing new
+  to open without its library, to lock and to `release`. The cost is log size ("Risks"). A linked
+  design stays what it is: one design kept in a file of its own and used in several.
+- **What a builder may read of a step that lands after its own.** "The builder" lets a builder
+  read named values of the steps its step refers to. As built, a builder sees only the steps
+  before its own (`docs/plans/2026-11-22-mcp-library.md`, "Changed from the extensions plan"), and
+  it runs only when its own step is created or amended. A servo is placed after the wing that
+  gets its pocket, and a swap of the servo must rebuild the pocket. Recommended: a builder reads
+  the interface values of any step its values refer to, wherever that step stands in the log, and
+  measures only of steps before its own; a change to an interface it read runs it again in the
+  same unit ("Part libraries", "What follows a part"). L2 builds both.
+- **How a pocket for a placed part (a servo pocket, a wheel well) gets into a body an extension
+  owns.** A plain cut through a wing is a step outside the wing's extension step, which Studio's
+  analysis warns about. Recommended: the wing extension builds the pocket. The
+  wing step's values name the placed part's step and where the pocket goes; its builder reads the
+  part's envelope interface and generates the cut as one of its own steps. "The builder" allows
+  this as written, once the point above is answered as recommended. The wing's builder must not
+  read where the part is: the part is placed on the pocket's seat, and reading its place would be
+  a cycle, which is refused.
+- **How the library commands are named.** Upstream's `library.*` is its appearance and material
+  library, and its `parts.*` inserts built-in standard parts. Recommended: NuoCAD's own commands
+  under `partlib.*`, and a kind's insertion as a command of its library, `<library id>/<kind>`, so
+  `describe_command` answers a kind's schema and the loader, the lock and `requires` treat an
+  inserted part as they treat any extension step. The alternative, one generic insert command
+  with the kind as a value, keeps `list_commands` short and gives the missing-library case a
+  second code path.
+- **How much of upstream's `parts.*` to take.** Recommended: its families and dimension tables as
+  the first content of the fastener library, and `parts.library`, `parts.insert`, `parts.resize`
+  and `parts.seats` as ported commands answered from that library, so a recipe written for
+  upstream runs (L4). The ledger's scope widens by `parts.*`, `assembly.bom` and
+  `component.metadata`.
+- **How a mechanism's motion is checked** while joints stay out of this plan. A stock retract
+  needs none: its entry gives a down and an up pose. Proposed for generic mechanisms: the mechanism
+  as a constrained 2D sketch, solved at a series of angles with the sketch solver. Recommended:
+  build it, as a read that drives one dimension of a sketch through a range and
+  answers where the sketch stops solving (L6), and as nothing more. It fits because flap, slat
+  and most retract mechanisms move in one plane, and the solver already follows a dragged linkage.
+  Three limits. The positions that matter most, a retract's over-centre lock at either end, are
+  where a linkage is singular and planegcs converges worst, so a sample that fails there needs a
+  finer step before it counts as a finding. The read checks the linkage, not the parts: a wheel
+  hitting its well is found by placing the entry in each pose and running `inspect.interference`.
+  A gear that twists while it retracts moves in space and waits for joints. Upstream's
+  `joint.drive` and `joint.sweep` do all of this with contact, and replace the read when
+  `joint.*` is ported. Untested: L6 starts with a four-bar and an over-centre retract as fixtures.
+- **Where the material for a tapping drill comes from.** A body has no material, and upstream's
+  `material.*` is outside the ledger's scope. Recommended: the mating step takes the material as a
+  value, from a short table the fastener library holds (steel, aluminium, plywood, a printed
+  plastic), and reads the body's material once bodies have one.
+- **Where a user's own library is kept.** Recommended: in the app's storage, as an unsigned user
+  library that every design of that user can insert from, exported as an ordinary library zip. A
+  script stays inside its project file ("Scripts"); a library entry is meant for several designs.
+- **Whether a library adds interface types of its own** (the row of holes on a servo arm).
+  Recommended: yes, as named values under `<library id>/<type>`, which any neighbour may read.
+  Mating features are generated only for the types NuoCAD defines.
+
 ## What solidcraft has
 
 | Upstream | What it does | Against this plan |
@@ -195,6 +303,12 @@ placed, placed again mirrored, and reused (decision 24).
 | `file.insert_mesh`, `file.save_mesh`, `mesh.convert` | mesh bodies from .3mf, .stl, .obj, .ply, .glb and .gltf; export; a closed mesh rebuilt as a solid | M3 and M4. Upstream defaults the unit to mm and keeps "the millimetre mesh and not the unit"; decision 14 departs from both |
 | `solid.loft`, `solid.mirror`, `sketch.spline.fit_point`, `sketch.spline.control_point` | loft through 2 to 50 sketch sections with optional rails; mirror; splines through 2 to 500 points | K1, K2 and S1. Upstream's loft has no choice between a ruled and a smooth skin, which Studio uses |
 | `parameters.*`, `expr.evaluate` | named parameters with units and expressions in step values | P1 |
+| `parts.library`, `parts.insert`, `parts.resize`, `parts.seats` | 21 built-in families of screws, nuts, washers, pins and bearings with their dimension tables; a part seated on a hole with a rigid joint; a size change that keeps it seated | the content and the commands of the fastener library (L4). Upstream has no library a third party fills, no interfaces and no kinds beyond these families |
+| `solid.hole`, `solid.thread` | a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole drilled with the tap maker's tabulated drill | K4. The steps mating features are made of (L2) |
+| `assembly.bom`, `component.metadata`, `component.metadata.set` | a bill of materials grouped by part number, with purchased parts and mass; part number, description and revision on a component | L5 |
+| `component.relink` | another source design for a linked component, keeping identities and placements | the nearest thing to a swap. It keeps the component's origin in place, not a chosen interface |
+| `joint.origin` | a named frame on a component, kept on a face, a hole or an edge | an interface's frame; an interface becomes a joint origin when `joint.*` is ported |
+| `library.inspect`, `library.export`, `library.apply` | a library of appearances and materials in a JSON file | not part libraries. The name is why NuoCAD's commands are `partlib.*` |
 
 ## Design
 
@@ -203,10 +317,13 @@ placed, placed again mirrored, and reused (decision 24).
 ```
 extension.json     id, version (semver), the SDK range it needs, the commands it adds with their
                    schemas and effects (steps, reads, external commands), its UI entries, the
-                   file extension it saves with
-builder.js         values in, NuoCAD steps out; the extension's reads
+                   file extension it saves with, the part kinds of its library and the
+                   libraries those use ("Part libraries")
+builder.js         values in, NuoCAD steps out; the extension's reads (optional for a library
+                   whose kinds are all made from designs)
 ui.js              the extension's screens and widgets (optional)
 assets/…           airfoil catalogues, icons
+library/…          a library's records, and the designs and bodies its kinds are made from
 signature.json     the key, and its signature over every file's SHA-256
 ```
 
@@ -234,6 +351,15 @@ What it may return, best first (decision 7):
 1. native steps (sketches, lofts, extrudes, booleans);
 2. one step holding a mesh.
 
+Added 2026-12-01 for part libraries, built with L2 and L3; until then a builder returns NuoCAD's
+own steps only and sees only the steps before its own:
+
+- **A builder reads interface values** of any step its values refer to, wherever that step stands
+  in the log, and measures only of steps before its own ("Open").
+- **A builder may return a part of a library its extension says it uses:** an extension step of
+  that library, owned like any generated step and owning its own steps in turn ("Part libraries",
+  "An assembly entry").
+
 ### Extension steps in the log (schema 2)
 
 - **The header gains `requires`:** the extensions the file uses, each with its id and the version
@@ -258,7 +384,8 @@ What it may return, best first (decision 7):
   (decision 6). Undo brings the hold back, as for every entry.
 - **Opening never runs a builder.** Replay builds the generated steps as it builds any step, so a
   file opens the same with or without the extension and under any version of it. A builder runs
-  when its step is created or amended.
+  when its step is created or amended, and, from L2 on, when an interface it read changes
+  ("Part libraries", "What follows a part").
 - **The loader** accepts an `op` whose command belongs to an extension in `requires`, loaded or
   not, and still refuses any other unknown command.
 
@@ -462,16 +589,183 @@ are shown as overlays in the viewport only (decision 21).
   Python sidecar) sees where every component is. Recommended: the placement entry's `decided`,
   refreshed by an `amend` in the change's unit. Replay checks the stored transform against the one
   it resolves and raises a conflict when they disagree.
-- **A design linked into another** (`component.insert_design`) is how one part is used in several
-  designs. With parameters (P1) the link carries values for the linked design's parameters, which
-  is how one landing-gear design gives every aircraft its own leg length. A linked design is
-  replayed with those values and written to nothing.
+- **A design linked into another** (`component.insert_design`) is how one part kept in a file of
+  its own is used in several designs; a part from a library is not a link ("Part libraries").
+  With parameters (P1) the link carries values for the linked design's parameters, which is how
+  one landing-gear design gives every aircraft its own leg length. A linked design is replayed
+  with those values and written to nothing.
 
 ### Parameters
 
 `parameters.*` and `expr.evaluate` are milestone 3 and stay there. Two additions serve this plan:
 an extension step's values may be expressions, and a replay may take parameter values from outside
 (a link, a preview) without writing an entry.
+
+### Part libraries
+
+Added 2026-12-01 (decisions 24 to 32). A part library is an extension and an inserted part is an
+extension step. "Extension steps in the log", "Without the extension", "Versions" and "The step
+registry" hold for libraries as they stand; this section says what is added.
+
+#### A library
+
+- **A library is an extension with part kinds.** It comes as the same zip, under the same version
+  rules and signature (E5, E6), or registered in code by an embedding app. Its id is the
+  extension's (`studio.wingwright.parts`, `nuocad.fasteners`).
+- **A kind** has a name, a sort (part or assembly), its parameters as a schema from the schema
+  builder, the interfaces it declares, and one of three sources for its body:
+  1. a design with parameters in `library/`, which NuoCAD's own builder turns into steps, with no
+     code in the library (L3);
+  2. a builder of the library's;
+  3. none: each record brings a body file.
+- **A record** is one part: a row of values for its kind's parameters, as data in `library/`,
+  under an id that stays the same across versions of the library. It holds the dimensions the
+  body and the interfaces are made from and the values that build nothing: mass, a motor's speed
+  constant, a part number, a supplier, where the dimensions come from. A record may bring a STEP
+  or mesh body, which is shown and measured in place of the generated one; the interfaces still
+  come from the dimensions. A new record is a new part without code. Records are checked against
+  their kind's schema when the library loads.
+- **A parameter a record leaves open** is set for each insertion. A kind with every dimension open
+  and one record of defaults is decision 31's generic mechanism.
+- **What a library needs that an extension does not have:** an extension must bring a command with
+  code today. A library whose kinds are all made from designs or body files brings no
+  `builder.js` and gets no builder worker; NuoCAD's builder makes its steps.
+- **NuoCAD's general libraries are libraries like any other,** shipped with the app and offered to
+  an embedding app with the package. The fastener library is the first (L4). `docs/design.md`,
+  premise 12, holds: standard parts are generated from the tables of their standards, not
+  downloaded.
+
+#### An inserted part
+
+- **Inserting a part is one extension step,** whose command is the kind's, `<library id>/<kind>`.
+  Its values are the record, copied whole with the library's version; the open parameters; the
+  parent component; the name of the fixed interface and where that interface is. The steps it
+  owns are the component, its bodies, its interfaces and its occurrence.
+- **The record is in the file,** as the step's values, and a record's body file is an asset of
+  the project. A design opens and builds without the library, and a reader that folds the log
+  without the kernel finds every part's mass and dimensions.
+- **A part is placed by its fixed interface.** The placement says where that interface's frame
+  is, rigidly in the parent or on a reference across components (A2), and the component's origin
+  follows from it. A kind names the interface fixed by default; whoever places the part may name
+  another. NuoCAD attaches no meaning to the choice (decision 27).
+- **A second placement of the same part** is a second occurrence of its component, not a second
+  copy of its steps: forty screws are one component.
+- **Browsing** is two reads, `partlib.kinds` and `partlib.records`. The second filters by a kind's
+  parameters (a range of a number, a text) and answers a page at a time. The browser in the UI and
+  its filter fields are generated from the kind's schema, as dialogs are ("UI the SDK offers").
+
+#### Interfaces
+
+- **An interface is a named frame with typed values,** in its component's coordinates. NuoCAD
+  defines the types general mechanical engineering needs: `face` (a mating plane), `axis` (a shaft
+  or a bore, with diameter and length), `bolt_pattern` (the holes, each with its position, its
+  thread or its clearance diameter, its depth, and whether the part carries the thread or passes
+  the screw), `seat` (a screw's axis and the face its head sits on) and `envelope` (the space a
+  part needs: a box, a cylinder or an extruded outline, with the gap around it).
+- **An interface is declared by a step,** `partlib.interface`, of NuoCAD's own. Its frame is given
+  as values, which may be expressions of the component's parameters, or taken by reference from a
+  face, a circle or an axis. A kind made from a design carries its interfaces as such steps, a
+  builder returns them, and a user declares them on a design of their own the same way.
+- **A library kind's interfaces are given as values,** so they are known without the kernel, to a
+  builder and to a reader that folds the log. An interface taken by reference resolves at replay
+  and records its frame in `decided`, checked as an occurrence's stored transform is
+  ("Assemblies").
+- **An interface value is named `(path, interface, value)`,** beside `(path, stepId, role)` for an
+  entity. It may be used in an expression (P1) and read by a builder ("The builder"). In world
+  coordinates it is the occurrence's resolved transform applied to the frame, both in the log.
+- **Interfaces are an entity kind of NuoCAD's own:** `get_state` lists them with their component,
+  and a change report says which moved or changed.
+
+#### What follows a part
+
+Three things read a part's interfaces, and each follows when an interface moves or changes:
+
+- **An expression in a step's values** is evaluated again at replay, as every expression is. A
+  pushrod's length is the distance from a hole of a servo arm to a control horn's pin.
+- **Mating features and chosen fasteners** (below) are regenerated by difference.
+- **An extension step whose values name the part** has its builder run again and its difference
+  written. A value's schema marks it as naming a part, so NuoCAD knows who reads whom without
+  running anything.
+
+All of it lands in the unit of the change that caused it and undoes with it. A cycle of reads is
+refused and the steps in it are named. A change that a dependent cannot follow, because its
+extension is missing, is refused and names the extension; a stale pocket is never left behind.
+
+A step may still refer to a face or an edge of a library part, `(path, stepId, role)`. After a
+swap such a reference resolves or is a conflict, as any reference. What is joined through an
+interface survives every swap.
+
+#### A swap
+
+- **A swap is an amend of the part's step** to another record of the same kind. The placement of
+  the fixed interface is not touched, so that interface stays where it is in space, the
+  component's origin moves, and the occurrence's new resolved transform is written in the same
+  unit (A2). "What follows a part" then runs. One unit, one undo.
+- **Naming another interface as fixed** is an amend that rewrites the placement so that nothing
+  moves.
+- **A record that differs from the installed library's record of the same id** is said in the UI,
+  with an offer to update, which is a swap to it. Opening a design reads no library and updates
+  nothing.
+
+#### Mating features and fasteners
+
+- **`partlib.mate`** is a step that names an interface and the bodies to cut. It owns one
+  `solid.hole` step for each hole of the interface (K4): a clearance hole by ISO 273 where the
+  part carries the thread, with a counterbore for the screw's head when asked; a tapped hole, or
+  a pilot hole chosen by the material, where the part passes the screw. Each hole is positioned
+  by the interface, so it follows a move at replay, and a swap that changes the pattern
+  regenerates the holes by difference.
+- **`partlib.fasten`** chooses the fasteners for a mated interface from a fastener library,
+  NuoCAD's unless another is named: the family asked for, the thread of the pattern, and the
+  shortest standard length that covers the grip, measured through the bodies cut, plus the thread
+  engagement the interface gives. It inserts them as parts, seated by their `seat` on each hole.
+  The length needs a measure, so the step records its choice in `decided` and replay applies it;
+  a grip that no longer fits the recorded length is a conflict, not a silent change of screw.
+- **The bill of materials** is upstream's `assembly.bom` (L5). A record's part number and
+  description become its component's metadata, and a stock part counts as purchased.
+
+#### An assembly entry
+
+- **An assembly is a kind of the sort assembly,** made from a design with several components or
+  from a builder. Outward it has what a part has: parameters, interfaces, one interface fixed. It
+  is inserted, placed and swapped as a part is (decision 30).
+- **A slot is a parameter whose value is a record of a named kind** (`<library id>/<kind>`), with
+  a default the entry brings along. The part in a slot is a step of its own library, owned by the
+  assembly's step and owning its own steps ("The builder"), placed inside the assembly by its
+  fixed interface.
+- **Changing the part in a slot** is an amend of that value: a swap of the inner part, after which
+  the custom parts follow.
+- **A custom part** is a component of the entry's design whose values are expressions of the
+  entry's parameters and of the interfaces of the parts in its slots.
+- **An interface of the assembly may be an inner part's,** passed outward: a propulsion unit's
+  propeller face is the propeller face of whichever motor is in its slot.
+- **A pose** is a named set of placements for the assembly's components (a retract's `down` and
+  `up`), given by the entry. One pose is shown at a time and each can be measured and checked for
+  interference. A pose is not motion ("Open", "How a mechanism's motion is checked").
+- **An entry says which libraries it uses,** with version ranges, in the manifest. Its design may
+  also hold steps of an extension it uses in the same way.
+- **A user's own entry** (decision 32) is saved by `partlib.save_entry`: a component, or a whole
+  design, with its parameters, the interfaces declared on it and the library parts in it marked
+  as slots, becomes a kind with one record in the user's library ("Open", "Where a user's own
+  library is kept").
+
+#### Without the library
+
+"Without the extension" holds for each library on its own. Its parts are shown, built, measured
+and counted in the bill of materials from what the file holds, under a warning that names the
+library. They are locked: no swap and no change of an open parameter. An assembly whose own
+library is installed stays editable when the library of one slot is missing; that slot is locked.
+After `release` the components are ordinary NuoCAD components. Their interfaces stay, since
+`partlib.interface` is NuoCAD's own step, so mating features and expressions that read them go on
+working.
+
+#### For an agent
+
+No new tool is needed ("The step registry"). An agent browses with `partlib.kinds` and
+`partlib.records` through `read`, reads a kind's values with `describe_command`, inserts with
+`execute` of the kind's command, swaps with `amend`, and calls `partlib.mate` and
+`partlib.fasten` through `execute`. The change report of a swap lists the values changed
+(`changed.values`), the interfaces that changed and the steps that followed.
 
 ### The point-list loft
 
@@ -543,7 +837,7 @@ the STEP export.
 
 Each step lands with its tests and, where it adds or changes a command, a recorded session
 (`tests/sessions/`). Sizes are relative agent effort. "Milestone" is the porting guide's roadmap
-(§16): 1 is the sketcher, 2 solids, 3 parameters and the timeline, 4 files. K1 to K3 are units of
+(§16): 1 is the sketcher, 2 solids, 3 parameters and the timeline, 4 files. K1 to K4 are units of
 milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 
 | Step | What | Waits for | Size |
@@ -552,6 +846,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
+| **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled | milestone 1 | M |
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
 | **C1** | Components (decision 24): the ledger's scope widened to the component tree; `component` on every `op` entry, the root left out; `component.create` minting the component's id; the active component; steps, bodies and sketches scoped to their component and drawn in its frame; moving features and bodies between components; the browser tree. Every component sits once at its parent's origin until A1 | nothing | L |
@@ -571,6 +866,12 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
+| **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
+| **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |
+| **L3** | Entries made from designs: NuoCAD's builder for a kind whose body is a design with parameters; assembly entries with slots, inner parts as owned steps of their own libraries, interfaces passed outward, poses, the libraries an entry uses, a slot whose library is missing; `partlib.save_entry` and the user's library | L2 | L |
+| **L4** | NuoCAD's general libraries, fasteners first: upstream's families and tables as records, `parts.library`, `parts.insert`, `parts.resize` and `parts.seats` answered from them, and `partlib.fasten`, the choice of fasteners for a mated interface | L2 | M |
+| **L5** | The bill of materials: `assembly.bom`, `component.metadata` and `component.metadata.set`, with a record's part number and description as its component's metadata | L1 | S |
+| **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (only if "how a mechanism's motion is checked" is answered that way) | nothing | S |
 
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.
@@ -581,6 +882,10 @@ It touches `src/log/**`, `src/ops/replay.ts`, `src/ops/registry.ts` and the brow
 (`src/ui/**`), so it runs beside the sketch and solid work but not beside the open part of E2 and
 E3 or the runtime-and-replay items in `TODOS.md`. Until 2026-12-01 A1 carried the component tree
 and waited for K3; the tree moved to C1, and A1 now waits for C1 alone.
+
+L1 to L6 are the part libraries (decisions 24 to 32), with K4 for the holes of their mating
+features. L3 does not wait for A3: a library entry is not a linked design ("Open", "How a library
+entry gets into a design"). L6 needs the sketcher only and can be built at any time.
 
 The MCP server a host builds from NuoCAD's is not a step of this plan: stage 4 (the MCP adapter)
 of `docs/plans/2026-11-21-agent-interface.md` delivers `nuocad/mcp` and `nuocad/mcp/server`, the
@@ -610,6 +915,21 @@ external commands in the one registry, and the change report of its steps.
 - A script of a few lines makes a row of holes and is one step.
 - An extension writes a pressure result over a wing. The file reopens in standalone NuoCAD without
   the extension and shows the overlay with its legend; changing the wing marks the result stale.
+- A library zip without code loads, and a part from it is inserted and placed. The file opens and
+  rebuilds with the library removed, the part locked under a warning naming the library. A record
+  added to the zip is a new part in the browser (L1).
+- A motor is swapped for one with another bolt pattern and length: its fixed face is where it was
+  to within tolerance, the holes `partlib.mate` cut in the mount have the new pattern, a wall
+  whose thickness is an expression of the motor's length has moved, and the swap undoes as one. An
+  extension step that reads the part's envelope has regenerated its pocket in the same unit (L2).
+- An assembly entry with a slot is inserted and the part in the slot swapped: a custom part
+  between two interfaces has its new length. A user's own assembly saved as an entry is inserted
+  into a second design, where its slot takes another part (L3).
+- `partlib.fasten` puts screws of the pattern's thread and a standard length into the holes of a
+  mated interface, and a swap to a larger thread replaces them (L4). The bill of materials lists
+  them on one row with their count and part number (L5).
+- A four-bar sketch driven through its range reports the angle at which it stops solving, and an
+  over-centre linkage reaches its lock (L6, if built).
 - `scripts/test.sh` replays a recorded session for each of the above.
 - On every release tag, CI checks the published package: a fresh npm project with only Node
   installs the released NuoCAD package and builds the plate of `tests/sessions/plate.nuocad`.
@@ -638,6 +958,18 @@ external commands in the one registry, and the change report of its steps.
   offers to regenerate or to `release`. An occurrence's stored transform is a second derived value
   with the same treatment: replay checks it against the transform it resolves and raises a conflict
   when they disagree.
+- **A record that is wrong.** Nothing checks a record against the real part, and a wrong bolt
+  circle makes a mount that does not fit, found only after it is printed or milled. A record says
+  where its dimensions come from (measured, a datasheet, a standard), and the browser shows it.
+- **How far a swap reaches.** A swap runs every builder and regenerates every mating feature that
+  reads the part, in one unit. In an aircraft with a propulsion unit, eight servos and their
+  pockets, one edit touches many steps, and the walk over the log is linear today. Measure with
+  L2, with the log growth of an inserted assembly, whose steps are all entries of the file.
+- **Interfaces are a public format.** Once other people's libraries declare `bolt_pattern`, a
+  change to its values breaks them. The five types carry the SDK's version, and are kept few.
+- **Many kinds, many commands.** Each kind is a command, so a few libraries add some hundred
+  entries to `list_commands`. Its filter keeps the answer short, and `partlib.kinds` is where an
+  agent looks for a part.
 - **Result size.** A dense pressure field for each analysis case, kept for several cases, can
   outweigh the design by far. Results are assets that compress in the zip, and the results list
   lets a user delete them.
@@ -645,8 +977,14 @@ external commands in the one registry, and the change report of its steps.
 ## Not in this plan
 
 - **The extension store:** the same zip from a server, with accounts, upload and review.
+  Publishing a user's library entries to other people waits for it (decision 32).
 - **Mesh editing UI** (decision 15) and tools that change a mesh's vertex count.
-- **Joints, motion and an assembly solver** (`joint.*`, `assembly.constraint.*`).
+- **Joints, motion and an assembly solver** (`joint.*`, `assembly.constraint.*`). A library
+  assembly has poses, and a mechanism in one plane is checked as a sketch (L6); a mechanism that
+  moves in space waits for joints.
+- **Materials of bodies** (upstream's `material.*`), and with them mass from density and a
+  tapping drill read from the body.
+- **Parts downloaded from suppliers,** and a kind that extends another kind.
 - **`mesh.convert`,** a closed mesh rebuilt as a solid.
 - **Finer face names for lofts,** beyond `start`, `end` and `skin`.
 - **Animated overlays, slices and volumes** of results, beyond the three overlay kinds of V1.
