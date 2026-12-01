@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "578451de9388ba33580966cf0a486fdaa17e9eee",
+  "pin": "54dafd856a4ca349dfce7ece7446447405a3a761",
   "entries": {
     "body.rename": {
       "canonicalId": "body.rename",
@@ -198,6 +198,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "construct.plane.square_to_line": {
+      "canonicalId": "construct.plane.square_to_line",
+      "toolName": "construct_plane_square_to_line",
+      "method": "ops.construct.planeSquareToLine",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "construct.plane.tangent": {
       "canonicalId": "construct.plane.tangent",
       "toolName": "construct_plane_tangent",
@@ -258,6 +272,20 @@
       "canonicalId": "construct.point.along_path",
       "toolName": "construct_point_along_path",
       "method": "ops.construct.pointAlongPath",
+      "namespace": "construct",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "construct.point.average": {
+      "canonicalId": "construct.point.average",
+      "toolName": "construct_point_average",
+      "method": "ops.construct.pointAverage",
       "namespace": "construct",
       "effects": "mutating",
       "batchable": true,
@@ -3296,6 +3324,20 @@
       "resultSchema": null,
       "authored": true
     },
+    "sketch.constraint.horizontal": {
+      "canonicalId": "sketch.constraint.horizontal",
+      "toolName": "sketch_constraint_horizontal",
+      "method": "ops.sketch.constraintHorizontal",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.constraint.horizontal_vertical": {
       "canonicalId": "sketch.constraint.horizontal_vertical",
       "toolName": "sketch_constraint_horizontal_vertical",
@@ -3893,6 +3935,20 @@
       "resultSchema": null,
       "authored": true
     },
+    "sketch.constraint.pierce": {
+      "canonicalId": "sketch.constraint.pierce",
+      "toolName": "sketch_constraint_pierce",
+      "method": "ops.sketch.constraintPierce",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.constraint.polygon": {
       "canonicalId": "sketch.constraint.polygon",
       "toolName": "sketch_constraint_polygon",
@@ -4255,6 +4311,20 @@
       },
       "resultSchema": null,
       "authored": true
+    },
+    "sketch.constraint.vertical": {
+      "canonicalId": "sketch.constraint.vertical",
+      "toolName": "sketch_constraint_vertical",
+      "method": "ops.sketch.constraintVertical",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
     },
     "sketch.construction": {
       "canonicalId": "sketch.construction",

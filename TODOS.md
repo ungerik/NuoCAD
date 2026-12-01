@@ -63,6 +63,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
     later is additive.
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
+  - Four from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): point merging (#20489), the fillet
+    corner default (#20464), finishing an open sketch implicitly (#19654), and whether to port Pierce (#24515).
 - **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
@@ -292,6 +294,51 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands, UI commits and process drift are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage (human M / CC M). **Priority:** P2. **Depends on:** the
   sketch packages for their bullets; nothing for the rest.
+
+## P2 — Upstream changes found at 54dafd85, not ported yet
+
+- **What:** The `54dafd85` triage (CHANGELOG "pin moved to 54dafd85") recorded a decision for every change to a
+  ported unit; each row's `notes` names the upstream commit and PR. These are the *adapt* decisions, grouped by where
+  the work lands. None is started.
+  - **Owner decisions first** (they shape several bullets below):
+    - Point merging (e0c7fe50d0, #20489): a point drawn exactly onto a plain point is merged into it rather than tied
+      with Coincident, and Coincident on two curve ends merges them. Following it breaks the documented
+      `connect: true` contract and replays of old logs; keeping ties makes NuoCAD drift in every drawing command.
+      `pending[]` holds it on `sketch.constraint.coincident`.
+    - Fillet corners (b6bed2ad52, #20464): new upstream fillets sweep a corner where the rounds and a sharp side
+      edge differ in convexity (an L-prism's inner corner); NuoCAD on OCCT mitres there. Preserve with a pinned
+      test (recommended), or build swept corners on OCCT (L). `pending[]` holds it on `featureKind:Fillet`.
+    - Finish an open sketch implicitly (c07793a42d, #19654) when another edit begins, or keep refusing with
+      `disabled`.
+    - Port `sketch.constraint.pierce` (#24515) or exclude it, as the 3D-only constraints were.
+  - **Small, independent (S each):** `sketch.constraint.horizontal` / `.vertical` (#22453); `sketch.cancel` after
+    Undo reopened a finished sketch (#23059); Equal refuses mixed kinds and holds both half-axes of two ellipses
+    (#24229); Fix on projected geometry says why (#2523); Break with `points` on a shared corner (#21905); `pin`
+    drops the point-on-curve a new Coincident implies, for trim, extend and break (#15619; re-record the sessions
+    it moves); Move takes riding free points along (#15697); the MCP `file.save` reports "can't write <path>"
+    instead of an internal error naming the temp file (#22253); the overlay's `rejectedModes` for the new keys NuoCAD
+    refuses (`file.new` `new_tab`, `file.save` `linked_bodies`, `inspect.measure` `within`/`mode`/3-64 `items`,
+    `solid.extrude` `taper2`/`through_all2`/`to2`/`to_offset2`/`symmetric_offset`/`extend_to_face`/`to_body_apart`,
+    `solid.fillet` `fit: keep_edge` and `turn`).
+  - **Rectangles (S each):** `equal?` (#22070), `rotatable?` (#21919), corner and centre snaps (#18757).
+  - **Profiles and extrude (S-M, M):** the gap rule, a region crossing closed loops shut off but none holds is not
+    material (72cadd418, #19963; a recorded session may move); twin-region picks recorded by curve sides
+    (#22572, #23295) in `src/sketch/profiles.ts` and `src/ops/replay.ts`.
+  - **Sketch modify (M each):** fillet of two parallel lines by a half circle with `end` (#16238); Symmetric twin
+    corners for fillet and chamfer (#18075, #23285); chamfer keeps the sharp corner and dimensions from it (#10865);
+    points held onto a curve bound trim and break pieces (#18811); offset joins touching sources with an arc
+    (#8107) and chains through busy corners (#14788); rectangular pattern distance types (#24358).
+  - **Sketch create and constraints (M each):** control-point spline `degree?`, `periodic?`, `control_polygon?`
+    (#24183, #19482, #21013); Midpoint on an arc (#16986); Symmetry `mode: lines` (#24055); `sketch.finish` replies
+    `failing` (#24339); a curve drawn from an offset corner gets its own point (#24788).
+  - **Solver tests to pin (S):** a radius on an exact half circle drives it (#23548, #23859); Equal of two circles
+    tangent to two long parallel lines stays redundant (#24148); linked lines keep their sense when a projection
+    moves far (#17810); a large change does not collapse a hexagon (#19611).
+  - **The UI triage is not done:** 5,148 commits touched `crates/ui-egui/src` since `ui.baseline` `2741cd9a`; it
+    waits for the shell-redesign decision with the earlier windows'.
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet; the UI triage human L / CC M.
+  **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
 
 ## DONE (2026-11-18, package 5) — Name a clockwise three-point arc's own points by role
 

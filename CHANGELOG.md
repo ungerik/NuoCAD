@@ -4,6 +4,42 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to 54dafd85 (2026-12-01)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761` (2026-12-01, Cargo version 0.53.0), the new
+ledger pin, 12,995 commits past `578451de`. Nothing is ported in this step; every ported unit was re-read and its
+decision is in its ledger row.
+
+- **Upstream's roadmap:** the SMLib kernel migration left the roadmap (#20203): solidcore, upstream's Rust port of
+  NVIDIA's SMLib, is now the kernel on `main`, and its "kernel layer" stages keep moving. NuoCAD builds on OCCT and
+  is unaffected; no oracle case NuoCAD uses changed. The other milestones that moved are out of scope: drawings
+  (the M2 checkpoint test), surface Trim by curves projected along the normal, frames and weldments (plates, trims,
+  copes, bent tubes), and cross-part projection (#47, links that follow one placed copy of a component).
+- **The catalogue:** 1,017 commands (814 before), 206 added and 3 removed; the design format went from 62 to 77; 21
+  feature kinds were added (101). Five new ids fall under in-scope prefixes and get `not_started` rows:
+  `sketch.constraint.horizontal` and `sketch.constraint.vertical` (#22453, the two halves of `horizontal_vertical`
+  that first turn a line running the other way), `sketch.constraint.pierce` (#24515, a point held where another
+  sketch's curve crosses this sketch's plane), `construct.plane.square_to_line` and `construct.point.average`.
+- **The extractor** read this pin only after two fixes (their own commit): upstream registers two camelCase ids
+  (`ui.appBarCustomize`, `ui.appBarReset`), and `Extent` now reaches a one-line tuple struct (`ObjectRef`).
+- **Ported units:** all 86 rows were read against the commits to their sources (74 reconciled with a note, 12
+  fixtures advanced). Of the 39 compatibility events, 37 have a decision in their row's `notes`; most are
+  *preserve*, because the new keys serve things NuoCAD does not have (3D sketches, components, expressions and
+  parameters, To/From Object, tabs, linked designs). The *adapt* decisions are ports for later, listed in
+  `TODOS.md` "Upstream changes found at 54dafd85". Two stay in `pending[]` for the owner:
+  - `sketch.constraint.coincident` (and every drawing command): a new point that lands exactly on a plain point is
+    now merged into it instead of being tied with a Coincident constraint, and Coincident on two curve ends merges
+    them, replying `made: {point, existing}` (e0c7fe50d0, #20489). NuoCAD documents `connect: true` as a
+    Coincident tie, so following it is a breaking change to the documented ops and to replays of old logs.
+  - `Fillet` (`FilletTurn`): new fillets default to `turn: auto`, which sweeps a corner where the rounds and a
+    sharp side edge differ in convexity, as the inner corner of an L-shaped prism (b6bed2ad52, #20464). NuoCAD's
+    fillet on OCCT mitres there, as upstream's `turn: mitre` does.
+- **Open question without an event:** a command that begins an edit (`sketch.create`, `sketch.edit`,
+  `solid.extrude`, `solid.fillet`) now finishes an open sketch first (c07793a42d, #19654); NuoCAD refuses with
+  `disabled` and names `sketch.finish`.
+
+`ui.baseline` stays at `2741cd9a`: 5,148 UI commits now wait for the shell-redesign decision (`TODOS.md`).
+
 ## Unreleased: what the 2026-11-22 sketch round left (2026-11-23)
 
 **solidcraft commit:** none ported; the pin stays `578451de9388ba33580966cf0a486fdaa17e9eee` (upstream read there).
