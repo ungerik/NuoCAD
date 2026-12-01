@@ -206,7 +206,10 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    deliberate divergence is a mapping change, not a rename; they are equal today. The tooling still
    assumes equality (`check-port-docs.sh` checks `canonicalId` against the upstream union,
    `gen-catalogue.ts` derives `method` and `toolName` from the upstream id), so the first divergence
-   also adds a canonical id union to the generator.
+   also adds a canonical id union to the generator. Upstream's own registry is looser: since
+   2026-11-21 (#19461) it holds two camelCase ids, `ui.appBarCustomize` and `ui.appBarReset`. The
+   extractor accepts a camelCase segment after the namespace so the catalogue stays complete; such an
+   id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
    upstream namespace with an in-scope id (sixteen; `docs/cad-api.md` §1). Ids without a typed

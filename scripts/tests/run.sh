@@ -326,7 +326,7 @@ expect "check-port-docs: a crash in the id check alone fails the run" 1 "crashed
 
 # --- third /ship coverage pass: schema validity, registry shape, $ref types ---------------------------------
 # Value: protects=an input schema that is not valid JSON Schema stops count-tool-tokens with E_OVERLAY before any
-# request; the extractor refuses an id outside the dotted grammar (ids are emitted as code) and an entry without a
+# request; the extractor refuses an id outside the dotted grammar (ids are emitted as code; a camelCase segment after the namespace, as upstream's `ui.appBarCustomize`, is allowed) and an entry without a
 # string tab; a $ref to a numeric result field passes batch validation; fails_when=the Ajv validateSchema loop or a
 # jq shape branch is dropped, or validate-batch reports schema errors at $ref positions again; why_new=pass-3
 # testing audit (G7, G8) and red team (a numeric $ref was rejected with a misleading fix); seam=none; no_claim=API-side
@@ -335,7 +335,7 @@ D=$(scratch badschema); jq '.entries["solid.fillet"].paramsSchema.properties.rad
 expect "count-tool-tokens: an invalid input schema → E_OVERLAY, exit 1" 1 "E_OVERLAY" -- bun "$D/scripts/count-tool-tokens.ts" --dry-run
 cat > "$TMP/badid-cli" <<'EOF'
 #!/usr/bin/env bash
-echo '[{"id":"solid.Extrude","label":"x","params":"","tab":"t","panel":"p"}]'
+echo '[{"id":"solid.ex-trude","label":"x","params":"","tab":"t","panel":"p"}]'
 EOF
 chmod +x "$TMP/badid-cli"
 expect "extract: an id outside the dotted grammar → E_CLI_SHAPE" 1 "outside the dotted grammar" -- "$S/solidcraft-extract.sh" --repo "$FAKE" --rev "$SHA" --cli-bin "$TMP/badid-cli" --out "$TMP/snap-badid"
@@ -463,6 +463,11 @@ expect "sync: the non-ancestor baseline is named" 0 "" -- grep -q "lastReconcile
 # removed; why_new=Codex adversarial review; seam=none; no_claim=other layouts (they fail with E_ENUM_PARSE).
 printf 'pub enum FeatureKind {\n    A { e: Extent, d: Dir, g: G<f64> },\n}\npub struct Extent { pub d: Expr, pub dir: Dir }\npub enum Dir { Up { by: u8 }, Down }\npub struct G<T = f64> { pub v: T }\npub struct Unreached<T>\nwhere\n    T: Clone,\n{\n    pub x: T,\n}\n' > "$TMP/oneline.rs"
 expect "parse_feature_kinds: one-line bodies (nested braces, generic defaults) keep their members; an unreached where clause is ignored" 0 "" -- sh -c "python3 -I '$S/lib/parse_feature_kinds.py' --file '$TMP/oneline.rs' | jq -e '(.types.Extent.fields | map(.name)) == [\"d\", \"dir\"] and (.types.Dir.variants | map(.name)) == [\"Up\", \"Down\"] and (.types.Dir.variants[0].fields | map(.name)) == [\"by\"] and (.types.G.fields | map(.name)) == [\"v\"]' >/dev/null"
+# A newtype reached from FeatureKind (upstream's `pub struct ObjectRef(pub GeoRef);` in document.rs at 54dafd85) is a
+# tuple struct whose member is its type, not a `name: Type` field list; fails_when=the struct branch reads a tuple
+# struct's declaration line as fields (E_ENUM_PARSE "unexpected line in field list"); why_new=the 54dafd85 sync.
+printf 'pub enum FeatureKind {\n    A { to: ObjectRef, w: Wrap },\n}\npub struct ObjectRef(pub GeoRef);\npub struct Wrap(\n    pub u8,\n    pub f64,\n);\npub struct GeoRef { pub id: u64 }\n' > "$TMP/newtype.rs"
+expect "parse_feature_kinds: a tuple struct reached from FeatureKind keeps its member types" 0 "" -- sh -c "python3 -I '$S/lib/parse_feature_kinds.py' --file '$TMP/newtype.rs' | jq -e '.types.ObjectRef.kind == \"tuple-struct\" and (.types.ObjectRef.fields | map(.type)) == [\"GeoRef\"] and (.types.Wrap.fields | map(.type)) == [\"u8\", \"f64\"] and (.types.GeoRef.fields | map(.name)) == [\"id\"]' >/dev/null"
 printf 'pub enum FeatureKind {\n    A { w: Wrap<u8> },\n}\npub struct Wrap<T>\nwhere\n    T: Clone,\n{\n    pub x: T,\n}\n' > "$TMP/where.rs"
 expect "parse_feature_kinds: a body after a where clause → E_ENUM_PARSE" 1 "does not open its body on the declaration line" -- python3 -I "$S/lib/parse_feature_kinds.py" --file "$TMP/where.rs"
 
