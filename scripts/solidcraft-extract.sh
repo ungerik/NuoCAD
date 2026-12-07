@@ -215,7 +215,7 @@ SHAPE=$(jq -r '
   if type != "array" then "top level is " + type
   elif length == 0 then "empty array"
   else (first(.[] | select((.id | type) != "string")) | "an entry without a string id: " + (keys | join(","))) //
-       (first(.[] | select(.id | test("^[a-z0-9_]+(\\.[a-z0-9_]+)+$") | not)) | "an id outside the dotted grammar: " + (.id | tojson)) //
+       (first(.[] | select(.id | test("^[a-z0-9_]+(\\.[A-Za-z0-9_]+)+$") | not)) | "an id outside the dotted grammar: " + (.id | tojson)) //
        (first(.[] | select((.label | type) != "string" or (.params | type) != "string" or (.tab | type) != "string" or (.panel | type) != "string")) | "entry " + .id + " lacks a string label, params, tab or panel") //
        "ok"
   end' "$TMP/raw.json" 2>/dev/null || printf 'not JSON')

@@ -112,6 +112,15 @@ role?)` entity ids, mm units, the knowledge library as the product, MIT licence,
 
 ### 4. Scope
 
+*(2026-12-04, owner: the scope is defined by category, not by a list of commands. A category is an
+upstream namespace; every id in an in-scope namespace is in scope, including ids upstream adds
+later, with named exceptions. In scope since: every sketch primitive (construction lines, 3D
+sketches, DXF/SVG/airfoil import), every solid primitive and operation (cone, emboss, align, dome,
+and the rest), selection, the workflow commands (repeat, fit, home, timeline folders, copy and
+paste), components and occurrences, physical materials, mesh bodies, and part metadata: 469 of 1017
+ids at `54dafd85`. Surfaces followed on 2026-12-07 (493 ids). The porting guide §1 has the category table; the
+table below is the scope as first drawn, kept for the record.)*
+
 **In scope for the guide (and later for code): "basic CAD"**
 
 | Area | solidcraft families | Count (of 393, measured from the registry) |

@@ -44,8 +44,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap
   stops every document", "One operationId per user action".
 
-  **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** what E2 and E3 left (`requires`,
-  `release`, opening without the extension, the builder worker; "Extensions, mesh bodies and assemblies").
+  **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** C1 first (components, decision 24 of
+  the extensions plan; it also touches `src/ops/replay.ts` and the browser), then what E2 and E3 left (`requires`,
+  `release`, opening without the extension, the builder worker, the owned component; "Extensions, mesh bodies and
+  assemblies").
 
   **Agents:** "Exposure-policy eval" and "Live count_tokens run for D12" can run against the MCP server #41 built;
   they change no source.
@@ -57,12 +59,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   it onto `main` after #38's roadmap change, or close it.
 
   **Waiting for an owner decision:**
-  - Follow upstream's shell redesign (#2016) or not ("Upstream's shell redesign" below): it holds the UI triage of
-    about 1,465 upstream commits and the tool-variant ports.
+  - ~~Follow upstream's shell redesign (#2016) or not~~: decided 2026-12-07, follow it now ("Upstream's shell
+    redesign" below).
   - Whether `solid.hole` takes sketch points as positions from its first step (the slice plan's "Decide first"):
     yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
     later is additive.
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
+  - Four from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): point merging (#20489), the fillet
+    corner default (#20464), finishing an open sketch implicitly (#19654), and whether to port Pierce (#24515).
 - **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
@@ -83,12 +87,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) and M4 (mesh export) can start.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) and M4 (mesh export) can start. **C1 (components) goes first among what is open** (owner, 2026-12-01, decision 24): components are the base of assemblies (A1 to A3 wait for it) and of extensions (an extension step that makes a part owns a component; E3's open part and E4 wait for it). It waits for nothing.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
+
+## P1 — Surfaces and thicken (the plan)
+
+- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, `operation: new` until booleans exist) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
+- **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
+- **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
+- **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
+
+## P2 — The scope by category (owner, 2026-12-04): what came into scope
+
+- **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
+- **Surfaces** came in on 2026-12-07 (owner): `surface.*` (24 ids, 23 variants); scope 493 ids, 73 variants. The work is its own entry, "Surfaces and thicken".
+- **Open:** Tabs (`tab.*`, `view.next_tab`, `document.list`, `.activate`, `.close`): out until the several-open-designs question is decided. `joint.*`, `assembly.*`: out until a step of the extensions plan needs them. `frame.*` (tube frames) stays out unless the owner wants it for tube fuselages.
+- **Not done with the change:** the UI's toolbar list (`src/ui/generated/commands.json`) still holds the old scope, because `scripts/gen-ui-assets.ts` waits for the shell-redesign decision (#2016, below); when it runs, the new commands appear disabled with "not ported". The 15 new `FeatureKind` rows in the guide's §9 say "not mapped yet" for their kernel calls. `sketch.draw.dimensioned`, which NuoCAD had as its own command, is upstream's: its row is `ported`, without `as_drawn?`, `locate?`, a dimension given as `name = expression` and the reply's `created`, `defined` and `located` lists.
+- **Why:** The list drawn at the first pin left out basic tools that existed then (tangent circles, centerline, save as, recovery) and every one upstream added since (cone, construction lines, airfoil import, selection by rule, repeat, fit), without anyone deciding.
+- **Effort:** per unit, as always; the order is the guide's roadmap. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The MCP support as a library (the plan): what is left
 
@@ -141,9 +161,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** Stage 1 human ~6 days / CC ~4 h; per stage in the plan's table. **Priority:** P2. **Depends on:** nothing
   for stages 1 and 3.
 
-## P2 — Upstream's shell redesign (#2016), with its icons and palette
+## P1 — Upstream's shell redesign (#2016), with its icons and palette
 
-- **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). Decide whether to follow it, and when:
+- **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.
+- **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). What it changed:
   - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
   - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
   - **Overlays:** the rubber band is drawn in `sketch_accent`, the status chip becomes a toast, and the compass changes.
@@ -152,7 +173,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Since `e9490093` (the `f79cbc21` pin):** a restyled vertical history sidebar (63f210b4, #2028), a compact workspace layout with `view.layout` and `view.history_layout` (4b23bb3a, #2029), the home page redesigned as the File view (f79cbc21, #2027) and 14 more official themes (e23a5bf2).
 - **Why:** The UI port follows upstream's look; the redesign also moves where each command lives. Until then NuoCAD keeps the shell, icons, palette and vendored command list of `e9b1a077` (so `sketch.trim.path`, `engine.describe`, `sketch.cancel` and `view.front` … `view.isometric` are not in the UI's command list, and Cancel Sketch has no ribbon button beside Finish Sketch: its `sketch_cancel` icon is not vendored).
 - **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. Re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft --rev <the pin then>` (2741cd9a8b0b now), then the hand-copied colours in `src/ui/icons/render.ts` and `theme.ts` (see "Generate the icon palette from upstream's TOML"). UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
-- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** an owner decision.
+- **Effort:** human L / CC M (2026-11 estimate, before the 5,148 UI commits to `54dafd85`). **Priority:** P1. **Depends on:** nothing; decided 2026-12-07.
 
 ## P2 — Reference geometry: what the 2026-11-19 port left
 
@@ -292,6 +313,51 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands, UI commits and process drift are easy to lose between pin moves.
 - **Effort:** human S / CC S per bullet, except the UI triage (human M / CC M). **Priority:** P2. **Depends on:** the
   sketch packages for their bullets; nothing for the rest.
+
+## P2 — Upstream changes found at 54dafd85, not ported yet
+
+- **What:** The `54dafd85` triage (CHANGELOG "pin moved to 54dafd85") recorded a decision for every change to a
+  ported unit; each row's `notes` names the upstream commit and PR. These are the *adapt* decisions, grouped by where
+  the work lands. None is started.
+  - **Owner decisions first** (they shape several bullets below):
+    - Point merging (e0c7fe50d0, #20489): a point drawn exactly onto a plain point is merged into it rather than tied
+      with Coincident, and Coincident on two curve ends merges them. Following it breaks the documented
+      `connect: true` contract and replays of old logs; keeping ties makes NuoCAD drift in every drawing command.
+      `pending[]` holds it on `sketch.constraint.coincident`.
+    - Fillet corners (b6bed2ad52, #20464): new upstream fillets sweep a corner where the rounds and a sharp side
+      edge differ in convexity (an L-prism's inner corner); NuoCAD on OCCT mitres there. Preserve with a pinned
+      test (recommended), or build swept corners on OCCT (L). `pending[]` holds it on `featureKind:Fillet`.
+    - Finish an open sketch implicitly (c07793a42d, #19654) when another edit begins, or keep refusing with
+      `disabled`.
+    - Port `sketch.constraint.pierce` (#24515) or exclude it, as the 3D-only constraints were.
+  - **Small, independent (S each):** `sketch.constraint.horizontal` / `.vertical` (#22453); `sketch.cancel` after
+    Undo reopened a finished sketch (#23059); Equal refuses mixed kinds and holds both half-axes of two ellipses
+    (#24229); Fix on projected geometry says why (#2523); Break with `points` on a shared corner (#21905); `pin`
+    drops the point-on-curve a new Coincident implies, for trim, extend and break (#15619; re-record the sessions
+    it moves); Move takes riding free points along (#15697); the MCP `file.save` reports "can't write <path>"
+    instead of an internal error naming the temp file (#22253); the overlay's `rejectedModes` for the new keys NuoCAD
+    refuses (`file.new` `new_tab`, `file.save` `linked_bodies`, `inspect.measure` `within`/`mode`/3-64 `items`,
+    `solid.extrude` `taper2`/`through_all2`/`to2`/`to_offset2`/`symmetric_offset`/`extend_to_face`/`to_body_apart`,
+    `solid.fillet` `fit: keep_edge` and `turn`).
+  - **Rectangles (S each):** `equal?` (#22070), `rotatable?` (#21919), corner and centre snaps (#18757).
+  - **Profiles and extrude (S-M, M):** the gap rule, a region crossing closed loops shut off but none holds is not
+    material (72cadd418, #19963; a recorded session may move); twin-region picks recorded by curve sides
+    (#22572, #23295) in `src/sketch/profiles.ts` and `src/ops/replay.ts`.
+  - **Sketch modify (M each):** fillet of two parallel lines by a half circle with `end` (#16238); Symmetric twin
+    corners for fillet and chamfer (#18075, #23285); chamfer keeps the sharp corner and dimensions from it (#10865);
+    points held onto a curve bound trim and break pieces (#18811); offset joins touching sources with an arc
+    (#8107) and chains through busy corners (#14788); rectangular pattern distance types (#24358).
+  - **Sketch create and constraints (M each):** control-point spline `degree?`, `periodic?`, `control_polygon?`
+    (#24183, #19482, #21013); Midpoint on an arc (#16986); Symmetry `mode: lines` (#24055); `sketch.finish` replies
+    `failing` (#24339); a curve drawn from an offset corner gets its own point (#24788).
+  - **Solver tests to pin (S):** a radius on an exact half circle drives it (#23548, #23859); Equal of two circles
+    tangent to two long parallel lines stays redundant (#24148); linked lines keep their sense when a projection
+    moves far (#17810); a large change does not collapse a hexagon (#19611).
+  - **The UI triage is not done:** 5,148 commits touched `crates/ui-egui/src` since `ui.baseline` `2741cd9a`; it
+    waits for the shell-redesign decision with the earlier windows'.
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet; the UI triage human L / CC M.
+  **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
 
 ## DONE (2026-11-18, package 5) — Name a clockwise three-point arc's own points by role
 

@@ -332,7 +332,9 @@ def parse_item(name, items, path):
             for f in v["fields"]:
                 refs |= referenced_types(f["type"])
     elif kind == "struct":
-        if header.rstrip().endswith("{") or body:
+        # A tuple struct keeps its declaration line as its body, so tell it apart by its opener.
+        tuple_struct = after_generics(header[ITEM_RE.match(header).end():]).lstrip().startswith("(")
+        if not tuple_struct and (header.rstrip().endswith("{") or body):
             out["fields"] = parse_fields(body, start + 1, path, indent=4)
             for f in out["fields"]:
                 refs |= referenced_types(f["type"])

@@ -171,6 +171,13 @@ done
 for p in $(jq -r '.scope.prefixes[]' "$LEDGER"); do
   grep -q "^$(printf '%s' "$p" | sed 's/\./\\./g')" "$TMP/ids" || bad "ledger scope prefix \"$p\" matches no catalogue id at the pin [E_UNKNOWN_ID]"
 done
+# Scope is by category: every upstream id is in (`prefixes`, `ids`) or out (`excludePrefixes`), so a namespace
+# upstream adds needs a decision instead of falling out of scope unseen; every exclusion says why.
+UNCL=$(jq -r --slurpfile l "$LEDGER" '($l[0].scope) as $s | .commands[].id | select(. as $id | (any($s.ids[]; . == $id) or any($s.prefixes[], ($s.excludePrefixes // [])[]; . as $p | $id | startswith($p))) | not)' "$GEN/solidcraft-commands.json" | sort -u | tr '\n' ' ')
+[ -z "$UNCL" ] || bad "upstream ids in no scope category: ${UNCL% } [E_UNCLASSIFIED]"
+[ -z "$UNCL" ] || note "fix: add the namespace to the ledger scope's prefixes (in scope) or to excludePrefixes with a reason (out of scope)"
+NOREASON=$(jq -r '.scope as $s | ($s.exclude[], ($s.excludePrefixes // [])[]) | select(. as $k | ($s.reasons // {}) | has($k) | not)' "$LEDGER" | tr '\n' ' ')
+[ -z "$NOREASON" ] || bad "ledger scope exclusions without a reason in scope.reasons: ${NOREASON% } [E_UNCLASSIFIED]"
 jq -r '.entries | keys[]' "$OVERLAY" | sort > "$TMP/overlay.keys"
 jq -r --slurpfile l "$LEDGER" '($l[0].scope) as $s | .commands[] | .id | select(. as $id | any($s.ids[]; . == $id) or any($s.prefixes[]; . as $p | $id | startswith($p))) | select(. as $id | any($s.exclude[]; . == $id) | not)' "$GEN/solidcraft-commands.json" | sort -u > "$TMP/scope.ids"
 if ! diff -q "$TMP/overlay.keys" "$TMP/scope.ids" >/dev/null; then bad "catalogue overlay: keys differ from the scope: $(comm -3 "$TMP/overlay.keys" "$TMP/scope.ids" | tr -s '\t\n' ' ') [E_OVERLAY]"; note "fix: bun scripts/gen-catalogue.ts"; fi

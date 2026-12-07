@@ -1721,6 +1721,10 @@ distinction between "edit a past step" and "append a correction," or a coalescin
    `docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Assemblies", steps A1 to A3): components
    and their placements follow upstream's `component.*` and `occurrence.*`, and a reference across
    components that stops resolving is a conflict like any other.)*
+   *(2026-12-01: components come first, as the base of assemblies and of extensions (decision 24
+   and step C1 of that plan). Every step belongs to a component; an extension step that makes a
+   part owns a component of its own. This brings upstream's component tree into the ledger's scope
+   when C1 starts.)*
 3. **skills/ versus knowledge/.** The split was agreed in principle (model-specific adapters
    on top of model-agnostic domain knowledge) but no skill file was designed, and it is not
    clear what actually differs per model beyond prompt phrasing.
@@ -2011,7 +2015,8 @@ contradicted the success criteria:
 - **Variant UI, variant diffing, and branch merge.** The tree structure ships in v1; nothing
   that browses or reconciles it does. Merge is not planned at all.
 - Supplier downloads, FreeCAD compatibility, the embedded Pi chat, OndselSolver, assemblies.
-  *(2026-11-18: assemblies with rigid placement are planned after v1's scope, see open question 2.)*
+  *(2026-11-18: assemblies with rigid placement are planned after v1's scope, see open question 2.
+  2026-12-01: components, the base of both, are planned first, as step C1.)*
 - **USD BRep export** (usd-brep). Revisit when AOUSD ratifies UsdSolid; see *usd-brep:
   researched, not used for now*.
 
@@ -2182,3 +2187,16 @@ AGPL. The port's documents: `docs/solidcraft-investigation.md` (findings), `docs
 (what is ported, at which upstream commit). The question in *Whether the kernel needs its own
 process at all* has a first measurement in the guide's §7: replicad-opencascadejs 1.1.0 throws a
 catchable exception for an impossible fillet and the instance stays healthy.
+
+## Revision note 2026-12-04 (port scope by category)
+
+The owner widened the port's scope on 2026-12-04 and changed how it is drawn. Call 1 above scoped
+OP-LAYER to "basic CAD", drawn as a list of commands at the first pin; new upstream commands outside
+that list fell out of scope without a decision. The scope is now a rule per upstream namespace
+(`docs/solidcraft-porting-guide.md` §1): every sketch primitive, construction lines and sketch file
+import (DXF, SVG, airfoils); every solid primitive, operation and alignment; selection; the
+workflow commands (repeat, fit, timeline folders, copy and paste); components and occurrences
+(the base of assemblies and extensions, decision 24 of the extensions plan); physical materials;
+mesh bodies; and part metadata. That is 469 of 1017 upstream ids at `54dafd85`, against 189 before.
+Surfaces came in on 2026-12-07 (zero-thickness bodies, and a thicken command that makes a solid of one; 493 ids). Scope rows are not work commitments: the order stays the guide's
+roadmap and the TODOS priorities.
