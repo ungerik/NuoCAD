@@ -10,12 +10,15 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
-import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
+import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
 import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
 import { iconMarkupProblems } from "../src/ui/icons/allowlist.js";
 import { ICON_TABLES, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
+import { Icon } from "../src/ui/icons/Icon.js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { exportSketchDxf } from "../src/ui/dxfExport.js";
@@ -508,6 +511,20 @@ describe("command model", () => {
     expect(COMMANDS.length).toBe(493); // the in-scope ids of the vendored registry at 54dafd85
   });
 
+  // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
+  // Include 3D in SKETCH › CREATE); core commands keep their names; fails_when=OLD_PLACES is dropped or misspelt and the
+  // three land in REFERENCE, which no toolbar panel shows; why_new=registry moved to 54dafd85; seam=none; no_claim=stage
+  // 2's ribbon from upstream's SECTIONS.
+  it("keeps every implemented command on a panel the toolbar draws", () => {
+    const drawn = new Set([...SOLID_PANELS.map((p) => `SOLID/${p}`), ...SKETCH_PANELS.map((p) => `SKETCH/${p}`)]);
+    const offToolbar = [...IMPLEMENTED].filter((id) => !drawn.has(`${BY_ID.get(id)!.tab}/${BY_ID.get(id)!.panel}`));
+    // Placeless upstream too (no `.at(…)`): reached from menus, keys and the S box.
+    expect(offToolbar.map((id) => [id, BY_ID.get(id)!.tab]).filter(([, tab]) => tab !== "")).toEqual([]);
+    expect(panelCommands("SKETCH", "CREATE").map((c) => c.id)).toEqual(expect.arrayContaining(["sketch.project", "sketch.intersect", "sketch.include_3d"]));
+    expect(BY_ID.get("sketch.inspect")).toMatchObject({ tab: "SKETCH", panel: "INSPECT" });
+    expect(["sketch.cancel", "sketch.drag", "sketch.break_link"].map(commandLabel)).toEqual(["Cancel Sketch", "Drag Sketch Geometry", "Break Link"]);
+  });
+
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
   // offered in command search; a ribbon tooltip carries the written help under the name or the reason it is disabled,
   // and a strip wider than its place scrolls sideways with a plain vertical wheel; fails_when=sketch.solve shows in the S
@@ -618,6 +635,26 @@ describe("icons", () => {
     for (const m of own) expect(iconMarkupProblems(fs.readFileSync(path.join(OWN_ICONS, "svg", `${m}.svg`), "utf8")), m).toEqual([]);
     const readme = fs.readFileSync(path.join(OWN_ICONS, "README.md"), "utf8");
     for (const m of own) expect(readme, m).toContain(`svg/${m}.svg`);
+  });
+
+  // Value: protects=<Icon> loads NuoCAD's own masters next to the vendored ones (Icon.tsx's second glob), so the commands
+  // they serve do not draw the placeholder; fails_when=the icons-nuocad glob is dropped or its path drifts; why_new=
+  // NuoCAD draws its own icons; seam=none; no_claim=the order when both sets hold a master (the test above forbids it).
+  it("draws NuoCAD's own master in <Icon>, a vendored one beside it, and the placeholder for an unknown id", () => {
+    const uids = (html: string) => html.replace(/(id="|url\(#)[a-z0-9]+-gap/g, "$1U-gap");
+    const drawnBy = (id: string, master: string) => {
+      const dir = fs.existsSync(path.join(OWN_ICONS, "svg/model", `${master}.svg`)) ? OWN_ICONS : ICONS;
+      const raw = fs.readFileSync(path.join(dir, "svg/model", `${master}.svg`), "utf8");
+      const accent = resolveIcon(id, tables).accent;
+      return uids(renderIcon(raw, { dark: true, uid: "x", ...(accent ? { accent } : {}) }));
+    };
+    const icon = (id: string) => uids(renderToStaticMarkup(createElement(Icon, { id, size: 32, dark: true })));
+    for (const id of ["c_pierce", "sketch3d"]) {
+      expect(icon(id), id).toContain(drawnBy(id, id));
+      expect(icon(id), id).not.toContain(drawnBy("placeholder", "placeholder"));
+    }
+    expect(icon("extrude")).toContain(drawnBy("extrude", "extrude"));
+    expect(icon("no_such_icon")).toContain(drawnBy("placeholder", "placeholder"));
   });
 });
 

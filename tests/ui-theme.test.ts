@@ -2,8 +2,10 @@
 // literal, and Tokens::dark, assignments on top of it) into src/ui/generated/theme-tokens.json, which src/ui/theme.ts
 // serves to the shell (CSS variables) and the viewport. Oracle values are upstream's at 54dafd85.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cssColour, themeTokens } from "../scripts/gen-theme-tokens";
 import generated from "../src/ui/generated/theme-tokens.json";
@@ -65,6 +67,67 @@ describe("the token reader (scripts/gen-theme-tokens.ts)", () => {
 
   it("names what it cannot evaluate instead of guessing", () => {
     expect(t.notTaken).toEqual({ borders: "crate::Borders::LEGACY" });
+  });
+
+  // Value: protects=a token dark() sets to a value the reader cannot evaluate leaves both themes (light keeps no value
+  // dark lacks) and is named in notTaken; fails_when=the field stays in light, or dark keeps light's value for it;
+  // why_new=gen-theme-tokens.ts is new; seam=none; no_claim=which upstream constants exist.
+  it("takes a token out of both themes when dark() gives it a value it cannot evaluate", () => {
+    const src = (light: string, dark: string) =>
+      `impl Tokens {\n pub const fn light() -> Tokens {\n Tokens {\n ${light}\n }\n }\n pub const fn dark() -> Tokens {\n let mut t = Tokens::light();\n ${dark}\n t\n }\n}`;
+    const r = themeTokens(
+      src(
+        "borders: crate::Borders::LEGACY, analysis: Color32::from_gray(40), wide: Color32::from_rgb(256, 0, 0), glow: Color32::from_white_alpha(51), radius: Some(1.5_f32), keep: Color32::from_gray(0x10),",
+        "t.borders = crate::Borders::DARK; t.analysis = crate::Analysis::DARK; t.keep = Color32::from_gray(200);",
+      ),
+    );
+    expect(r.light).toEqual({ glow: "rgba(255,255,255,0.2)", radius: 1.5, keep: "#101010" });
+    expect(r.dark).toEqual({ glow: "rgba(255,255,255,0.2)", radius: 1.5, keep: "#c8c8c8" });
+    expect(r.notTaken).toEqual({ borders: "crate::Borders::LEGACY", wide: "Color32::from_rgb(256, 0, 0)", analysis: "crate::Analysis::DARK" });
+  });
+
+  // Value: protects=a palettes.rs shape the reader does not know stops the generator instead of writing tokens that
+  // silently miss dark's values; fails_when=an unknown dark() statement or a dark-only field is skipped; why_new=
+  // gen-theme-tokens.ts is new; seam=none; no_claim=the CLI's git plumbing (--repo, --rev).
+  it("refuses a dark() it cannot follow rather than writing partial tokens", () => {
+    const src = (dark: string) => `impl Tokens {\n pub const fn light() -> Tokens {\n Tokens { text: Color32::BLACK, }\n }\n pub const fn dark() -> Tokens {\n let mut t = Tokens::light();\n ${dark}\n t\n }\n}`;
+    expect(() => themeTokens(src("t.apply_contrast();"))).toThrow(/dark\(\) statement this reader does not know: t\.apply_contrast\(\)/);
+    expect(() => themeTokens(src("t.glow = Color32::WHITE;"))).toThrow(/dark\(\) sets glow, which light\(\) does not have/);
+    expect(() => themeTokens("impl Tokens { pub const fn light() -> Tokens { Tokens { } } }")).toThrow(/no Tokens::light\(\) or Tokens::dark\(\)/);
+  });
+
+  // Value: protects=the generator reads palettes.rs at the given revision with git show and writes the JSON theme.ts
+  // imports (sha, source, light, dark, notTaken); fails_when=the CLI reads the work tree or another file, or writes
+  // another shape; why_new=gen-theme-tokens.ts is new; seam=none; no_claim=the ledger-pin default (no --rev).
+  it("writes theme-tokens.json from palettes.rs at the revision asked for, not the work tree", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "gen-theme-tokens-"));
+    try {
+      const up = join(tmp, "upstream");
+      const file = join(up, "crates/theme/src/palettes.rs");
+      mkdirSync(dirname(file), { recursive: true });
+      const git = (...a: string[]) => execFileSync("git", ["-C", up, ...a], { encoding: "utf8", stdio: "pipe" });
+      git("init", "-q");
+      writeFileSync(file, PALETTES);
+      git("add", ".");
+      git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
+      const sha = git("rev-parse", "HEAD").trim();
+      writeFileSync(file, PALETTES.replace("from_rgb(38, 42, 50)", "from_rgb(1, 2, 3)")); // uncommitted: not read
+      const root = join(tmp, "root");
+      for (const f of ["scripts/gen-theme-tokens.ts", "docs/solidcraft-port-ledger.json"]) {
+        mkdirSync(join(root, dirname(f)), { recursive: true });
+        copyFileSync(join(import.meta.dirname, "..", f), join(root, f));
+      }
+      mkdirSync(join(root, "src/ui/generated"), { recursive: true });
+      const run = spawnSync("bun", [join(root, "scripts/gen-theme-tokens.ts"), "--repo", up, "--rev", "HEAD"], { encoding: "utf8" });
+      expect(run.stderr).toContain("not taken: borders");
+      expect(run.status).toBe(0);
+      const out = JSON.parse(readFileSync(join(root, "src/ui/generated/theme-tokens.json"), "utf8")) as Record<string, unknown>;
+      expect(Object.keys(out)).toEqual(["$comment", "sha", "source", "light", "dark", "notTaken"]);
+      expect(out).toMatchObject({ sha, source: "crates/theme/src/palettes.rs", light: t.light, dark: t.dark, notTaken: t.notTaken });
+      expect(spawnSync("bun", [join(root, "scripts/gen-theme-tokens.ts")], { encoding: "utf8" }).status).toBe(2);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("writes egui's unmultiplied alpha as CSS rgba", () => {
