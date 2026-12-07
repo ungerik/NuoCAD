@@ -3,9 +3,11 @@
 Written 2026-11-18 from the code of PR #14 (construction replay), merged into `main` as `c3a43e5`;
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
-2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, the rest not built. Three of its parts are port units seen in one picture: solids (milestone 2
-of the porting guide's roadmap, §16), parameters (milestone 3) and upstream's components, which
-are outside the ledger's scope today. The rest is NuoCAD's own.
+2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, the rest not built.
+Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
+Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
+parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
+NuoCAD's own.
 
 The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`. Its steps
 name the steps of this plan they wait for; this plan does not track where Studio stands. A change
@@ -25,8 +27,10 @@ own data in the design file and their own UI. The first extension is the wing bu
 Wingwright Studio. Studio embeds NuoCAD and also ships its extensions as zips for standalone
 NuoCAD.
 
-To carry an aircraft, NuoCAD also needs three things it lacks: triangle meshes as a primitive,
-assemblies, and parameters.
+To carry an aircraft, NuoCAD also needs four things it lacks: components, triangle meshes as a
+primitive, assemblies, and parameters. Components come first: an assembly is components placed in
+their parents, and an extension builds its part inside a component of its own, so the part can be
+placed, placed again mirrored, and reused (decision 24).
 
 ## What exists today
 
@@ -56,10 +60,12 @@ assemblies, and parameters.
 - **`BodyMesh`** (`src/kernel/types.ts`): what `tessellate` returns for display, with normals,
   per-face triangle ranges and edge lines. A body is always an exact OCCT solid. (As of 2026-11-18; M1
   renamed it `Tessellation` and gave `tessellate` a purpose.)
-- **No parameters and no assemblies.** `parameters.*` and `expr.evaluate` are `not_started`.
-  `docs/design.md` lists assemblies under "not in v1" and how assemblies reference across parts as
-  open question 2. The ledger's scope holds none of upstream's `component.*` (32 commands at the
-  pin), `occurrence.*` (7), `joint.*` (19) or `assembly.*` (4).
+- **No parameters, no components and no assemblies.** `parameters.*` and `expr.evaluate` are
+  `not_started`. A design is in effect one root component: every step, body and sketch sits in one
+  frame, and nothing groups them. `docs/design.md` lists assemblies under "not in v1" and how
+  assemblies reference across parts as open question 2. The ledger's scope holds none of upstream's
+  `component.*` (35 commands at the `54dafd85` pin), `occurrence.*` (9), `joint.*` (21) or
+  `assembly.*` (8).
 
 ## Decisions (owner, 2026-11-18)
 
@@ -113,6 +119,11 @@ assemblies, and parameters.
     applied after its placement. `solid.mirror` stays for mirroring a body inside one component.
     A mirror inside a builder, before placement, puts the half of anything off-centre (twin fins,
     winglets) in the wrong place; Studio mirrors after placing, across the aircraft's centre plane.
+24. **Components are the base of assemblies and of extensions** (owner, 2026-12-01). They come
+    before the assembly steps and before the rest of the extension steps (C1), as upstream has
+    them: a component is a part inside one design, with its own origin, steps, bodies and
+    sketches, and child components. An extension step that makes a part builds it inside a
+    component of its own, which an assembly places like any other component.
 
 ## Open, with a recommendation each
 
@@ -148,10 +159,25 @@ assemblies, and parameters.
   which does not run in a browser. Recommended: a type stripper for running a script, and the
   JavaScript-based TypeScript inside the script editor for checking against the SDK's types,
   loaded when the editor opens.
-- **How much of upstream's assembly vocabulary to take.** Recommended: widen the ledger's scope to
-  `component.*` and `occurrence.*` first (components, their placements, grounding), with rigid
-  placement only, mirrored or not (decision 23). `joint.*` and `assembly.constraint.*` follow when
-  a hinge or a tilt mechanism needs them.
+- **How much of upstream's assembly vocabulary to take.** Recommended, in three widenings of the
+  ledger's scope: C1 takes the component tree (`component.create`, `.activate`, `.activate.parent`,
+  `.list`, `.rename`, `.delete`, `.from_bodies`, `.move_features`, `.move_bodies`, `.properties`);
+  A1 takes the placements (`occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`,
+  `component.paste_new`), rigid only, mirrored or not (decision 23); A3 takes the links
+  (`component.insert_design`, `.update_links`, `.relink`, `.break_link`, `.links`). `joint.*` and
+  `assembly.constraint.*` follow when a hinge or a tilt mechanism needs them.
+- **How a step records its component.** Upstream stores `component` on each feature (0, the root,
+  left out). Recommended: the same on every `op` entry, the root left out, so a log written before
+  C1 reads as all-root without a migration. A component's id is the step id of the
+  `component.create` entry that made it, so it is minted once, never reused, and undo, retract and
+  replay treat a component like any step. Which component is active is session state, not a log
+  entry: a step names its component itself, so replay never depends on what was active.
+- **Whether an extension step gets a component of its own.** Recommended: the manifest says, per
+  step command, `component: "own"` or `"active"`. A wing is `"own"`: its step creates the
+  component and owns it, its builder works in the component's frame (the wing root at the origin),
+  and placing and mirroring happen outside the builder (decision 23). A script that drills a row
+  of holes is `"active"`: its steps join the component the user works in. An extension's reads and
+  external commands take none.
 - **The stored form of a mesh.** Recommended: one binary asset per mesh with every vertex once and
   triangles indexing them; the format chosen in M2.
 
@@ -160,7 +186,7 @@ assemblies, and parameters.
 | Upstream | What it does | Against this plan |
 |---|---|---|
 | `plugin.inspect`, `plugin.install`, `plugin.list`, `plugin.remove`, `plugin.run` | installs a plugin zip after a reviewed dry run, pinned by an approval hash over manifest and component; a run executes a native Wasm component as one undo step with declared effects, input schemas and a memory limit | the install and review flow and the manifest are worth following (E5, E6). A plugin run is a one-off edit: it owns no steps afterwards, brings no UI and stores no data of its own |
-| `component.*`, `occurrence.*`, `joint.*`, `assembly.*` | components inside one design, each placed once or several times; joints; a bill of materials; mass per occurrence | the vocabulary for A1 and A2. Outside the ledger's scope today |
+| `component.*`, `occurrence.*`, `joint.*`, `assembly.*` | components inside one design, each placed once or several times; an active component new features go into, in its frame; joints; a bill of materials; mass per occurrence | the vocabulary for C1, A1 and A2. Outside the ledger's scope until C1 |
 | `component.insert_design`, `component.update_links` | a component linked to another design file, with a `configuration` row | the base for parts used in several designs (A3) |
 | `file.insert_mesh`, `file.save_mesh`, `mesh.convert` | mesh bodies from .3mf, .stl, .obj, .ply, .glb and .gltf; export; a closed mesh rebuilt as a solid | M3 and M4. Upstream defaults the unit to mm and keeps "the millimetre mesh and not the unit"; decision 14 departs from both |
 | `solid.loft`, `solid.mirror`, `sketch.spline.fit_point`, `sketch.spline.control_point` | loft through 2 to 50 sketch sections with optional rails; mirror; splines through 2 to 500 points | K1, K2 and S1. Upstream's loft has no choice between a ruled and a smooth skin, which Studio uses |
@@ -214,6 +240,11 @@ What it may return, best first (decision 7):
 - **A generated step is an ordinary `op` entry with `owner`,** the extension step's id. Its own
   step id is derived from the owner's id and the local name, so a later step that refers to it
   keeps its reference when the extension step is amended.
+- **An extension step that makes a part owns a component** (decision 24; "Whether an extension step
+  gets a component of its own" above). Creating the step creates the component and its first
+  occurrence in the active component, in the same unit; the generated steps carry that component.
+  Deleting the step retracts the component with them. The extension never sees a placement: the
+  user, or the embedding app through ordinary commands, places, copies and mirrors the occurrence.
 - **A change to the values regenerates by difference:** the builder's new list is compared with
   the owned steps by local name. A changed step gets an `amend`, a new one an `op`, a vanished one
   a `retract`; an unchanged one writes nothing. The entries form one unit (see "Open").
@@ -230,7 +261,8 @@ What it may return, best first (decision 7):
 ### Without the extension
 
 The owned steps are shown as what they are, under a warning naming the extension and the version
-in `requires`. They stay locked: the design can be viewed, measured, exported and built upon. The
+in `requires`, inside the component the extension step owns. They stay locked, and the component
+can still be placed, copied and mirrored: the design can be viewed, measured, exported and built upon. The
 extension step's values cannot be changed. `release` is offered after a confirmation that says the
 extension will not manage these steps again.
 
@@ -370,8 +402,8 @@ are shown as overlays in the viewport only (decision 21).
   job.
 - **Three overlay kinds, drawn by NuoCAD:** a value over a mesh (a scalar per vertex or per
   triangle with its unit, a colour map and a range, with a legend); polylines (vortex lines,
-  streamlines, a wake); arrows (forces, velocities). Each is placed in the frame of a step, or of
-  an occurrence once A1 exists, so it moves with the part. The mesh is the result's own (a
+  streamlines, a wake); arrows (forces, velocities). Each is placed in the frame of a step or of
+  a component (C1), or of an occurrence once A1 exists, so it moves with the part. The mesh is the result's own (a
   solver's panel mesh), not NuoCAD's faces, so no mapping from result to geometry is needed.
   Later, not planned here: animation along polylines, slices, volumes.
 - **The UI** lists the results of a design, each with its visibility, its opacity, the range of its
@@ -381,11 +413,37 @@ are shown as overlays in the viewport only (decision 21).
 - **The SDK** writes a result as data in one call, with the index entry and the arrays. An
   extension draws nothing itself, as with widgets.
 
+### Components (C1)
+
+- **A component is a scope inside one design,** as upstream has it: its own origin (axes and
+  planes), steps, sketches, bodies and construction geometry, and child components. The design is
+  the root component. The log stays one history; components group its entries, they do not split
+  it.
+- **Every step belongs to one component,** named on its `op` entry and left out for the root (see
+  "How a step records its component"). A step's coordinates are in its component's frame, and its
+  bodies and sketches belong to that component. Body names are unique within a component, as
+  upstream's are.
+- **The active component** is where new steps go, the root unless the user or a caller activates
+  another (`component.activate`). Activating is session state and writes nothing. A command that
+  takes a component names it; one that does not uses the active one and records it on the entry.
+- **References inside a component stay `(stepId, index, role)`.** Step ids are unique across the
+  design, so no path is needed while each component is placed once; references across placements
+  need one and are A2.
+- **Before A1, every component sits once at its parent's origin.** C1 delivers the tree, the
+  scope and the browser; placing, copying and mirroring are A1. C1 is still useful on its own: an
+  extension's part and the hand-made parts of a design are kept apart, listed, renamed and
+  deleted as wholes.
+- **Moving work between components** follows upstream: `component.move_features` keeps ids,
+  names and timeline order; `component.from_bodies` makes one component per body. A move that
+  would leave a reference pointing into a component it cannot see is refused with the steps it
+  names.
+- **Recorded sessions and old logs** read as all-root: an entry without a component belongs to the
+  root, so C1 changes no golden file for a log that creates no component.
+
 ### Assemblies
 
-- **A component is a scope inside one design:** every entry belongs to a component, and a
-  component is placed in its parent once or several times (occurrences), as upstream has it. The
-  log stays one history.
+- **An assembly is components placed in their parents:** each component is placed once or several
+  times (occurrences), as upstream has it.
 - **A reference across components** names the placement path with the entity:
   `(path, stepId, role)`. When the component or the step is gone the reference is a conflict, as
   any reference that stops resolving is today.
@@ -434,8 +492,9 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
-| **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app; an extension step as a `CommandDef` whose `build` is its builder, its reads run with the builders, and its change report listing which values changed. **Partly done** 2026-11-23: the builder contract, regeneration by difference, the lock on owned steps, registration in code, `changed.values`. Open: the builder worker (builders and reads run in the runtime's process) | E2 | M |
-| **E4** | The wing: Studio's wing builder as a registered extension generating one half, its result checked against Studio's numeric references. Built in Studio's repository; the mirrored half is a mirrored placement (A1) | E3, K1 | M |
+| **C1** | Components (decision 24): the ledger's scope widened to the component tree; `component` on every `op` entry, the root left out; `component.create` minting the component's id; the active component; steps, bodies and sketches scoped to their component and drawn in its frame; moving features and bodies between components; the browser tree. Every component sits once at its parent's origin until A1 | nothing | L |
+| **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app; an extension step as a `CommandDef` whose `build` is its builder, its reads run with the builders, and its change report listing which values changed; an extension step that makes a part owning a component of its own. **Partly done** 2026-11-23: the builder contract, regeneration by difference, the lock on owned steps, registration in code, `changed.values`. Open: the builder worker (builders and reads run in the runtime's process); the owned component (waits for C1) | E2, C1 | M |
+| **E4** | The wing: Studio's wing builder as a registered extension generating one half in a component of its own, its result checked against Studio's numeric references. Built in Studio's repository; the mirrored half is a mirrored placement of that component (A1) | E3, K1 | M |
 | **E5** | The zip loader, the manifest, the two version rules, "without the extension" in the UI | E3 | M |
 | **E6** | Signing and the install review | E5 | S |
 | **E7** | The SDK's UI: generated dialogs and context-menu entries, widgets as data, canvases of the extension's own | E3 | L |
@@ -446,13 +505,20 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
 | **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation` | M1 | S |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
-| **A1** | Components and occurrences: the ledger's scope widened, entries scoped to a component, rigid placement and mirrored placement, the browser tree | K3 | L |
+| **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
 
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.
+
+C1 waits for nothing and goes first among what is open: it changes what every log entry carries
+and what every command acts on, so the later steps build on it rather than being reworked for it.
+It touches `src/log/**`, `src/ops/replay.ts`, `src/ops/registry.ts` and the browser
+(`src/ui/**`), so it runs beside the sketch and solid work but not beside the open part of E2 and
+E3 or the runtime-and-replay items in `TODOS.md`. Until 2026-12-01 A1 carried the component tree
+and waited for K3; the tree moved to C1, and A1 now waits for C1 alone.
 
 The MCP server a host builds from NuoCAD's is not a step of this plan: stage 4 (the MCP adapter)
 of `docs/plans/2026-11-21-agent-interface.md` delivers `nuocad/mcp` and `nuocad/mcp/server`, the
@@ -462,9 +528,12 @@ external commands in the one registry, and the change report of its steps.
 
 ## Done when
 
-- A wing made in Studio's wing builder is one step in the log, opens in standalone NuoCAD without
-  the extension as locked loft steps under a warning, and with the extension's zip
-  installed as one editable wing step.
+- A design with a root and two components: a sketch and an extrude made with a component active
+  belong to it, stay there through undo and replay, and a reader of the log alone names each
+  step's component. A log written before C1 opens as all-root and replays unchanged.
+- A wing made in Studio's wing builder is one step in the log that owns a component of its own,
+  opens in standalone NuoCAD without the extension as locked loft steps in that component under a
+  warning, and with the extension's zip installed as one editable wing step.
 - Changing the wing's chord writes one unit, undoes as one, and a later step that refers to the
   wing's skin still resolves.
 - A user confirms `release`, edits a generated loft by hand, and the extension, loaded again,

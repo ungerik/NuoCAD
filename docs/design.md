@@ -1721,6 +1721,10 @@ distinction between "edit a past step" and "append a correction," or a coalescin
    `docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Assemblies", steps A1 to A3): components
    and their placements follow upstream's `component.*` and `occurrence.*`, and a reference across
    components that stops resolving is a conflict like any other.)*
+   *(2026-12-01: components come first, as the base of assemblies and of extensions (decision 24
+   and step C1 of that plan). Every step belongs to a component; an extension step that makes a
+   part owns a component of its own. This brings upstream's component tree into the ledger's scope
+   when C1 starts.)*
 3. **skills/ versus knowledge/.** The split was agreed in principle (model-specific adapters
    on top of model-agnostic domain knowledge) but no skill file was designed, and it is not
    clear what actually differs per model beyond prompt phrasing.
@@ -2011,7 +2015,8 @@ contradicted the success criteria:
 - **Variant UI, variant diffing, and branch merge.** The tree structure ships in v1; nothing
   that browses or reconciles it does. Merge is not planned at all.
 - Supplier downloads, FreeCAD compatibility, the embedded Pi chat, OndselSolver, assemblies.
-  *(2026-11-18: assemblies with rigid placement are planned after v1's scope, see open question 2.)*
+  *(2026-11-18: assemblies with rigid placement are planned after v1's scope, see open question 2.
+  2026-12-01: components, the base of both, are planned first, as step C1.)*
 - **USD BRep export** (usd-brep). Revisit when AOUSD ratifies UsdSolid; see *usd-brep:
   researched, not used for now*.
 

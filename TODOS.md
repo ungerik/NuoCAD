@@ -44,8 +44,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap
   stops every document", "One operationId per user action".
 
-  **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** what E2 and E3 left (`requires`,
-  `release`, opening without the extension, the builder worker; "Extensions, mesh bodies and assemblies").
+  **Extensions (`src/ops/registry.ts`, `src/log/**`, `src/lib/sdk.ts`):** C1 first (components, decision 24 of
+  the extensions plan; it also touches `src/ops/replay.ts` and the browser), then what E2 and E3 left (`requires`,
+  `release`, opening without the extension, the builder worker, the owned component; "Extensions, mesh bodies and
+  assemblies").
 
   **Agents:** "Exposure-policy eval" and "Live count_tokens run for D12" can run against the MCP server #41 built;
   they change no source.
@@ -85,7 +87,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) and M4 (mesh export) can start.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) and M4 (mesh export) can start. **C1 (components) goes first among what is open** (owner, 2026-12-01, decision 24): components are the base of assemblies (A1 to A3 wait for it) and of extensions (an extension step that makes a part owns a component; E3's open part and E4 wait for it). It waits for nothing.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
