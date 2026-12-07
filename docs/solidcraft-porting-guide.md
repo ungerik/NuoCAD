@@ -57,12 +57,37 @@ stack (TypeScript, replicad/OCCT, planegcs, an append-only log) and keeps tracki
 moves. No Rust is translated line by line; where maths or naming composition is adapted, §2 says
 how it is recorded.
 
-**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`): 189 of upstream's 1017
-command ids at `54dafd85` (sketch 70 incl. `sketch.break_link`, added 2026-11-19, and `sketch.constraint.horizontal`, `vertical` and `pierce`, added 2026-12-01, solid 34 incl. `face.delete` and `body.rename`, construction 25,
-parameters 14, timeline 12, inspect 8, files 7, edit/view/meta 19) and 35 of its 101 `FeatureKind`
-variants. Everything else (sheet metal, plastics, surfaces, components and joints, motion,
-configurations, render, materials, canvases, libraries, frames and weldments, drawings) is out of scope by design; a new
-area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
+**Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
+(owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
+scope, including the ones upstream adds later. That is 493 of upstream's 1017
+command ids at `54dafd85` and 73 of its 101 `FeatureKind`
+variants. In scope:
+
+| Category | Namespaces (ids in scope) |
+|---|---|
+| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 156 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 43, `body` 6, `face` 1, `model` 5 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 24 |
+| Construction and parameters | `construct` 25, `parameters` 13, `expr` 1 |
+| Components and occurrences (the base of assemblies and extensions) | `component` 35, `occurrence` 9 |
+| Materials (physical: density and engineering cards) | `material` 8 |
+| Mesh bodies | `mesh` 3 |
+| Selection | `select` 10, `selection` 2 |
+| History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
+| View and browser: named views, fit, home, visibility, isolate | `view` 47, `browser` 16 |
+| Inspect and analysis | `inspect` 30 |
+| Files, recovery and part metadata | `file` 15, `doc` 5, `document` 6, `engine` 2 |
+
+Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
+freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
+exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, and the
+two fastener analyses. Out of scope by design (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
+features and joints (after components), motion, explode, contact sets, configurations, drawings,
+render and appearances, canvases, point clouds and scans, libraries and standard parts, generators
+(pulley, shaft spline), notes, plugins, tabs, and window chrome. Every upstream namespace is in
+one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
+neither, so a new namespace upstream gets a decision instead of falling out of scope unseen. A
+new area needs a note in `docs/design.md` and a scope-block change, never a quiet port.
 
 **Order** (gate decision uc4c): a human-usable CAD app first, for human testing, before any AI
 workflow; §16 has the roadmap.
@@ -212,7 +237,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (sixteen; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (twenty-four; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
    A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
    (`execute` refuses a read).
@@ -521,6 +546,44 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, translate, axis, angle, copy}` |
 | `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (OCCT STEP reader via replicad) | `op file.insert_step {asset: hash, up, names}`; the asset is immutable and travels with the log (§3) |
 | `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body | `op file.insert_mesh {asset: hash, up}` |
+| `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |
+| `Dome` | `solid.dome` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dome` |
+| `Emboss` | `solid.emboss` (`features.rs`, `features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.emboss` |
+| `Align` | `solid.align` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.align` |
+| `TransformFace` | `solid.transform_face` (`features.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.transform_face` |
+| `BoundingSolid` | `solid.bounding_solid` (`features.rs`, `envelopes.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.bounding_solid` |
+| `Dogbone` | `solid.dogbone` (`dogbone.rs`, `features.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dogbone` |
+| `FingerJoint` | `solid.finger_joint` (`features.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.finger_joint` |
+| `TabSlot` | `solid.tab_slot` (`tab_slot.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.tab_slot` |
+| `CellGrid` | `solid.cell_grid` (`cell_grid.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cell_grid` |
+| `Repair` | `body.repair` (`browser.rs`) | not mapped yet (in scope since 2026-12-04) | `op body.repair` |
+| `MeshConvert` | `mesh.convert` (`mesh.rs`, `mesh_convert.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.convert` (extensions plan step M4) |
+| `MeshReduce` | `mesh.reduce` (`mesh.rs`) | not mapped yet (in scope since 2026-12-04) | `op mesh.reduce` |
+| `BodyTransfer` | `component.move_bodies`, `component.extract`, component paste and move commands (`component_transfer.rs`, `component_extract.rs`, `component_move_features.rs`, `clipboard.rs`) | not mapped yet (in scope since 2026-12-04) | the step's component changes (extensions plan step C1, components) |
+| `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
+| `Patch` | `surface.patch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.patch` |
+| `Stitch` | `surface.stitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.stitch` |
+| `Thicken` | `surface.thicken` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.thicken`: the surface body becomes a solid (surfaces plan, step 3) |
+| `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.extrude` |
+| `Unstitch` | `surface.unstitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.unstitch` |
+| `ReverseNormal` | `surface.reverse_normal` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.reverse_normal` |
+| `SurfaceUntrim` | `surface.untrim` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.untrim` |
+| `SurfaceRevolve` | `surface.revolve` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.revolve` |
+| `SurfaceSweep` | `surface.sweep` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.sweep` |
+| `SurfaceLoft` | `surface.loft` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.loft` |
+| `SurfaceOffset` | `surface.offset` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.offset` |
+| `SurfaceMidsurface` | `surface.midsurface` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.midsurface` |
+| `SurfaceRuled` | `surface.ruled` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.ruled` |
+| `SurfaceExtend` | `surface.extend` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.extend` |
+| `SurfaceBlend` | `surface.blend` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.blend` |
+| `SurfaceBoundary` | `surface.boundary` (`surface_boundary.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.boundary` |
+| `SurfaceNetwork` | `surface.boundary` with `u` and `v` (`surface_boundary.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.boundary` |
+| `SurfaceMatch` | `surface.match` (`surface_match.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.match` |
+| `SurfaceFair` | `surface.fair` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.fair` |
+| `SurfaceMorph` | `surface.morph` (`surface_morph.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.morph` |
+| `SurfaceTrim` | `surface.trim` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.trim` |
+| `SurfaceFillet` | `surface.fillet` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.fillet` |
+| `SurfaceChamfer` | `surface.chamfer` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.chamfer` |
 
 Rules for every variant: the op entry's params are the command's params (never the variant's
 internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived
@@ -777,9 +840,12 @@ Fixes to ported commands rarely reach the roadmap, so the script's report stays 
 changed. Then run `/solidcraft-sync` (the Claude Code skill, `.claude/skills/solidcraft-sync/SKILL.md`)
 or the script by hand, and for every reported item:
 
-1. **New command in scope?** Add it to the scope block if it belongs to basic CAD; a row appears
-   `not_started`; else add it to `exclude` (an id under an included prefix) or leave it out of scope.
-   `excludePrefixes` only documents what is out of scope by design; no script reads it.
+1. **New command?** Scope is by category (§1): a new id under an in-scope namespace is in scope
+   already and gets a `not_started` row from `bun scripts/gen-ledger-units.ts`; the report lists it
+   as "(in scope)". Take it out only when it belongs to an out-of-scope domain: add it to `exclude`
+   with a reason in `scope.reasons`. A new namespace is listed under "needs a scope decision": add
+   it to `prefixes` or to `excludePrefixes` with a reason (`check-port-docs.sh` fails with
+   `E_UNCLASSIFIED` until it is classified).
 2. **Changed params on a ported id?** A type-level change (a key appeared or vanished) is a
    compatibility event: decide *preserve behaviour* (NuoCAD keeps its contract, note it in the
    overlay's `rejectedModes`/`supportedVariants`), *adapt internally* (update the schema and the
@@ -801,7 +867,11 @@ or the script by hand, and for every reported item:
    Sort each into: ports a change to UI NuoCAD has; waits for a feature NuoCAD has not ported (a
    `TODOS.md` item); irrelevant. Port the first kind, list the second, then move `ui.baseline` to the
    head the triage read (`bun scripts/ledger.ts set-ui-baseline <sha>`). The skill's UI step has the
-   read-only subagent prompt for this.
+   read-only subagent prompt for this. The commits counted are those under the ledger's `ui` block paths: since 2026-12-07 upstream's
+   shell lives in `crates/ui-kit` (ribbon, cards, toast, compass, history bar, browser tree, command search, start
+   page), `crates/theme` (the tokens), `crates/look` (icons, IBM Plex fonts, themes), `crates/color/inputs` (the icon
+   palette) and `crates/panel-layout` (docking) besides `crates/ui-egui/src`; `assets/styles/ui` is gone upstream.
+   When upstream moves UI code to a new crate, add it to those paths.
 
 Two things no script enforces, so the reviewer checks them in the ledger diff: a row never goes back
 from `ported|reconciled` to `not_started` (drop it instead), and a `dropped` row is never revived (add a
@@ -898,6 +968,9 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 
 #### E_STALE_PIN_FACT
 **What:** a sentence in the docs that quotes a pin-dependent count (upstream's command count, the scope size, feature variants and same-file types, disabled commands, the tool count, the pin itself, and the pin in `ATTRIBUTION.md`'s `docs/generated/` rows) disagrees with the snapshot, ledger or overlay; or the sentence is gone. The checked sentences are the `FACTS` list in `scripts/check-port-docs.sh`. **Fix:** update the sentence (a pin move changes them all: §13.4 step 7); a reworded sentence needs its pattern in `FACTS` updated too. Exit 1.
+
+#### E_UNCLASSIFIED
+**What:** an upstream id at the pin belongs to no scope category (it is not under one of the ledger scope's `prefixes`, not in `ids`, and not under an `excludePrefixes` namespace), so it would fall out of scope without anyone deciding; or an `exclude` id or `excludePrefixes` namespace has no entry in `scope.reasons`. Usually upstream added a namespace. **Fix:** add the namespace to `prefixes` (in scope: its ids get `not_started` rows) or to `excludePrefixes` with a reason (out of scope); give every exclusion a reason. Exit 1.
 
 #### E_ASSET_MISSING
 **What:** an import op's asset (by content hash) is not in the log's container. **Fix:** restore the container; never re-read the original path silently. Exit 1.

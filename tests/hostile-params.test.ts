@@ -131,14 +131,14 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.auto_constrain": () => ({}),
   "sketch.inspect": () => ({}),
   "sketch.solve": () => ({}),
-  // NuoCAD's own: a shape with its typed dimensions in one step (no upstream id, so no catalogue entry).
+  // A shape with its typed dimensions in one step (upstream's id; NuoCAD built it before the id came into scope, 2026-12-04).
   "sketch.draw.dimensioned": () => ({ command: "sketch.line", params: { points: [[10, 120], [20, 120]] }, dimensions: { length: 10 } }),
 };
 
-/** NuoCAD's own sketch commands: implemented, but no upstream id names them, so the catalogue has no entry or schema.
- *  They take the same hostile calls, with the keys the command itself takes. */
-const OWN = Object.entries(SKETCH_EDIT_KEYS).filter(([id]) => !OVERLAY.entries[id]).map(([id, keys]) => ({ id, keys: [...keys] as string[] }));
-/** Every command the hostile calls go to: each with an authored schema, and NuoCAD's own. */
+/** Implemented sketch commands without an authored schema: NuoCAD's own (no upstream id, so no catalogue entry), or an
+ *  upstream id whose entry has no paramsSchema yet. They take the same hostile calls, with the keys the command itself takes. */
+const OWN = Object.entries(SKETCH_EDIT_KEYS).filter(([id]) => !OVERLAY.entries[id]?.paramsSchema).map(([id, keys]) => ({ id, keys: [...keys] as string[] }));
+/** Every command the hostile calls go to: each with an authored schema, and the implemented sketch commands without one. */
 const withSchema = [
   ...Object.entries(OVERLAY.entries).filter(([, e]) => e.paramsSchema !== null).map(([id, e]) => ({ id, keys: Object.keys(e.paramsSchema!.properties ?? {}) })),
   ...OWN,
@@ -169,9 +169,11 @@ describe("hostile params", () => {
     expect(misfits).toEqual([]);
   });
 
-  it("covers every command with an authored schema, and NuoCAD's own sketch commands", () => {
+  it("covers every command with an authored schema, and the implemented sketch commands without one", () => {
     expect(withSchema.length).toBeGreaterThan(0);
-    expect(OWN.map((o) => o.id)).toContain("sketch.draw.dimensioned");
+    // Every implemented sketch command has a schema, or takes the hostile calls with its own keys.
+    expect(Object.keys(SKETCH_EDIT_KEYS).filter((id) => !OVERLAY.entries[id]?.paramsSchema && !OWN.some((o) => o.id === id))).toEqual([]);
+    expect(withSchema.map((c) => c.id)).toContain("sketch.draw.dimensioned");
   });
 
   for (const { id, keys } of withSchema) {

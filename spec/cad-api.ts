@@ -284,6 +284,14 @@ export type ViewOps = NamespaceOps<"view">;
 export type BodyOps = NamespaceOps<"body">;
 export type DocumentOps = NamespaceOps<"document">;
 export type EngineOps = NamespaceOps<"engine">;
+export type SurfaceOps = NamespaceOps<"surface">;
+export type SelectOps = NamespaceOps<"select">;
+export type SelectionOps = NamespaceOps<"selection">;
+export type BrowserOps = NamespaceOps<"browser">;
+export type ComponentOps = NamespaceOps<"component">;
+export type OccurrenceOps = NamespaceOps<"occurrence">;
+export type MaterialOps = NamespaceOps<"material">;
+export type MeshOps = NamespaceOps<"mesh">;
 
 export interface CadOps {
   readonly sketch: SketchOps;
@@ -302,6 +310,14 @@ export interface CadOps {
   readonly body: BodyOps;
   readonly document: DocumentOps;
   readonly engine: EngineOps;
+  readonly surface: SurfaceOps;
+  readonly select: SelectOps;
+  readonly selection: SelectionOps;
+  readonly browser: BrowserOps;
+  readonly component: ComponentOps;
+  readonly occurrence: OccurrenceOps;
+  readonly material: MaterialOps;
+  readonly mesh: MeshOps;
 
   /** The long tail: any in-scope id, validated against the overlay's paramsSchema. */
   execute<Id extends CommandId>(id: Id, params: ParamsOf<Id>, meta: Meta): Result<OpResult>;

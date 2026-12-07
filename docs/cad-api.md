@@ -11,12 +11,14 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1017 commands at the pin)
-filtered by the ledger's `scope` block (189 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (493 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, sixteen (`sketch`,
-  `solid`, `face`, `construct`, `parameters`, `expr`, `timeline`, `inspect`, `model`, `file`, `doc`,
-  `edit`, `view`, and the single-command `body`, `document`, `engine`), method name = upstream id
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-four (`sketch`,
+  `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
+  `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
+  `occurrence`, `material`, `mesh`; since 2026-12-04 the scope is one rule per namespace, porting
+  guide §1), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
@@ -200,11 +202,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-01 with `--dry-run`
-at the `54dafd85` pin (no API key was available in the implementation session): 195 tools (189 catalogue
-+ 6 non-catalogue), 72 params schemas (66 authored, 6 generated from the command registry), 117 of 189 fell
-back to a draft from the params doc (175 params were opaque and carry only a description; every draft
-validates as JSON Schema), 239,755 bytes of serialised tool definitions (228,796 on 2026-11-24 at
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-07 with `--dry-run`
+at the `54dafd85` pin (no API key was available in the implementation session): 499 tools (493 catalogue
++ 6 non-catalogue), 73 params schemas (67 authored, 6 generated from the command registry), 420 of 493 fell
+back to a draft from the params doc (658 params were opaque and carry only a description; every draft
+validates as JSON Schema), 518,642 bytes of serialised tool definitions (482,521 on 2026-12-04 at the same pin, before
+`surface.*` came into scope; 239,755 on 2026-12-01, before the scope became one rule per namespace and grew
+from 189 to 469 ids; 228,796 on 2026-11-24 at
 `578451de`, before upstream's params docs grew and five ids came into scope; 228,548 on 2026-11-23, before
 `sketch.arc.tangent` and `sketch.constraint.tangent` named spline ends; 228,448 on 2026-11-22, before
 `sketch.toggle_driven`'s `value` said what a negative distance does; 227,761 before the four registry

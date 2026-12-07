@@ -59,8 +59,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   it onto `main` after #38's roadmap change, or close it.
 
   **Waiting for an owner decision:**
-  - Follow upstream's shell redesign (#2016) or not ("Upstream's shell redesign" below): it holds the UI triage of
-    about 1,465 upstream commits and the tool-variant ports.
+  - ~~Follow upstream's shell redesign (#2016) or not~~: decided 2026-12-07, follow it now ("Upstream's shell
+    redesign" below).
   - Whether `solid.hole` takes sketch points as positions from its first step (the slice plan's "Decide first"):
     yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
     later is additive.
@@ -93,6 +93,22 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
+
+## P1 — Surfaces and thicken (the plan)
+
+- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, `operation: new` until booleans exist) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
+- **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
+- **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
+- **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
+
+## P2 — The scope by category (owner, 2026-12-04): what came into scope
+
+- **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.
+- **Surfaces** came in on 2026-12-07 (owner): `surface.*` (24 ids, 23 variants); scope 493 ids, 73 variants. The work is its own entry, "Surfaces and thicken".
+- **Open:** Tabs (`tab.*`, `view.next_tab`, `document.list`, `.activate`, `.close`): out until the several-open-designs question is decided. `joint.*`, `assembly.*`: out until a step of the extensions plan needs them. `frame.*` (tube frames) stays out unless the owner wants it for tube fuselages.
+- **Not done with the change:** the UI's toolbar list (`src/ui/generated/commands.json`) still holds the old scope, because `scripts/gen-ui-assets.ts` waits for the shell-redesign decision (#2016, below); when it runs, the new commands appear disabled with "not ported". The 15 new `FeatureKind` rows in the guide's §9 say "not mapped yet" for their kernel calls. `sketch.draw.dimensioned`, which NuoCAD had as its own command, is upstream's: its row is `ported`, without `as_drawn?`, `locate?`, a dimension given as `name = expression` and the reply's `created`, `defined` and `located` lists.
+- **Why:** The list drawn at the first pin left out basic tools that existed then (tangent circles, centerline, save as, recovery) and every one upstream added since (cone, construction lines, airfoil import, selection by rule, repeat, fit), without anyone deciding.
+- **Effort:** per unit, as always; the order is the guide's roadmap. **Priority:** P2. **Depends on:** nothing.
 
 ## P2 — The MCP support as a library (the plan): what is left
 
@@ -145,9 +161,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** Stage 1 human ~6 days / CC ~4 h; per stage in the plan's table. **Priority:** P2. **Depends on:** nothing
   for stages 1 and 3.
 
-## P2 — Upstream's shell redesign (#2016), with its icons and palette
+## P1 — Upstream's shell redesign (#2016), with its icons and palette
 
-- **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). Decide whether to follow it, and when:
+- **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.
+- **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). What it changed:
   - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
   - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
   - **Overlays:** the rubber band is drawn in `sketch_accent`, the status chip becomes a toast, and the compass changes.
@@ -156,7 +173,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Since `e9490093` (the `f79cbc21` pin):** a restyled vertical history sidebar (63f210b4, #2028), a compact workspace layout with `view.layout` and `view.history_layout` (4b23bb3a, #2029), the home page redesigned as the File view (f79cbc21, #2027) and 14 more official themes (e23a5bf2).
 - **Why:** The UI port follows upstream's look; the redesign also moves where each command lives. Until then NuoCAD keeps the shell, icons, palette and vendored command list of `e9b1a077` (so `sketch.trim.path`, `engine.describe`, `sketch.cancel` and `view.front` … `view.isometric` are not in the UI's command list, and Cancel Sketch has no ribbon button beside Finish Sketch: its `sketch_cancel` icon is not vendored).
 - **Context:** The UI triages of the pin moves (CHANGELOG "pin moved to e9490093" and "UI changes ported from f79cbc21") list the values. Re-run `bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft --rev <the pin then>` (2741cd9a8b0b now), then the hand-copied colours in `src/ui/icons/render.ts` and `theme.ts` (see "Generate the icon palette from upstream's TOML"). UI changes that wait for unported features: clicking a dimension inserts its name (expressions, 76b17f26), editing a sketch rolls the marker forward (`timeline.roll_to`, 83790139), and the fillet's tangent chain (e37a8fa6).
-- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** an owner decision.
+- **Effort:** human L / CC M (2026-11 estimate, before the 5,148 UI commits to `54dafd85`). **Priority:** P1. **Depends on:** nothing; decided 2026-12-07.
 
 ## P2 — Reference geometry: what the 2026-11-19 port left
 

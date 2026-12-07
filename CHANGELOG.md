@@ -4,6 +4,41 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the port's scope by category, components first, and the shell redesign decided (2026-12-04 to 2026-12-07)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged.
+
+- **Scope by category** (owner, 2026-12-04). The ledger's `scope` block is one rule per upstream namespace instead
+  of a list of ids: every id in `sketch`, `solid`, `body`, `face`, `model`, `construct`, `parameters`, `expr`,
+  `timeline`, `edit`, `select`, `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`,
+  `component`, `occurrence`, `material` and `mesh` is in scope, ids upstream adds later included, except the ones
+  in `scope.exclude`. Every other namespace is in `scope.excludePrefixes`. Each exclusion has its reason in the
+  new `scope.reasons`. The scope grows from 189 to 469 of 1017 ids and from 35 to 50 of 101 `FeatureKind`
+  variants. The 280 new ledger rows are `not_started`. `sketch.draw.dimensioned`, built as NuoCAD's own command,
+  turned out to be upstream's and is `ported`, with a params schema authored from NuoCAD's implementation.
+- **No upstream command falls out of scope unseen.** `scripts/check-port-docs.sh` fails with the new
+  `E_UNCLASSIFIED` when an upstream id is in no category, or an exclusion has no reason. The sync report lists
+  added ids in an unclassified namespace under "needs a scope decision".
+- `spec/cad-api.ts` gains the `CadOps` namespaces `select`, `selection`, `browser`, `component`, `occurrence`,
+  `material` and `mesh`. `gen-catalogue.ts` classifies the new read-only and file commands' effects.
+- The token budget floor (`--dry-run`, `docs/cad-api.md` §6) is now 475 tools and 482,521 bytes. The MCP server
+  serves generic tools (owner, 2026-11-21), so this is the size of the one-tool-per-command form, not the
+  server's.
+- The porting guide's §1 has the category table, §9 has rows for the 15 new variants, and §13.3 step 1 describes
+  triage by category. The port plan's §4, `docs/design.md` and TODOS record the change.
+- **Components first** (decision 24 of the extensions plan, 2026-12-01): components become the base of
+  assemblies and of extensions, as the plan's new step C1 (the component tree, the active component, and the
+  `component` field on `op` entries). A1 becomes occurrences only, and an extension step that makes a part owns
+  a component.
+- **Surfaces in scope** (owner, 2026-12-07): every `surface.*` command (24) and its 23 feature kinds, so zero-thickness
+  bodies and `surface.thicken`, which makes a solid of one. The scope is now 493 of 1017 ids and 73 of 101 variants;
+  the token floor 499 tools and 518,642 bytes. The plan is `docs/plans/2026-12-07-surfaces.md`.
+- **Upstream's shell redesign** (#2016: ribbon tabs and cards, command search, fonts, colours and icons): the owner
+  decided on 2026-12-07 to follow it now, at the current pin (`docs/plans/2026-12-07-shell-redesign.md`).
+- **The UI's watched paths** (the paths in the ledger's `ui` block) add `crates/ui-kit`, `crates/theme`, `crates/look`,
+  `crates/color/inputs` and `crates/panel-layout`: upstream moved its shell there after `2741cd9a`, so 671 shell
+  commits were outside the UI triage's list.
+
 ## Unreleased: pin moved to 54dafd85 (2026-12-01)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761` (2026-12-01, Cargo version 0.53.0), the new

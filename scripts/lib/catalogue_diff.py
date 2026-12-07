@@ -116,6 +116,11 @@ def in_scope(scope, cid):
     return (cid in scope["ids"] or any(cid.startswith(p) for p in scope["prefixes"])) and cid not in scope.get("exclude", [])
 
 
+def classified(scope, cid):
+    """True when a scope category decides the id: in (`ids`, `prefixes`) or out by design (`excludePrefixes`)."""
+    return cid in scope["ids"] or any(cid.startswith(p) for p in scope["prefixes"] + scope.get("excludePrefixes", []))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ledger", required=True)
@@ -215,6 +220,11 @@ def main():
         out.append("**Added ids:**\n")
         out += tiered(added, lambda i: f"- `{i}`" + (" **(ported)**" if tier(i) == 0 else " (in scope)"))
         out.append("")
+        unclassified = sorted(i for i in added if not classified(scope, i))
+        if unclassified:
+            out.append("**Added ids that need a scope decision** (a namespace no scope category covers: add it to the ledger scope's `prefixes`, or to `excludePrefixes` with a reason; until then `check-port-docs.sh` fails with `E_UNCLASSIFIED`):\n")
+            out += [f"- `{i}`" for i in unclassified]
+            out.append("")
     if removed:
         out.append("**Removed ids:** " + ", ".join(f"`{i}`" + (" **(in scope)**" if in_scope(scope, i) else "") for i in removed) + "\n")
     if renamed:

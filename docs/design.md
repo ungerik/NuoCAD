@@ -2187,3 +2187,16 @@ AGPL. The port's documents: `docs/solidcraft-investigation.md` (findings), `docs
 (what is ported, at which upstream commit). The question in *Whether the kernel needs its own
 process at all* has a first measurement in the guide's §7: replicad-opencascadejs 1.1.0 throws a
 catchable exception for an impossible fillet and the instance stays healthy.
+
+## Revision note 2026-12-04 (port scope by category)
+
+The owner widened the port's scope on 2026-12-04 and changed how it is drawn. Call 1 above scoped
+OP-LAYER to "basic CAD", drawn as a list of commands at the first pin; new upstream commands outside
+that list fell out of scope without a decision. The scope is now a rule per upstream namespace
+(`docs/solidcraft-porting-guide.md` §1): every sketch primitive, construction lines and sketch file
+import (DXF, SVG, airfoils); every solid primitive, operation and alignment; selection; the
+workflow commands (repeat, fit, timeline folders, copy and paste); components and occurrences
+(the base of assemblies and extensions, decision 24 of the extensions plan); physical materials;
+mesh bodies; and part metadata. That is 469 of 1017 upstream ids at `54dafd85`, against 189 before.
+Surfaces came in on 2026-12-07 (zero-thickness bodies, and a thicken command that makes a solid of one; 493 ids). Scope rows are not work commitments: the order stays the guide's
+roadmap and the TODOS priorities.

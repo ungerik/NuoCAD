@@ -31,7 +31,8 @@
         "ids": { "type": "array", "items": { "$ref": "#/$defs/commandId" }, "uniqueItems": true },
         "prefixes": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*\\.$" }, "uniqueItems": true },
         "exclude": { "type": "array", "items": { "$ref": "#/$defs/commandId" }, "uniqueItems": true },
-        "excludePrefixes": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "excludePrefixes": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)*\\.$" }, "uniqueItems": true, "description": "Namespaces out of scope by design. Every upstream id is in `prefixes`, `ids` or here (check-port-docs: E_UNCLASSIFIED)." },
+        "reasons": { "type": "object", "description": "Why each `exclude` id and `excludePrefixes` namespace is out of scope (check-port-docs: E_UNCLASSIFIED).", "additionalProperties": { "type": "string", "minLength": 1 } },
         "featureKinds": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" }, "uniqueItems": true }
       }
     },

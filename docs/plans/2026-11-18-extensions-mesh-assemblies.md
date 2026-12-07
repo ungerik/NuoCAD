@@ -159,7 +159,10 @@ placed, placed again mirrored, and reused (decision 24).
   which does not run in a browser. Recommended: a type stripper for running a script, and the
   JavaScript-based TypeScript inside the script editor for checking against the SDK's types,
   loaded when the editor opens.
-- **How much of upstream's assembly vocabulary to take.** Recommended, in three widenings of the
+- **How much of upstream's assembly vocabulary to take.** *(2026-12-04: the ledger's scope is now one
+  rule per namespace, so every `component.*` and `occurrence.*` id is in scope already, as
+  `not_started` rows; the split below is now the order of porting them, not three scope changes.
+  `joint.*` and `assembly.*` stay out until a step needs them.)* Recommended, in three widenings of the
   ledger's scope: C1 takes the component tree (`component.create`, `.activate`, `.activate.parent`,
   `.list`, `.rename`, `.delete`, `.from_bodies`, `.move_features`, `.move_bodies`, `.properties`);
   A1 takes the placements (`occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`,

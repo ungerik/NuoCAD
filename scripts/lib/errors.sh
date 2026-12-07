@@ -34,6 +34,7 @@ E_MANIFEST|1|e_manifest|generated manifest %s does not match ledger pin %s
 E_LEDGER_DISCIPLINE|1|e_ledger_discipline|ledger row %s: %s
 E_CODE_UNANCHORED|1|e_code_unanchored|error code %s has no anchor in %s
 E_STALE_PIN_FACT|1|e_stale_pin_fact|%s: %s
+E_UNCLASSIFIED|1|e_unclassified|%s
 E_ASSET_MISSING|1|e_asset_missing|imported asset missing: %s
 E_NO_API_KEY|3|e_no_api_key|ANTHROPIC_API_KEY is not set
 E_AUTH|3|e_auth|authentication failed (request-id %s)

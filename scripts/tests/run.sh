@@ -358,6 +358,15 @@ expect "check-port-docs: scope id that names no catalogue id → E_UNKNOWN_ID" 1
 D=$(scratch scopeprefix); jq '.scope.prefixes += ["nothing."]' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
 expect "check-port-docs: scope prefix that matches no catalogue id → E_UNKNOWN_ID" 1 'ledger scope prefix "nothing." matches no catalogue id' -- "$S/check-port-docs.sh" --root "$D" --quiet
 
+# Value: protects=the scope is by category: an upstream id in no in-scope or out-of-scope namespace, or an exclusion
+# without a reason, fails the doc check (2026-12-04); fails_when=the E_UNCLASSIFIED checks in check-port-docs.sh are
+# dropped; why_new=the scope used to be a list of ids, and new upstream ids fell out of it without a decision;
+# seam=none; no_claim=the sync report's section for them (the catalogue_diff cases below).
+D=$(scratch unclassified); jq '.scope.excludePrefixes -= ["drawing."] | .scope.reasons |= del(.["drawing."])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: an upstream namespace in no scope category → E_UNCLASSIFIED" 1 "upstream ids in no scope category: drawing." -- "$S/check-port-docs.sh" --root "$D" --quiet
+D=$(scratch noreason); jq '.scope.reasons |= del(.["sheet."])' "$D/docs/solidcraft-port-ledger.json" > "$D/l.json" && mv "$D/l.json" "$D/docs/solidcraft-port-ledger.json"
+expect "check-port-docs: an exclusion without a reason → E_UNCLASSIFIED" 1 "exclusions without a reason in scope.reasons: sheet." -- "$S/check-port-docs.sh" --root "$D" --quiet
+
 # Value: protects=the dry run's JSON survives a pipe whole (about 160 KB, past a 64 KB pipe buffer), a draft schema turns
 # `a|b` into an enum and ` | ` into alternative keys, and a mutating tool gets the meta triad; fails_when=a process.exit
 # follows the stdout write again (the pipe gets 65536 bytes), or draftSchema's enum, alternative-key or meta rule
@@ -487,6 +496,14 @@ q="$CD/orkey"; mkdir -p "$q"; cp "$CD/base/solidcraft-features.json" "$q/"
 jq '.commands |= map(if .id == "solid.extrude" then .params = "distance: expr; sketch?: id; or items: [refs]" elif .id == "inspect.x" then .params = "a: b" else . end)' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
 expect "catalogue_diff: \"or items:\" is a key; the ported id comes with a word diff" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$CD/base' --head '$q' > '$q/out.md' 2>/dev/null && grep -q 'solid.extrude\` \*\*(ported)\*\*: +\[.items.\]' '$q/out.md' && grep -q '^  - words: .*{+id; or items: \[refs\]+}' '$q/out.md'"
 expect "catalogue_diff: an out-of-scope id is collapsed to one line" 0 "" -- grep -q '^- out of scope (1): `inspect.x`$' "$q/out.md"
+# Value: protects=an added id in a namespace no scope category covers is listed for a decision, and one under an
+# excludePrefixes namespace is not; fails_when=the "needs a scope decision" section or classified() is dropped;
+# why_new=scope by category (2026-12-04); seam=none; no_claim=check-port-docs (its own cases above).
+q="$CD/unclassified"; mkdir -p "$q"; cp "$CD/base/solidcraft-features.json" "$q/"
+jq '.commands += [{"id": "drawing.y", "label": "Y", "tab": "", "panel": "", "params": "a: b"}]' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
+expect "catalogue_diff: an added id in no scope category needs a decision" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/ledger.json' --base '$CD/base' --head '$q' 2>/dev/null > '$q/out.md'; grep -q '^\*\*Added ids that need a scope decision\*\*' '$q/out.md' && grep -qx -- '- \`drawing.y\`' '$q/out.md'"
+jq '.scope.excludePrefixes = ["drawing."]' "$CD/ledger.json" > "$CD/exledger.json"
+expect "catalogue_diff: an added id under excludePrefixes needs no decision" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/exledger.json' --base '$CD/base' --head '$q' 2>/dev/null > '$q/ex.md'; grep -q 'drawing.y' '$q/ex.md' && ! grep -q 'need a scope decision' '$q/ex.md'"
 jq '.units[0].source = "crates/engine/src/cmd/other.rs:9"' "$CD/ledger.json" > "$CD/srcledger.json"
 jq '.commands |= map(if .id == "solid.extrude" then .source = "crates/engine/src/cmd/features.rs:3" else . end)' "$CD/base/solidcraft-commands.json" > "$q/solidcraft-commands.json"
 expect "catalogue_diff: a ledger source in another file than the registry's is flagged" 0 "" -- sh -c "python3 -I '$S/lib/catalogue_diff.py' --ledger '$CD/srcledger.json' --base '$CD/base' --head '$q' 2>/dev/null | grep -q 'solid.extrude\`: ledger \`crates/engine/src/cmd/other.rs:9\`, registry \`crates/engine/src/cmd/features.rs:3\`'"
