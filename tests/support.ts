@@ -34,7 +34,10 @@ export function refused<T>(r: Result<T>, code: ErrorCode): ErrorBase {
   return r.error;
 }
 
-export function expectClose(actual: readonly number[] | number, expected: readonly number[] | number, tol = 1e-6) {
+/** `actual` within `tol` (relative past 1) of `expected`, element by element. A null `actual` (a surface body's volume
+ *  or centre of mass) fails: the caller expected a number. */
+export function expectClose(actual: readonly number[] | number | null, expected: readonly number[] | number, tol = 1e-6) {
+  expect(actual).not.toBeNull();
   const a = Array.isArray(actual) ? actual : [actual as number];
   const e = Array.isArray(expected) ? expected : [expected as number];
   a.forEach((x, i) => expect(Math.abs(x - e[i]!)).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(e[i]!))));
@@ -59,9 +62,27 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
   return { sketch, rect, extrude };
 }
 
-/** The kernel's reads a fake kernel built around the real one passes through: what a projection or a section asks. */
-export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets" | "faceSurfaces" | "facesAt" | "faceSlab" | "wrap" | "sweep" | "revolve"> {
-  return { edgeCurve: k.edgeCurve.bind(k), faceInside: k.faceInside.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k), boolean: k.boolean.bind(k), meets: k.meets.bind(k), faceSurfaces: k.faceSurfaces.bind(k), facesAt: k.facesAt.bind(k), faceSlab: k.faceSlab.bind(k), wrap: k.wrap.bind(k), sweep: k.sweep.bind(k), revolve: k.revolve.bind(k) };
+/** The kernel's calls a fake kernel built around the real one passes through: what a projection or a section asks, a
+ *  boolean, and the kernel calls no fake stands in for (among them extrudeSheet, thicken and openEdges). */
+export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets" | "faceSurfaces" | "facesAt" | "faceSlab" | "wrap" | "sweep" | "revolve" | "extrudeSheet" | "thicken" | "openEdges"> {
+  return {
+    edgeCurve: k.edgeCurve.bind(k),
+    faceInside: k.faceInside.bind(k),
+    faceGeometry: k.faceGeometry.bind(k),
+    section: k.section.bind(k),
+    silhouette: k.silhouette.bind(k),
+    boolean: k.boolean.bind(k),
+    meets: k.meets.bind(k),
+    faceSurfaces: k.faceSurfaces.bind(k),
+    facesAt: k.facesAt.bind(k),
+    faceSlab: k.faceSlab.bind(k),
+    wrap: k.wrap.bind(k),
+    sweep: k.sweep.bind(k),
+    revolve: k.revolve.bind(k),
+    extrudeSheet: k.extrudeSheet.bind(k),
+    thicken: k.thicken.bind(k),
+    openEdges: k.openEdges.bind(k),
+  };
 }
 
 /** The outline of the plan's bracket fixture (docs/plans/2026-11-21-agent-interface.md, stage 1 acceptance): an L of six

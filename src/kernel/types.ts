@@ -22,7 +22,8 @@ export type ProfileSegment =
   | { readonly kind: "line"; readonly from: Vec2; readonly to: Vec2; readonly curveId: string }
   /** `ccw`: the arc runs counter-clockwise from `from` to `to`; `mid` is a point on it halfway. */
   | { readonly kind: "arc"; readonly from: Vec2; readonly to: Vec2; readonly center: Vec2; readonly mid: Vec2; readonly ccw: boolean; readonly curveId: string }
-  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string }
+  /** `cw`: run clockwise (a surface extrude's hole); extrude ignores it, its holes are turned by their loop. */
+  | { readonly kind: "circle"; readonly center: Vec2; readonly r: number; readonly curveId: string; readonly cw?: boolean }
   /** A free-form piece (a spline's, between two cuts or whole): Bézier pieces end to end from `from` to `to`, each its
    *  control points, rational with `weights` per piece; one curve, one wall. A closed curve on its own has `from` = `to`. */
   | { readonly kind: "bezier"; readonly from: Vec2; readonly to: Vec2; readonly pieces: readonly (readonly Vec2[])[]; readonly weights?: readonly (readonly number[])[]; readonly curveId: string };
@@ -103,10 +104,14 @@ export interface FaceGeometry {
   readonly loops: readonly (readonly EdgeCurve[])[];
 }
 
+/** A body's measures. A surface body (open edges: `closed` false) encloses no volume: its `volume_mm3` and
+ *  `center_of_mass` are null, as upstream's measure leaves them out for a body that is not closed (inspect.rs
+ *  measure_sheet). */
 export interface Measures {
-  readonly volume_mm3: number;
+  readonly closed: boolean;
+  readonly volume_mm3: number | null;
   readonly area_mm2: number;
-  readonly center_of_mass: Vec3;
+  readonly center_of_mass: Vec3 | null;
   readonly bbox: { readonly min: Vec3; readonly max: Vec3 };
   readonly faces: number;
   readonly edges: number;
@@ -239,6 +244,10 @@ export class KernelFailure extends Error {
   }
 }
 
+/** A chain of profile segments end to end, each from the previous one's `to`: closed when its last `to` is its first
+ *  `from` (a circle alone is one), else open. */
+export type SegmentChain = readonly ProfileSegment[];
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
@@ -259,6 +268,21 @@ export interface GeometryKernel {
   /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
    *  other). */
   meets(a: Body, b: Body): boolean;
+  /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,
+   *  no caps (upstream extrude_sheet). Each face faces the curve's direction crossed with the frame's normal, so out of a
+   *  profile traced counter-clockwise. Roles: `side:<curveId>` per wall; an edge two walls share `<roleA>|<roleB>`, a
+   *  circle's wall's seam `seam:<role>`, an open edge its wall's role with `bottom` (the start plane), `top` (the far plane) or `end` (a chain's end), sorted
+   *  and joined with `|`; `#2`, `#3`… in position order where a role repeats. */
+  extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
+  /** A surface body grown into a solid along its faces' normals by `thickness` (negative: against them), or half each way
+   *  when `symmetric` (upstream thicken). `roles` is the surface's topology, which names the result: the skin a face R
+   *  becomes on the side its normal points to keeps R, the skin on the other side is `opposite:R`, and the wall on an
+   *  open edge E is `wall:E`; edges are named by their two faces, a seam `seam:<face role>`. Refused for a body that is closed already, and when the result would not close (an offset
+   *  that reaches a face's radius of curvature collapses it). */
+  thicken(body: Body, thickness: number, symmetric: boolean, roles: Topology): { body: Body; topology: Topology };
+  /** How many edges bound a face on one side only (upstream open_edge_count): a body with any is a surface body. A
+   *  face's periodic seam is used twice and is not open. */
+  openEdges(body: Body): number;
   measure(body: Body): Measures;
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;

@@ -44,6 +44,7 @@ import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
+import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
   XY: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
@@ -396,6 +397,17 @@ export class Replayer {
       case "canvas.delete":
         // The canvas's insert (recorded by its step id): a step of a canvas whose insert waits for its face waits too.
         return typeof p["canvas"] === "string" ? [p["canvas"]] : [];
+      case "surface.extrude": {
+        // As solid.extrude: the sketch and its last finish on the path.
+        if (typeof p["sketch"] !== "string") return [];
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        return finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
+      }
+      case "surface.thicken": {
+        // The steps that made the body it thickens (by the name they gave it).
+        const source = thickenSource(p);
+        return source === null ? [] : folded.steps.filter((s) => s.stepId !== step.stepId && BODY_MAKERS.has(s.command) && s.params["name"] === source).map((s) => s.stepId);
+      }
       case "solid.fillet":
         return (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
@@ -455,7 +467,7 @@ export class Replayer {
    *  resolution retracted on this pass (ctx.sketchesOff) takes its steps alike. */
     const noSketch = (): { result: StepResult } => {
       const id = String(p["sketch"]);
-      if (step.command !== "solid.extrude" && (folded.retracted.has(id) || ctx.sketchesOff.has(id))) {
+      if (step.command !== "solid.extrude" && step.command !== "surface.extrude" && (folded.retracted.has(id) || ctx.sketchesOff.has(id))) {
         ctx.onPath.delete(step.stepId);
         return { result: { ...base, status: "retracted", memoHit: false } };
       }
@@ -633,6 +645,48 @@ export class Replayer {
         return this.emboss(step, folded, ctx, noSketch);
       case "solid.engrave":
         return this.engrave(step, folded, ctx, noSketch);
+      case "surface.extrude": {
+        const target = ctx.sketches.get(String(p["sketch"]));
+        if (!target) return noSketch();
+        if (!target.finished) return { result: { ...base, status: "skipped", error: "sketch is not finished or did not solve", memoHit: false } };
+        const extent = sheetExtent(p);
+        if (!extent) return { result: { ...base, status: "failed", error: "distance must be a positive finite number and extent/direction a known value", memoHit: false } };
+        const name = typeof p["name"] === "string" ? p["name"] : `Body${ctx.bodyOfStep.size + 1}`;
+        const holder = ctx.bodies.get(name);
+        if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
+        const curves = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+        // Profiles are swept when picked, and by default when no curves are (upstream sheet_inputs): every profile, their
+        // shared sides merged away. Index and point picks build the regions they named when the step landed.
+        const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
+        const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
+        return this.buildBody(step, ctx, key, name, step.stepId, () => {
+          const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
+          return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, extent);
+        });
+      }
+      case "surface.thicken": {
+        const t = p["thickness"];
+        if (!(typeof t === "number" && Number.isFinite(t) && Math.abs(t) >= MIN_LENGTH_MM)) return { result: { ...base, status: "failed", error: `thickness must be a finite number at least ${MIN_LENGTH_MM} mm either way`, memoHit: false } };
+        const symmetric = p["symmetric"] === true;
+        const source = thickenSource(p);
+        if (source === null) return { result: { ...base, status: "failed", error: "bodies must name one surface body", memoHit: false } };
+        const name = typeof p["name"] === "string" ? p["name"] : `Body${ctx.bodyOfStep.size + 1}`;
+        const holder = ctx.bodies.get(name);
+        if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
+        // The body as it stands at this step; a maker on the path that did not build skips the thicken.
+        const current = ctx.bodies.get(source);
+        if (!current) {
+          const maker = this.producersOf(step, folded).find((id) => ctx.onPath.has(id));
+          return maker
+            ? { result: { ...base, status: "skipped", error: `producer step ${maker} did not build body ${source}`, memoHit: false } }
+            : { result: { ...base, status: "failed", error: `no body ${source} on the path`, memoHit: false } };
+        }
+        const made = ctx.bodyOfStep.get(current.step);
+        if (!made) return { result: { ...base, status: "failed", error: `body ${source} has no topology`, memoHit: false } };
+        const key = hash([step.stepId, t, symmetric, ctx.stepHash.get(current.step) ?? made.hash]);
+        // operation new (the only one ported): the surface stays, and the solid is a body of its own.
+        return this.buildBody(step, ctx, key, name, step.stepId, () => this.kernel.thicken(current.body, t, symmetric, made.topology));
+      }
       case "solid.fillet": {
         const radius = p["radius"];
         if (!(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return { result: { ...base, status: "failed", error: `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`, memoHit: false } };
@@ -1915,7 +1969,7 @@ export class Replayer {
       const bodyRoled: RoledBody = { body: body.body, faceRoles: [] };
       const met = raised ? this.kernel.boolean("intersect", bodyRoled, [sectorRoled]) : this.kernel.boolean("cut", sectorRoled, [bodyRoled]);
       // Touching along the wall is not meeting: what a boolean leaves of it there is a sliver, not volume.
-      if (met.body && this.measure(met.body).volume_mm3 > 1e-6 * this.measure(sector.body).volume_mm3) {
+      if (met.body && (this.measure(met.body).volume_mm3 ?? 0) > 1e-6 * (this.measure(sector.body).volume_mm3 ?? 0)) {
         throw new RangeError(raised ? "cylinder emboss: the raised profile runs into another part of the body" : "cylinder emboss: the sunk profile breaks through another face of the body");
       }
     }
@@ -1956,6 +2010,7 @@ export class Replayer {
   private sameVolume(before: Body, after: Body): boolean {
     const a = this.measure(before).volume_mm3;
     const b = this.measure(after).volume_mm3;
+    if (a === null || b === null) return false;
     return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
   }
 
@@ -2402,6 +2457,26 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
     }
   }
   return out;
+}
+
+/** The commands that make a new body and name it with their `name` param. */
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken"]);
+
+/** The surface body a thicken names (its one `bodies` entry), or null. */
+export function thickenSource(p: Record<string, unknown>): string | null {
+  const b = p["bodies"];
+  return Array.isArray(b) && b.length === 1 && typeof b[0] === "string" ? b[0] : null;
+}
+
+/** A surface extrude's extent (a distance one way or symmetric; upstream's sheet extrude takes no other), or null when
+ *  its keys don't read. */
+function sheetExtent(p: Record<string, unknown>): Extent | null {
+  const d = p["distance"], ext = p["extent"], dir = p["direction"];
+  if (!(typeof d === "number" && Number.isFinite(d) && d >= MIN_LENGTH_MM)) return null;
+  if (ext !== undefined && ext !== "distance" && ext !== "symmetric") return null;
+  if (dir !== undefined && dir !== "positive" && dir !== "negative") return null;
+  if (ext === "symmetric") return { type: "symmetric", distance: d };
+  return { type: "distance", distance: d, direction: dir === "negative" ? "negative" : "positive" };
 }
 
 /** What an extrude's extent keys must hold for replay to read them (a log written by hand may carry anything; a live call

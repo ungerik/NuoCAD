@@ -1,0 +1,23 @@
+{
+  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following; a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal.",
+  "calls": [
+    { "intent": "a sketch on XZ for the bent sheet", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Bent" } } },
+    { "intent": "the floor", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-10, 0], [0, 0]] } } },
+    { "intent": "the bend, radius 2", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [0, 0], "through": [1.4142135623730951, 0.5857864376269049], "end": [2, 2] } } },
+    { "intent": "the wall", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[2, 2], [2, 12]] } } },
+    { "intent": "done with the profile", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep the three curves 8 mm into a sheet", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["l1", "a1", "l2"], "distance": 8, "name": "Sheet" } } },
+    { "intent": "thicken toward the bend's axis by 1", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Sheet"], "thickness": -1, "name": "Slab" } } },
+    { "intent": "a bit thicker, still under the bend's radius", "call": { "op": "amend", "stepId": "$6", "params": { "thickness": -1.5 } } },
+    { "intent": "a solid is no surface to thicken", "refused": "BadParams", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Slab"], "thickness": 1 } } },
+    { "intent": "back to 1", "call": { "op": "undo" } },
+    { "intent": "1.5 again", "call": { "op": "redo" } },
+    { "intent": "a longer sheet, the slab following", "call": { "op": "amend", "stepId": "$5", "params": { "distance": 10 } } },
+    { "intent": "a sketch on XY for a box's walls", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Walls" } } },
+    { "intent": "the square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [20, 0], "p1": [30, 10] } } },
+    { "intent": "a circle inside it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [25, 5], "radius": 3 } } },
+    { "intent": "done with the walls' outline", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep every profile, symmetric 6 mm: the circle merges away", "call": { "op": "execute", "id": "surface.extrude", "params": { "distance": 6, "extent": "symmetric", "name": "Box" } } },
+    { "intent": "thicken the box's walls 1 mm about their middle", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Box"], "thickness": 1, "symmetric": true, "name": "BoxWall" } } }
+  ]
+}

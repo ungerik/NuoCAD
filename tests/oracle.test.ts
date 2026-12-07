@@ -205,11 +205,11 @@ describe("the recipe translator", () => {
     };
     const plain = run({ extent: { type: "distance", distance: 5 } });
     const two = run({ extent: { type: "two_sides", side1: 2, side2: 3 } });
-    expect(Math.abs(two.volume_mm3 - plain.volume_mm3)).toBeLessThanOrEqual(1e-6 * plain.volume_mm3);
+    expect(Math.abs(two.volume_mm3! - plain.volume_mm3!)).toBeLessThanOrEqual(1e-6 * plain.volume_mm3!);
     expect(two.bbox.min[2]).toBeCloseTo(-3, 9);
     expect(two.bbox.max[2]).toBeCloseTo(2, 9);
     const tapered = run({ extent: { type: "distance", distance: 5, taper_deg: 3 } });
-    expect(tapered.volume_mm3).toBeGreaterThan(plain.volume_mm3);
+    expect(tapered.volume_mm3!).toBeGreaterThan(plain.volume_mm3!);
     expect(tapered.bbox.max[2]).toBeCloseTo(5, 9);
   });
 

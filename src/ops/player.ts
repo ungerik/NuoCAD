@@ -65,7 +65,8 @@ export interface Fingerprint {
   readonly bodies: readonly {
     readonly name: string;
     readonly step: string;
-    readonly volume: number;
+    /** Null for a surface body, which encloses none. */
+    readonly volume: number | null;
     readonly area: number;
     /** min x, y, z, max x, y, z in mm. */
     readonly bbox: readonly number[];
@@ -126,7 +127,8 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
     const rel = (what: string, a: number, b: number) => {
       if (Math.abs(a - b) > tol.relative * Math.max(1, Math.abs(a))) out.push(`body ${w.name} ${what}: recorded ${a}, replayed ${b}`);
     };
-    rel("volume", w.volume, g.volume);
+    if (w.volume === null || g.volume === null) exact(`body ${w.name} volume`, w.volume, g.volume);
+    else rel("volume", w.volume, g.volume);
     rel("area", w.area, g.area);
     w.bbox.forEach((a, i) => {
       if (Math.abs(a - g.bbox[i]!) > tol.mm) out.push(`body ${w.name} bounding box ${["min x", "min y", "min z", "max x", "max y", "max z"][i]}: recorded ${a}, replayed ${g.bbox[i]}`);

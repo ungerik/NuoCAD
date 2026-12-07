@@ -37,7 +37,7 @@ const dialog = () => {
   expect(d?.kind).toBe("emboss");
   return d as Extract<Dialog, { kind: "emboss" }>;
 };
-const volume = (name: string) => useStore.getState().snapshot!.state.bodies.find((b) => b.name === name)!.measures.volume_mm3;
+const volume = (name: string) => useStore.getState().snapshot!.state.bodies.find((b) => b.name === name)!.measures.volume_mm3!;
 
 describe("the Emboss dialog", () => {
   // Value: protects=Emboss opens from SOLID › CREATE as upstream's dialog does (Depth 1 mm, Type Emboss, empty Offset X,

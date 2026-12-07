@@ -603,8 +603,8 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
 | `Patch` | `surface.patch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.patch` |
 | `Stitch` | `surface.stitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.stitch` |
-| `Thicken` | `surface.thicken` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.thicken`: the surface body becomes a solid (surfaces plan, step 3) |
-| `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.extrude` |
+| `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation: new, name}`: the surface stays, the solid is a new body (surfaces plan, step S2) |
+| `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | `extrudeSheet`: one OCCT prism per chain of curves, walls only, turned to face the curve's direction crossed with the normal | `op surface.extrude {sketch, curves, profiles, distance, extent, direction, name}` (surfaces plan, step S1) |
 | `Unstitch` | `surface.unstitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.unstitch` |
 | `ReverseNormal` | `surface.reverse_normal` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.reverse_normal` |
 | `SurfaceUntrim` | `surface.untrim` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.untrim` |

@@ -3,21 +3,22 @@
 // the checks it had before the registry (ownChecks: an unknown body is BadParams at /body listing the bodies).
 
 import { defineCommand } from "../registry.js";
-import { array, bodyRef, integer, number, object, optional, point3, text } from "../schema.js";
+import { array, bodyRef, flag, integer, nullable, number, object, optional, point3, text } from "../schema.js";
 
 export const inspectMeasure = defineCommand({
   id: "inspect.measure",
   effects: "read-only",
-  summary: "The bodies' measures: volume, surface area, centre of mass, bounding box, and face and edge counts.",
+  summary: "The bodies' measures: whether each is closed, volume, surface area, centre of mass, bounding box, and face and edge counts (a surface body has no volume or centre of mass).",
   params: object({ body: optional(bodyRef("one body by name; default all")) }),
   result: object({
     bodies: array(
       object({
         name: text(),
         measures: object({
-          volume_mm3: number(),
+          closed: flag("false for a surface body (open edges): it encloses no volume"),
+          volume_mm3: nullable(number(), "null for a surface body"),
           area_mm2: number(),
-          center_of_mass: point3(),
+          center_of_mass: nullable(point3(), "null for a surface body"),
           bbox: object({ min: point3(), max: point3() }),
           faces: integer(),
           edges: integer(),

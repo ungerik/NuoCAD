@@ -15,7 +15,7 @@ function plate() {
   return { ops, sketch: sketch.feature! };
 }
 
-const volume = (ops: PilotCadOps) => ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3;
+const volume = (ops: PilotCadOps) => ops.getState().bodies.find((b) => b.name === "Plate")!.measures.volume_mm3!;
 
 describe("sketch.edit", () => {
   it("opens a finished sketch; the body rebuilds from the edited sketch at the next finish", () => {

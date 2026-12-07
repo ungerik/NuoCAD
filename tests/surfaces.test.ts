@@ -1,0 +1,232 @@
+// Surface bodies (docs/plans/2026-12-07-surfaces.md S1 and S2): surface.extrude sweeps sketch curves into a body with
+// open edges, inspect.measure answers it as upstream's measure_sheet does, and surface.thicken grows it into a solid.
+// The bent sheet is upstream's oracle (crates/engine/src/cmd/features_more_tests.rs at 54dafd85, #13704); the other
+// values are analytic.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { replayLog } from "../src/ops/player.js";
+import { KernelFailure } from "../src/kernel/types.js";
+import type { OpCall, Response } from "../src/runtime/protocol.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+/** A sketch on `plane` holding what `draw` adds, finished. */
+function sketched(plane: string, draw: (ops: PilotCadOps) => void): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.sketch.create({ plane, name: "S" }, meta(ops, "the sheet's sketch")));
+  draw(ops);
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return ops;
+}
+
+/** A 10 mm line along x on XY swept 5 mm up: one wall facing -y (the line's direction crossed with +z). */
+function lineSheet(): PilotCadOps {
+  const ops = sketched("XY", (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line"))));
+  must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(ops, "a wall")));
+  return ops;
+}
+
+/** Upstream's bent sheet on XZ: a 10 mm floor, a quarter bend of radius 2 and a 10 mm wall, swept 8 mm. */
+function bentSheet(): PilotCadOps {
+  const half = Math.SQRT1_2 * 2;
+  const ops = sketched("XZ", (o) => {
+    must(o.sketch.line({ points: [[-10, 0], [0, 0]] }, meta(o, "the floor")));
+    must(o.sketch.arcThreePoint({ start: [0, 0], through: [half, 2 - half], end: [2, 2] }, meta(o, "the bend")));
+    must(o.sketch.line({ points: [[2, 2], [2, 12]] }, meta(o, "the wall")));
+  });
+  must(ops.surface.extrude({ curves: ["l1", "a1", "l2"], distance: 8, name: "Sheet" }, meta(ops, "the bent sheet")));
+  return ops;
+}
+
+const measures = (ops: PilotCadOps, name: string) => must(ops.inspect.measure({ body: name })).bodies[0]!.measures;
+
+describe("surface.extrude", () => {
+  // Value: protects=a swept curve is a surface body: one wall, open edges, no volume (upstream measure_sheet) and no
+  // print mesh; fails_when=the sweep caps the curve, measure reports a volume of 0 or a centre of mass, or the print
+  // tessellation hands out an open mesh; why_new=S1 of the surfaces plan; seam=none; no_claim=STL or STEP export (not
+  // ported).
+  it("sweeps an open curve into a surface body that measures no volume", () => {
+    const ops = lineSheet();
+    const step = ops.getState().steps.at(-1)!;
+    expect(step.status).toBe("ok");
+    expect(step.topology!.faces.map((f) => f.role)).toEqual(["side:l1"]);
+    expectClose(step.topology!.faces[0]!.normal, [0, -1, 0], 1e-12);
+    expect(step.topology!.edges.map((e) => e.role)).toEqual(["bottom|side:l1", "end|side:l1", "end|side:l1#2", "side:l1|top"]);
+    const m = measures(ops, "Sheet");
+    expect(m.closed).toBe(false);
+    expect(m.volume_mm3).toBeNull();
+    expect(m.center_of_mass).toBeNull();
+    expectClose(m.area_mm2, 50, 1e-12);
+    expectClose([...m.bbox.min, ...m.bbox.max], [0, 0, 0, 10, 0, 5], 1e-9);
+    const body = ops.displayBodies()[0]!.body;
+    expect(kernel.openEdges(body)).toBe(4);
+    expect(kernel.tessellate(body, "display").indices.length).toBeGreaterThan(0);
+    expect(() => kernel.tessellate(body, "print")).toThrow(KernelFailure);
+    expect(() => kernel.tessellate(body, "print")).toThrow(/surface body \(4 open edges\).*Thicken/);
+  });
+
+  // Value: protects=a profile's boundary sweeps by default, walls facing out (outer loop counter-clockwise, its hole
+  // clockwise), and a hole and the disc inside it merge away as upstream's merge_regions merges them; fails_when=the
+  // default sweeps nothing, a wall faces in, or the shared circle grows twice; why_new=S1 (profiles); seam=none.
+  it("sweeps profiles' boundaries facing out of the material, shared sides merged", () => {
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(o, "a square")));
+      must(o.sketch.circleCenter({ center: [5, 5], radius: 3 }, meta(o, "a circle inside")));
+    });
+    // Every profile by default: the ring and the disc share the circle, so only the square's walls are left.
+    const all = must(ops.surface.extrude({ distance: 5, name: "Box" }, meta(ops, "every profile")));
+    expect(all.faces!.map((f) => f.role).sort()).toEqual(["side:l1", "side:l2", "side:l3", "side:l4"]);
+    for (const f of ops.getState().steps.at(-1)!.topology!.faces) expect(f.normal[0] * (f.center[0] - 5) + f.normal[1] * (f.center[1] - 5)).toBeGreaterThan(0);
+    expectClose(measures(ops, "Box").area_mm2, 200, 1e-12);
+    // The ring alone (the larger profile, index 0): its hole's wall faces into the hole.
+    const ring = must(ops.surface.extrude({ profiles: [0], distance: 5, name: "Ring" }, meta(ops, "the ring")));
+    expect(ring.faces!.map((f) => f.role).sort()).toEqual(["side:c1", "side:l1", "side:l2", "side:l3", "side:l4"]);
+    expectClose(measures(ops, "Ring").area_mm2, 200 + 2 * Math.PI * 3 * 5, 1e-9);
+    // Thickened along the normals: out of the square, into the hole (toward the circle's axis, 1 < its radius 3).
+    must(ops.surface.thicken({ bodies: ["Ring"], thickness: 1, name: "Thick" }, meta(ops, "thicken the ring")));
+    expectClose(measures(ops, "Thick").volume_mm3, (12 * 12 - 10 * 10) * 5 + Math.PI * (3 * 3 - 2 * 2) * 5, 1e-9);
+    // The index pick is recorded by its region's curves, as solid.extrude records it.
+    const ringStep = ops.getState().steps.find((s) => s.bodyName === "Ring")!.stepId;
+    const entry = ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === ringStep);
+    expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] });
+  });
+
+  // Value: protects=picked curves chain end to end in any order and either way round (upstream curve_chains), and a
+  // closed chain sweeps a closed run of walls; fails_when=a reversed curve breaks the chain or the walls of one chain
+  // face different ways; why_new=S1 (curves); seam=none.
+  it("chains picked curves end to end, turning one round where it must", () => {
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "bottom")));
+      must(o.sketch.line({ points: [[0, 10], [10, 10]] }, meta(o, "top, drawn the other way")));
+      must(o.sketch.line({ points: [[10, 0], [10, 10]] }, meta(o, "right")));
+      must(o.sketch.line({ points: [[0, 10], [0, 0]] }, meta(o, "left")));
+    });
+    must(ops.surface.extrude({ curves: ["l1", "l2", "l3", "l4"], distance: 5, name: "Loop" }, meta(ops, "the loop")));
+    const m = measures(ops, "Loop");
+    expect(m.closed).toBe(false);
+    expect(m.faces).toBe(4);
+    expect(kernel.openEdges(ops.displayBodies()[0]!.body)).toBe(8);
+    // One way round: thickening by 1 is all outward (220) or all inward (180), never a mix.
+    must(ops.surface.thicken({ bodies: ["Loop"], thickness: 1, name: "Wall" }, meta(ops, "a wall")));
+    expectClose(measures(ops, "Wall").volume_mm3, 220, 1e-9);
+  });
+
+  // Value: protects=bad picks are refused before anything lands; fails_when=an unknown or construction curve is
+  // logged and fails later; why_new=S1; seam=none.
+  it("refuses curves the sketch does not have, and construction curves", () => {
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line")));
+      must(o.sketch.line({ points: [[0, 5], [10, 5]], construction: true }, meta(o, "a guide")));
+    });
+    expect(refused(ops.surface.extrude({ curves: ["l9"], distance: 5 }, meta(ops, "no such curve")), "BadParams").context?.["pointer"] ?? "/curves/0").toBe("/curves/0");
+    refused(ops.surface.extrude({ curves: ["l2"], distance: 5 }, meta(ops, "a construction line")), "BadParams");
+    refused(ops.surface.extrude({ curves: ["l1", "l1"], distance: 5 }, meta(ops, "twice")), "BadParams");
+    refused(ops.execute("surface.extrude", { curves: ["l1"], distance: 5, taper: 3 }, meta(ops, "a taper")), "BadParams");
+    expect(ops.getState().steps.filter((s) => s.command === "surface.extrude")).toEqual([]);
+  });
+});
+
+describe("surface.thicken", () => {
+  // Value: protects=Thicken grows the surface along its normal, against it when negative, about it when symmetric,
+  // and keeps the surface (operation new); fails_when=the sign or the symmetric split is lost, or the source body is
+  // consumed; why_new=S2 of the surfaces plan; seam=none.
+  it("grows the surface along, against and about its normal, keeping the surface", () => {
+    const cases: [number, boolean, number, number][] = [[2, false, -2, 0], [-2, false, 0, 2], [2, true, -1, 1]];
+    for (const [thickness, symmetric, y0, y1] of cases) {
+      const ops = lineSheet();
+      const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness, symmetric, name: "Slab" }, meta(ops, "a slab")));
+      expect(r.evaluation.status).toBe("ok");
+      expect(r.created_bodies).toEqual(["Slab"]);
+      expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Sheet", "Slab"]);
+      const m = measures(ops, "Slab");
+      expect(m.closed).toBe(true);
+      expectClose(m.volume_mm3, 100, 1e-9);
+      expectClose([m.bbox.min[1], m.bbox.max[1]], [y0, y1], 1e-6);
+      expectClose(m.center_of_mass, [5, (y0 + y1) / 2, 2.5], 1e-9);
+      const roles = r.faces!.map((f) => f.role).sort();
+      expect(roles).toEqual(["opposite:side:l1", "side:l1", "wall:bottom|side:l1", "wall:end|side:l1", "wall:end|side:l1#2", "wall:side:l1|top"]);
+      // The skin on the side the normal points to keeps the surface's role.
+      const front = r.faces!.find((f) => f.role === "side:l1")!.index;
+      const y = ops.getState().steps.at(-1)!.topology!.faces.find((f) => f.index === front)!.center[1];
+      expectClose(y, y0, 1e-9);
+      expect(measures(ops, "Sheet").closed).toBe(false);
+    }
+  });
+
+  // Value: protects=upstream's oracle: the bent sheet thickened by -1 toward the bend's axis is 8 (20 + 3π/4) mm³, and
+  // by the bend's radius or more it is refused naming the collapse and the radius (#13704); fails_when=the offset
+  // crosses itself into a broken solid, or the crease thickening of MakeThickSolidBySimple comes back; why_new=S2;
+  // seam=none.
+  it("matches upstream's bent sheet, and refuses to thicken past the bend's radius", () => {
+    const ops = bentSheet();
+    must(ops.surface.thicken({ bodies: ["Sheet"], thickness: -1, name: "Slab" }, meta(ops, "by one")));
+    // Measured 178.84955592153884 against 178.84955592153875: the walls are exact planes and the bend an exact cylinder.
+    expectClose(measures(ops, "Slab").volume_mm3, 8 * (20 + 0.75 * Math.PI), 1e-12);
+    for (const t of [-2, -3]) {
+      const again = bentSheet();
+      const r = must(again.surface.thicken({ bodies: ["Sheet"], thickness: t, name: "Slab" }, meta(again, `by ${t}`)));
+      expect(r.evaluation.status).toBe("failed");
+      expect(r.evaluation.error!.what).toMatch(/collapses side:a1.*radius of curvature \(2 mm\)/);
+      expect(again.getState().bodies.map((b) => b.name)).toEqual(["Sheet"]);
+    }
+  });
+
+  // Value: protects=Thicken takes one surface body and new only; fails_when=a solid is thickened, an unknown body or a
+  // boolean operation is logged; why_new=S2 (decision 4: join, cut and intersect wait for booleans); seam=none.
+  it("refuses a solid, an unknown body and the operations not ported", () => {
+    const ops = lineSheet();
+    must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
+    expect(refused(ops.surface.thicken({ bodies: ["Slab"], thickness: 1 }, meta(ops, "thicken a solid")), "BadParams").what).toMatch(/closed already/);
+    expect(refused(ops.surface.thicken({ bodies: ["Nope"], thickness: 1 }, meta(ops, "no such body")), "BadParams").what).toMatch(/Sheet, Slab/);
+    refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 1, operation: "join" }, meta(ops, "join")), "BadParams");
+    refused(ops.execute("surface.thicken", { bodies: ["Sheet", "Slab"], thickness: 1 }, meta(ops, "two")), "BadParams");
+    refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 0 }, meta(ops, "none")), "BadParams");
+    refused(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Sheet" }, meta(ops, "a taken name")), "BadParams");
+  });
+
+  // Value: protects=undo, an amend and a fresh replay of the log build the same solid; fails_when=the thicken's memo
+  // keys miss its thickness or its surface, or replay cannot find the surface it names; why_new=the plan's "Done when";
+  // seam=none.
+  it("builds the same solid after an amend, an undo and a fresh replay", () => {
+    const ops = lineSheet();
+    const t = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, name: "Slab" }, meta(ops, "a slab")));
+    must(ops.amend(t.feature, { thickness: 3 }, meta(ops, "thicker")));
+    expectClose(measures(ops, "Slab").volume_mm3, 150, 1e-9);
+    must(ops.undo(meta(ops, "back to 2")));
+    expectClose(measures(ops, "Slab").volume_mm3, 100, 1e-9);
+    must(ops.redo(meta(ops, "3 again")));
+    // The surface's distance amended: the thicken rebuilds on the taller surface.
+    const sheet = ops.getState().steps.find((s) => s.command === "surface.extrude")!.stepId;
+    must(ops.amend(sheet, { distance: 8 }, meta(ops, "taller")));
+    expectClose(measures(ops, "Slab").volume_mm3, 240, 1e-9);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    for (const name of ["Sheet", "Slab"]) expect(measures(fresh, name)).toEqual(measures(ops, name));
+    expect(fresh.getState().steps.map((s) => s.topology?.faces.map((f) => f.role))).toEqual(ops.getState().steps.map((s) => s.topology?.faces.map((f) => f.role)));
+  });
+});
+
+describe("a surface body in the app's runtime", () => {
+  // Value: protects=the viewport gets a surface body's mesh and its open edges to draw (decision 3 of the surfaces plan:
+  // both sides lit by the two-sided body shader, open edges drawn as edges); fails_when=the display mesh of an open body
+  // is refused or comes without its boundary; why_new=S1; seam=the runtime protocol as the worker drives it;
+  // no_claim=how the shader lights the back face (src/ui/viewport/materials.ts).
+  it("sends the surface's mesh with every edge, open ones included", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const mutate = (call: OpCall, intent: string): Extract<Response, { kind: "mutated" }> => {
+      const r = rt.handle({ kind: "mutate", mutation: { call, intent, expectedRevision: rt.ops.getState().revision } });
+      if (r.kind !== "mutated" || !r.ok) throw new Error(`unexpected ${JSON.stringify(r).slice(0, 200)}`);
+      return r;
+    };
+    mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    mutate({ op: "sketch.finish", params: {} }, "done");
+    const s = mutate({ op: "execute", id: "surface.extrude", params: { curves: ["l1"], distance: 5 } }, "a wall").snapshot;
+    const body = s.bodies[0]!;
+    expect(body.faces).toHaveLength(1);
+    expect(body.edges).toHaveLength(4);
+    const mesh = s.meshes[body.meshId]!;
+    expect(mesh.indices.length).toBeGreaterThan(0);
+    expect(mesh.lines.length).toBeGreaterThan(0);
+  });
+});

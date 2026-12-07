@@ -2738,7 +2738,7 @@ describe("app state and sketch tools", () => {
     expect(picksEdge(fd.edges[0]!, { step: x.feature, role: "bottom|side:l1" })).toBe(true);
     const added = { body: "X", index: -1, ref: { step: x.feature, role: "side:l1|top" }, label: "side:l1|top" }; // a viewport pick is by role
     await mutated(filletCall({ ...fd, edges: [...fd.edges, added] }) as OpCall, "round the top edge too");
-    const v = useStore.getState().snapshot!.state.bodies.find((b) => b.name === "X")!.measures.volume_mm3;
+    const v = useStore.getState().snapshot!.state.bodies.find((b) => b.name === "X")!.measures.volume_mm3!;
     expect(40 * 30 * 10 - v).toBeCloseTo(2 * (1 - Math.PI / 4) * 4 * 40, 4);
     useStore.getState().openDialog(null);
   });
@@ -4223,7 +4223,7 @@ describe("Edit Feature keeps whole-sketch and whole-body selections", () => {
     const e = await mutated({ op: "solid.extrude", params: { distance: 10, name: "X" } }, "a box");
     await mutated({ op: "solid.fillet", params: { edges: [{ step: e.feature, role: "side:l1|side:l2" }], radius: 3 } }, "one corner first");
     const f = await mutated({ op: "solid.fillet", params: { edges: { all: e.feature }, radius: 1 } }, "round every edge");
-    const before = useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3;
+    const before = useStore.getState().snapshot!.state.bodies[0]!.measures.volume_mm3!;
     await editFeature(f.feature);
     const fd = useStore.getState().dialog as Extract<Dialog, { kind: "fillet" }>;
     expect(fd).toMatchObject({ edges: [], all: e.feature, editing: f.feature });

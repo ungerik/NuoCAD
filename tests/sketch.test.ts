@@ -485,7 +485,7 @@ describe("drawing", () => {
     expect(ops.foldedSteps().find((x) => x.stepId === all.feature)!.picks).toBeUndefined();
     // An amend back to the default decides it again; one of distance only keeps what it recorded.
     must(ops.amend(all.feature, { profiles: null }, meta(ops, "the default after all")));
-    expectClose(body(ops, "Solid").volume_mm3, body(ops, "Plate").volume_mm3, 1e-6);
+    expectClose(body(ops, "Solid").volume_mm3, body(ops, "Plate").volume_mm3!, 1e-6);
     must(ops.amend(plate.feature, { distance: 10 }, meta(ops, "thicker")));
     expectClose(body(ops, "Plate").volume_mm3, (60 * 40 - 109 * Math.PI) * 10, 1e-6);
     // Separate outlines, nothing nested: every profile, nothing recorded.
@@ -1970,7 +1970,7 @@ describe("editing", () => {
     expect(f.getState().steps.find((x) => x.stepId === byIndex.feature)!.status).toBe("ok");
     const now = f.getState().steps.find((x) => x.stepId === e.feature)!.topology!.edges;
     expect(now.find((x) => x.index === bottom)!.role).not.toBe("bottom|side:l1"); // the index moved
-    expectClose(40 * 30 * 10 - body(f, "B").volume_mm3, (4 - Math.PI) * 40, 1e-6); // the 40 mm edge, not the 30 mm one
+    expectClose(40 * 30 * 10 - body(f, "B").volume_mm3!, (4 - Math.PI) * 40, 1e-6); // the 40 mm edge, not the 30 mm one
 
     const rb = new PilotCadOps(kernel, solver);
     must(rb.sketch.create({ plane: "XY" }, meta(rb, "s1")));

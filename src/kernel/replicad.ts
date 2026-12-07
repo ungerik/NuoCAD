@@ -22,6 +22,8 @@ import {
   EdgeFinder,
   FaceFinder,
   getOC,
+  HASH_CODE_MAX,
+  makeCompound,
   makeProjectedEdges,
   ProjectionCamera,
   makeCircle,
@@ -29,6 +31,7 @@ import {
   makeLine,
   makeThreePointArc,
   measureArea,
+  measureLength,
   measureShapeVolumeProperties,
   setOC,
   Vector,
@@ -60,6 +63,7 @@ import {
   type ProfileSegment,
   type PlanarAxis,
   type PlanarPath,
+  type SegmentChain,
   type Tessellation,
   type TessellationFor,
   type TessellationPurpose,
@@ -553,17 +557,109 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
+    refuseIfTrapped("extrudeSheet");
+    const segments = chains.flat();
+    const summary = `${chains.length} chain(s), ${segments.length} curves`;
+    if (!chains.length || chains.some((c) => !c.length)) throw new KernelFailure("extrudeSheet", "no curves to extrude", summary);
+    // A curve below OCCT's tolerance collapses its wall: the sheet would come out without it.
+    const tiny = segments.find((s) => segmentLength(s) < MIN_LENGTH_MM);
+    if (tiny) throw new KernelFailure("extrudeSheet", `curve ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm, so it would grow no wall`, summary);
+    const { start, length } = extentSpan(extent);
+    if (!(length >= MIN_LENGTH_MM)) throw new KernelFailure("extrudeSheet", `extent must be at least ${MIN_LENGTH_MM} mm`, JSON.stringify(extent));
+    const origin = add(frame.origin, frame.normal, start);
+    // As extrude: OCCT does not return on an infinite or a far too long prism, nor on a zero direction.
+    const coords = segments.flatMap(chainCoords);
+    if (![length, ...origin, ...coords].every(Number.isFinite)) throw new KernelFailure("extrudeSheet", "extent, origin and curves must be finite", JSON.stringify(extent));
+    if ([length, ...origin, ...coords].some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("extrudeSheet", `extent, origin and curves must lie within ±${MODELLING_RANGE_MM} mm`, JSON.stringify(extent));
+    if (!(Math.hypot(...frame.normal) > 0.5)) throw new KernelFailure("extrudeSheet", "the frame's normal must be a unit vector", JSON.stringify(frame.normal));
+    let shape: Shape3D;
+    try {
+      const world = (p: Vec2): [number, number, number] => add(add(origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
+      // One prism per chain, each turned to face the way upstream's walls face; several chains make one body.
+      const sheets = chains.map((chain) => facingOut(prismOf(chainWire(chain, world, frame.normal, summary), frame.normal, length), chain, frame, origin));
+      shape = sheets.length === 1 ? sheets[0]! : (makeCompound(sheets) as unknown as Shape3D);
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("extrudeSheet", e, `${summary}, extent ${JSON.stringify(extent)}`);
+    }
+    let topology: Topology;
+    try {
+      topology = sheetTopology(shape, segments, frame, origin, length);
+    } catch (e) {
+      throw explain("extrudeSheet", e, `topology of ${summary}`);
+    }
+    const roles = new Set(topology.faces.map((f) => f.role.replace(/#\d+$/, "")));
+    const missing = segments.find((s) => !roles.has(`side:${s.curveId}`));
+    if (missing) throw new KernelFailure("extrudeSheet", `the sheet has faces [${topology.faces.map((f) => f.role).join(", ")}], none grown from curve ${missing.curveId} (a curve below tolerance?)`, summary);
+    const body: ReplicadBody = { __brand: "Body", shape };
+    return { body, topology };
+  }
+
+  thicken(body: Body, thickness: number, symmetric: boolean, roles: Topology): { body: Body; topology: Topology } {
+    refuseIfTrapped("thicken");
+    const { shape } = body as ReplicadBody;
+    const summary = `thickness ${thickness}${symmetric ? ", symmetric" : ""}`;
+    if (!(Number.isFinite(thickness) && Math.abs(thickness) >= MIN_LENGTH_MM && Math.abs(thickness) <= MODELLING_RANGE_MM)) {
+      throw new KernelFailure("thicken", `the thickness must be finite, at least ${MIN_LENGTH_MM} mm either way and within ±${MODELLING_RANGE_MM} mm`, summary);
+    }
+    let out: Shape3D;
+    const made: (FacePoints & { role: string })[] = [];
+    try {
+      if (openEdgeCount(shape) === 0) throw new KernelFailure("thicken", "the body is closed: Thicken makes a solid of a surface body (one with open edges)", summary);
+      const collapse = collapseError(shape, thickness, symmetric, roles);
+      if (collapse) throw new KernelFailure("thicken", collapse, summary);
+      // Each shell on its own (a profile's outer loop and its hole are two): each closes into a solid of its own.
+      const shells = shellsOf(shape);
+      let solids: Shape3D[];
+      try {
+        solids = shells.map((shell) => thickShell(shell, thickness, symmetric, roles, made));
+      } finally {
+        freeAll(shells);
+      }
+      out = solids.length === 1 ? solids[0]! : (makeCompound(solids) as unknown as Shape3D);
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("thicken", e, summary);
+    }
+    let topology: Topology;
+    try {
+      const open = openEdgeCount(out);
+      const volume = volumeProperties(out).volume;
+      if (open || !(volume > 0)) throw new KernelFailure("thicken", `the thickened body does not close (${open} open edges, volume ${volume.toPrecision(6)} mm³): its offset faces meet or cross each other; thicken by less`, summary);
+      topology = thickTopology(out, made);
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("thicken", e, `topology of the ${summary} result`);
+    }
+    const result: ReplicadBody = { __brand: "Body", shape: out };
+    return { body: result, topology };
+  }
+
+  openEdges(body: Body): number {
+    refuseIfTrapped("openEdges");
+    const { shape } = body as ReplicadBody;
+    try {
+      return openEdgeCount(shape);
+    } catch (e) {
+      throw explain("openEdges", e, "open edges");
+    }
+  }
+
   // Measuring and reading topology run OCCT code too: a trap there latches like one in a build.
   measure(body: Body): Measures {
     refuseIfTrapped("measure");
     const { shape } = body as ReplicadBody;
     try {
-      const props = volumeProperties(shape);
+      // A surface body encloses nothing: no volume and no centre of mass (upstream measure_sheet leaves both out).
+      const closed = openEdgeCount(shape) === 0;
+      const props = closed ? volumeProperties(shape) : null;
       const [min, max] = shape.boundingBox.bounds;
       return {
-        volume_mm3: props.volume,
+        closed,
+        volume_mm3: props ? props.volume : null,
         area_mm2: measureArea(shape),
-        center_of_mass: props.centerOfMass,
+        center_of_mass: props ? props.centerOfMass : null,
         bbox: { min: [...min] as unknown as Vec3, max: [...max] as unknown as Vec3 },
         faces: shape.faces.length,
         edges: shape.edges.length,
@@ -583,6 +679,16 @@ export class ReplicadKernel implements GeometryKernel {
       throw new KernelFailure("tessellate", `the tolerance must be a positive number of mm, not ${String(tolerance)}`, `${purpose}, tolerance ${String(tolerance)}`);
     }
     const { shape } = body as ReplicadBody;
+    if (purpose === "print") {
+      // Checked before meshing, so the reason names the body's kind rather than the mesh's holes.
+      let open: number;
+      try {
+        open = openEdgeCount(shape);
+      } catch (e) {
+        throw explain("tessellate", e, `${purpose}, tolerance ${tolerance}`);
+      }
+      if (open) throw new KernelFailure("tessellate", `the body is a surface body (${open} open edges): it encloses no volume, so it has no closed print mesh; Thicken makes a solid of it`, `print, tolerance ${tolerance}`);
+    }
     let mesh: Tessellation;
     let gap = 0;
     try {
@@ -1671,9 +1777,9 @@ function faceEdgePoints(shape: Shape3D): { mid: Vec3; start: Vec3; end: Vec3 }[]
 /** An extrude's corners, each named by the roles of the faces that meet there (sorted, joined with `|`); a name two
  *  corners would share is numbered `#2`, `#3`… in position order, as faces are. `faceEnds` holds, per face, its edges'
  *  ends (faceEdgePoints). */
-function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string): VertexInfo[] {
+function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], roleOf: (face: number) => string, extra?: (p: Vec3) => readonly string[]): VertexInfo[] {
   const raw = cornersOf(shape).map((point) => {
-    const owners = faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])).sort();
+    const owners = [...faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])), ...(extra?.(point) ?? [])].sort();
     return { role: owners.join("|"), point };
   });
   numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
@@ -1867,4 +1973,503 @@ function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Sha
     t.delete();
     builder.delete();
   }
+}
+
+// ---- Surface bodies: sheets, open edges and thicken ----
+
+/** An OCCT object or class reached through the module itself: replicad wraps none of the offset, loft, sewing and
+ *  shape-fix classes that thicken uses. Every member is callable or constructible and gives another such object; a
+ *  number or boolean it returns is read with Number() or as a truth value, an enum value (an object, one per value) is
+ *  compared with ===. */
+type OccMember =
+  | "Add" | "AddWire" | "Axis" | "Build" | "Current" | "Cylinder" | "Direction" | "Edge" | "Face" | "First" | "Generated"
+  | "GetType" | "HashCode" | "Init" | "IsDone" | "IsSame" | "Location" | "Modified" | "More" | "Next" | "Perform"
+  | "PerformByJoin" | "FixOrientation" | "Radius" | "RemoveFirst" | "Reversed" | "SewedShape" | "Shape" | "ShapeType" | "Shell" | "Size"
+  | "Solid" | "Wire" | "X" | "Y" | "Z" | "delete"
+  | "BRep_Tool" | "Degenerated" | "BRepAdaptor_Surface" | "BRepBuilderAPI_MakeSolid" | "BRepBuilderAPI_MakeWire" | "BRepBuilderAPI_Sewing"
+  | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
+  | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
+  | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
+  | "GeomAbs_Cylinder" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SHAPE";
+type Occ = { readonly [K in OccMember]: Occ } & {
+  (...args: unknown[]): Occ;
+  new (...args: unknown[]): Occ;
+};
+
+function occ(): Occ {
+  return getOC() as unknown as Occ;
+}
+
+/** The items of an OCCT list of shapes (emptied as it is read). */
+function listItems(l: Occ): Occ[] {
+  const out: Occ[] = [];
+  for (; Number(l.Size()) > 0; l.RemoveFirst()) out.push(l.First());
+  return out;
+}
+
+/** The sub-shapes of `shape` of one type (TopAbs_FACE, TopAbs_EDGE, TopAbs_SHELL), in explorer order, repeats kept. */
+function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL"): Occ[] {
+  const o = occ();
+  const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum[type], o.TopAbs_ShapeEnum.TopAbs_SHAPE);
+  const out: Occ[] = [];
+  try {
+    for (; ex.More(); ex.Next()) out.push(ex.Current());
+  } finally {
+    ex.delete();
+  }
+  return out;
+}
+
+/** The edges of `shape` that bound a face on one side only (upstream open_edge_count). A periodic face's seam is used
+ *  twice by its face and is not open; a degenerated edge (a fillet corner's or a sphere's pole, a point in space) bounds
+ *  nothing and is left out. */
+function freeEdgeShapes(shape: Occ): Occ[] {
+  const o = occ();
+  const buckets = new Map<number, { edge: Occ; count: number }[]>();
+  const order: { edge: Occ; count: number }[] = [];
+  // Every handle explored here is freed but the free edges returned, which the caller frees (freeAll).
+  for (const face of explore(shape, "TopAbs_FACE")) {
+    for (const edge of explore(face, "TopAbs_EDGE")) {
+      const e = o.TopoDS.Edge(edge);
+      const degenerated = Boolean(o.BRep_Tool.Degenerated(e));
+      e.delete();
+      if (degenerated) {
+        edge.delete();
+        continue;
+      }
+      const h = Number(o.ReplicadShapeHasher.HashCode(edge, HASH_CODE_MAX));
+      const bucket = buckets.get(h) ?? [];
+      const seen = bucket.find((b) => b.edge.IsSame(edge));
+      if (seen) {
+        seen.count++;
+        edge.delete();
+      } else {
+        const entry = { edge, count: 1 };
+        bucket.push(entry), order.push(entry);
+        buckets.set(h, bucket);
+      }
+    }
+    face.delete();
+  }
+  const free: Occ[] = [];
+  for (const e of order) {
+    if (e.count === 1) free.push(e.edge);
+    else e.edge.delete();
+  }
+  return free;
+}
+
+/** Frees OCCT handles this file explored or listed and holds no other reference to. */
+function freeAll(handles: readonly Occ[]): void {
+  for (const h of handles) h.delete();
+}
+
+function openEdgeCount(shape: Shape3D): number {
+  const free = freeEdgeShapes(shape.wrapped as unknown as Occ);
+  freeAll(free);
+  return free.length;
+}
+
+/** The numbers each kind of coordinate a sheet's segment carries, for the finite and range checks (an arc's centre is
+ *  left out: a nearly straight arc's lies far off, and the sheet is built from its three points). */
+function chainCoords(s: ProfileSegment): number[] {
+  if (s.kind === "circle") return [...s.center, s.r];
+  if (s.kind === "arc") return [...s.from, ...s.to, ...s.mid];
+  if (s.kind === "bezier") return [...s.from, ...s.to, ...s.pieces.flat(2), ...(s.weights?.flat() ?? [])];
+  return [...s.from, ...s.to];
+}
+
+/** Where along the normal an extent starts and how far it runs (a symmetric one is centred on the plane). */
+function extentSpan(extent: Extent): { start: number; length: number } {
+  if (extent.type === "symmetric") return { start: -extent.distance / 2, length: extent.distance };
+  if (extent.type === "span") return { start: extent.low, length: extent.high - extent.low };
+  return { start: extent.direction === "negative" ? -extent.distance : 0, length: extent.distance };
+}
+
+/** A chain as one OCCT wire, each curve one edge (a circle alone one full circle about `axis`, or against it when it runs
+ *  clockwise). Consecutive pieces
+ *  meet at one point, and a chain whose end comes back to its start closes there exactly. */
+function chainWire(chain: SegmentChain, world: (p: Vec2) => [number, number, number], axis: Vec3, summary: string) {
+  const only = chain[0];
+  if (chain.length === 1 && only?.kind === "circle") return assembleWire([makeCircle(only.r, world(only.center), only.cw ? [-axis[0], -axis[1], -axis[2]] : [...axis])]);
+  if (!only || only.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
+  const last = chain[chain.length - 1]!;
+  if (last.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
+  const closed = Math.hypot(last.to[0] - only.from[0], last.to[1] - only.from[1]) < EPS;
+  let from = only.from;
+  const edges = chain.map((s, i) => {
+    if (s.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
+    const to = closed && i === chain.length - 1 ? only.from : s.to;
+    const e = s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : s.kind === "bezier" ? bezierEdge(s, world, from, to) : makeLine(world(from), world(to));
+    from = to;
+    return e;
+  });
+  return assembleWire(edges);
+}
+
+/** A wire swept straight along `normal` by `length`: its walls as one shell (no caps). */
+function prismOf(wire: { wrapped: unknown }, normal: Vec3, length: number): Shape3D {
+  const o = occ();
+  const v = new o.gp_Vec(normal[0] * length, normal[1] * length, normal[2] * length);
+  const maker = new o.BRepPrimAPI_MakePrism(wire.wrapped, v, false, true);
+  try {
+    return cast(maker.Shape() as never) as unknown as Shape3D;
+  } finally {
+    maker.delete(), v.delete();
+  }
+}
+
+/** The direction a segment runs at the sketch point `q` on (or near) it. */
+function segmentTangent(s: ProfileSegment, q: Vec2): Vec2 {
+  if (s.kind === "line") return [s.to[0] - s.from[0], s.to[1] - s.from[1]];
+  if (s.kind === "arc" || s.kind === "circle") {
+    const r = [q[0] - s.center[0], q[1] - s.center[1]] as const;
+    const sign = (s.kind === "arc" && !s.ccw) || (s.kind === "circle" && s.cw) ? -1 : 1;
+    return [-r[1] * sign, r[0] * sign];
+  }
+  const pts = bezierPolyline(s);
+  let best = 0, bestD = Infinity;
+  pts.forEach((p, i) => {
+    const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d < bestD) bestD = d, best = i;
+  });
+  const a = pts[Math.max(0, best - 1)]!, b = pts[Math.min(pts.length - 1, best + 1)]!;
+  return [b[0] - a[0], b[1] - a[1]];
+}
+
+/** `sheet` turned, if it must be, so its faces face the way upstream's extrude_sheet walls do: the curve's direction
+ *  crossed with the frame's normal (out of a profile traced counter-clockwise). OCCT's prism faces one wire one way
+ *  and a full circle the other, so the first face is read and the whole shell turned when it faces wrong. */
+function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Vec3): Shape3D {
+  const faces = sheet.faces;
+  try {
+    const f = faces[0]!;
+    const p = tuple(f.pointOnSurface(0.5, 0.5));
+    const n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
+    const d = sub3(p, origin);
+    const q: Vec2 = [dot(d, frame.xDir), dot(d, frame.yDir)];
+    const t = segmentTangent(nearestSegment(chain, q), q);
+    const tangent = add([frame.xDir[0] * t[0], frame.xDir[1] * t[0], frame.xDir[2] * t[0]], frame.yDir, t[1]);
+    if (dot(n, cross(tangent, frame.normal)) >= 0) return sheet;
+    return cast((sheet.wrapped as unknown as Occ).Reversed() as never) as unknown as Shape3D;
+  } finally {
+    free(...faces);
+  }
+}
+
+/** Roles of an extruded sheet (GeometryKernel.extrudeSheet): `side:<curveId>` per wall; an edge two walls share
+ *  `<roleA>|<roleB>`, a closed wall's seam `seam:<role>`; an open edge its wall's role with `bottom`, `top` or `end` by where
+ *  it lies; a corner the roles of the walls that meet there and the kinds of the open edges that end there. */
+function sheetTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3, length: number): Topology {
+  const local = (p: Vec3): Vec2 => {
+    const d = sub3(p, origin);
+    return [dot(d, frame.xDir), dot(d, frame.yDir)];
+  };
+  const shapeFaces = shape.faces;
+  const raw = shapeFaces.map((f, index) => {
+    const s = nearestSegment(segments, local(tuple(f.pointOnSurface(0.5, 0.5))));
+    return { index, role: `side:${s.curveId}`, center: tuple(f.center), normal: tuple(f.normalAt()) };
+  });
+  free(...shapeFaces);
+  numberRepeats(raw, (f) => f.center);
+  const faceEdges = faceEdgePoints(shape);
+  const kindAt = (p: Vec3): string => {
+    const h = dot(sub3(p, origin), frame.normal);
+    return Math.abs(h) < 1e-6 * Math.max(1, length) ? "bottom" : Math.abs(h - length) < 1e-6 * Math.max(1, length) ? "top" : "end";
+  };
+  const freeEdges = freeEdgeShapes(shape.wrapped as unknown as Occ);
+  const freeMids = freeEdges.map(edgeMid);
+  freeAll(freeEdges);
+  const shapeEdges = shape.edges;
+  const freeEnds: { start: Vec3; end: Vec3; kind: string }[] = [];
+  const edgesRaw = shapeEdges.map((e, k) => {
+    const midpoint = tuple(e.pointAt(0.5));
+    const owners: string[] = [];
+    faceEdges.forEach((es, fi) => es.forEach((x) => { if (dist(x.mid, midpoint) < EPS) owners.push(raw[fi]!.role); }));
+    let role: string;
+    if (owners.length === 1 && freeMids.some((m) => dist(m, midpoint) < EPS)) {
+      const kind = kindAt(midpoint);
+      freeEnds.push({ start: tuple(e.startPoint), end: tuple(e.endPoint), kind });
+      role = [owners[0]!, kind].sort().join("|");
+    } else role = owners.length === 2 ? owners.sort().join("|") : owners.length === 1 ? `seam:${owners[0]}` : `edge:${k}`;
+    return { index: k, role, midpoint };
+  });
+  free(...shapeEdges);
+  numberRepeats(edgesRaw, (e) => e.midpoint);
+  const edges: EdgeInfo[] = edgesRaw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
+  const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
+  const kinds = (p: Vec3) => [...new Set(freeEnds.filter((e) => dist(e.start, p) < EPS || dist(e.end, p) < EPS).map((e) => e.kind))];
+  return { faces: raw, edges, vertices: vertexRoles(shape, faceEnds, (fi) => raw[fi]!.role, kinds) };
+}
+
+/** Items sharing a role numbered `#2`, `#3`… after the first, in position order (as extrudeTopology numbers faces). */
+function numberRepeats<T extends { role: string }>(items: T[], at: (x: T) => Vec3): void {
+  const byRole = new Map<string, T[]>();
+  for (const x of items) byRole.set(x.role, [...(byRole.get(x.role) ?? []), x]);
+  for (const group of byRole.values()) {
+    if (group.length < 2) continue;
+    group.sort((a, b) => at(a)[0] - at(b)[0] || at(a)[1] - at(b)[1] || at(a)[2] - at(b)[2]);
+    group.forEach((x, k) => { if (k > 0) x.role = `${x.role}#${k + 1}`; });
+  }
+}
+
+/** The shells of a sheet body, each its own replicad shape. */
+function shellsOf(shape: Shape3D): Occ[] {
+  return explore(shape.wrapped as unknown as Occ, "TopAbs_SHELL");
+}
+
+/** The role of the topology entry nearest `p` (a face's centre or an edge's midpoint), or null when none lies there. */
+function roleNear<T extends { role: string }>(entries: readonly T[], at: (x: T) => Vec3, p: Vec3): string | null {
+  let best: T | null = null, bestD = Infinity;
+  for (const x of entries) {
+    const d = dist(at(x), p);
+    if (d < bestD) bestD = d, best = x;
+  }
+  return best && bestD < 1e-4 ? best.role : null;
+}
+
+/** Centre of mass of a face given as an OCCT shape. */
+function faceCenter(face: Occ): Vec3 {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  return tuple(f.center);
+}
+
+/** A face's centre and the point in the middle of its parameter range: together they tell apart faces whose centres
+ *  coincide (a cylinder and its offset share their axis's middle). Sewing keeps both. */
+function facePoints(face: Occ): FacePoints {
+  const f = cast(face as never) as unknown as ReplicadFace;
+  return { center: tuple(f.center), mid: tuple(f.pointOnSurface(0.5, 0.5)) };
+}
+
+interface FacePoints {
+  readonly center: Vec3;
+  readonly mid: Vec3;
+}
+
+/** The role recorded for the face of `made` whose centre and middle point lie nearest those of `at`. */
+function madeRole(made: readonly (FacePoints & { role: string })[], at: FacePoints): string | null {
+  let best: string | null = null, bestD = Infinity;
+  for (const m of made) {
+    const d = dist(m.center, at.center) + dist(m.mid, at.mid);
+    if (d < bestD) bestD = d, best = m.role;
+  }
+  return bestD < 1e-4 ? best : null;
+}
+
+/** Midpoint of an edge given as an OCCT shape. */
+function edgeMid(edge: Occ): Vec3 {
+  const e = cast(edge as never) as unknown as ReplicadEdge;
+  return tuple(e.pointAt(0.5));
+}
+
+/** Why thickening `shape` by `thickness` collapses one of its curved faces, or null. An offset toward a cylinder's axis
+ *  by its radius or more folds the face onto itself; OCCT would build a broken result rather than refuse. */
+function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, roles: Topology): string | null {
+  const o = occ();
+  for (const face of explore(shape.wrapped as unknown as Occ, "TopAbs_FACE")) {
+    const asFace = o.TopoDS.Face(face);
+    const adaptor = new o.BRepAdaptor_Surface(asFace, true);
+    try {
+      if (adaptor.GetType() !== o.GeomAbs_SurfaceType.GeomAbs_Cylinder) continue;
+      const cyl = adaptor.Cylinder();
+      const r = Number(cyl.Radius());
+      const ax = cyl.Axis(), loc = ax.Location(), dir = ax.Direction();
+      const a: Vec3 = [Number(loc.X()), Number(loc.Y()), Number(loc.Z())], d: Vec3 = [Number(dir.X()), Number(dir.Y()), Number(dir.Z())];
+      free(cyl, ax, loc, dir);
+      const f = cast(face as never) as unknown as ReplicadFace;
+      const p = tuple(f.pointOnSurface(0.5, 0.5)), n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
+      const rel = sub3(p, a), radial = unit(add(rel, d, -dot(rel, d)));
+      const outward = dot(n, radial) > 0;
+      const toward = symmetric ? Math.abs(thickness) / 2 : (thickness > 0) !== outward ? Math.abs(thickness) : 0;
+      if (toward >= r - EPS) {
+        const role = roleNear(roles.faces, (x) => x.center, tuple(f.center)) ?? "a curved face";
+        return `thickening by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the offset reaches its radius of curvature (${+r.toPrecision(6)} mm); thicken by less than ${+r.toPrecision(6)} mm${symmetric ? " each way" : ""} toward its centre`;
+      }
+    } finally {
+      adaptor.delete(), asFace.delete(), face.delete();
+    }
+  }
+  return null;
+}
+
+/** The offset of `shell` by `distance` along its faces' normals (OCCT's offset by join: neighbours stay joined, gaps
+ *  across a sharp edge closed by intersection). */
+function offsetShell(shell: Occ, distance: number): Occ {
+  const o = occ();
+  const mk = new o.BRepOffsetAPI_MakeOffsetShape();
+  const range = new o.Message_ProgressRange();
+  mk.PerformByJoin(shell, distance, 1e-7, o.BRepOffset_Mode.BRepOffset_Skin, false, false, o.GeomAbs_JoinType.GeomAbs_Intersection, false, range);
+  range.delete();
+  if (!mk.IsDone()) {
+    mk.delete();
+    throw new KernelFailure("thicken", `the offset of the surface by ${distance} mm failed`, `offset ${distance}`);
+  }
+  return mk;
+}
+
+/** The shapes of one type an offset made from `shape` (modified or generated from it). */
+function offsetImages(mk: Occ, shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE"): Occ[] {
+  const o = occ();
+  const out: Occ[] = [];
+  for (const list of [mk.Modified(shape), mk.Generated(shape)]) {
+    for (const x of listItems(list)) {
+      if (x.ShapeType() === o.TopAbs_ShapeEnum[type]) out.push(x);
+      else x.delete();
+    }
+    list.delete();
+  }
+  return out;
+}
+
+/** The wall from an open edge to its offset. A plane where the two lie in one, as every wall of an extruded sheet does
+ *  (an exact plane keeps the body's measures on OCCT's exact integration: a B-spline wall would send them to the slow
+ *  adaptive one, seconds for a circle's wall); else a ruled loft between them. OCCT objects made are pushed on `temps`. */
+function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
+  const o = occ();
+  const a = cast(edge as never) as unknown as ReplicadEdge, b = cast(img as never) as unknown as ReplicadEdge;
+  const wireOf = (...edges: unknown[]) => assembleWire(edges as Edge[]).wrapped as unknown as Occ;
+  let face: Occ | null = null;
+  try {
+    if (a.isClosed && b.isClosed) {
+      // A closed edge and its offset bound an annulus: the longer is its outline, the other its hole.
+      const [outer, inner] = measureLength(a as never) >= measureLength(b as never) ? [a, b] : [b, a];
+      const maker = new o.BRepBuilderAPI_MakeFace(wireOf(outer), true);
+      temps.push(maker);
+      if (maker.IsDone()) {
+        maker.Add(wireOf(inner));
+        const fix = new o.ShapeFix_Face(maker.Face());
+        temps.push(fix);
+        fix.FixOrientation();
+        face = fix.Face();
+      }
+    } else if (!a.isClosed && !b.isClosed) {
+      // Each end joined to the offset's end nearest it by a straight line.
+      const p0 = tuple(a.startPoint), p1 = tuple(a.endPoint), q0 = tuple(b.startPoint), q1 = tuple(b.endPoint);
+      const [qa, qb] = dist(p0, q0) + dist(p1, q1) <= dist(p0, q1) + dist(p1, q0) ? [q0, q1] : [q1, q0];
+      const maker = new o.BRepBuilderAPI_MakeFace(wireOf(a, makeLine([...p1], [...qb]), b, makeLine([...qa], [...p0])), true);
+      temps.push(maker);
+      if (maker.IsDone()) face = maker.Face();
+    }
+  } catch {
+    face = null; // not one plane: lofted below
+  }
+  if (face) return face;
+  const loft = new o.BRepOffsetAPI_ThruSections(false, true, 1e-6);
+  const e1 = o.TopoDS.Edge(edge), e2 = o.TopoDS.Edge(img);
+  const w1 = new o.BRepBuilderAPI_MakeWire(e1), w2 = new o.BRepBuilderAPI_MakeWire(e2);
+  temps.push(loft, e1, e2, w1, w2);
+  loft.AddWire(w1.Wire());
+  loft.AddWire(w2.Wire());
+  const range = new o.Message_ProgressRange();
+  loft.Build(range);
+  range.delete();
+  return loft.Shape();
+}
+
+/** The first edge among the shapes an offset made from `edge`; every image goes into `temps` to be freed. */
+function offsetImage(mk: Occ, edge: Occ, temps: Occ[]): Occ | null {
+  const images = offsetImages(mk, edge, "TopAbs_EDGE");
+  temps.push(...images);
+  return images[0] ?? null;
+}
+
+/** One shell thickened into a solid: the shell (or, symmetric, its offset by half the thickness back), its offset by
+ *  the thickness, and a ruled wall from each open edge to that edge's offset, sewn and closed. Each face made is
+ *  recorded in `made` with its role (GeometryKernel.thicken), found by its centre afterwards: sewing keeps faces. */
+function thickShell(shell: Occ, thickness: number, symmetric: boolean, roles: Topology, made: (FacePoints & { role: string })[]): Shape3D {
+  const o = occ();
+  const temps: Occ[] = [];
+  try {
+    // A face of the source and an open edge of it, with their roles; a symmetric base is the source moved back by half.
+    // Every handle explored or listed goes into temps, freed when the solid is built.
+    const tracked = (xs: Occ[]) => (temps.push(...xs), xs);
+    const sourceFaces = tracked(explore(shell, "TopAbs_FACE")).map((f) => ({ face: f, role: roleNear(roles.faces, (x) => x.center, faceCenter(f)) ?? "face" }));
+    const sourceEdges = tracked(freeEdgeShapes(shell)).map((e) => ({ edge: e, role: roleNear(roles.edges, (x) => x.midpoint, edgeMid(e)) ?? "edge" }));
+    let base = shell;
+    let baseFaces = sourceFaces;
+    let baseEdges = sourceEdges;
+    let step = thickness;
+    if (symmetric) {
+      const back = offsetShell(shell, -thickness / 2);
+      temps.push(back);
+      base = back.Shape();
+      temps.push(base);
+      baseFaces = sourceFaces.flatMap(({ face, role }) => tracked(offsetImages(back, face, "TopAbs_FACE")).map((f) => ({ face: f, role })));
+      baseEdges = sourceEdges.map(({ edge, role }) => {
+        const img = offsetImage(back, edge, temps);
+        if (!img) throw new KernelFailure("thicken", `the offset lost open edge ${role}`, `thickness ${thickness}, symmetric`);
+        return { edge: img, role };
+      });
+    }
+    const mk = offsetShell(base, step);
+    temps.push(mk);
+    const front = (r: string) => r, behind = (r: string) => `opposite:${r}`;
+    // The skin on the side the normals point to keeps the face's role: the offset when it runs along them.
+    const [offsetName, baseName] = thickness > 0 ? [front, behind] : [behind, front];
+    for (const { face, role } of baseFaces) {
+      made.push({ ...facePoints(face), role: baseName(role) });
+      for (const f of tracked(offsetImages(mk, face, "TopAbs_FACE"))) made.push({ ...facePoints(f), role: offsetName(role) });
+    }
+    const sew = new o.BRepBuilderAPI_Sewing(1e-6, true, true, true, false);
+    temps.push(sew);
+    sew.Add(base);
+    sew.Add(mk.Shape());
+    for (const { edge, role } of baseEdges) {
+      const img = offsetImage(mk, edge, temps);
+      if (!img) throw new KernelFailure("thicken", `the offset lost open edge ${role}`, `thickness ${thickness}`);
+      const wall = wallBetween(edge, img, temps);
+      temps.push(wall);
+      for (const f of tracked(explore(wall, "TopAbs_FACE"))) made.push({ ...facePoints(f), role: `wall:${role}` });
+      sew.Add(wall);
+    }
+    const range = new o.Message_ProgressRange();
+    sew.Perform(range);
+    range.delete();
+    const sewn = sew.SewedShape();
+    temps.push(sewn);
+    if (sewn.ShapeType() !== o.TopAbs_ShapeEnum.TopAbs_SHELL) {
+      throw new KernelFailure("thicken", "the skins and walls did not sew into one closed shell (the offset faces meet or cross?)", `thickness ${thickness}`);
+    }
+    const solid = new o.BRepBuilderAPI_MakeSolid();
+    temps.push(solid);
+    const sewnShell = o.TopoDS.Shell(sewn);
+    temps.push(sewnShell);
+    solid.Add(sewnShell);
+    // Sewing leaves the shell facing either way: the fix turns the solid outward.
+    const fix = new o.ShapeFix_Solid();
+    temps.push(fix);
+    fix.Init(solid.Solid());
+    const r2 = new o.Message_ProgressRange();
+    fix.Perform(r2);
+    r2.delete();
+    return cast(fix.Solid() as never) as unknown as Shape3D;
+  } finally {
+    for (const t of temps.reverse()) t.delete();
+  }
+}
+
+/** Roles of a thickened body: each face by the face recorded at its centre (thickShell), edges by the two faces that
+ *  share them, corners by the faces that meet there. */
+function thickTopology(shape: Shape3D, made: readonly (FacePoints & { role: string })[]): Topology {
+  const shapeFaces = shape.faces;
+  const faces = shapeFaces.map((f, index) => {
+    const center = tuple(f.center);
+    return { index, role: madeRole(made, { center, mid: tuple(f.pointOnSurface(0.5, 0.5)) }) ?? `face:${index}`, center, normal: tuple(f.normalAt()) };
+  });
+  free(...shapeFaces);
+  numberRepeats(faces, (f) => f.center);
+  const faceEdges = faceEdgePoints(shape);
+  const shapeEdges = shape.edges;
+  const edgesRaw = shapeEdges.map((e, k) => {
+    const midpoint = tuple(e.pointAt(0.5));
+    const owners: string[] = [];
+    faceEdges.forEach((es, fi) => es.forEach((x) => { if (dist(x.mid, midpoint) < EPS) owners.push(faces[fi]!.role); }));
+    // A closed body has no open edge: an edge of one face is that face's seam.
+    return { index: k, role: owners.length === 2 ? owners.sort().join("|") : owners.length === 1 ? `seam:${owners[0]}` : `edge:${k}`, midpoint };
+  });
+  free(...shapeEdges);
+  numberRepeats(edgesRaw, (e) => e.midpoint);
+  const edges: EdgeInfo[] = edgesRaw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
+  const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
+  return { faces, edges, vertices: vertexRoles(shape, faceEnds, (fi) => faces[fi]!.role) };
 }

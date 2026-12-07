@@ -113,6 +113,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
 - **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
+- **Done (2026-12-07):** S1 and S2 (`surface.extrude`, `surface.thicken` with `operation: new`). **Left of S1:** a
+  surface's faces and edges in `model.faces` / `model.edges`, and STEP export, wait for those commands' own ports
+  (none exists yet). Fillet edges, sketches on a face and projections take roles of `solid.extrude` steps only, so a
+  surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
+  for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
+  tessellation refuses it: an open question for the owner once export is ported.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

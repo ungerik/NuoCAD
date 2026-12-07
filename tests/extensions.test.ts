@@ -14,7 +14,7 @@ import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 beforeAll(() => registerFixture());
 
 function volumes(ops: PilotCadOps): Record<string, number> {
-  return Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3]));
+  return Object.fromEntries(ops.getState().bodies.map((b) => [b.name, b.measures.volume_mm3!]));
 }
 
 function plate(ops: PilotCadOps, values: Record<string, unknown> = { width: 40, depth: 30, thickness: 5 }): OpResult {
