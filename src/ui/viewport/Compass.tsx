@@ -9,12 +9,12 @@ import { FIXED } from "../theme";
 import { axes, camera, dot, HOME, lookFrom, type V3 } from "./camera";
 
 const TIPS: { label: string; d: V3; color: string }[] = [
-  { label: "X", d: [1, 0, 0], color: FIXED.triad_x },
-  { label: "-X", d: [-1, 0, 0], color: FIXED.triad_x },
-  { label: "Y", d: [0, 1, 0], color: FIXED.triad_y },
-  { label: "-Y", d: [0, -1, 0], color: FIXED.triad_y },
-  { label: "Z", d: [0, 0, 1], color: FIXED.triad_z },
-  { label: "-Z", d: [0, 0, -1], color: FIXED.triad_z },
+  { label: "X", d: [1, 0, 0], color: FIXED.axis_x },
+  { label: "-X", d: [-1, 0, 0], color: FIXED.axis_x },
+  { label: "Y", d: [0, 1, 0], color: FIXED.axis_y },
+  { label: "-Y", d: [0, -1, 0], color: FIXED.axis_y },
+  { label: "Z", d: [0, 0, 1], color: FIXED.axis_z },
+  { label: "-Z", d: [0, 0, -1], color: FIXED.axis_z },
 ];
 
 export function Compass() {

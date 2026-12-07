@@ -78,6 +78,12 @@ themselves (560) and `palette.toml` still pass its checks from their new places.
 | 6 | **Overlays.** Toast and status pills, the new compass, box and lasso selection, tooltip timing | M | 1 |
 | 7 | **File view.** Start page, recent designs, recovery (`doc.recover`), samples | M | 4 |
 
+**Stage 1 status (2026-12-07):** landed, but not with all of the pin's icons. Since 2026-11-10 most masters are under
+upstream's `LICENSE-BRAND` (§3a: their use in another program needs the maintainers' written permission), so
+`gen-ui-assets.ts` takes only masters published under MIT OR Apache-2.0: the pin's where their row says so, else the
+copy from before the licence. 125 masters (13 in-scope commands) are not taken; `src/ui/assets/icons/SOURCE.md` lists
+them. Asking upstream for permission, or drawing NuoCAD's own, is open (TODOS.md).
+
 Each stage reads upstream at the pin with `path:line` receipts (porting guide §11), keeps the recorded sessions
 passing or re-records them with the reason in the commit, and lands with the UI triage of the commits it covers, so
 `ui.baseline` moves when the last stage is in.

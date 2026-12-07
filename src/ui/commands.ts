@@ -13,15 +13,16 @@ export interface Command {
   readonly icon: string;
 }
 
-/** Where upstream puts in-scope commands that the vendored registry (e9b1a077) lists off the toolbar; regenerating it waits
- *  for the shell redesign (TODOS.md). sketch.inspect: `.at("SKETCH", "INSPECT")` at 578451de (inspect.rs). */
-const NEWER_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = { "sketch.inspect": { tab: "SKETCH", panel: "INSPECT" } };
+/** Commands the registry at 54dafd85 moved off the panels this toolbar draws (SOLID and SKETCH as at e9b1a077): they
+ *  keep their e9b1a077 place until stage 2 of docs/plans/2026-12-07-shell-redesign.md builds the ribbon from upstream's
+ *  `SECTIONS` (workspace.rs:585), where they sit in SKETCH › REFERENCE. */
+const OLD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = {
+  "sketch.project": { tab: "SKETCH", panel: "CREATE" },
+  "sketch.intersect": { tab: "SKETCH", panel: "CREATE" },
+  "sketch.include_3d": { tab: "SKETCH", panel: "CREATE" },
+};
 
-/** In-scope commands newer than the vendored registry, as upstream registers them at 578451de: Break Link
- *  (sketch_project.rs, no ribbon place; its icon `sketch_break`). */
-const NEWER_COMMANDS: readonly Command[] = [{ id: "sketch.break_link", label: "Break Link", tab: "", panel: "", shortcut: null, icon: "sketch_break" }];
-
-export const COMMANDS: readonly Command[] = [...registry.commands.map((c) => (NEWER_PLACES[c.id] ? { ...c, ...NEWER_PLACES[c.id] } : c)), ...NEWER_COMMANDS];
+export const COMMANDS: readonly Command[] = registry.commands.map((c) => (OLD_PLACES[c.id] ? { ...c, ...OLD_PLACES[c.id] } : c));
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
@@ -97,11 +98,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
 
 export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
 
-/** Labels of core commands newer than the vendored registry (regenerating it waits for the shell redesign, TODOS.md). */
-const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch", "sketch.drag": "Drag Sketch Geometry" };
-
 export function label(id: string): string {
-  return BY_ID.get(id)?.label ?? NEWER_LABELS[id] ?? id;
+  return BY_ID.get(id)?.label ?? id;
 }
 
 /** Tabs and panels of the DESIGN workspace (ui-egui workspace.rs:99, toolbar.rs:26). */

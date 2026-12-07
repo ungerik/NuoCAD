@@ -503,7 +503,7 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish"]);
-    expect(COMMANDS.length).toBe(168); // the vendored registry's 167 and Break Link (commands.ts NEWER_COMMANDS)
+    expect(COMMANDS.length).toBe(493); // the in-scope ids of the vendored registry at 54dafd85
   });
 
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
@@ -587,14 +587,19 @@ describe("icons", () => {
     expect(resolveIcon("extrude", tables).accent).toBeUndefined();
     const raw = '<svg viewBox="0 0 64 64"><title>T</title><path d="M0 0" fill="#34465b"/><path d="M1 1" fill="#236ead"/><circle r="2" fill="#ffffff"/></svg>';
     const dark = renderIcon(raw, { dark: true, uid: "t" });
-    expect(dark).toContain('fill="#d8dfeb"');
+    expect(dark).toContain('fill="#1f2021"'); // the ink role, near-black on dark since 54dafd85
     expect(dark).toContain('fill="#2976b8"');
     expect(dark).not.toContain("<title>");
     expect(dark).toMatch(/<mask id="t-gap1"[^>]*>.*fill="#000000".*<\/mask><g mask="url\(#t-gap1\)">/);
     expect(renderIcon(raw, { dark: false, accent: "sketch", uid: "u" })).toContain('fill="#057f45"');
     const files = new Set(fs.readdirSync(path.join(ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(ICONS, "svg", d)).map((f) => f.replace(/\.svg$/, ""))));
-    const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !files.has(resolveIcon(c.icon, tables).master)).map((c) => c.id);
-    expect(missing).toEqual([]);
+    // A command's master is vendored, or SOURCE.md lists it as not vendored: first published under upstream's brand
+    // licence (scripts/gen-ui-assets.ts), so the command draws the placeholder.
+    const notVendored = /not vendored, \d+ masters[^:]*:([^]*)$/.exec(fs.readFileSync(path.join(ICONS, "SOURCE.md"), "utf8"))![1]!;
+    const listed = new Set([...notVendored.matchAll(/`[a-z]+\/([a-z0-9_]+)`/g)].map((m) => m[1]!));
+    const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !files.has(resolveIcon(c.icon, tables).master)).map((c) => resolveIcon(c.icon, tables).master);
+    expect(missing.length).toBeLessThan(20);
+    expect(missing.filter((m) => !listed.has(m))).toEqual([]);
   });
 });
 

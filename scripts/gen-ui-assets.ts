@@ -1,17 +1,23 @@
-// Vendors solidcraft's UI assets at the ledger pin for the React UI port (the UI is ported from crates/ui-egui):
-//   src/ui/assets/icons/        the icon masters (svg/{model,flat,workspace,small}), palette.toml and aliases.toml
+// Vendors solidcraft's UI assets at the ledger pin for the React UI port (the shell follows upstream's redesign, owner
+// decision 2026-12-07; docs/plans/2026-12-07-shell-redesign.md, stage 1):
+//   src/ui/assets/icons/        the icon masters (svg/{model,flat,workspace,small}) from crates/look/icons/design, its
+//                               aliases.toml, and crates/color/inputs/palette.toml (upstream's single colour authority)
 //   src/ui/generated/command-icons.json   command id → icon id, read from each CommandSpec's .icon("…") (the raw map)
 //   src/ui/generated/commands.json        the in-scope commands in registry (toolbar) order with their icons (the UI reads this)
 //   src/ui/generated/icon-palette.json    the icon roles, accents, default accents and aliases, read from the vendored
-//                                         palette.toml and aliases.toml (the palette is upstream's single colour authority)
+//                                         palette.toml and aliases.toml
+// Licence: since 2026-11-10 most masters are under upstream's brand licence (LICENSE-BRAND §1b, §3a: using the interface
+// icon artwork in another program needs the maintainers' written permission). A master is vendored only as published
+// under MIT OR Apache-2.0: from the pin when its row in upstream's ATTRIBUTION.md names that licence, else as it was at
+// the last commit before LICENSE-BRAND (PRE_BRAND, where every master's row named MIT OR Apache-2.0), else not at all
+// (the UI draws the placeholder; SOURCE.md lists which). LICENSE-BRAND §5 keeps earlier versions under their licences.
 // A master with markup beyond drawing (src/ui/icons/allowlist.ts), or a palette.toml or aliases.toml whose shape the
 // renderer cannot read (iconPaletteProblems), stops the run before anything is written.
-// Reads the pinned revision with `git show` (no checkout, no build). Not re-run on pin moves while the shell redesign
-// waits for an owner decision (TODOS.md): the UI keeps the assets of e9b1a077 until then. When it is adopted:
-//   bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft [--rev <sha>]
-// The icons are SolidCraft's own artwork (MIT OR Apache-2.0; ATTRIBUTION.md records them).
+// Reads the pinned revision with `git show` (no checkout, no build). Re-run it on every pin move:
+//   bun scripts/gen-ui-assets.ts --repo ~/Projects/solidcraft [--rev <sha>] [--pre-brand <sha>]
 // The palette alone, from the vendored TOML (no checkout; --check fails when the committed JSON differs):
 //   bun scripts/gen-ui-assets.ts --palette [--check]
+// The theme tokens come from scripts/gen-theme-tokens.ts.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -121,7 +127,7 @@ if (args.includes("--palette")) {
 
 const repo = opt("--repo");
 if (!repo) {
-  console.error("usage: bun scripts/gen-ui-assets.ts --repo <solidcraft checkout> [--rev <sha>] | --palette [--check]");
+  console.error("usage: bun scripts/gen-ui-assets.ts --repo <solidcraft checkout> [--rev <sha>] [--pre-brand <sha>] | --palette [--check]");
   process.exit(2);
 }
 const ledger = JSON.parse(fs.readFileSync(path.join(root, "docs/solidcraft-port-ledger.json"), "utf8")) as { pin: string };
@@ -130,18 +136,51 @@ const git = (...a: string[]): string => execFileSync("git", ["-C", repo, ...a], 
 const sha = git("rev-parse", `${rev}^{commit}`).trim();
 
 // ---- icon masters, read and checked before anything is written ------------------------------------------------
-const iconSrc = "assets/icons/ui/design";
-const files = git("ls-tree", "-r", "--name-only", sha, iconSrc)
-  .split("\n")
-  .filter((f) => /\/svg\/(model|flat|workspace|small)\/[^/]+\.svg$/.test(f) || f.endsWith("/palette.toml") || f.endsWith("/aliases.toml"));
-const contents = new Map(files.map((f) => [f, git("show", `${sha}:${f}`)]));
-const refused = files.filter((f) => f.endsWith(".svg")).flatMap((f) => iconMarkupProblems(contents.get(f)!).map((p) => `${f}: ${p}`));
+/** The parent of 312454f899 (2026-11-10), the upstream commit that added LICENSE-BRAND and moved the masters to
+ *  crates/look: the last revision whose masters were all published under MIT OR Apache-2.0. */
+const PRE_BRAND = opt("--pre-brand") ?? "a34756830185f82da3a0e3ddd1ea25ef21111558";
+const iconSrc = "crates/look/icons/design";
+const preBrandSrc = "assets/icons/ui/design";
+const paletteSrc = "crates/color/inputs/palette.toml";
+const OPEN = "MIT OR Apache-2.0";
+const isMaster = (rel: string): boolean => /^svg\/(model|flat|workspace|small)\/[^/]+\.svg$/.test(rel);
+/** path → the licence its row in upstream's ATTRIBUTION.md names (the table's last column). */
+function licences(rev: string): Map<string, string> {
+  const rows = new Map<string, string>();
+  for (const line of git("show", `${rev}:ATTRIBUTION.md`).split("\n")) {
+    const cells = line.split("|").map((c) => c.trim());
+    if (cells.length >= 6 && cells[1]) rows.set(cells[1], cells[cells.length - 2]!);
+  }
+  return rows;
+}
+const preSha = git("rev-parse", `${PRE_BRAND}^{commit}`).trim();
+const pinLicences = licences(sha);
+const preLicences = licences(preSha);
+const preMasters = new Set(git("ls-tree", "-r", "--name-only", preSha, preBrandSrc).split("\n").map((f) => f.slice(preBrandSrc.length + 1)).filter(isMaster));
+/** Vendored path (relative to src/ui/assets/icons) → where it is read from upstream. */
+const sources = new Map<string, { rev: string; path: string }>();
+const fromPreBrand: string[] = [];
+const notTaken: string[] = [];
+for (const f of git("ls-tree", "-r", "--name-only", sha, iconSrc).split("\n")) {
+  const rel = f.slice(iconSrc.length + 1);
+  if (rel === "aliases.toml") sources.set(rel, { rev: sha, path: f });
+  if (!isMaster(rel)) continue;
+  const pre = `${preBrandSrc}/${rel}`;
+  if (pinLicences.get(f) === OPEN) sources.set(rel, { rev: sha, path: f });
+  else if (preMasters.has(rel) && preLicences.get(pre) === OPEN) {
+    sources.set(rel, { rev: preSha, path: pre });
+    fromPreBrand.push(rel);
+  } else notTaken.push(rel);
+}
+sources.set("palette.toml", { rev: sha, path: paletteSrc });
+const files = [...sources.keys()].sort();
+const contents = new Map(files.map((rel) => [rel, git("show", `${sources.get(rel)!.rev}:${sources.get(rel)!.path}`)]));
+const refused = files.filter((f) => f.endsWith(".svg")).flatMap((f) => iconMarkupProblems(contents.get(f)!).map((p) => `${sources.get(f)!.path}: ${p}`));
 if (refused.length) {
   console.error(`icon masters with markup beyond drawing (src/ui/icons/allowlist.ts); nothing written:\n  ${refused.join("\n  ")}`);
   process.exit(1);
 }
-const tomlAt = (name: string): string => contents.get(`${iconSrc}/${name}`) ?? "";
-const paletteJson = iconPalette(tomlAt("palette.toml"), tomlAt("aliases.toml"), sha);
+const paletteJson = iconPalette(contents.get("palette.toml") ?? "", contents.get("aliases.toml") ?? "", sha);
 if ("problems" in paletteJson) {
   console.error(`upstream's icon palette has a shape the renderer cannot read (src/ui/icons/render.ts); nothing written:\n  ${paletteJson.problems.join("\n  ")}`);
   process.exit(1);
@@ -188,12 +227,30 @@ fs.writeFileSync(
 
 // ---- icon masters ----------------------------------------------------------------------------------------------
 fs.rmSync(iconDst, { recursive: true, force: true });
-for (const f of files) {
-  const rel = f.slice(iconSrc.length + 1);
+for (const rel of files) {
   const dst = path.join(iconDst, rel);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.writeFileSync(dst, contents.get(f)!);
+  fs.writeFileSync(dst, contents.get(rel)!);
 }
-fs.writeFileSync(path.join(iconDst, "SOURCE.md"), `# Vendored icons\n\nSolidCraft's UI icon masters (\`${iconSrc}\`) at \`${sha}\`, MIT OR Apache-2.0, taken under MIT; see \`ATTRIBUTION.md\`. Regenerate with \`bun scripts/gen-ui-assets.ts --repo <solidcraft>\` (see the script's header for when); do not edit by hand.\n`);
+const names = (list: string[]): string => (list.length ? list.map((f) => `\`${f.slice(4, -4)}\``).join(", ") : "none");
+const masters = files.filter((f) => f.endsWith(".svg")).length;
+fs.writeFileSync(
+  path.join(iconDst, "SOURCE.md"),
+  `# Vendored icons
+
+SolidCraft's UI icon masters (\`${iconSrc}/svg\`) and \`aliases.toml\` at \`${sha}\`, and its icon palette
+(\`${paletteSrc}\`) at the same commit: MIT OR Apache-2.0, taken under MIT; see \`ATTRIBUTION.md\`. Regenerate
+with \`bun scripts/gen-ui-assets.ts --repo <solidcraft>\`; do not edit by hand.
+
+Only masters published under MIT OR Apache-2.0 are vendored (upstream's \`LICENSE-BRAND\` §3a: its brand-licensed icon
+artwork needs the maintainers' written permission in another program). ${masters} masters:
+
+- ${masters - fromPreBrand.length} from \`${sha}\`, whose row in upstream's \`ATTRIBUTION.md\` names MIT OR Apache-2.0;
+- ${fromPreBrand.length} as they were at \`${preSha}\` (\`${preBrandSrc}/svg\`), the last commit before
+  \`LICENSE-BRAND\`, because the pin has them under the brand licence: ${names(fromPreBrand)};
+- not vendored, ${notTaken.length} masters first published under the brand licence (or with no row in upstream's
+  \`ATTRIBUTION.md\`); their commands draw the placeholder: ${names(notTaken)}.
+`,
+);
 fs.writeFileSync(paletteOut, paletteJson.json);
-console.error(`${Object.keys(sorted).length} command icons and ${files.length} icon files at ${sha.slice(0, 12)}`);
+console.error(`${Object.keys(sorted).length} command icons and ${masters} icon masters at ${sha.slice(0, 12)} (${fromPreBrand.length} from ${preSha.slice(0, 12)}, ${notTaken.length} not taken)`);

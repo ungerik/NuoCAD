@@ -8,7 +8,7 @@ import type { Transport } from "../runtime/client.js";
 import { App } from "./App.js";
 import { configurePrefsStorage, usePrefs, type PrefsOptions, type ThemePref } from "./prefs.js";
 import { useStore } from "./store.js";
-import { THEMES, type ThemeName } from "./theme.js";
+import { cssVariables, THEMES, type ThemeName } from "./theme.js";
 import { recorder } from "./track.js";
 
 export interface MountOptions {
@@ -39,7 +39,7 @@ let mounted = false;
  *  so the app mounts again only on that runtime (one whose state the store does not hold would be shown another's). */
 let pageRuntime: MountOptions["runtime"] | null = null;
 /** What applyTheme (theme.ts) sets on the page root: the tokens as custom properties, color-scheme and accent-color. */
-const THEME_PROPERTIES = [...new Set([...Object.keys(THEMES.dark), ...Object.keys(THEMES.light)].map((k) => `--${k}`)), "color-scheme", "accent-color"];
+const THEME_PROPERTIES = [...new Set([...cssVariables(THEMES.dark), ...cssVariables(THEMES.light)].map(([k]) => k)), "color-scheme", "accent-color"];
 
 /** Renders NuoCAD into `element`, which it fills (give it a size). Throws when NuoCAD is mounted already, and when it is
  *  mounted again on another runtime than the first (reload the page to use another runtime). */
