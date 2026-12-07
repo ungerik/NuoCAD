@@ -21,7 +21,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   each way with `symmetric`; the surface stays and the solid is a new body. Built from OCCT's offset by join, a
   planar (else ruled) wall per open edge and sewing, not `MakeThickSolidBySimple`, which gives wrong volumes at a
   sharp crease. Upstream's #13704 oracle matches to rounding; an offset past a bend's radius is refused naming the
-  collapse and the radius. Join, cut and intersect stay in `rejectedModes` until booleans exist.
+  collapse and the radius. Join, cut and intersect stay in `rejectedModes` until booleans exist. A spline or ellipse
+  sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's offset refuses a face C0 inside)
+  and gives an ellipse's quarters a wall each.
 - Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported; `inspect.measure` reconciled.
   Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`.
 ## Unreleased: STL and 3MF export at 0d753a90 (2026-12-16)

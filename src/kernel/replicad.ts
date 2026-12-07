@@ -177,6 +177,29 @@ function explain(operation: string, e: unknown, input: string): KernelFailure {
  *  multiplicity (exactly the pieces, joined end to end; rational with weights), so the curve grows one wall. Its first
  *  and last poles are `from` and `to`, where the wire's neighbours meet it. */
 function bezierEdge(s: ProfileSegment & { kind: "bezier" }, world: (p: Vec2) => [number, number, number], from: Vec2, to: Vec2): Edge {
+  return bsplineEdge(s, world, from, to, false)!;
+}
+
+/** The edges a surface extrude sweeps a free-form segment as. OCCT's offset (Thicken) refuses a face that is only C0
+ *  inside, which a B-spline joined from Bézier pieces is by its knots however smoothly the pieces meet. So the joins
+ *  are relaxed to C1 where the curve allows it exactly (a spline's pieces: one edge, one wall, as upstream); where it
+ *  does not (an ellipse's rational quarters meet smoothly but not in their weights), each piece is an edge of its own,
+ *  and its walls meet tangent to each other, which the offset takes as it takes a line running into an arc. */
+function sheetEdges(s: ProfileSegment & { kind: "bezier" }, world: (p: Vec2) => [number, number, number], from: Vec2, to: Vec2): Edge[] {
+  const smooth = bsplineEdge(s, world, from, to, true);
+  if (smooth) return [smooth];
+  let start = from;
+  return s.pieces.map((piece, k) => {
+    const end = k === s.pieces.length - 1 ? to : piece.at(-1)!;
+    const one = { ...s, from: start, to: end, pieces: [piece], ...(s.weights ? { weights: [s.weights[k]!] } : {}) };
+    const e = bezierEdge(one, world, start, end);
+    start = end;
+    return e;
+  });
+}
+
+/** bezierEdge's B-spline; with `smooth`, its interior knots lowered to C1, or null when the curve is not C1 there. */
+function bsplineEdge(s: ProfileSegment & { kind: "bezier" }, world: (p: Vec2) => [number, number, number], from: Vec2, to: Vec2, smooth: boolean): Edge | null {
   const o = getOC() as unknown as OcSpline;
   const degree = Math.max(...s.pieces.map((p) => p.length - 1));
   // Pieces of a lower degree are raised to the highest one (degree elevation), so one B-spline holds them all.
@@ -202,6 +225,17 @@ function bezierEdge(s: ProfileSegment & { kind: "bezier" }, world: (p: Vec2) => 
     temp.push(wa);
     curve = new o.Geom_BSplineCurve(pa, wa, ka, ma, degree, false, false);
   } else curve = new o.Geom_BSplineCurve(pa, ka, ma, degree, false);
+  if (smooth && n > 1) {
+    // Knot i joins piece i - 1 to piece i; removing one of its degree repeats keeps the curve exactly or fails.
+    const c = curve as { RemoveKnot(index: number, mult: number, tol: number): boolean; delete(): void };
+    let relaxed = degree > 1;
+    for (let i = 2; relaxed && i <= n; i++) relaxed = c.RemoveKnot(i, degree - 1, SMOOTH_JOIN_MM);
+    if (!relaxed) {
+      for (const t of temp) t.delete();
+      c.delete();
+      return null;
+    }
+  }
   const maker = new o.BRepBuilderAPI_MakeEdge(curve);
   temp.push(maker);
   try {
@@ -224,6 +258,9 @@ function elevate(p: readonly Vec2[], w: readonly number[], to: number): [Vec2[],
   }
   return [h.map((x) => [x[0]! / x[2]!, x[1]! / x[2]!] as Vec2), h.map((x) => x[2]!)];
 }
+
+/** How far a free-form sheet's curve may move when its joins are relaxed to C1 (sheetEdges): rounding only. */
+const SMOOTH_JOIN_MM = 1e-9;
 
 /** The OCCT classes bezierEdge builds with (replicad wraps none of them). */
 interface OcSpline {
@@ -2100,11 +2137,11 @@ function chainWire(chain: SegmentChain, world: (p: Vec2) => [number, number, num
   const edges = chain.map((s, i) => {
     if (s.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
     const to = closed && i === chain.length - 1 ? only.from : s.to;
-    const e = s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : s.kind === "bezier" ? bezierEdge(s, world, from, to) : makeLine(world(from), world(to));
+    const e = s.kind === "arc" ? [makeThreePointArc(world(from), world(s.mid), world(to))] : s.kind === "bezier" ? sheetEdges(s, world, from, to) : [makeLine(world(from), world(to))];
     from = to;
     return e;
   });
-  return assembleWire(edges);
+  return assembleWire(edges.flat());
 }
 
 /** A wire swept straight along `normal` by `length`: its walls as one shell (no caps). */

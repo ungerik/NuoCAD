@@ -92,6 +92,29 @@ describe("surface.extrude", () => {
     expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["l1", "l2", "l3", "l4"] }] });
   });
 
+  // Value: protects=two regions that share a straight side sweep their union's outline (upstream merge_regions on line
+  // pieces), and one region alone keeps the shared side as its wall; fails_when=profileChains stops cancelling a line
+  // run both ways, so the shared wall grows twice inside the union, or the leftover pieces fail to close into one loop;
+  // why_new=the existing merge case only cancels a circle against itself; seam=none; no_claim=arcs or splines shared.
+  it("merges two regions that share a line into their union's outline", () => {
+    // A 20 × 10 rectangle cut in two by a line across it at x = 10.
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(o, "a rectangle")));
+      must(o.sketch.line({ points: [[10, -5], [10, 15]] }, meta(o, "a line across it")));
+    });
+    // Both regions by default: the union's perimeter, 60 mm, times 5; the cut line grows no wall.
+    const all = must(ops.surface.extrude({ distance: 5, name: "Union" }, meta(ops, "both regions")));
+    expect(all.faces!.some((f) => f.role.startsWith("side:l5"))).toBe(false);
+    expectClose(measures(ops, "Union").area_mm2, 300, 1e-9);
+    // Closed into one shell: thickened outward by 1 it is the 22 × 12 ring less the 20 × 10 one, 5 high.
+    must(ops.surface.thicken({ bodies: ["Union"], thickness: 1, name: "Frame" }, meta(ops, "a frame")));
+    expectClose(measures(ops, "Frame").volume_mm3, (22 * 12 - 20 * 10) * 5, 1e-9);
+    // The left region alone: a 10 × 10 square whose right wall is the cut line.
+    const left = must(ops.surface.extrude({ profiles: [{ point: [5, 5] }], distance: 5, name: "Left" }, meta(ops, "the left region")));
+    expect(left.faces!.some((f) => f.role === "side:l5")).toBe(true);
+    expectClose(measures(ops, "Left").area_mm2, 200, 1e-9);
+  });
+
   // Value: protects=picked curves chain end to end in any order and either way round (upstream curve_chains), and a
   // closed chain sweeps a closed run of walls; fails_when=a reversed curve breaks the chain or the walls of one chain
   // face different ways; why_new=S1 (curves); seam=none.
@@ -112,8 +135,26 @@ describe("surface.extrude", () => {
     expectClose(measures(ops, "Wall").volume_mm3, 220, 1e-9);
   });
 
+  // Value: protects=a circle picked as a curve is a closed chain of its own whose wall faces out, as a counter-clockwise
+  // profile's does (facingOut turns OCCT's prism of a full circle, which faces in); fails_when=facingOut misreads a
+  // circle's tangent and leaves its wall facing in, so a positive thickness grows toward the axis; why_new=circles were
+  // swept only as profiles (the ring's hole); seam=none; no_claim=splines and ellipses (their thicken is not covered).
+  it("sweeps a circle picked as a curve facing out", () => {
+    const ops = sketched("XY", (o) => must(o.sketch.circleCenter({ center: [20, 0], radius: 3 }, meta(o, "a circle"))));
+    must(ops.surface.extrude({ curves: ["c1"], distance: 5, name: "Tube" }, meta(ops, "a tube")));
+    expectClose(measures(ops, "Tube").area_mm2, 2 * Math.PI * 3 * 5, 1e-9);
+    // Out by 1: radii 3 to 4 (35π); a wall facing in would give radii 2 to 3 (25π).
+    must(ops.surface.thicken({ bodies: ["Tube"], thickness: 1, name: "Pipe" }, meta(ops, "a pipe")));
+    expectClose(measures(ops, "Pipe").volume_mm3, Math.PI * (4 * 4 - 3 * 3) * 5, 1e-9);
+    expectClose(measures(ops, "Pipe").center_of_mass, [20, 0, 2.5], 1e-9);
+  });
+
   // Value: protects=bad picks are refused before anything lands; fails_when=an unknown or construction curve is
   // logged and fails later; why_new=S1; seam=none.
+  // Extended (ship coverage audit): Value: protects=surface.extrude's other guards: a profile index the sketch lacks, a
+  // direction with a symmetric extent, a body name a surface or a thicken already holds, an open sketch; fails_when=one
+  // of those checks is dropped and the step lands to fail on replay, or BODY_MAKERS forgets a surface command so two
+  // bodies share a name; why_new=only the curve picks were refused here; seam=none; no_claim=solid.extrude's own guards.
   it("refuses curves the sketch does not have, and construction curves", () => {
     const ops = sketched("XY", (o) => {
       must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line")));
@@ -123,7 +164,21 @@ describe("surface.extrude", () => {
     refused(ops.surface.extrude({ curves: ["l2"], distance: 5 }, meta(ops, "a construction line")), "BadParams");
     refused(ops.surface.extrude({ curves: ["l1", "l1"], distance: 5 }, meta(ops, "twice")), "BadParams");
     refused(ops.execute("surface.extrude", { curves: ["l1"], distance: 5, taper: 3 }, meta(ops, "a taper")), "BadParams");
+    // The sketch has no closed profile: an index pick names nothing.
+    refused(ops.surface.extrude({ profiles: [0], distance: 5 }, meta(ops, "a profile it lacks")), "BadParams");
+    refused(ops.surface.extrude({ curves: ["l1"], distance: 5, extent: "symmetric", direction: "negative" }, meta(ops, "both ways and one way")), "BadParams");
     expect(ops.getState().steps.filter((s) => s.command === "surface.extrude")).toEqual([]);
+    // A name a surface extrude or a thicken holds is taken for the next surface extrude.
+    must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(ops, "a wall")));
+    must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
+    for (const name of ["Sheet", "Slab"]) {
+      expect(refused(ops.surface.extrude({ curves: ["l1"], distance: 5, name }, meta(ops, `the name ${name} again`)), "BadParams").what).toMatch(/a name no other body uses/);
+    }
+    // While a sketch is open, neither command lands.
+    must(ops.sketch.create({ plane: "XY", name: "T" }, meta(ops, "another sketch")));
+    refused(ops.surface.extrude({ sketch: ops.getState().steps[0]!.stepId, curves: ["l1"], distance: 5 }, meta(ops, "while sketching")), "Disabled");
+    refused(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1 }, meta(ops, "while sketching")), "Disabled");
+    expect(ops.getState().steps.filter((s) => s.command.startsWith("surface.")).length).toBe(2);
   });
 });
 
@@ -172,6 +227,44 @@ describe("surface.thicken", () => {
     }
   });
 
+  // Value: protects=sheets swept from free-form curves thicken: OCCT's offset refuses a face that is C0 inside, which a
+  // B-spline joined from Bézier pieces is by its knots (found by the ship coverage audit, 2026-12-07); fails_when=the
+  // spline's joins are not relaxed to C1, or an ellipse's quarters are not walls of their own, and the offset fails;
+  // why_new=only lines, arcs and circles were thickened; seam=none; no_claim=a spline sheet's exact volume (the
+  // oracle is the strip identity, not a closed form).
+  it("thickens sheets swept from a spline and an ellipse", () => {
+    // An ellipse's wall offset by ±1 encloses 5 (P ± π) (Steiner's formula), P its perimeter: the integral below
+    // converges to rounding, its integrand being smooth and periodic.
+    const [a, b, n] = [10, 4, 4096];
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += Math.hypot(a * Math.sin((2 * Math.PI * (i + 0.5)) / n), b * Math.cos((2 * Math.PI * (i + 0.5)) / n));
+    const perimeter = (sum * 2 * Math.PI) / n;
+    for (const t of [1, -1]) {
+      const ops = sketched("XY", (o) => must(o.sketch.ellipse({ center: [0, 0], major: [a, 0], minor_radius: b, axes: false }, meta(o, "an ellipse"))));
+      must(ops.surface.extrude({ curves: ["e1"], distance: 5, name: "Shell" }, meta(ops, "an elliptic shell")));
+      expectClose(measures(ops, "Shell").area_mm2, 5 * perimeter, 1e-6);
+      const r = must(ops.surface.thicken({ bodies: ["Shell"], thickness: t, name: "Slab" }, meta(ops, `by ${t}`)));
+      expect(r.evaluation.status).toBe("ok");
+      const m = measures(ops, "Slab");
+      expect(m.closed).toBe(true);
+      expectClose(m.volume_mm3, 5 * (perimeter + t * Math.PI), 1e-6);
+      // The quarters are walls of their own, tangent to each other; the skin the normals point to keeps their roles.
+      expect(r.faces!.map((f) => f.role).filter((x) => x.startsWith("side:")).sort()).toEqual(["side:e1", "side:e1#2", "side:e1#3", "side:e1#4"]);
+    }
+    // A spline's pieces stay one wall. An open strip thickened by t and by -t together enclose 2 t times its area.
+    const volumes = [1, -1].map((t) => {
+      const ops = sketched("XY", (o) => must(o.sketch.splineFitPoint({ points: [[20, 0], [25, 5], [30, 0]] }, meta(o, "a spline"))));
+      must(ops.surface.extrude({ curves: ["s1"], distance: 5, name: "Sheet" }, meta(ops, "a curved sheet")));
+      expect(measures(ops, "Sheet").faces).toBe(1);
+      must(ops.surface.thicken({ bodies: ["Sheet"], thickness: t, name: "Slab" }, meta(ops, `by ${t}`)));
+      expect(measures(ops, "Slab").closed).toBe(true);
+      return [measures(ops, "Slab").volume_mm3!, measures(ops, "Sheet").area_mm2] as const;
+    });
+    // The volumes are integrated span by span to rounding; the sheet's area at OCCT's fixed order, about 1e-5 off over a
+    // spline's wall (volumeProperties in src/kernel/replicad.ts), hence the tolerance.
+    expectClose(volumes[0]![0] + volumes[1]![0], 2 * volumes[0]![1], 1e-4);
+  });
+
   // Value: protects=Thicken takes one surface body and new only; fails_when=a solid is thickened, an unknown body or a
   // boolean operation is logged; why_new=S2 (decision 4: join, cut and intersect wait for booleans); seam=none.
   it("refuses a solid, an unknown body and the operations not ported", () => {
@@ -203,6 +296,59 @@ describe("surface.thicken", () => {
     const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
     for (const name of ["Sheet", "Slab"]) expect(measures(fresh, name)).toEqual(measures(ops, name));
     expect(fresh.getState().steps.map((s) => s.topology?.faces.map((f) => f.role))).toEqual(ops.getState().steps.map((s) => s.topology?.faces.map((f) => f.role)));
+  });
+
+  // Value: protects=a thicken whose surface did not build is skipped naming the producer step, one whose surface left
+  // the path fails naming the body, and both build again when the surface comes back; fails_when=replay thickens a
+  // stale body, drops the producer lookup (surface.thicken in producersOf), or reports the wrong reason; why_new=every
+  // other thicken test has a surface that builds; seam=none; no_claim=a surface made by a later step under the same name.
+  it("skips a thicken whose surface did not build, and fails one whose surface is gone", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "S" }, meta(ops, "a sketch")));
+    const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sheet = must(ops.surface.extrude({ distance: 5, name: "Sheet" }, meta(ops, "the square's walls")));
+    const thick = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a frame")));
+    const step = (id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+    // The square retracted: the sketch has no profile, the surface fails, and the thicken is skipped.
+    const r = must(ops.retract(rect.feature, meta(ops, "drop the square")));
+    expect([...r.removed_bodies].sort()).toEqual(["Sheet", "Slab"]);
+    expect(step(sheet.feature).status).toBe("failed");
+    expect([step(thick.feature).status, step(thick.feature).error]).toEqual(["skipped", `producer step ${sheet.feature} did not build body Sheet`]);
+    must(ops.undo(meta(ops, "the square back")));
+    expect(step(thick.feature).status).toBe("ok");
+    expectClose(measures(ops, "Slab").volume_mm3, (12 * 12 - 10 * 10) * 5, 1e-9);
+    // The surface step retracted: no step on the path makes Sheet, so the thicken fails.
+    must(ops.retract(sheet.feature, meta(ops, "drop the walls")));
+    expect([step(thick.feature).status, step(thick.feature).error]).toEqual(["failed", "no body Sheet on the path"]);
+    expect(ops.getState().bodies).toEqual([]);
+    must(ops.undo(meta(ops, "the walls back")));
+    expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Sheet", "Slab"]);
+  });
+
+  // Value: protects=amends of both commands are checked as their first landing is (curves of the sketch, not construction;
+  // a surface body to thicken; a body name no other body holds, never null), and an amended curve pick rebuilds the sheet;
+  // fails_when=the amend path skips curvesError or surfaceBodyError, or the memo key misses the curves so the old sheet
+  // stays; why_new=only distance and thickness amends were tested; seam=none; no_claim=amends that move to another sketch.
+  it("checks amends of curves, bodies and names, and rebuilds on new curves", () => {
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line")));
+      must(o.sketch.line({ points: [[10, 0], [10, 4]] }, meta(o, "a second line on its end")));
+      must(o.sketch.line({ points: [[0, 5], [10, 5]], construction: true }, meta(o, "a guide")));
+    });
+    const sheet = must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(ops, "one wall")));
+    const thick = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
+    const revision = ops.getState().revision;
+    expect(refused(ops.amend(sheet.feature, { curves: ["l3"] }, meta(ops, "onto the guide")), "BadParams").what).toMatch(/not construction geometry/);
+    expect(refused(ops.amend(thick.feature, { bodies: ["Slab"] }, meta(ops, "thicken its own solid")), "BadParams").what).toMatch(/closed already/);
+    refused(ops.amend(thick.feature, { name: null }, meta(ops, "no name")), "BadParams");
+    expect(refused(ops.amend(thick.feature, { name: "Sheet" }, meta(ops, "the surface's name")), "BadParams").what).toMatch(/a name no other body uses/);
+    expect(ops.getState().revision).toBe(revision);
+    // The second line added: one chain of 14 mm, swept 5; the slab follows it.
+    must(ops.amend(sheet.feature, { curves: ["l1", "l2"] }, meta(ops, "round the corner")));
+    expectClose(measures(ops, "Sheet").area_mm2, 14 * 5, 1e-9);
+    expect(ops.getState().steps.find((s) => s.stepId === thick.feature)!.status).toBe("ok");
+    expect(measures(ops, "Slab").faces).toBe(10);
   });
 });
 

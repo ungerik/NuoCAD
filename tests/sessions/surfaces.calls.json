@@ -1,5 +1,5 @@
 {
-  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following; a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal.",
+  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following; a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07).",
   "calls": [
     { "intent": "a sketch on XZ for the bent sheet", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Bent" } } },
     { "intent": "the floor", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-10, 0], [0, 0]] } } },
@@ -18,6 +18,14 @@
     { "intent": "a circle inside it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [25, 5], "radius": 3 } } },
     { "intent": "done with the walls' outline", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "sweep every profile, symmetric 6 mm: the circle merges away", "call": { "op": "execute", "id": "surface.extrude", "params": { "distance": 6, "extent": "symmetric", "name": "Box" } } },
-    { "intent": "thicken the box's walls 1 mm about their middle", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Box"], "thickness": 1, "symmetric": true, "name": "BoxWall" } } }
+    { "intent": "thicken the box's walls 1 mm about their middle", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Box"], "thickness": 1, "symmetric": true, "name": "BoxWall" } } },
+    { "intent": "a sketch on XY for an elliptic shell and a curved sheet", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Free" } } },
+    { "intent": "an ellipse", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [0, 40], "major": [10, 40], "minor_radius": 4, "axes": false } } },
+    { "intent": "a spline through three points", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[20, 40], [25, 45], [30, 40]] } } },
+    { "intent": "done with the free-form curves", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep the ellipse 5 mm into a shell", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["e1"], "distance": 5, "name": "Shell" } } },
+    { "intent": "thicken the shell outward by 1", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Shell"], "thickness": 1, "name": "ShellWall" } } },
+    { "intent": "sweep the spline 5 mm into a sheet", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["s1"], "distance": 5, "name": "Curve" } } },
+    { "intent": "thicken the curved sheet against its normal by 1", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Curve"], "thickness": -1, "name": "CurveWall" } } }
   ]
 }
