@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>3D sketch</title>
+  <path d="M32 6L56 19L56 45L32 58L8 45L8 19ZM8 19L32 32L56 19M32 32L32 58" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#6f879c" stroke-width="3.4" stroke-dasharray="0.1 5.9"/>
+  <path d="M14 40L28 49L42 34L44 14" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25"/>
+  <circle cx="14" cy="40" r="5.8" fill="#ffffff"/>
+  <circle cx="14" cy="40" r="3.4" fill="#236ead"/>
+  <circle cx="28" cy="49" r="5.8" fill="#ffffff"/>
+  <circle cx="28" cy="49" r="3.4" fill="#236ead"/>
+  <circle cx="42" cy="34" r="5.8" fill="#ffffff"/>
+  <circle cx="42" cy="34" r="3.4" fill="#236ead"/>
+  <circle cx="44" cy="14" r="5.8" fill="#ffffff"/>
+  <circle cx="44" cy="14" r="3.4" fill="#236ead"/>
+</svg>

@@ -14,6 +14,7 @@ import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searc
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
 import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
+import { iconMarkupProblems } from "../src/ui/icons/allowlist.js";
 import { ICON_TABLES, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -49,6 +50,7 @@ import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
+const OWN_ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons-nuocad");
 
 describe("sketch snapping", () => {
   const base: SnapInput = { cursor: [10.3, 4.9], px: 0.1, points: [{ id: "p1", pos: [10, 5] }], lines: [{ id: "l1", a: [0, 20], b: [8, 20] }], minor: 1, snapOn: true, suppress: false, midpointsOnly: false };
@@ -592,14 +594,30 @@ describe("icons", () => {
     expect(dark).not.toContain("<title>");
     expect(dark).toMatch(/<mask id="t-gap1"[^>]*>.*fill="#000000".*<\/mask><g mask="url\(#t-gap1\)">/);
     expect(renderIcon(raw, { dark: false, accent: "sketch", uid: "u" })).toContain('fill="#057f45"');
-    const files = new Set(fs.readdirSync(path.join(ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(ICONS, "svg", d)).map((f) => f.replace(/\.svg$/, ""))));
-    // A command's master is vendored, or SOURCE.md lists it as not vendored: first published under upstream's brand
-    // licence (scripts/gen-ui-assets.ts), so the command draws the placeholder.
+    const masters = (dir: string): Set<string> => new Set(fs.readdirSync(path.join(dir, "svg")).flatMap((d) => fs.readdirSync(path.join(dir, "svg", d)).map((f) => f.replace(/\.svg$/, ""))));
+    const vendored = masters(ICONS);
+    const own = masters(OWN_ICONS);
+    // Every in-scope command draws a real icon: its master is vendored, or NuoCAD draws its own for a master upstream's
+    // brand licence keeps out (src/ui/assets/icons-nuocad/README.md).
+    const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !vendored.has(resolveIcon(c.icon, tables).master) && !own.has(resolveIcon(c.icon, tables).master));
+    expect(missing.map((c) => `${c.id} (${resolveIcon(c.icon, tables).master})`)).toEqual([]);
+  });
+
+  // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out, are drawing
+  // only, and each is used; fails_when=a vendoring run brings in a master NuoCAD also draws (delete NuoCAD's), or a
+  // drawing goes unused or carries markup beyond drawing; why_new=NuoCAD draws its own icons; seam=none;
+  // no_claim=how the drawings look (TODOS "Review NuoCAD's own icons").
+  it("draws NuoCAD's own icons only for masters the brand licence keeps out", () => {
     const notVendored = /not vendored, \d+ masters[^:]*:([^]*)$/.exec(fs.readFileSync(path.join(ICONS, "SOURCE.md"), "utf8"))![1]!;
-    const listed = new Set([...notVendored.matchAll(/`[a-z]+\/([a-z0-9_]+)`/g)].map((m) => m[1]!));
-    const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !files.has(resolveIcon(c.icon, tables).master)).map((c) => resolveIcon(c.icon, tables).master);
-    expect(missing.length).toBeLessThan(20);
-    expect(missing.filter((m) => !listed.has(m))).toEqual([]);
+    const listed = new Set([...notVendored.matchAll(/`([a-z]+\/[a-z0-9_]+)`/g)].map((m) => m[1]!));
+    const own = fs.readdirSync(path.join(OWN_ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(OWN_ICONS, "svg", d)).map((f) => `${d}/${f.replace(/\.svg$/, "")}`));
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.filter((m) => !listed.has(m))).toEqual([]);
+    const used = new Set(COMMANDS.map((c) => resolveIcon(c.icon, tables).master));
+    expect(own.filter((m) => !used.has(m.split("/")[1]!))).toEqual([]);
+    for (const m of own) expect(iconMarkupProblems(fs.readFileSync(path.join(OWN_ICONS, "svg", `${m}.svg`), "utf8")), m).toEqual([]);
+    const readme = fs.readFileSync(path.join(OWN_ICONS, "README.md"), "utf8");
+    for (const m of own) expect(readme, m).toContain(`svg/${m}.svg`);
   });
 });
 

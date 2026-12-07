@@ -176,7 +176,8 @@ means an asset.
   written permission to use them in another program). `scripts/gen-ui-assets.ts` vendors only
   masters published under MIT OR Apache-2.0: the pin's where their row says so, else the copy from
   before the brand licence (§5 keeps earlier versions under their licences;
-  `src/ui/assets/icons/SOURCE.md`). Branding (`assets/branding`, `assets/icons/app`), screenshots
+  `src/ui/assets/icons/SOURCE.md`). Where an in-scope command's master is left out, NuoCAD draws its
+  own in `src/ui/assets/icons-nuocad`, without looking at the brand-licensed drawing (its README). Branding (`assets/branding`, `assets/icons/app`), screenshots
   (`docs/screenshots`). Fonts other than the IBM Plex faces upstream's UI renders with, which
   NuoCAD takes from `crates/look/fonts` under their own SIL Open Font License 1.1, not from
   SolidCraft (`src/ui/assets/fonts/SOURCE.md`), localisation files (`assets/locales/*.json`; the English labels in the registry are the command

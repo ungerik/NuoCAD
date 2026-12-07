@@ -10,7 +10,9 @@
 // icon artwork in another program needs the maintainers' written permission). A master is vendored only as published
 // under MIT OR Apache-2.0: from the pin when its row in upstream's ATTRIBUTION.md names that licence, else as it was at
 // the last commit before LICENSE-BRAND (PRE_BRAND, where every master's row named MIT OR Apache-2.0), else not at all
-// (the UI draws the placeholder; SOURCE.md lists which). LICENSE-BRAND §5 keeps earlier versions under their licences.
+// (SOURCE.md lists which; NuoCAD draws its own in src/ui/assets/icons-nuocad for those its in-scope commands use, which
+// this script never touches, and the UI draws the placeholder for the rest). LICENSE-BRAND §5 keeps earlier versions
+// under their licences.
 // A master with markup beyond drawing (src/ui/icons/allowlist.ts), or a palette.toml or aliases.toml whose shape the
 // renderer cannot read (iconPaletteProblems), stops the run before anything is written.
 // Reads the pinned revision with `git show` (no checkout, no build). Re-run it on every pin move:
@@ -249,7 +251,8 @@ artwork needs the maintainers' written permission in another program). ${masters
 - ${fromPreBrand.length} as they were at \`${preSha}\` (\`${preBrandSrc}/svg\`), the last commit before
   \`LICENSE-BRAND\`, because the pin has them under the brand licence: ${names(fromPreBrand)};
 - not vendored, ${notTaken.length} masters first published under the brand licence (or with no row in upstream's
-  \`ATTRIBUTION.md\`); their commands draw the placeholder: ${names(notTaken)}.
+  \`ATTRIBUTION.md\`); NuoCAD draws its own for those its in-scope commands use (\`src/ui/assets/icons-nuocad\`), the
+  other commands draw the placeholder: ${names(notTaken)}.
 `,
 );
 fs.writeFileSync(paletteOut, paletteJson.json);

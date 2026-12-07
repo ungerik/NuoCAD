@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Horizontal</title>
+  <path d="M22 10L22 28M38 10L38 28M22 19L38 19" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="currentColor" stroke-width="4.25"/>
+  <path d="M10 44L54 44" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25"/>
+  <circle cx="10" cy="44" r="5.8" fill="#ffffff"/>
+  <circle cx="10" cy="44" r="3.4" fill="#236ead"/>
+  <circle cx="54" cy="44" r="5.8" fill="#ffffff"/>
+  <circle cx="54" cy="44" r="3.4" fill="#236ead"/>
+</svg>

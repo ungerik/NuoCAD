@@ -35,7 +35,8 @@ taken and under which option.
 Not taken from SolidCraft, and not to be taken: its vendored truck kernel crates
 (Apache-2.0), the icon artwork under its brand licence (LICENSE-BRAND, since
 2026-11-10; NuoCAD vendors only icon masters published under MIT OR Apache-2.0,
-src/ui/assets/icons/SOURCE.md), its branding, screenshots and localisation
+src/ui/assets/icons/SOURCE.md, and draws its own in src/ui/assets/icons-nuocad
+for the ones its commands need), its branding, screenshots and localisation
 files, and any help text it adapted from elsewhere. FreeCAD-computed numbers in
 SolidCraft's oracle suite are reused as data; FreeCAD itself is not run, linked
 or read here.

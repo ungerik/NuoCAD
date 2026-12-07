@@ -18,9 +18,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   script now vendors a master only as published under MIT OR Apache-2.0: from the pin when its `ATTRIBUTION.md` row
   names that licence (60), else as it was at `a3475683`, the last commit before the licence (375; §5 keeps earlier
   versions under their licences), else not at all (125, among them the Discord and Ko-fi marks).
-  `src/ui/assets/icons/SOURCE.md` lists both groups. 13 of the 493 in-scope commands draw the placeholder (the
-  Horizontal and Vertical constraints, Merge Lines, Edge Center Rectangle, Dome, Dogbone and Plane, among others). Whether to ask upstream
-  for permission or draw NuoCAD's own is an owner decision (TODOS.md).
+  `src/ui/assets/icons/SOURCE.md` lists both groups.
+- **NuoCAD's own icons for the 13 in-scope commands left without one** (owner, 2026-12-07: draw them so every command
+  works, review them later). `src/ui/assets/icons-nuocad` holds original drawings for the Horizontal, Vertical and
+  Pierce constraints, Merge Lines, Edge Center Rectangle, Insert Airfoil, 3D Sketch, Dogbone, Dome, Plane, Plane
+  Through Point Square To Line, Show Isolated-Away Parts and Exit Isolation. They use the open palette's colour roles,
+  so they recolour like the vendored masters. `Icon.tsx` reads them where no vendored master exists, so a master
+  vendored later wins. The vendoring script never touches them. A test requires every in-scope command to resolve to a
+  real icon, and each NuoCAD drawing to stand in for a master the brand licence keeps out. The owner has not yet
+  reviewed them visually (TODOS.md).
 - **Palette.** The pin's `palette.toml`: dark ink `#1f2021` (outlines over a face, dark on dark), the six component
   roles, the new ramps of the sketch, constraint, construction and mesh accents. `render.ts` cites
   `crates/icon-svg/src/lib.rs` (the renderer's new home) and follows its guide rule: a dashed `currentColor` stroke

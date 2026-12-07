@@ -82,7 +82,8 @@ themselves (560) and `palette.toml` still pass its checks from their new places.
 upstream's `LICENSE-BRAND` (§3a: their use in another program needs the maintainers' written permission), so
 `gen-ui-assets.ts` takes only masters published under MIT OR Apache-2.0: the pin's where their row says so, else the
 copy from before the licence. 125 masters (13 in-scope commands) are not taken; `src/ui/assets/icons/SOURCE.md` lists
-them. Asking upstream for permission, or drawing NuoCAD's own, is open (TODOS.md).
+them. The owner chose to draw NuoCAD's own for those 13 (2026-12-07): `src/ui/assets/icons-nuocad`, to be reviewed
+visually later (TODOS.md).
 
 Each stage reads upstream at the pin with `path:line` receipts (porting guide §11), keeps the recorded sessions
 passing or re-records them with the reason in the commit, and lands with the UI triage of the commits it covers, so

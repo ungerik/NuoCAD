@@ -1,15 +1,19 @@
 // <Icon id="extrude" size={26} />: a vendored solidcraft icon master (src/ui/assets/icons) in the current theme.
 // Ported from crates/ui-egui/src/icons.rs and icon_svg.rs: masters in svg/{model,flat,workspace}, a `small/` variant
-// replaces the master at 24 px and below, and the app bar always paints dark icons.
+// replaces the master at 24 px and below, and the app bar always paints dark icons. A master upstream's brand licence
+// keeps out (src/ui/assets/icons/SOURCE.md) is drawn from NuoCAD's own (src/ui/assets/icons-nuocad) when it has one;
+// a vendored master always wins, so vendoring one later replaces NuoCAD's drawing.
 
 import { memo } from "react";
 import { useStore } from "../store";
 import { ICON_TABLES, renderIcon, resolveIcon, type Accent } from "./render";
 
-const files = import.meta.glob("../assets/icons/svg/*/*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+// Vite needs each glob's options as a literal.
+const vendored = import.meta.glob("../assets/icons/svg/*/*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const own = import.meta.glob("../assets/icons-nuocad/svg/*/*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const masters = new Map<string, string>();
 const small = new Map<string, string>();
-for (const [path, svg] of Object.entries(files)) {
+for (const [path, svg] of [...Object.entries(own), ...Object.entries(vendored)]) {
   const m = /svg\/(model|flat|workspace|small)\/([^/]+)\.svg$/.exec(path);
   if (!m) continue;
   (m[1] === "small" ? small : masters).set(m[2]!, svg);

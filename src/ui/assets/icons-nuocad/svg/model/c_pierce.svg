@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Pierce</title>
+  <path d="M30 33L28 58" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25" stroke-dasharray="4 6"/>
+  <path d="M4 40L24 26L60 26L40 40Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M34 6L32 33" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25"/>
+  <circle cx="32" cy="33" r="5.8" fill="#ffffff"/>
+  <circle cx="32" cy="33" r="3.4" fill="#236ead"/>
+</svg>
