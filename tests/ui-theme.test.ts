@@ -87,13 +87,16 @@ describe("the token reader (scripts/gen-theme-tokens.ts)", () => {
   });
 
   // Value: protects=a palettes.rs shape the reader does not know stops the generator instead of writing tokens that
-  // silently miss dark's values; fails_when=an unknown dark() statement or a dark-only field is skipped; why_new=
+  // silently miss dark's values; fails_when=an unknown dark() statement, a dark-only field or a light() field that is not
+  // `name: expr` (a `..base` spread) is skipped; why_new=
   // gen-theme-tokens.ts is new; seam=none; no_claim=the CLI's git plumbing (--repo, --rev).
   it("refuses a dark() it cannot follow rather than writing partial tokens", () => {
     const src = (dark: string) => `impl Tokens {\n pub const fn light() -> Tokens {\n Tokens { text: Color32::BLACK, }\n }\n pub const fn dark() -> Tokens {\n let mut t = Tokens::light();\n ${dark}\n t\n }\n}`;
     expect(() => themeTokens(src("t.apply_contrast();"))).toThrow(/dark\(\) statement this reader does not know: t\.apply_contrast\(\)/);
     expect(() => themeTokens(src("t.glow = Color32::WHITE;"))).toThrow(/dark\(\) sets glow, which light\(\) does not have/);
     expect(() => themeTokens("impl Tokens { pub const fn light() -> Tokens { Tokens { } } }")).toThrow(/no Tokens::light\(\) or Tokens::dark\(\)/);
+    const light = (body: string) => `impl Tokens {\n pub const fn light() -> Tokens {\n Tokens { ${body} }\n }\n pub const fn dark() -> Tokens {\n Tokens::light()\n }\n}`;
+    expect(() => themeTokens(light("text: Color32::BLACK, ..Tokens::BASE,"))).toThrow(/Tokens::light\(\) field is not `name: expr`: \.\.Tokens::BASE/);
   });
 
   // Value: protects=the generator reads palettes.rs at the given revision with git show and writes the JSON theme.ts

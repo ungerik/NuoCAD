@@ -507,7 +507,7 @@ describe("command model", () => {
     expect(searchCommands("", () => false, ["solid.extrude"])[0]!.id).toBe("solid.extrude");
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
-    expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish"]);
+    expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
     expect(COMMANDS.length).toBe(493); // the in-scope ids of the vendored registry at 54dafd85
   });
 
@@ -523,6 +523,21 @@ describe("command model", () => {
     expect(panelCommands("SKETCH", "CREATE").map((c) => c.id)).toEqual(expect.arrayContaining(["sketch.project", "sketch.intersect", "sketch.include_3d"]));
     expect(BY_ID.get("sketch.inspect")).toMatchObject({ tab: "SKETCH", panel: "INSPECT" });
     expect(["sketch.cancel", "sketch.drag", "sketch.break_link"].map(commandLabel)).toEqual(["Cancel Sketch", "Drag Sketch Geometry", "Break Link"]);
+  });
+
+  // Value: protects=a panel's buttons are the ones upstream's SECTIONS promotes (54dafd85), so the commands a person
+  // uses most are a click away; fails_when=the panel promotes by registry order, which at 54dafd85 puts unported
+  // commands (Blend Curve, Merge Lines, Curvature Comb, Finger Joint) first and drops Cancel Sketch; why_new=registry
+  // moved to 54dafd85 (2026-12-07 ship review); seam=none; no_claim=the panel names, which stage 2 takes from SECTIONS.
+  it("promotes the buttons upstream's SECTIONS name, all of them implemented in the sketch panels", () => {
+    const ids = (tab: string, panel: string) => promoted(tab, panel).map((c) => c.id);
+    expect(ids("SKETCH", "MODIFY")).toEqual(["sketch.trim", "sketch.offset", "sketch.fillet"]);
+    expect(ids("SKETCH", "INSPECT")).toEqual(["sketch.inspect"]);
+    expect(ids("SKETCH", "FINISH SKETCH")).toEqual(["sketch.finish", "sketch.cancel"]);
+    expect(ids("SOLID", "MODIFY")).toEqual(["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]);
+    const unported = SKETCH_PANELS.flatMap((p) => ids("SKETCH", p)).filter((id) => !IMPLEMENTED.has(id));
+    // SKETCH › INSERT has nothing ported yet; every other sketch panel promotes only working commands.
+    expect(unported).toEqual(["sketch.insert_dxf", "sketch.insert_svg"]);
   });
 
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
@@ -1633,8 +1648,11 @@ describe("app state and sketch tools", () => {
     expect([useStore.getState().snapshot!.sketches.length, camera.goal()]).toEqual([1, turned]);
     await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
-    await cancelSketch();
+    // The FINISH SKETCH panel's button, as at 54dafd85, where Cancel Sketch joined the registry.
+    expect(disabledReason("sketch.cancel")).toBeNull();
+    await start("sketch.cancel");
     expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().snapshot!.sketches.length]).toEqual([null, 1]);
+    expect(disabledReason("sketch.cancel")).toBe("no sketch is being edited");
     await mutated({ op: "undo" }, "back to it");
     await finishSketch();
     await mutated({ op: "undo" }, "not finished after all");

@@ -136,6 +136,7 @@ export function themeTokens(palettesRs: string): ThemeTokens {
   const light: Record<string, TokenValue> = {};
   for (const f of splitTop(lightBody, ",")) {
     const i = f.indexOf(":");
+    if (i < 0 || f[i + 1] === ":") throw new Error(`palettes.rs: Tokens::light() field is not \`name: expr\`: ${f.trim()}`);
     const name = f.slice(0, i).trim();
     try {
       light[name] = evaluate(f.slice(i + 1), light, strokes);

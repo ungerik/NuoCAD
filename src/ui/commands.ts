@@ -83,6 +83,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.pattern.circular",
   "sketch.offset",
   "sketch.finish",
+  "sketch.cancel",
   "sketch.edit",
   "solid.extrude",
   "solid.fillet",
@@ -109,16 +110,20 @@ export const SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INS
 /** Promoted buttons per panel (toolbar.rs:38-47, workspace.rs:109-124); explicit lists where upstream names them. */
 const PROMOTED_COUNT: Record<string, number> = {
   "SOLID/CREATE": 4,
-  "SOLID/MODIFY": 4,
   "SKETCH/CONSTRAINTS": 6,
   "SKETCH/PATTERN": 3,
-  "SKETCH/FINISH SKETCH": 1,
 };
 const PROMOTED_IDS: Record<string, readonly string[]> = {
   "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],
   // Upstream promotes Interference and Bill of Materials here, both outside the port scope.
   "SOLID/INSPECT": ["inspect.measure", "inspect.section"],
   "SOLID/CONFIGURE": ["parameters.change"],
+  // As upstream's SECTIONS at 54dafd85 (workspace.rs:869-917, MODEL › MODIFY at :676): the registry's order would
+  // promote commands NuoCAD has not ported ahead of these.
+  "SOLID/MODIFY": ["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"],
+  "SKETCH/MODIFY": ["sketch.trim", "sketch.offset", "sketch.fillet"],
+  "SKETCH/INSPECT": ["sketch.inspect"],
+  "SKETCH/FINISH SKETCH": ["sketch.finish", "sketch.cancel"],
 };
 
 // The registry is fixed, so each panel's lists are worked out once: the toolbar asks for them on every render, and it
@@ -187,8 +192,9 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "solid.shell": "Hollows out a solid, leaving walls of the thickness you set, and can open the faces you pick. Use it for boxes, covers and other thin-walled parts.",
 };
 
-/** Commands for agents only, never offered in the UI (workspace.rs AGENT_ONLY): sketches solve on every edit. */
-export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve"]);
+/** Commands for agents only, never offered in the UI (workspace.rs:583 AGENT_ONLY at 54dafd85): sketches solve on every
+ *  edit, and the others have no place a person reaches them from. */
+export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve", "sketch.move3d", "surface.offset_curve", "view.toolbar_reset_all"]);
 
 export function searchCommands(query: string, enabled: (id: string) => boolean, recent: readonly string[]): Command[] {
   const scored = COMMANDS.filter((c) => !AGENT_ONLY.has(c.id)).map((c) => {

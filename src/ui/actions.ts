@@ -93,6 +93,7 @@ export function disabledReason(id: string): string | null {
     case "sketch.pattern.circular":
       return sketching ? null : "no sketch is being edited";
     case "sketch.finish":
+    case "sketch.cancel":
     case "sketch.toggle_driven":
     case "sketch.delete":
     case "sketch.break_link":
@@ -192,6 +193,9 @@ export async function start(id: string): Promise<void> {
       return;
     case "sketch.finish":
       await finishSketch();
+      return;
+    case "sketch.cancel":
+      await cancelSketch();
       return;
     case "solid.extrude": {
       // Extrude goes back to the view it was clicked in, not to where the sketch's end turned it (viewTurns.ts).
