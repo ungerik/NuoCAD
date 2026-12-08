@@ -18054,7 +18054,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "a sketch: its sketch.create step id or its name; default the last finished sketch"
+            "description": "a sketch: its sketch.create step id; default the last finished sketch"
           },
           "name": {
             "type": "string",

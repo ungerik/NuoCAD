@@ -119,6 +119,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
   for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
   tessellation refuses it: an open question for the owner once export is ported.
+- **Open from the S1/S2 review (2026-12-08):** `surface.thicken` names its source by body name, as upstream's
+  `Thicken { bodies }` does, so renaming the source through an amend breaks the thicken, a later body taking a
+  retracted source's name is thickened instead, and an amend may name a body made after the thicken. A later refusal
+  in `amendError` (or recording the maker step) would close all three. `curveChains` chains a closed curve into an
+  open chain when another curve ends at its start, as upstream's `curve_chains` does; `chainWire` then refuses the
+  circle case. A curve turned into construction after the extrude still sweeps on replay. In the UI,
+  `sourceSketches` (`src/ui/sketch/reference.ts`) and `defaultProfileSketch` (`src/ui/actions.ts`) still count only
+  `solid.extrude` as using a sketch, so they offer a sketch the viewport hides behind its surface.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 
