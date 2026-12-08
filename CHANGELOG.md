@@ -16,14 +16,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **`surface.extrude`**: picked curves chained end to end (open or closed, upstream `curve_chains`) and/or profiles
   (by default every profile, shared sides merged as `merge_regions`), swept along the sketch normal into walls
   without caps, each facing the curve's direction crossed with the normal. Roles `side:<curve>`, open edges with
-  `bottom`, `top` or `end`.
+  `bottom`, `top` or `end`. A curve that ends at a circle's angle-0 point chains with it in either pick order.
 - **S2: `surface.thicken`** with `operation: new`: a surface grows along its normals by a signed `thickness`, or half
   each way with `symmetric`; the surface stays and the solid is a new body. Built from OCCT's offset by join, a
   planar (else ruled) wall per open edge and sewing, not `MakeThickSolidBySimple`, which gives wrong volumes at a
-  sharp crease. Upstream's #13704 oracle matches to rounding; an offset past a bend's radius is refused naming the
-  collapse and the radius. Join, cut and intersect stay in `rejectedModes` until booleans exist. A spline or ellipse
-  sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's offset refuses a face C0 inside)
-  and gives an ellipse's quarters a wall each.
+  sharp crease. Upstream's #13704 oracle matches to rounding; an offset past a face's radius of curvature is refused
+  naming the collapse and the radius (exact for a cylinder, sampled for a spline's or an ellipse's wall), and so are
+  a ring's outline and hole grown into each other. Join, cut and intersect stay in `rejectedModes` until booleans
+  exist. A spline or ellipse sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's
+  offset refuses a face C0 inside) and gives an ellipse's quarters a wall each.
 - Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported; `inspect.measure` reconciled.
   Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`.
 ## Unreleased: STL and 3MF export at 0d753a90 (2026-12-16)

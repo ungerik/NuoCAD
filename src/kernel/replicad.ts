@@ -654,6 +654,11 @@ export class ReplicadKernel implements GeometryKernel {
       } finally {
         freeAll(shells);
       }
+      const overlap = overlapError(solids);
+      if (overlap) {
+        free(...solids);
+        throw new KernelFailure("thicken", overlap, summary);
+      }
       out = solids.length === 1 ? solids[0]! : (makeCompound(solids) as unknown as Shape3D);
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
@@ -2022,12 +2027,12 @@ type OccMember =
   | "Add" | "AddWire" | "Axis" | "Build" | "Current" | "Cylinder" | "Direction" | "Edge" | "Face" | "First" | "Generated"
   | "GetType" | "HashCode" | "Init" | "IsDone" | "IsSame" | "Location" | "Modified" | "More" | "Next" | "Perform"
   | "PerformByJoin" | "FixOrientation" | "Radius" | "RemoveFirst" | "Reversed" | "SewedShape" | "Shape" | "ShapeType" | "Shell" | "Size"
-  | "Solid" | "Wire" | "X" | "Y" | "Z" | "delete"
-  | "BRep_Tool" | "Degenerated" | "BRepAdaptor_Surface" | "BRepBuilderAPI_MakeSolid" | "BRepBuilderAPI_MakeWire" | "BRepBuilderAPI_Sewing"
+  | "Normal" | "Solid" | "UVBounds" | "Wire" | "X" | "Y" | "Z" | "delete"
+  | "BRep_Tool" | "BRepTools" | "BRepGProp_Face" | "gp_Pnt" | "Degenerated" | "BRepAdaptor_Surface" | "BRepBuilderAPI_MakeSolid" | "BRepBuilderAPI_MakeWire" | "BRepBuilderAPI_Sewing"
   | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
   | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
-  | "GeomAbs_Cylinder" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SHAPE";
+  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SHAPE";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -2128,16 +2133,25 @@ function extentSpan(extent: Extent): { start: number; length: number } {
  *  meet at one point, and a chain whose end comes back to its start closes there exactly. */
 function chainWire(chain: SegmentChain, world: (p: Vec2) => [number, number, number], axis: Vec3, summary: string) {
   const only = chain[0];
-  if (chain.length === 1 && only?.kind === "circle") return assembleWire([makeCircle(only.r, world(only.center), only.cw ? [-axis[0], -axis[1], -axis[2]] : [...axis])]);
-  if (!only || only.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
-  const last = chain[chain.length - 1]!;
-  if (last.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
-  const closed = Math.hypot(last.to[0] - only.from[0], last.to[1] - only.from[1]) < EPS;
-  let from = only.from;
+  if (!only) throw new KernelFailure("extrudeSheet", "an empty chain", summary);
+  if (chain.length === 1 && only.kind === "circle") return assembleWire([makeCircle(only.r, world(only.center), only.cw ? [-axis[0], -axis[1], -axis[2]] : [...axis])]);
+  // A circle inside a chain (another curve ends at its angle-0 point, where curveChains joins it) runs round from that
+  // point and back as two half arcs, as upstream's circle segments do.
+  const startOf = (s: ProfileSegment): Vec2 => (s.kind === "circle" ? [s.center[0] + s.r, s.center[1]] : s.from);
+  const endOf = (s: ProfileSegment): Vec2 => (s.kind === "circle" ? startOf(s) : s.to);
+  const start = startOf(only), end = endOf(chain[chain.length - 1]!);
+  const closed = Math.hypot(end[0] - start[0], end[1] - start[1]) < EPS;
+  let from = start;
   const edges = chain.map((s, i) => {
-    if (s.kind === "circle") throw new KernelFailure("extrudeSheet", "a circle is a chain on its own", summary);
-    const to = closed && i === chain.length - 1 ? only.from : s.to;
-    const e = s.kind === "arc" ? [makeThreePointArc(world(from), world(s.mid), world(to))] : s.kind === "bezier" ? sheetEdges(s, world, from, to) : [makeLine(world(from), world(to))];
+    const to = closed && i === chain.length - 1 ? start : endOf(s);
+    let e: Edge[];
+    if (s.kind === "circle") {
+      const [cx, cy] = s.center, up = s.cw ? -s.r : s.r;
+      const far: Vec2 = [cx - s.r, cy];
+      e = [makeThreePointArc(world(from), world([cx, cy + up]), world(far)), makeThreePointArc(world(far), world([cx, cy - up]), world(to))];
+    } else if (s.kind === "arc") e = [makeThreePointArc(world(from), world(s.mid), world(to))];
+    else if (s.kind === "bezier") e = sheetEdges(s, world, from, to);
+    else e = [makeLine(world(from), world(to))];
     from = to;
     return e;
   });
@@ -2299,34 +2313,124 @@ function edgeMid(edge: Occ): Vec3 {
   return tuple(e.pointAt(0.5));
 }
 
-/** Why thickening `shape` by `thickness` collapses one of its curved faces, or null. An offset toward a cylinder's axis
- *  by its radius or more folds the face onto itself; OCCT would build a broken result rather than refuse. */
+/** Why thickening `shape` by `thickness` collapses one of its curved faces, or null. An offset toward a face's centre
+ *  of curvature by its radius of curvature or more folds the face onto itself; OCCT would build a broken result rather
+ *  than refuse. A cylinder's radius is exact; any other curved face (a spline's or an ellipse's wall) is sampled
+ *  (curvatureRadii). */
 function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, roles: Topology): string | null {
   const o = occ();
-  for (const face of explore(shape.wrapped as unknown as Occ, "TopAbs_FACE")) {
-    const asFace = o.TopoDS.Face(face);
-    const adaptor = new o.BRepAdaptor_Surface(asFace, true);
-    try {
-      if (adaptor.GetType() !== o.GeomAbs_SurfaceType.GeomAbs_Cylinder) continue;
-      const cyl = adaptor.Cylinder();
-      const r = Number(cyl.Radius());
-      const ax = cyl.Axis(), loc = ax.Location(), dir = ax.Direction();
-      const a: Vec3 = [Number(loc.X()), Number(loc.Y()), Number(loc.Z())], d: Vec3 = [Number(dir.X()), Number(dir.Y()), Number(dir.Z())];
-      free(cyl, ax, loc, dir);
-      const f = cast(face as never) as unknown as ReplicadFace;
-      const p = tuple(f.pointOnSurface(0.5, 0.5)), n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
-      const rel = sub3(p, a), radial = unit(add(rel, d, -dot(rel, d)));
-      const outward = dot(n, radial) > 0;
-      const toward = symmetric ? Math.abs(thickness) / 2 : (thickness > 0) !== outward ? Math.abs(thickness) : 0;
-      if (toward >= r - EPS) {
-        const role = roleNear(roles.faces, (x) => x.center, tuple(f.center)) ?? "a curved face";
-        return `thickening by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the offset reaches its radius of curvature (${+r.toPrecision(6)} mm); thicken by less than ${+r.toPrecision(6)} mm${symmetric ? " each way" : ""} toward its centre`;
+  // Every explored face is freed, the ones after an early return too.
+  const faces = explore(shape.wrapped as unknown as Occ, "TopAbs_FACE");
+  try {
+    for (const face of faces) {
+      const asFace = o.TopoDS.Face(face);
+      const adaptor = new o.BRepAdaptor_Surface(asFace, true);
+      let f: ReplicadFace | null = null;
+      try {
+        const type = adaptor.GetType();
+        if (type === o.GeomAbs_SurfaceType.GeomAbs_Plane) continue;
+        // The radius on each side of the face: `front` toward its normal (where a positive thickness grows), `back`.
+        let front: number, back: number, exact: boolean;
+        f = cast(face as never) as unknown as ReplicadFace;
+        if (type === o.GeomAbs_SurfaceType.GeomAbs_Cylinder) {
+          const cyl = adaptor.Cylinder();
+          const r = Number(cyl.Radius());
+          const ax = cyl.Axis(), loc = ax.Location(), dir = ax.Direction();
+          const a: Vec3 = [Number(loc.X()), Number(loc.Y()), Number(loc.Z())], d: Vec3 = [Number(dir.X()), Number(dir.Y()), Number(dir.Z())];
+          free(cyl, ax, loc, dir);
+          const p = tuple(f.pointOnSurface(0.5, 0.5)), n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
+          const rel = sub3(p, a), radial = unit(add(rel, d, -dot(rel, d)));
+          const outward = dot(n, radial) > 0;
+          [front, back, exact] = outward ? [Infinity, r, true] : [r, Infinity, true];
+        } else {
+          ({ front, back } = curvatureRadii(asFace));
+          exact = false;
+        }
+        const t = Math.abs(thickness);
+        const [reach, r] = symmetric ? [t / 2, Math.min(front, back)] : thickness > 0 ? [t, front] : [t, back];
+        if (Number.isFinite(r) && reach >= r - EPS) {
+          const role = roleNear(roles.faces, (x) => x.center, tuple(f.center)) ?? "a curved face";
+          const radius = `${exact ? "" : "about "}${+r.toPrecision(exact ? 6 : 3)} mm`;
+          return `thickening by ${thickness} mm${symmetric ? " (symmetric)" : ""} collapses ${role}: the offset reaches its radius of curvature (${radius}); thicken by less than ${radius}${symmetric ? " each way" : ""} toward its centre`;
+        }
+      } finally {
+        free(f), adaptor.delete(), asFace.delete();
       }
-    } finally {
-      adaptor.delete(), asFace.delete(), face.delete();
+    }
+  } finally {
+    freeAll(faces);
+  }
+  return null;
+}
+
+/** Why the solids thickened from a surface's shells cannot be one body, or null: two of them overlap (a profile's
+ *  outer wall thickened inward into the wall of its hole), and a compound of them would count the shared material
+ *  twice. Joining them waits for booleans, as operations other than `new` do. */
+function overlapError(solids: readonly Shape3D[]): string | null {
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      let common: Shape3D | null = null;
+      let shared = 0;
+      try {
+        common = solids[i]!.intersect(solids[j]!) as Shape3D;
+        shared = volumeProperties(common).volume;
+      } catch {
+        shared = 0; // nothing in common: OCCT's common of disjoint solids is empty
+      } finally {
+        free(common);
+      }
+      if (shared > EPS) {
+        return `the thickened walls of the surface's shells ${i + 1} and ${j + 1} overlap by ${+shared.toPrecision(6)} mm³ (a profile's outline and its hole grown into each other); thicken by less, or the other way`;
+      }
     }
   }
   return null;
+}
+
+/** Samples per parameter direction for curvatureRadii, and its step as a fraction of the parameter range. */
+const CURVATURE_SAMPLES = 16;
+const CURVATURE_STEP = 1e-3;
+
+/** The smallest radius of curvature of `face` on each side, sampled on a grid of its parameters: `front` where the
+ *  centre of curvature lies along the face's normal, `back` where it lies behind. Two points a small step apart, each
+ *  moved along its own normal by t, meet at t = the radius (t < 0: behind); normals that do not turn (a plane, a
+ *  wall's straight direction) meet nowhere. Infinity where nothing curves that way. */
+function curvatureRadii(face: Occ): { front: number; back: number } {
+  const o = occ();
+  const b = o.BRepTools.UVBounds(face, 0, 0, 0, 0) as unknown as { UMin: number; UMax: number; VMin: number; VMax: number };
+  const props = new o.BRepGProp_Face(face, false);
+  const P = new o.gp_Pnt(), N = new o.gp_Vec();
+  const at = (u: number, v: number): { p: Vec3; n: Vec3 } | null => {
+    props.Normal(u, v, P, N);
+    const n: Vec3 = [Number(N.X()), Number(N.Y()), Number(N.Z())];
+    const l = Math.hypot(...n);
+    return l > 1e-12 ? { p: [Number(P.X()), Number(P.Y()), Number(P.Z())], n: [n[0] / l, n[1] / l, n[2] / l] } : null;
+  };
+  let front = Infinity, back = Infinity;
+  try {
+    const du = (b.UMax - b.UMin) * CURVATURE_STEP, dv = (b.VMax - b.VMin) * CURVATURE_STEP;
+    for (let i = 0; i <= CURVATURE_SAMPLES; i++) {
+      for (let j = 0; j <= CURVATURE_SAMPLES; j++) {
+        // Stepping inward from the far edges, so every sample pair lies on the face.
+        const u = b.UMin + ((b.UMax - b.UMin) * i) / CURVATURE_SAMPLES, v = b.VMin + ((b.VMax - b.VMin) * j) / CURVATURE_SAMPLES;
+        const here = at(u, v);
+        if (!here) continue;
+        for (const [su, sv] of [[i < CURVATURE_SAMPLES ? du : -du, 0], [0, j < CURVATURE_SAMPLES ? dv : -dv]] as const) {
+          const there = at(u + su, v + sv);
+          if (!there) continue;
+          const dp = sub3(there.p, here.p), dn = sub3(there.n, here.n);
+          const turn = dot(dn, dn);
+          if (turn < 1e-18) continue;
+          const t = -dot(dp, dn) / turn;
+          if (t > 0) front = Math.min(front, t);
+          else if (t < 0) back = Math.min(back, -t);
+        }
+      }
+    }
+  } finally {
+    props.delete(), P.delete(), N.delete();
+  }
+  return { front, back };
 }
 
 /** The offset of `shell` by `distance` along its faces' normals (OCCT's offset by join: neighbours stay joined, gaps
@@ -2364,7 +2468,17 @@ function offsetImages(mk: Occ, shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE"):
 function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
   const o = occ();
   const a = cast(edge as never) as unknown as ReplicadEdge, b = cast(img as never) as unknown as ReplicadEdge;
-  const wireOf = (...edges: unknown[]) => assembleWire(edges as Edge[]).wrapped as unknown as Occ;
+  temps.push(a as unknown as Occ, b as unknown as Occ);
+  const wireOf = (...edges: unknown[]) => {
+    const wire = assembleWire(edges as Edge[]);
+    temps.push(wire as unknown as Occ);
+    return wire.wrapped as unknown as Occ;
+  };
+  const line = (p: Vec3, q: Vec3) => {
+    const e = makeLine([...p], [...q]);
+    temps.push(e as unknown as Occ);
+    return e;
+  };
   let face: Occ | null = null;
   try {
     if (a.isClosed && b.isClosed) {
@@ -2383,7 +2497,7 @@ function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
       // Each end joined to the offset's end nearest it by a straight line.
       const p0 = tuple(a.startPoint), p1 = tuple(a.endPoint), q0 = tuple(b.startPoint), q1 = tuple(b.endPoint);
       const [qa, qb] = dist(p0, q0) + dist(p1, q1) <= dist(p0, q1) + dist(p1, q0) ? [q0, q1] : [q1, q0];
-      const maker = new o.BRepBuilderAPI_MakeFace(wireOf(a, makeLine([...p1], [...qb]), b, makeLine([...qa], [...p0])), true);
+      const maker = new o.BRepBuilderAPI_MakeFace(wireOf(a, line(p1, qb), b, line(qa, p0)), true);
       temps.push(maker);
       if (maker.IsDone()) face = maker.Face();
     }

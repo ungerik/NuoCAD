@@ -655,6 +655,10 @@ export class Replayer {
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
         const curves = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+        // Picks are checked when the step lands (curvesError); an edit of the sketch since may have deleted a picked curve
+        // or made it construction geometry, which sweeps nothing.
+        const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
+        if (gone !== undefined) return { result: { ...base, status: "failed", error: `curve ${gone} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`, memoHit: false } };
         // Profiles are swept when picked, and by default when no curves are (upstream sheet_inputs): every profile, their
         // shared sides merged away. Index and point picks build the regions they named when the step landed.
         const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");

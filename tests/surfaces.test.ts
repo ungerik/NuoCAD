@@ -149,6 +149,38 @@ describe("surface.extrude", () => {
     expectClose(measures(ops, "Pipe").center_of_mass, [20, 0, 2.5], 1e-9);
   });
 
+  // Value: protects=a curve that ends at a circle's angle-0 point sweeps in either pick order: curveChains joins the
+  // circle onto the line's chain when the line comes first, as upstream's curve_chains does, and the wire runs the
+  // circle as two half arcs; fails_when=chainWire refuses a circle inside a chain, so the same picks build in one order
+  // and fail in the other; why_new=the S1/S2 adversarial review (2026-12-08); seam=none; no_claim=thickening the
+  // joined chain (three walls meet at the joint).
+  it("sweeps a radius line and its circle in either pick order", () => {
+    for (const curves of [["l1", "c1"], ["c1", "l1"]]) {
+      const ops = sketched("XY", (o) => {
+        must(o.sketch.circleCenter({ center: [0, 0], radius: 3 }, meta(o, "a circle")));
+        must(o.sketch.line({ points: [[0, 0], [3, 0]] }, meta(o, "a radius to its angle-0 point")));
+      });
+      must(ops.surface.extrude({ curves, distance: 5, name: "Flag" }, meta(ops, `picked ${curves.join(", ")}`)));
+      expect(ops.getState().steps.at(-1)!.status).toBe("ok");
+      expectClose(measures(ops, "Flag").area_mm2, 3 * 5 + 2 * Math.PI * 3 * 5, 1e-9);
+    }
+  });
+
+  // Value: protects=a picked curve made construction geometry by a later Edit Sketch stops sweeping: the step fails
+  // naming it, as surface.extrude refuses construction picks when it lands; fails_when=replay sweeps the construction
+  // line and the wall stays ok (the S1/S2 outside review, 2026-12-08); why_new=the review; seam=none.
+  it("fails a surface whose picked curve became construction geometry", () => {
+    const ops = lineSheet();
+    const sketch = ops.getState().steps.find((s) => s.command === "sketch.create")!.stepId;
+    must(ops.sketch.edit({ sketch }, meta(ops, "edit the sketch")));
+    must(ops.sketch.construction({ curves: ["l1"], value: true }, meta(ops, "the line is construction")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sheet = ops.getState().steps.find((s) => s.command === "surface.extrude")!;
+    expect(sheet.status).toBe("failed");
+    expect(sheet.error).toMatch(/curve l1 .*construction geometry now/);
+    expect(ops.getState().bodies).toEqual([]);
+  });
+
   // Value: protects=bad picks are refused before anything lands; fails_when=an unknown or construction curve is
   // logged and fails later; why_new=S1; seam=none.
   // Extended (ship coverage audit): Value: protects=surface.extrude's other guards: a profile index the sketch lacks, a
@@ -263,6 +295,39 @@ describe("surface.thicken", () => {
     // The volumes are integrated span by span to rounding; the sheet's area at OCCT's fixed order, about 1e-5 off over a
     // spline's wall (volumeProperties in src/kernel/replicad.ts), hence the tolerance.
     expectClose(volumes[0]![0] + volumes[1]![0], 2 * volumes[0]![1], 1e-4);
+  });
+
+  // Value: protects=Thicken refuses what it would build broken: an ellipse's wall offset inward past its smallest
+  // radius of curvature (b²/a = 1.6 mm at the ends of its major axis), and a ring's outline and hole grown into each
+  // other; fails_when=the collapse check knows cylinders only, or the shells' solids are put in one compound
+  // overlapping, and the step lands ok with a self-intersecting solid or material counted twice (the S1/S2 outside
+  // review, 2026-12-08: 669 mm³ inside a 628 mm³ prism, 571 mm³ inside a 500 mm³ one); why_new=the review; seam=none;
+  // no_claim=the exact threshold (the curvature is sampled).
+  it("refuses an offset past a free-form wall's curvature, and shells grown into each other", () => {
+    for (const [t, ok] of [[-1.5, true], [-1.7, false]] as const) {
+      const ops = sketched("XY", (o) => must(o.sketch.ellipse({ center: [0, 0], major: [10, 0], minor_radius: 4, axes: false }, meta(o, "an ellipse"))));
+      must(ops.surface.extrude({ curves: ["e1"], distance: 5, name: "Shell" }, meta(ops, "an elliptic shell")));
+      const r = must(ops.surface.thicken({ bodies: ["Shell"], thickness: t, name: "Slab" }, meta(ops, `by ${t}`)));
+      expect(r.evaluation.status).toBe(ok ? "ok" : "failed");
+      if (!ok) expect(r.evaluation.error!.what).toMatch(/collapses side:e1(#\d)?: .*radius of curvature \(about 1\.6 mm\)/);
+    }
+    const ring = (t: number) => {
+      const ops = sketched("XY", (o) => {
+        must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(o, "a square")));
+        must(o.sketch.circleCenter({ center: [5, 5], radius: 3 }, meta(o, "a hole")));
+      });
+      must(ops.surface.extrude({ profiles: [0], distance: 5, name: "Ring" }, meta(ops, "the ring")));
+      return { ops, r: must(ops.surface.thicken({ bodies: ["Ring"], thickness: t, name: "Thick" }, meta(ops, `by ${t}`))) };
+    };
+    // Against the normals: into the square, away from the hole's axis. By 0.5 the two bands stay apart.
+    const apart = ring(-0.5);
+    expect(apart.r.evaluation.status).toBe("ok");
+    expectClose(measures(apart.ops, "Thick").volume_mm3, (10 * 10 - 9 * 9) * 5 + Math.PI * (3.5 * 3.5 - 3 * 3) * 5, 1e-9);
+    // By 2 the hole's band (radius 3 to 5) reaches into the square's (2 mm in from each side).
+    const crossed = ring(-2);
+    expect(crossed.r.evaluation.status).toBe("failed");
+    expect(crossed.r.evaluation.error!.what).toMatch(/shells 1 and 2 overlap/);
+    expect(crossed.ops.getState().bodies.map((b) => b.name)).toEqual(["Ring"]);
   });
 
   // Value: protects=Thicken takes one surface body and new only; fails_when=a solid is thickened, an unknown body or a

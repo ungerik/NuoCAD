@@ -122,11 +122,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Open from the S1/S2 review (2026-12-08):** `surface.thicken` names its source by body name, as upstream's
   `Thicken { bodies }` does, so renaming the source through an amend breaks the thicken, a later body taking a
   retracted source's name is thickened instead, and an amend may name a body made after the thicken. A later refusal
-  in `amendError` (or recording the maker step) would close all three. `curveChains` chains a closed curve into an
-  open chain when another curve ends at its start, as upstream's `curve_chains` does; `chainWire` then refuses the
-  circle case. A curve turned into construction after the extrude still sweeps on replay. In the UI,
-  `sourceSketches` (`src/ui/sketch/reference.ts`) and `defaultProfileSketch` (`src/ui/actions.ts`) still count only
-  `solid.extrude` as using a sketch, so they offer a sketch the viewport hides behind its surface.
+  in `amendError` (or recording the maker step) would close all three. Thicken refuses a ring whose outline and hole
+  grow into each other; joining them waits for booleans. A solid OCCT left with a sewing gap now measures as a
+  surface (no volume), as upstream's does. In the UI, `sourceSketches` (`src/ui/sketch/reference.ts`),
+  `defaultProfileSketch` (`src/ui/actions.ts`) and the timeline's sketch status (`src/ui/shell/features.ts`) still
+  count only `solid.extrude` as using a sketch: they offer a sketch the viewport hides behind its surface, and a
+  failed `surface.extrude` shows as its sketch's error.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 
