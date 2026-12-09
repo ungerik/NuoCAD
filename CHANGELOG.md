@@ -35,7 +35,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   `Tokens::dark()` on top of it) into `src/ui/generated/theme-tokens.json`: 269 of the 271 fields, light and dark
   (`borders` and `analysis` are constants defined elsewhere and are listed as not taken). `theme.ts` serves them,
   colours and numbers as CSS variables, and keeps `heading_bg` and `subheading_bg` from `e9b1a077` until the cards of
-  stage 4. What changes on screen: dark toolbar and dialogs `#272b34`, dark dialog border `#3f4552`, sketch
+  stage 4. The visible changes are dark toolbar and dialogs in `#272b34`, a dark dialog border of `#3f4552`, sketch
   dimensions in upstream's plum (`#822a6e`, dark `#e0b0e0`, #7861), constraint glyph text and the dark sketch accent
   from the icon strokes, linked geometry `#963cbe` in both themes, and the origin axes in the one set of axis colours
   the compass already used (#976).
@@ -46,9 +46,16 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   place and the Cancel Sketch and Drag Sketch Geometry labels come from the registry now, so their overrides in
   `commands.ts` are gone. Project, Intersect and Include 3D Geometry, which the registry moved to SKETCH › REFERENCE,
   keep their place in SKETCH › CREATE until stage 2 builds the ribbon. The old panels get longer drop-downs (SKETCH ›
-  CREATE 49 commands, SOLID › CONSTRUCT 25); the new ones are disabled with "not ported". Cancel Sketch in the
-  viewport menu gets its `sketch_cancel` icon.
-- Porting guide §2.6 and §11, `ATTRIBUTION.md`, `NOTICE` and TODOS follow. Recorded sessions pass unchanged.
+  CREATE 52 commands, SOLID › CONSTRUCT 25); the new ones are disabled with "not ported". A drop-down stops at the
+  window's height and scrolls, and a row the arrow keys light scrolls into view, so the end of a long one stays
+  reachable. The panels promote the buttons upstream's `SECTIONS` names (SKETCH › MODIFY: Trim, Offset, Fillet;
+  INSPECT: Inspect Sketch; FINISH SKETCH: Finish and Cancel Sketch; SOLID › MODIFY: Fillet, Chamfer, Shell, Press
+  Pull), not the first commands in registry order, which would put unported ones first. Cancel Sketch starts from its
+  button and has its `sketch_cancel` icon in the viewport menu too. In a sketch, M starts Move (upstream's shortcut
+  for it at the pin). The ten Construction Line commands draw their own icons, because the vendoring script also reads
+  the `variant!(…)` macro upstream builds them with. Command search hides upstream's four agent-only commands.
+- Porting guide §2.6, §11 and §13.4 (the pin-move runbook now runs both UI generators), `ATTRIBUTION.md`, `NOTICE`
+  and TODOS follow. Recorded sessions pass unchanged.
 
 ## Unreleased: the port's scope by category, components first, and the shell redesign decided (2026-12-04 to 2026-12-07)
 
