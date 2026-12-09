@@ -83,7 +83,9 @@ upstream's `LICENSE-BRAND` (§3a: their use in another program needs the maintai
 `gen-ui-assets.ts` takes only masters published under MIT OR Apache-2.0: the pin's where their row says so, else the
 copy from before the licence. 125 masters (13 in-scope commands) are not taken; `src/ui/assets/icons/SOURCE.md` lists
 them. The owner chose to draw NuoCAD's own for those 13 (2026-12-07): `src/ui/assets/icons-nuocad`, to be reviewed
-visually later (TODOS.md).
+visually later (TODOS.md). The pre-landing review (2026-12-08 and 2026-12-09) also made the old panels promote the
+buttons upstream's `SECTIONS` names, so Cancel Sketch already sits beside Finish Sketch, and lets a drop-down taller
+than the window scroll (SKETCH › CREATE holds 52 commands until stage 2).
 
 Each stage reads upstream at the pin with `path:line` receipts (porting guide §11), keeps the recorded sessions
 passing or re-records them with the reason in the commit, and lands with the UI triage of the commits it covers, so

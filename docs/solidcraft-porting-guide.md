@@ -897,7 +897,9 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    then `pending clear` the ones a decision settled); the pin can still move.
 5. `scripts/solidcraft-extract.sh --publish --from .context/sync-<new12>/head --rev <new>` (no second
    build); `bun scripts/ledger.ts set-pin <new> --date <its date> --version <its Cargo version>`;
-   `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`.
+   `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`; `bun scripts/gen-ui-assets.ts --repo <path>`
+   and `bun scripts/gen-theme-tokens.ts --repo <path>` (the UI's icons, command list and theme tokens at the new
+   pin, §11).
 6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
    report did not list (13.3 step 7).
 7. Update the pin facts: `scripts/check-port-docs.sh` (`E_STALE_PIN_FACT`) names every sentence that
@@ -907,8 +909,9 @@ past it; the row's `notes` carry the decision, the reprint is expected.
 8. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema, pin facts).
 9. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
    (AGENTS.md: every port iteration names its solidcraft commit).
-10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, and
-   any affected examples **together**; ports of upstream changes go in their own commits after it.
+10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the
+   regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`) and any affected examples
+   **together**; ports of upstream changes go in their own commits after it.
 
 ### 13.5 Error code reference
 
