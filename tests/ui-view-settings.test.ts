@@ -4,6 +4,8 @@
 // Preferences read the settings through.
 
 import { afterEach, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import { panelCommands } from "../src/ui/commands.js";
 import * as THREE from "three";
 import { useStore } from "../src/ui/store.js";
 import { back, camera, CameraController, DEFAULT_CAMERA, fit, halfHeight, holdMinDistance, HOME, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "../src/ui/viewport/camera.js";
@@ -421,6 +423,19 @@ describe("the navigation bar's menus", () => {
     expect(menuPosition(1100, 700, 200, 150, 1200, 1000, true)).toEqual({ x: 996, y: 550 });
     expect(menuPosition(500, 700, 200, 150, 1200, 1000)).toEqual({ x: 500, y: 700 });
     expect(menuPosition(500, 900, 200, 150, 1200, 1000)).toEqual({ x: 500, y: 750 });
+  });
+
+  // Value: protects=every row of a menu longer than the window stays reachable (SKETCH › CREATE lists 52 commands since
+  // the registry moved to 54dafd85; Project, Intersect and Include 3D are at its end); fails_when=the menu has no height
+  // limit or does not scroll, or a menu taller than the room below opens off the window's bottom; why_new=2026-12-08 ship
+  // review (Codex structured P1); seam=none; no_claim=the scroll-into-view of a lit row (DOM only; Menu.tsx).
+  it("keeps a menu longer than the window inside it, scrolling", () => {
+    const menu = /\.menu \{([^}]*)\}/.exec(fs.readFileSync(new URL("../src/ui/styles.css", import.meta.url), "utf8"))![1]!;
+    expect(menu).toContain("max-height: calc(100vh - 8px)");
+    expect(menu).toContain("overflow-y: auto");
+    // The drop-down's rows at 24 px are taller than a 1000 px window: capped at 992 px it opens from the top.
+    expect(panelCommands("SKETCH", "CREATE").length * 24).toBeGreaterThan(1000);
+    expect(menuPosition(500, 90, 200, 992, 1200, 1000)).toEqual({ x: 500, y: 4 });
   });
 
   const rows = (items: MenuItem[]) => items.filter((i): i is Extract<MenuItem, { label: string }> => typeof i === "object" && "label" in i);

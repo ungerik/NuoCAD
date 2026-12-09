@@ -633,6 +633,9 @@ describe("icons", () => {
     // brand licence keeps out (src/ui/assets/icons-nuocad/README.md).
     const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !vendored.has(resolveIcon(c.icon, tables).master) && !own.has(resolveIcon(c.icon, tables).master));
     expect(missing.map((c) => `${c.id} (${resolveIcon(c.icon, tables).master})`)).toEqual([]);
+    // Upstream names an icon for every in-scope command: a placeholder means the extractor missed how a command is built
+    // (gen-ui-assets.ts reads `CommandSpec::new(` and the Construction Line family's `variant!(`; 2026-12-08 ship review).
+    expect(COMMANDS.filter((c) => c.icon === "placeholder").map((c) => c.id)).toEqual([]);
   });
 
   // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out, are drawing

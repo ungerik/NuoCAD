@@ -104,7 +104,8 @@ input, select, textarea { font: inherit; }
 .caret { font-size: 8px; }
 
 /* ---- menus (context_menu.rs:1553,1772-1837) ------------------------------------------------------------------- */
-.menu { position: fixed; z-index: 50; min-width: 200px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); }
+/* A menu longer than the window (SKETCH › CREATE lists 52 commands) scrolls inside it: menuPosition keeps it on screen. */
+.menu { position: fixed; z-index: 50; min-width: 200px; max-height: calc(100vh - 8px); overflow-y: auto; box-sizing: border-box; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px; box-shadow: 0 3px 12px rgba(0,0,0,0.43); }
 [data-theme="light"] .menu { box-shadow: 0 3px 12px rgba(0,0,0,0.2); }
 /* A menu or dialog holds the focus itself only to hand it on (shell/focus.ts): its lit row or fields show where it is. */
 .menu:focus, .dialog:focus { outline: none; }

@@ -195,7 +195,9 @@ for (const file of cmdFiles) {
   const text = git("show", `${sha}:${file}`);
   const consts = new Map<string, string>();
   for (const m of text.matchAll(/const\s+([A-Z_]+)\s*:\s*&str\s*=\s*"([^"]+)"/g)) consts.set(m[1]!, m[2]!);
-  const chunks = text.split("CommandSpec::new(").slice(1);
+  // Most commands are `CommandSpec::new("id", …)…`; the Construction Line family is built by a `variant!("id", …)` macro
+  // (sketch_construction.rs) whose result takes `.icon(…)` the same way.
+  const chunks = text.split(/CommandSpec::new\(|\bvariant!\(/).slice(1);
   for (const chunk of chunks) {
     const head = /^\s*(?:"([^"]+)"|([A-Z_]+))/.exec(chunk);
     const id = head?.[1] ?? (head?.[2] ? consts.get(head[2]) : undefined);

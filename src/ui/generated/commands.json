@@ -592,7 +592,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line"
     },
     {
       "id": "sketch.construction_line.horizontal",
@@ -600,7 +600,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_horizontal"
     },
     {
       "id": "sketch.construction_line.vertical",
@@ -608,7 +608,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_vertical"
     },
     {
       "id": "sketch.construction_line.angle",
@@ -616,7 +616,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_angle"
     },
     {
       "id": "sketch.construction_line.parallel",
@@ -624,7 +624,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_parallel"
     },
     {
       "id": "sketch.construction_line.perpendicular",
@@ -632,7 +632,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_perpendicular"
     },
     {
       "id": "sketch.construction_line.tangent_external",
@@ -640,7 +640,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_tangent_external"
     },
     {
       "id": "sketch.construction_line.tangent_at",
@@ -648,7 +648,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_tangent_at"
     },
     {
       "id": "sketch.construction_line.tangent_two",
@@ -656,7 +656,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_tangent_two"
     },
     {
       "id": "sketch.construction_line.bisector",
@@ -664,7 +664,7 @@
       "tab": "SKETCH",
       "panel": "CREATE",
       "shortcut": null,
-      "icon": "placeholder"
+      "icon": "construction_line_bisector"
     },
     {
       "id": "sketch.crosshairs",
