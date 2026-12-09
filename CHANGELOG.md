@@ -54,8 +54,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   button and has its `sketch_cancel` icon in the viewport menu too. In a sketch, M starts Move (upstream's shortcut
   for it at the pin). The ten Construction Line commands draw their own icons, because the vendoring script also reads
   the `variant!(…)` macro upstream builds them with. Command search hides upstream's four agent-only commands.
-- Porting guide §2.6, §11 and §13.4 (the pin-move runbook now runs both UI generators), `ATTRIBUTION.md`, `NOTICE`
-  and TODOS follow. Recorded sessions pass unchanged.
+- Porting guide §2.6, §11 and §13.4 (the pin-move runbook now runs both UI generators), `ATTRIBUTION.md`, `NOTICE` and TODOS follow. Recorded sessions pass unchanged.
 
 ## Unreleased: the port's scope by category, components first, and the shell redesign decided (2026-12-04 to 2026-12-07)
 
