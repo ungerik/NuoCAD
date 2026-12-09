@@ -16,7 +16,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **`surface.extrude`**: picked curves chained end to end (open or closed, upstream `curve_chains`) and/or profiles
   (by default every profile, shared sides merged as `merge_regions`), swept along the sketch normal into walls
   without caps, each facing the curve's direction crossed with the normal. Roles `side:<curve>`, open edges with
-  `bottom`, `top` or `end`. A curve that ends at a circle's angle-0 point chains with it in either pick order.
+  `bottom`, `top` or `end`. A curve that ends at a circle's angle-0 point builds in either pick order, as
+  upstream's: one chain when the curve is picked first, two when the circle is.
 - **S2: `surface.thicken`** with `operation: new`: a surface grows along its normals by a signed `thickness`, or half
   each way with `symmetric`; the surface stays and the solid is a new body. Built from OCCT's offset by join, a
   planar (else ruled) wall per open edge and sewing, not `MakeThickSolidBySimple`, which gives wrong volumes at a

@@ -2974,6 +2974,13 @@ export class PilotCadOps implements CadOps {
       const refused = this.edgeRefError(id, "/edges", ref, parsed.all);
       if (refused) return refused;
     }
+    // A surface body's faces need not face one way, and a filleted one thickens into a broken solid: rounding a surface
+    // is upstream's surface.fillet (S5 of docs/plans/2026-12-07-surfaces.md), not solid.fillet.
+    const target = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)?.bodyName;
+    const body = target === undefined ? undefined : this.state.bodies.get(target);
+    if (body && !this.replayer.measure(body.body).closed) {
+      return badParams(id, "/edges", `edges of a closed body: ${target} is a surface body (open edges); thicken it first (surface.fillet is not ported)`, edges);
+    }
     // Each edge once: a role and an index may name the same edge, so compare the edges they resolve to.
     if (!parsed.all) {
       const edgesOf = this.state.steps.find((s) => s.stepId === parsed.refs[0]!.step)!.topology!.edges;

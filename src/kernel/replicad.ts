@@ -2135,8 +2135,9 @@ function chainWire(chain: SegmentChain, world: (p: Vec2) => [number, number, num
   const only = chain[0];
   if (!only) throw new KernelFailure("extrudeSheet", "an empty chain", summary);
   if (chain.length === 1 && only.kind === "circle") return assembleWire([makeCircle(only.r, world(only.center), only.cw ? [-axis[0], -axis[1], -axis[2]] : [...axis])]);
-  // A circle inside a chain (another curve ends at its angle-0 point, where curveChains joins it) runs round from that
-  // point and back as two half arcs, as upstream's circle segments do.
+  // A circle inside a chain (another curve, picked before it, ends at its angle-0 point, where curveChains joins it)
+  // runs round from that point and back as two half arcs, as upstream's circle segments do. Picked first, the circle
+  // closes at once and is a chain of its own (upstream curve_chains alike).
   const startOf = (s: ProfileSegment): Vec2 => (s.kind === "circle" ? [s.center[0] + s.r, s.center[1]] : s.from);
   const endOf = (s: ProfileSegment): Vec2 => (s.kind === "circle" ? startOf(s) : s.to);
   const start = startOf(only), end = endOf(chain[chain.length - 1]!);
@@ -2367,15 +2368,25 @@ function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, ro
  *  outer wall thickened inward into the wall of its hole), and a compound of them would count the shared material
  *  twice. Joining them waits for booleans, as operations other than `new` do. */
 function overlapError(solids: readonly Shape3D[]): string | null {
+  // Boxes first: shells far apart (a rib pattern's) need no boolean. OCCT's common of two solids that only share
+  // their boxes is empty, not an error; a failure is thrown on to the thicken, which fails naming it.
+  const boxes = solids.map((s) => {
+    const box = s.boundingBox;
+    try {
+      return box.bounds;
+    } finally {
+      box.delete();
+    }
+  });
+  const apart = (i: number, j: number) => [0, 1, 2].some((k) => boxes[i]![1][k]! < boxes[j]![0][k]! - EPS || boxes[j]![1][k]! < boxes[i]![0][k]! - EPS);
   for (let i = 0; i < solids.length; i++) {
     for (let j = i + 1; j < solids.length; j++) {
+      if (apart(i, j)) continue;
       let common: Shape3D | null = null;
-      let shared = 0;
+      let shared: number;
       try {
         common = solids[i]!.intersect(solids[j]!) as Shape3D;
         shared = volumeProperties(common).volume;
-      } catch {
-        shared = 0; // nothing in common: OCCT's common of disjoint solids is empty
       } finally {
         free(common);
       }
@@ -2501,7 +2512,8 @@ function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
       temps.push(maker);
       if (maker.IsDone()) face = maker.Face();
     }
-  } catch {
+  } catch (e) {
+    if (e instanceof WebAssembly.RuntimeError) throw e; // a trap: the thicken latches it (explain)
     face = null; // not one plane: lofted below
   }
   if (face) return face;

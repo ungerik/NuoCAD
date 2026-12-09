@@ -127,7 +127,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   surface (no volume), as upstream's does. In the UI, `sourceSketches` (`src/ui/sketch/reference.ts`),
   `defaultProfileSketch` (`src/ui/actions.ts`) and the timeline's sketch status (`src/ui/shell/features.ts`) still
   count only `solid.extrude` as using a sketch: they offer a sketch the viewport hides behind its surface, and a
-  failed `surface.extrude` shows as its sketch's error.
+  failed `surface.extrude` shows as its sketch's error. The timeline lists neither surface command (no `ICON`
+  entry), so a surface step cannot be picked there yet.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

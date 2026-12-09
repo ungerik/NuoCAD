@@ -151,18 +151,21 @@ describe("surface.extrude", () => {
 
   // Value: protects=a curve that ends at a circle's angle-0 point sweeps in either pick order: curveChains joins the
   // circle onto the line's chain when the line comes first, as upstream's curve_chains does, and the wire runs the
-  // circle as two half arcs; fails_when=chainWire refuses a circle inside a chain, so the same picks build in one order
-  // and fail in the other; why_new=the S1/S2 adversarial review (2026-12-08); seam=none; no_claim=thickening the
-  // joined chain (three walls meet at the joint).
+  // circle as two half arcs (one shell); picked circle first, the two are chains of their own (two shells), as upstream
+  // builds them; fails_when=chainWire refuses a circle inside a chain, so the same picks build in one order and fail in
+  // the other; why_new=the S1/S2 adversarial review (2026-12-08); seam=none; no_claim=thickening either (three walls
+  // meet at the joint, or the two shells touch).
   it("sweeps a radius line and its circle in either pick order", () => {
-    for (const curves of [["l1", "c1"], ["c1", "l1"]]) {
+    for (const [curves, faces] of [[["l1", "c1"], 3], [["c1", "l1"], 2]] as const) {
       const ops = sketched("XY", (o) => {
         must(o.sketch.circleCenter({ center: [0, 0], radius: 3 }, meta(o, "a circle")));
         must(o.sketch.line({ points: [[0, 0], [3, 0]] }, meta(o, "a radius to its angle-0 point")));
       });
-      must(ops.surface.extrude({ curves, distance: 5, name: "Flag" }, meta(ops, `picked ${curves.join(", ")}`)));
+      must(ops.surface.extrude({ curves: [...curves], distance: 5, name: "Flag" }, meta(ops, `picked ${curves.join(", ")}`)));
       expect(ops.getState().steps.at(-1)!.status).toBe("ok");
       expectClose(measures(ops, "Flag").area_mm2, 3 * 5 + 2 * Math.PI * 3 * 5, 1e-9);
+      // The line's wall, and the circle's as two half arcs (one chain) or as one closed wall (a chain of its own).
+      expect(measures(ops, "Flag").faces).toBe(faces);
     }
   });
 
@@ -341,6 +344,21 @@ describe("surface.thicken", () => {
     refused(ops.execute("surface.thicken", { bodies: ["Sheet", "Slab"], thickness: 1 }, meta(ops, "two")), "BadParams");
     refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 0 }, meta(ops, "none")), "BadParams");
     refused(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Sheet" }, meta(ops, "a taken name")), "BadParams");
+  });
+
+  // Value: protects=solid.fillet refuses a surface body, whose faces need not face one way: a filleted sheet thickened
+  // into a broken solid that landed ok with a wrong volume (the S1/S2 final review, 2026-12-08); its thickened solid
+  // still fillets; fails_when=the {all: <step>} pick skips the closed check; why_new=the review; seam=none;
+  // no_claim=surface.fillet (S5, not ported).
+  it("refuses to fillet a surface body, and fillets the solid thickened from it", () => {
+    const ops = sketched("XY", (o) => must(o.sketch.line({ points: [[0, 0], [10, 0], [10, 10]] }, meta(o, "an L"))));
+    must(ops.surface.extrude({ curves: ["l1", "l2"], distance: 5, name: "Sheet" }, meta(ops, "an L-shaped sheet")));
+    const sheet = ops.getState().steps.at(-1)!.stepId;
+    expect(refused(ops.solid.fillet({ edges: { all: sheet }, radius: 1 }, meta(ops, "round the sheet")), "BadParams").what).toMatch(/Sheet is a surface body/);
+    must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
+    const slab = ops.getState().steps.at(-1)!.stepId;
+    must(ops.solid.fillet({ edges: { all: slab }, radius: 0.2 }, meta(ops, "round the slab")));
+    expect(ops.getState().steps.at(-1)!.status).toBe("ok");
   });
 
   // Value: protects=undo, an amend and a fresh replay of the log build the same solid; fails_when=the thicken's memo
