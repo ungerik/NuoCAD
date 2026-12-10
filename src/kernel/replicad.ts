@@ -146,9 +146,19 @@ function bezierPolyline(s: ProfileSegment & { kind: "bezier" }): Vec2[] {
   return out;
 }
 
-/** The length of a segment's curve (a free-form one's polyline). */
+/** The angle an arc turns through from its start to its end, the way it runs: when the two coincide, a full turn if its
+ *  middle lies away from them, else none. */
+function arcSweep(s: ProfileSegment & { kind: "arc" }): number {
+  const ang = (p: Vec2) => Math.atan2(p[1] - s.center[1], p[0] - s.center[0]);
+  if (Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]) < EPS) return Math.hypot(s.mid[0] - s.from[0], s.mid[1] - s.from[1]) < EPS ? 0 : 2 * Math.PI;
+  const turn = s.ccw ? ang(s.to) - ang(s.from) : ang(s.from) - ang(s.to);
+  return ((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+}
+
+/** The length of a segment's curve (an arc's along the arc, a free-form one's polyline). */
 function segmentLength(s: ProfileSegment): number {
   if (s.kind === "circle") return 2 * Math.PI * s.r;
+  if (s.kind === "arc") return Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]) * arcSweep(s);
   if (s.kind === "bezier") return bezierPolyline(s).reduce((sum, p, i, all) => sum + (i ? Math.hypot(p[0] - all[i - 1]![0], p[1] - all[i - 1]![1]) : 0), 0);
   return Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]);
 }
@@ -2150,7 +2160,15 @@ function chainWire(chain: SegmentChain, world: (p: Vec2) => [number, number, num
       const [cx, cy] = s.center, up = s.cw ? -s.r : s.r;
       const far: Vec2 = [cx - s.r, cy];
       e = [makeThreePointArc(world(from), world([cx, cy + up]), world(far)), makeThreePointArc(world(far), world([cx, cy - up]), world(to))];
-    } else if (s.kind === "arc") e = [makeThreePointArc(world(from), world(s.mid), world(to))];
+    } else if (s.kind === "arc") {
+      // An arc whose ends meet (they close the chain) turns once round: two half arcs, as a circle in a chain, since
+      // three points two of which coincide make no arc.
+      if (Math.hypot(to[0] - from[0], to[1] - from[1]) < EPS) {
+        const r = Math.hypot(from[0] - s.center[0], from[1] - s.center[1]), a0 = Math.atan2(from[1] - s.center[1], from[0] - s.center[0]);
+        const at = (t: number): Vec2 => [s.center[0] + r * Math.cos(a0 + (s.ccw ? t : -t)), s.center[1] + r * Math.sin(a0 + (s.ccw ? t : -t))];
+        e = [makeThreePointArc(world(from), world(at(Math.PI / 2)), world(at(Math.PI))), makeThreePointArc(world(at(Math.PI)), world(at((3 * Math.PI) / 2)), world(to))];
+      } else e = [makeThreePointArc(world(from), world(s.mid), world(to))];
+    }
     else if (s.kind === "bezier") e = sheetEdges(s, world, from, to);
     else e = [makeLine(world(from), world(to))];
     from = to;
@@ -2160,14 +2178,17 @@ function chainWire(chain: SegmentChain, world: (p: Vec2) => [number, number, num
 }
 
 /** A wire swept straight along `normal` by `length`: its walls as one shell (no caps). */
-function prismOf(wire: { wrapped: unknown }, normal: Vec3, length: number): Shape3D {
+function prismOf(wire: { wrapped: unknown; delete(): void }, normal: Vec3, length: number): Shape3D {
   const o = occ();
   const v = new o.gp_Vec(normal[0] * length, normal[1] * length, normal[2] * length);
   const maker = new o.BRepPrimAPI_MakePrism(wire.wrapped, v, false, true);
+  let raw: Occ | null = null;
   try {
-    return cast(maker.Shape() as never) as unknown as Shape3D;
+    // cast makes a handle of its own: the one Shape() returns, the maker and the wire are freed here.
+    raw = maker.Shape();
+    return cast(raw as never) as unknown as Shape3D;
   } finally {
-    maker.delete(), v.delete();
+    raw?.delete(), maker.delete(), v.delete(), wire.delete();
   }
 }
 
@@ -2189,6 +2210,21 @@ function segmentTangent(s: ProfileSegment, q: Vec2): Vec2 {
   return [b[0] - a[0], b[1] - a[1]];
 }
 
+/** The segment of `segments` a wall through the sketch point `q` with normal `n` (in sketch coordinates) grew from: the
+ *  nearest, and where curves cross at `q`, the one that runs square to `n` (a wall's normal is square to its curve). */
+function wallSegment(segments: readonly ProfileSegment[], q: Vec2, n: Vec2): number {
+  const d = segments.map((s) => segmentDistance(s, q));
+  const near = Math.min(...d);
+  let best = 0, bestSkew = Infinity;
+  d.forEach((x, i) => {
+    if (x > near + EPS) return;
+    const t = segmentTangent(segments[i]!, q);
+    const skew = Math.abs(t[0] * n[0] + t[1] * n[1]) / (Math.hypot(t[0], t[1]) || 1);
+    if (skew < bestSkew) bestSkew = skew, best = i;
+  });
+  return best;
+}
+
 /** `sheet` turned, if it must be, so its faces face the way upstream's extrude_sheet walls do: the curve's direction
  *  crossed with the frame's normal (out of a profile traced counter-clockwise). OCCT's prism faces one wire one way
  *  and a full circle the other, so the first face is read and the whole shell turned when it faces wrong. */
@@ -2200,10 +2236,15 @@ function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Ve
     const n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
     const d = sub3(p, origin);
     const q: Vec2 = [dot(d, frame.xDir), dot(d, frame.yDir)];
-    const t = segmentTangent(nearestSegment(chain, q), q);
+    const t = segmentTangent(chain[wallSegment(chain, q, [dot(n, frame.xDir), dot(n, frame.yDir)])]!, q);
     const tangent = add([frame.xDir[0] * t[0], frame.xDir[1] * t[0], frame.xDir[2] * t[0]], frame.yDir, t[1]);
     if (dot(n, cross(tangent, frame.normal)) >= 0) return sheet;
-    return cast((sheet.wrapped as unknown as Occ).Reversed() as never) as unknown as Shape3D;
+    const reversed = (sheet.wrapped as unknown as Occ).Reversed();
+    try {
+      return cast(reversed as never) as unknown as Shape3D;
+    } finally {
+      reversed.delete(), sheet.delete();
+    }
   } finally {
     free(...faces);
   }
@@ -2219,7 +2260,8 @@ function sheetTopology(shape: Shape3D, segments: readonly ProfileSegment[], fram
   };
   const shapeFaces = shape.faces;
   const raw = shapeFaces.map((f, index) => {
-    const s = nearestSegment(segments, local(tuple(f.pointOnSurface(0.5, 0.5))));
+    const p = f.pointOnSurface(0.5, 0.5), n = tuple(f.normalAt(p));
+    const s = segments[wallSegment(segments, local(tuple(p)), [dot(n, frame.xDir), dot(n, frame.yDir)])]!;
     return { index, role: `side:${s.curveId}`, center: tuple(f.center), normal: tuple(f.normalAt()) };
   });
   free(...shapeFaces);
@@ -2499,7 +2541,9 @@ function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
       temps.push(maker);
       if (maker.IsDone()) {
         maker.Add(wireOf(inner));
-        const fix = new o.ShapeFix_Face(maker.Face());
+        const unfixed = maker.Face();
+        temps.push(unfixed);
+        const fix = new o.ShapeFix_Face(unfixed);
         temps.push(fix);
         fix.FixOrientation();
         face = fix.Face();
@@ -2521,8 +2565,10 @@ function wallBetween(edge: Occ, img: Occ, temps: Occ[]): Occ {
   const e1 = o.TopoDS.Edge(edge), e2 = o.TopoDS.Edge(img);
   const w1 = new o.BRepBuilderAPI_MakeWire(e1), w2 = new o.BRepBuilderAPI_MakeWire(e2);
   temps.push(loft, e1, e2, w1, w2);
-  loft.AddWire(w1.Wire());
-  loft.AddWire(w2.Wire());
+  const r1 = w1.Wire(), r2 = w2.Wire();
+  temps.push(r1, r2);
+  loft.AddWire(r1);
+  loft.AddWire(r2);
   const range = new o.Message_ProgressRange();
   loft.Build(range);
   range.delete();
@@ -2576,7 +2622,9 @@ function thickShell(shell: Occ, thickness: number, symmetric: boolean, roles: To
     const sew = new o.BRepBuilderAPI_Sewing(1e-6, true, true, true, false);
     temps.push(sew);
     sew.Add(base);
-    sew.Add(mk.Shape());
+    const offsetSkin = mk.Shape();
+    temps.push(offsetSkin);
+    sew.Add(offsetSkin);
     for (const { edge, role } of baseEdges) {
       const img = offsetImage(mk, edge, temps);
       if (!img) throw new KernelFailure("thicken", `the offset lost open edge ${role}`, `thickness ${thickness}`);
@@ -2601,11 +2649,16 @@ function thickShell(shell: Occ, thickness: number, symmetric: boolean, roles: To
     // Sewing leaves the shell facing either way: the fix turns the solid outward.
     const fix = new o.ShapeFix_Solid();
     temps.push(fix);
-    fix.Init(solid.Solid());
+    const unfixed = solid.Solid();
+    temps.push(unfixed);
+    fix.Init(unfixed);
     const r2 = new o.Message_ProgressRange();
     fix.Perform(r2);
     r2.delete();
-    return cast(fix.Solid() as never) as unknown as Shape3D;
+    // cast makes a handle of its own: the one Solid() returns is freed with the temps.
+    const fixed = fix.Solid();
+    temps.push(fixed);
+    return cast(fixed as never) as unknown as Shape3D;
   } finally {
     for (const t of temps.reverse()) t.delete();
   }

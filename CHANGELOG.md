@@ -19,7 +19,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   (by default every profile, shared sides merged as `merge_regions`), swept along the sketch normal into walls
   without caps, each facing the curve's direction crossed with the normal. Roles `side:<curve>`, open edges with
   `bottom`, `top` or `end`. A curve that ends at a circle's angle-0 point builds in either pick order, as
-  upstream's: one chain when the curve is picked first, two when the circle is.
+  upstream's: one chain when the curve is picked first, two when the circle is. Curves that cross each sweep a wall
+  named for their own curve (a wall's curve is the nearest one that runs square to its normal), and an arc whose ends
+  all but meet sweeps a full ring: its length is measured along the arc, not across its chord.
+- The surface kernel code frees the raw OCCT handles it makes (a prism's shape and wire, a turned sheet, the offset
+  skin, the sewn solid and the loft wires of a thicken); each one left behind kept its whole B-rep on the WASM heap.
 - **S2: `surface.thicken`** with `operation: new`: a surface grows along its normals by a signed `thickness`, or half
   each way with `symmetric`; the surface stays and the solid is a new body. Built from OCCT's offset by join, a
   planar (else ruled) wall per open edge and sewing, not `MakeThickSolidBySimple`, which gives wrong volumes at a

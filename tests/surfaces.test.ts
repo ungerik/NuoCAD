@@ -203,6 +203,14 @@ describe("surface.extrude", () => {
     refused(ops.surface.extrude({ profiles: [0], distance: 5 }, meta(ops, "a profile it lacks")), "BadParams");
     refused(ops.surface.extrude({ curves: ["l1"], distance: 5, extent: "symmetric", direction: "negative" }, meta(ops, "both ways and one way")), "BadParams");
     expect(ops.getState().steps.filter((s) => s.command === "surface.extrude")).toEqual([]);
+    // Extended (ship coverage audit, 2026-12-10): Value: protects=surface.extrude checks its sketch as solid.extrude does:
+    // a step id that is no sketch is an unresolved reference, and a document without a finished sketch disables it;
+    // fails_when=the sketchError or lastSketch check is dropped for surface.extrude, so the step lands and fails on replay;
+    // why_new=only curve and profile picks were refused; seam=none; no_claim=a sketch whose last finish did not solve.
+    expect(refused(ops.surface.extrude({ sketch: "nope", curves: ["l1"], distance: 5 }, meta(ops, "no such sketch")), "UnresolvedReference").what).toMatch(/names no sketch on the path/);
+    const empty = new PilotCadOps(kernel, solver);
+    expect(refused(empty.surface.extrude({ curves: ["l1"], distance: 5 }, meta(empty, "no sketch yet")), "Disabled").what).toMatch(/no finished sketch/);
+    expect(empty.getState().steps).toEqual([]);
     // A name a surface extrude or a thicken holds is taken for the next surface extrude.
     must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(ops, "a wall")));
     must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
@@ -214,6 +222,91 @@ describe("surface.extrude", () => {
     refused(ops.surface.extrude({ sketch: ops.getState().steps[0]!.stepId, curves: ["l1"], distance: 5 }, meta(ops, "while sketching")), "Disabled");
     refused(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1 }, meta(ops, "while sketching")), "Disabled");
     expect(ops.getState().steps.filter((s) => s.command.startsWith("surface.")).length).toBe(2);
+  });
+
+  // Value: protects=a surface extrude's extent: direction negative sweeps from the sketch plane down its normal, a
+  // symmetric extent half each way, the wall facing the same way in both; fails_when=extentSpan loses the sign or the
+  // half, so the sheet grows up from the plane or twice as far; why_new=only the default (positive) extent was swept in
+  // these tests, symmetric only in the session golden; seam=none; no_claim=the open edges' roles under those extents.
+  // Value: protects=two curves that cross each sweep a wall named for its own curve and facing the way that curve runs;
+  // fails_when=a wall's role is read from the curve nearest one sample on it alone (both walls' samples lie on the
+  // crossing, so both were named for l1 and the sweep refused); why_new=found by the Codex review of PR #44;
+  // seam=none; no_claim=two curves that touch tangentially (their walls share a direction there).
+  it("sweeps curves that cross each into a wall of its own", () => {
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.line({ points: [[-5, 0], [5, 0]] }, meta(o, "along x")));
+      must(o.sketch.line({ points: [[0, -5], [0, 5]] }, meta(o, "along y, crossing it in the middle")));
+    });
+    must(ops.surface.extrude({ curves: ["l1", "l2"], distance: 5, name: "Cross" }, meta(ops, "a wall each")));
+    const step = ops.getState().steps.at(-1)!;
+    expect(step.status).toBe("ok");
+    const faces = step.topology!.faces;
+    expect(faces.map((f) => f.role).sort()).toEqual(["side:l1", "side:l2"]);
+    expectClose(faces.find((f) => f.role === "side:l1")!.normal, [0, -1, 0], 1e-12); // +x crossed with +z
+    expectClose(faces.find((f) => f.role === "side:l2")!.normal, [1, 0, 0], 1e-12); // +y crossed with +z
+    expectClose(measures(ops, "Cross").area_mm2, 100, 1e-9);
+  });
+
+  // Value: protects=an arc whose ends lie closer than the chain closes within sweeps into the full ring wall it is;
+  // fails_when=the arc's length is its chord (0.5 nm here, so it is refused as too short) or its wire is three points two
+  // of which coincide; why_new=found by the Codex review of PR #44; seam=none; no_claim=arcs whose ends lie farther
+  // apart than that (they sweep as before).
+  it("sweeps an arc whose ends all but meet as the full turn it is", () => {
+    const a = 2 * Math.PI - 5e-8;
+    const ops = sketched("XY", (o) => must(o.sketch.arcThreePoint({ start: [10, 0], through: [-10, 0], end: [10 * Math.cos(a), 10 * Math.sin(a)] }, meta(o, "all but a circle"))));
+    must(ops.surface.extrude({ curves: ["a1"], distance: 5, name: "Ring" }, meta(ops, "a ring wall")));
+    const step = ops.getState().steps.at(-1)!;
+    expect(step.status).toBe("ok");
+    expect(step.topology!.faces.map((f) => f.role).sort()).toEqual(["side:a1", "side:a1#2"]);
+    const m = measures(ops, "Ring");
+    expect(m.closed).toBe(false);
+    expectClose(m.area_mm2, 2 * Math.PI * 10 * 5, 1e-6);
+  });
+
+  it("sweeps down the sketch's normal, and about its plane", () => {
+    for (const [extent, z0, z1] of [[{ direction: "negative" }, -5, 0], [{ extent: "symmetric" }, -2.5, 2.5]] as const) {
+      const ops = sketched("XY", (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line"))));
+      must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet", ...extent }, meta(ops, "a wall")));
+      const m = measures(ops, "Sheet");
+      expectClose([...m.bbox.min, ...m.bbox.max], [0, 0, z0, 10, 0, z1], 1e-9);
+      expectClose(m.area_mm2, 50, 1e-12);
+      expectClose(ops.getState().steps.at(-1)!.topology!.faces[0]!.normal, [0, -1, 0], 1e-12);
+    }
+  });
+
+  // Value: protects=an amended profile pick rebuilds the sheet on the region it now names and records that region's
+  // curves; fails_when=amendDecision keeps the old decided record for surface.extrude (replay reads the recorded region
+  // first), so the walls of the old region stay; why_new=only curve and distance amends were tested; seam=none;
+  // no_claim=picks moved to another sketch.
+  it("rebuilds on an amended profile pick, recording the new region", () => {
+    const ops = sketched("XY", (o) => {
+      must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(o, "a square")));
+      must(o.sketch.circleCenter({ center: [5, 5], radius: 3 }, meta(o, "a circle inside")));
+    });
+    const walls = must(ops.surface.extrude({ profiles: [0], distance: 5, name: "Walls" }, meta(ops, "the ring")));
+    expectClose(measures(ops, "Walls").area_mm2, 200 + 2 * Math.PI * 3 * 5, 1e-9);
+    must(ops.amend(walls.feature, { profiles: [1] }, meta(ops, "the disc instead")));
+    expectClose(measures(ops, "Walls").area_mm2, 2 * Math.PI * 3 * 5, 1e-9);
+    const entry = ops.entries().map((e) => e.entry).filter((e) => e.kind === "amend" && e.stepId === walls.feature).at(-1);
+    expect(entry && "decided" in entry ? entry.decided : undefined).toEqual({ profiles: [{ curves: ["c1"] }] });
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(measures(fresh, "Walls")).toEqual(measures(ops, "Walls"));
+  });
+
+  // Value: protects=a surface extrude whose sketch is retracted fails naming the sketch rather than going quietly with it
+  // (as solid.extrude does: a body's step stays on the timeline), and builds again on undo; fails_when=replay's noSketch
+  // retracts the surface extrude along with its sketch; why_new=no test retracted a surface's sketch; seam=none.
+  it("fails, rather than retracts, when its sketch is retracted", () => {
+    const ops = lineSheet();
+    const sketch = ops.getState().steps[0]!.stepId;
+    const sheet = ops.getState().steps.at(-1)!.stepId;
+    const step = () => ops.getState().steps.find((s) => s.stepId === sheet)!;
+    must(ops.retract(sketch, meta(ops, "drop the sketch")));
+    expect([step().status, step().error]).toEqual(["failed", `sketch ${sketch} is not on the path`]);
+    expect(ops.getState().bodies).toEqual([]);
+    must(ops.undo(meta(ops, "the sketch back")));
+    expect(step().status).toBe("ok");
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Sheet"]);
   });
 });
 
@@ -440,6 +533,25 @@ describe("surface.thicken", () => {
     expect([step(thick.feature).status, step(thick.feature).error]).toEqual(["failed", `the surface body it thickens (made by step ${sheet}) is not on the path`]);
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Tall"]);
     expect(step(taller.feature).status).toBe("ok");
+  });
+
+  // Value: protects=an amend naming another surface made before the thicken rebinds it: the thicken records the new
+  // surface's step and keeps it across that surface's rename and a fresh replay; fails_when=amendDecision keeps the step
+  // the thicken first recorded, so it goes on thickening the old surface whatever its bodies say; why_new=the rename
+  // test only sends the recorded name back or names a later body; seam=the log's decided record.
+  it("thickens the other surface an amend names, across its rename and a fresh replay", () => {
+    const ops = lineSheet();
+    must(ops.surface.extrude({ sketch: ops.getState().steps[0]!.stepId, curves: ["l1"], distance: 8, name: "Tall" }, meta(ops, "a taller wall")));
+    const tall = ops.getState().steps.at(-1)!.stepId;
+    const thick = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
+    expectClose(measures(ops, "Slab").volume_mm3, 50, 1e-9);
+    must(ops.amend(thick.feature, { bodies: ["Tall"] }, meta(ops, "thicken the taller wall")));
+    expectClose(measures(ops, "Slab").volume_mm3, 80, 1e-9);
+    must(ops.amend(tall, { name: "Taller" }, meta(ops, "rename the taller wall")));
+    expect(ops.getState().steps.find((s) => s.stepId === thick.feature)!.status).toBe("ok");
+    expectClose(measures(ops, "Slab").volume_mm3, 80, 1e-9);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(measures(fresh, "Slab").volume_mm3, 80, 1e-9);
   });
 
   // Value: protects=a log whose thicken records no step (written by hand, or by a build before the record) still reads

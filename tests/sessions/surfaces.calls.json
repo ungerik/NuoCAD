@@ -1,5 +1,5 @@
 {
-  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following, and the sheet renamed with the thicken keeping it (it records the step that made its surface); a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07).",
+  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following, and the sheet renamed with the thicken keeping it (it records the step that made its surface); a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07). Two lines crossing at their middles swept into a wall each (their walls' roles were read from the curve nearest the crossing, found by the Codex review of PR #44), and an arc whose ends all but meet swept into a full ring wall (its length was its chord's, so it was refused as too short).",
   "calls": [
     { "intent": "a sketch on XZ for the bent sheet", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Bent" } } },
     { "intent": "the floor", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-10, 0], [0, 0]] } } },
@@ -27,6 +27,13 @@
     { "intent": "sweep the ellipse 5 mm into a shell", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["e1"], "distance": 5, "name": "Shell" } } },
     { "intent": "thicken the shell outward by 1", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Shell"], "thickness": 1, "name": "ShellWall" } } },
     { "intent": "sweep the spline 5 mm into a sheet", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["s1"], "distance": 5, "name": "Curve" } } },
-    { "intent": "thicken the curved sheet against its normal by 1", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Curve"], "thickness": -1, "name": "CurveWall" } } }
+    { "intent": "thicken the curved sheet against its normal by 1", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Curve"], "thickness": -1, "name": "CurveWall" } } },
+    { "intent": "a sketch on XY for two lines that cross", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Cross" } } },
+    { "intent": "a line along x", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-5, 60], [5, 60]] } } },
+    { "intent": "a line along y crossing it in the middle", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 55], [0, 65]] } } },
+    { "intent": "an arc whose ends all but meet", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [30, 60], "through": [10, 60], "end": [29.999999999999998, 59.9999995] } } },
+    { "intent": "done with the crossing lines and the arc", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep both lines 5 mm: a wall each", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["l1", "l2"], "distance": 5, "name": "Cross" } } },
+    { "intent": "sweep the arc 5 mm: a full ring wall", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["a1"], "distance": 5, "name": "Ring" } } }
   ]
 }
