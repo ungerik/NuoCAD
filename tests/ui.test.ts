@@ -737,6 +737,31 @@ describe("timeline features", () => {
     expect(featureFolder(rt.snapshot())).toEqual([]); // no Features folder then
     expect(BY_ID.get("solid.extrude")?.shortcut).toBe("E");
   });
+  // Value: protects=a surface extrude and a thicken are timeline items of their own, under upstream's icons and type
+  // names, and a failed surface extrude shows its error on its own item rather than its sketch's; fails_when=the
+  // timeline drops the surface steps or folds a surface extrude's status into its sketch; why_new=the S1/S2 review left
+  // it open (owner, 2026-12-10); seam=the runtime protocol; no_claim=the surface commands' dialogs (not ported).
+  it("lists surface steps as features of their own", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const mutate = (c: object, intent: string) => rt.handle({ kind: "mutate", mutation: { call: c as never, intent, expectedRevision: rt.ops.getState().revision } });
+    mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
+    mutate({ op: "sketch.finish", params: {} }, "done");
+    const sketch = rt.snapshot().sketches[0]!.stepId;
+    mutate({ op: "execute", id: "surface.extrude", params: { curves: ["l1"], distance: 5, name: "Sheet" } }, "a wall");
+    mutate({ op: "execute", id: "surface.thicken", params: { bodies: ["Sheet"], thickness: 1, name: "Slab" } }, "a slab");
+    let f = featureList(rt.snapshot());
+    expect(f.map((x) => [x.name, x.icon, x.status])).toEqual([["Sketch1", "sketch", "ok"], ["SurfaceExtrude1", "surface_extrude", "ok"], ["Thicken1", "surface_thicken", "ok"]]);
+    expect(featureFolder(rt.snapshot()).map((x) => x.name)).toEqual(["SurfaceExtrude1", "Thicken1"]);
+    // The line made construction geometry: the surface extrude fails, and its sketch still solves.
+    mutate({ op: "execute", id: "sketch.edit", params: { sketch } }, "edit the sketch");
+    mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves: ["l1"], value: true } }, "the line is construction");
+    mutate({ op: "sketch.finish", params: {} }, "done");
+    f = featureList(rt.snapshot());
+    expect(f.map((x) => [x.name, x.status])).toEqual([["Sketch1", "ok"], ["SurfaceExtrude1", "failed"], ["Thicken1", "skipped"]]);
+    expect(f[0]!.error).toBeUndefined();
+    expect(f[1]!.error).toMatch(/curve l1 .*construction geometry now/);
+  });
 });
 
 /** The worker transport in-process: each request answered by a CadRuntime on a later tick, as a worker would. */

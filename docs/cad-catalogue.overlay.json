@@ -18347,7 +18347,7 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "bodies: [one surface body name]",
+        "bodies: [one surface body name] (the thicken records the step that made it: renaming the body later keeps the thicken)",
         "thickness (signed number, mm: along the faces' normals, negative against them)",
         "symmetric (half the thickness each way)",
         "operation: new (the surface stays; the solid is a new body)",

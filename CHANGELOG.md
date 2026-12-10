@@ -11,8 +11,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **S1 (surface bodies exist)** of `docs/plans/2026-12-07-surfaces.md`. A body may be open: the kernel seam gains
   `openEdges` (upstream `is_surface`, from topology; nothing new in the log). `inspect.measure` answers `closed`, and
   a surface body's `volume_mm3` and `center_of_mass` are null, as upstream's `measure_sheet` leaves them out. The
-  print tessellation refuses a surface body by name. The viewport hides a sketch a surface extrude consumed; its
-  two-sided body shader and its edge lines already drew a surface as upstream does.
+  print tessellation refuses a surface body by name. The viewport's two-sided body shader and its edge lines already
+  drew a surface as upstream does, and a surface extrude leaves its sketch shown, as upstream's does.
+- **The timeline** lists a surface extrude and a thicken as features of their own (`SurfaceExtrude1`, `Thicken1`,
+  upstream's icons), and a failed surface extrude shows its error there instead of on its sketch.
 - **`surface.extrude`**: picked curves chained end to end (open or closed, upstream `curve_chains`) and/or profiles
   (by default every profile, shared sides merged as `merge_regions`), swept along the sketch normal into walls
   without caps, each facing the curve's direction crossed with the normal. Roles `side:<curve>`, open edges with
@@ -26,6 +28,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   a ring's outline and hole grown into each other. Join, cut and intersect stay in `rejectedModes` until booleans
   exist. A spline or ellipse sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's
   offset refuses a face C0 inside) and gives an ellipse's quarters a wall each.
+- **Thicken keeps its surface across a rename** (owner, 2026-12-10), unlike upstream, whose `Thicken { bodies }`
+  reads the body by name. The entry records the step that made the body (`decided.bodies`), and replay reads that
+  step's body: renaming the surface keeps the thicken, a body made later under the old name is not thickened
+  instead, and an amend may name only a body made before the thicken. An entry without the record reads the name.
 - Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported; `inspect.measure` reconciled.
   Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`.
 ## Unreleased: STL and 3MF export at 0d753a90 (2026-12-16)

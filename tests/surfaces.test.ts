@@ -401,12 +401,61 @@ describe("surface.thicken", () => {
     must(ops.undo(meta(ops, "the square back")));
     expect(step(thick.feature).status).toBe("ok");
     expectClose(measures(ops, "Slab").volume_mm3, (12 * 12 - 10 * 10) * 5, 1e-9);
-    // The surface step retracted: no step on the path makes Sheet, so the thicken fails.
+    // The surface step retracted: the step the thicken reads is off the path, so the thicken fails.
     must(ops.retract(sheet.feature, meta(ops, "drop the walls")));
-    expect([step(thick.feature).status, step(thick.feature).error]).toEqual(["failed", "no body Sheet on the path"]);
+    expect([step(thick.feature).status, step(thick.feature).error]).toEqual(["failed", `the surface body it thickens (made by step ${sheet.feature}) is not on the path`]);
     expect(ops.getState().bodies).toEqual([]);
     must(ops.undo(meta(ops, "the walls back")));
     expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Sheet", "Slab"]);
+  });
+
+  // Value: protects=a thicken reads the body of the step that made its surface when it landed, not a name: renaming the
+  // surface keeps the thicken, a later body given the old name is not thickened instead, retracting the surface fails
+  // the thicken although a body of the old name exists, the recorded name sent back keeps the recorded body, and an
+  // amend can name only a body made before the thicken;
+  // fails_when=replay looks the surface up by name again (owner, 2026-12-10: a reference by name never breaks on a
+  // rename); why_new=the S1/S2 review left it open as upstream's behaviour; seam=the log's decided record.
+  it("keeps its surface across a rename, and never thickens another body that takes the name", () => {
+    const ops = lineSheet();
+    const sheet = ops.getState().steps.at(-1)!.stepId;
+    const thick = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, name: "Slab" }, meta(ops, "a slab")));
+    const step = (id: string) => ops.getState().steps.find((s) => s.stepId === id)!;
+    must(ops.amend(sheet, { name: "Wall" }, meta(ops, "rename the surface")));
+    expect(step(thick.feature).status).toBe("ok");
+    expectClose(measures(ops, "Slab").volume_mm3, 100, 1e-9);
+    // A taller surface takes the old name after the thicken: the slab stays on the renamed one (10 × 5 × 2, not × 8).
+    const taller = must(ops.surface.extrude({ sketch: ops.getState().steps[0]!.stepId, curves: ["l1"], distance: 8, name: "Sheet" }, meta(ops, "a taller wall")));
+    expect(step(thick.feature).status).toBe("ok");
+    expectClose(measures(ops, "Slab").volume_mm3, 100, 1e-9);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(measures(fresh, "Slab").volume_mm3, 100, 1e-9);
+    // The name sent back as the thicken recorded it keeps the body it recorded (an amend's unchanged keys change nothing);
+    // a new name may name only a body made before the thicken.
+    must(ops.amend(thick.feature, { bodies: ["Sheet"], thickness: 2 }, meta(ops, "sent back as recorded")));
+    expectClose(measures(ops, "Slab").volume_mm3, 100, 1e-9);
+    must(ops.amend(taller.feature, { name: "Tall" }, meta(ops, "rename the taller wall")));
+    expect(refused(ops.amend(thick.feature, { bodies: ["Tall"] }, meta(ops, "the taller wall")), "BadParams").what).toMatch(/made before the thicken/);
+    // The renamed surface retracted: the thicken fails, and the body now called Sheet is not thickened.
+    must(ops.retract(sheet, meta(ops, "drop the first wall")));
+    expect([step(thick.feature).status, step(thick.feature).error]).toEqual(["failed", `the surface body it thickens (made by step ${sheet}) is not on the path`]);
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Tall"]);
+    expect(step(taller.feature).status).toBe("ok");
+  });
+
+  // Value: protects=a log whose thicken records no step (written by hand, or by a build before the record) still reads
+  // its surface by name, as it stands at the thicken; fails_when=an entry without the record fails or reads nothing;
+  // why_new=the record is new; seam=the log's decided record.
+  it("reads the surface by name for an entry that records no step", () => {
+    const ops = lineSheet();
+    must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, name: "Slab" }, meta(ops, "a slab")));
+    const entries = ops.entries().map((e) => e.entry);
+    const last = entries.at(-1)!;
+    expect(last.kind === "op" && last.decided).toEqual({ bodies: [ops.getState().steps[ops.getState().steps.length - 2]!.stepId] });
+    const { decided: _d, ...bare } = last as typeof last & { decided?: unknown };
+    void _d;
+    const fresh = replayLog(kernel, solver, [...entries.slice(0, -1), bare as typeof last]);
+    expect(fresh.getState().steps.at(-1)!.status).toBe("ok");
+    expectClose(measures(fresh, "Slab").volume_mm3, 100, 1e-9);
   });
 
   // Value: protects=amends of both commands are checked as their first landing is (curves of the sketch, not construction;

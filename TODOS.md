@@ -119,16 +119,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
   for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
   tessellation refuses it: an open question for the owner once export is ported.
-- **Open from the S1/S2 review (2026-12-08):** `surface.thicken` names its source by body name, as upstream's
-  `Thicken { bodies }` does, so renaming the source through an amend breaks the thicken, a later body taking a
-  retracted source's name is thickened instead, and an amend may name a body made after the thicken. A later refusal
-  in `amendError` (or recording the maker step) would close all three. Thicken refuses a ring whose outline and hole
-  grow into each other; joining them waits for booleans. A solid OCCT left with a sewing gap now measures as a
-  surface (no volume), as upstream's does. In the UI, `sourceSketches` (`src/ui/sketch/reference.ts`),
-  `defaultProfileSketch` (`src/ui/actions.ts`) and the timeline's sketch status (`src/ui/shell/features.ts`) still
-  count only `solid.extrude` as using a sketch: they offer a sketch the viewport hides behind its surface, and a
-  failed `surface.extrude` shows as its sketch's error. The timeline lists neither surface command (no `ICON`
-  entry), so a surface step cannot be picked there yet.
+- **Open from the S1/S2 review (2026-12-08):** Thicken refuses a ring whose outline and hole grow into each other;
+  joining them waits for booleans. A solid OCCT left with a sewing gap now measures as a surface (no volume), as
+  upstream's does. Closed 2026-12-10: a thicken records the step that made its surface, so a rename keeps it; the
+  timeline lists both surface commands, and a surface extrude leaves its sketch shown, as upstream's does. Left: a
+  thicken's `bodies` keeps the name it was given, so after a rename its params show the old name (replay reads the
+  recorded step); double-clicking a surface step in the timeline says the command is not ported, until the surface
+  dialogs are.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

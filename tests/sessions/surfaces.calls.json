@@ -1,5 +1,5 @@
 {
-  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following; a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07).",
+  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following, and the sheet renamed with the thicken keeping it (it records the step that made its surface); a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07).",
   "calls": [
     { "intent": "a sketch on XZ for the bent sheet", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Bent" } } },
     { "intent": "the floor", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-10, 0], [0, 0]] } } },
@@ -13,6 +13,7 @@
     { "intent": "back to 1", "call": { "op": "undo" } },
     { "intent": "1.5 again", "call": { "op": "redo" } },
     { "intent": "a longer sheet, the slab following", "call": { "op": "amend", "stepId": "$5", "params": { "distance": 10 } } },
+    { "intent": "rename the sheet: the slab keeps it", "call": { "op": "amend", "stepId": "$5", "params": { "name": "BentSheet" } } },
     { "intent": "a sketch on XY for a box's walls", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Walls" } } },
     { "intent": "the square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [20, 0], "p1": [30, 10] } } },
     { "intent": "a circle inside it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [25, 5], "radius": 3 } } },

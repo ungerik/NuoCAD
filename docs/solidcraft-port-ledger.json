@@ -4926,10 +4926,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/surface.rs:67",
       "target": "src/ops/cadops.ts#surface.thicken",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: 2026-12-07 (surfaces S2): bodies (one surface body), thickness (signed: negative against the normals), symmetric, operation new (the surface stays; the solid is a new body, name); join, cut, intersect, targets, several bodies, body_name, form_half_walls and form_planar_walls not ported (overlay rejectedModes); a closed body and an unknown body are refused (BadParams); an offset that reaches a curved face's radius of curvature fails the step naming the collapse and the radius (#13704)"
+      "notes": "54dafd856a4c: 2026-12-07 (surfaces S2): bodies (one surface body), thickness (signed: negative against the normals), symmetric, operation new (the surface stays; the solid is a new body, name); join, cut, intersect, targets, several bodies, body_name, form_half_walls and form_planar_walls not ported (overlay rejectedModes); a closed body and an unknown body are refused (BadParams); an offset that reaches a curved face's radius of curvature fails the step naming the collapse and the radius (#13704); 54dafd856a4c: 2026-12-10 (owner): differs from upstream, whose Thicken { bodies } reads its source by name: the entry records the step that made the body (decided.bodies), and replay reads that step's body, so renaming the surface keeps the thicken and a later body given its name is not thickened instead; an entry without the record reads the name as before"
     },
     {
       "id": "surface.trim",
@@ -6406,10 +6406,10 @@
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1324",
       "target": "src/ops/replay.ts#surface.thicken",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: 2026-12-07 (surfaces S2): kernel thicken (src/kernel/replicad.ts): OCCT offset by join (BRepOffsetAPI_MakeOffsetShape.PerformByJoin), a wall from each open edge to its offset (a plane where both lie in one, else a ruled loft), sewn and closed (ShapeFix_Solid); symmetric offsets back by half first. Not MakeThickSolidBySimple: it is exact on smooth sheets but wrong at a sharp crease (82.5 for 95 mm3 on a corner). Matches #13704's oracle 8 (20 + 3 pi / 4) to rounding. Roles: the skin the normals point to keeps R, the other is opposite:R, walls wall:<edge role>. operation new only"
+      "notes": "54dafd856a4c: 2026-12-07 (surfaces S2): kernel thicken (src/kernel/replicad.ts): OCCT offset by join (BRepOffsetAPI_MakeOffsetShape.PerformByJoin), a wall from each open edge to its offset (a plane where both lie in one, else a ruled loft), sewn and closed (ShapeFix_Solid); symmetric offsets back by half first. Not MakeThickSolidBySimple: it is exact on smooth sheets but wrong at a sharp crease (82.5 for 95 mm3 on a corner). Matches #13704's oracle 8 (20 + 3 pi / 4) to rounding. Roles: the skin the normals point to keeps R, the other is opposite:R, walls wall:<edge role>. operation new only; 54dafd856a4c: 2026-12-10 (owner): differs from upstream, whose Thicken { bodies } reads its source by name: the entry records the step that made the body (decided.bodies), and replay reads that step's body, so renaming the surface keeps the thicken and a later body given its name is not thickened instead; an entry without the record reads the name as before"
     },
     {
       "id": "Thread",

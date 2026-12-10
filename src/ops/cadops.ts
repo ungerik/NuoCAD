@@ -34,7 +34,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, canonical, NESTED, pointPick, edgeDecision, extrudeMayName, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, canonical, NESTED, pointPick, edgeDecision, extrudeMayName, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
@@ -1109,7 +1109,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { bodies: [...params.bodies], thickness: params.thickness, name };
         if (params.symmetric !== undefined) p["symmetric"] = params.symmetric;
         if (params.operation !== undefined) p["operation"] = params.operation;
-        return this.appendOp(id, p, meta);
+        return this.appendOp(id, p, meta, this.mintStep(), this.thickenDecision(p));
       }),
   };
 
@@ -2691,6 +2691,8 @@ export class PilotCadOps implements CadOps {
         return changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
+      case "surface.thicken":
+        return changed("bodies") ? this.thickenDecision(merged) : step.decided;
       case "sketch.dimension": {
         const d = sketchDecision(step);
         const value = params["value"];
@@ -2751,6 +2753,14 @@ export class PilotCadOps implements CadOps {
     if (!sketch || params["profiles"] === undefined) return undefined;
     const profiles = acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]);
     return profiles ? { profiles } : undefined;
+  }
+
+  /** The step that made the body a thicken names, for its entry: replay reads the body that step built (thickenBinding),
+   *  so renaming the body later, or another body taking its name after it is retracted, leaves the thicken as it was. */
+  private thickenDecision(params: Record<string, unknown>): Decided | undefined {
+    const source = thickenSource(params);
+    const held = source === null ? undefined : this.state.bodies.get(source);
+    return held ? { bodies: [held.step] } : undefined;
   }
 
   /** What a fillet's index picks mean (replay.ts edgeDecision), for its entry: an amended fillet's pick the step already had
@@ -2915,8 +2925,13 @@ export class PilotCadOps implements CadOps {
     }
     if (command === "surface.thicken") {
       if ("bodies" in params && canonical(params["bodies"] ?? null) !== canonical(current["bodies"] ?? null)) {
-        const surface = this.surfaceBodyError("amend", "/bodies/0", String((merged["bodies"] as unknown[])[0]));
+        const source = String((merged["bodies"] as unknown[])[0]);
+        const surface = this.surfaceBodyError("amend", "/bodies/0", source);
         if (surface) return surface;
+        // The thicken keeps its place in the log, so it can only read a body made before it.
+        const order = this.folded.steps.map((s) => s.stepId);
+        const maker = this.state.bodies.get(source)!.step;
+        if (order.indexOf(maker) > order.indexOf(stepId)) return badParams("amend", "/bodies/0", `a surface body made before the thicken (${source} is made by step ${maker}, after it)`, source);
       }
       if (params["name"] === null) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {

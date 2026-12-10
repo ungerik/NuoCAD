@@ -404,7 +404,10 @@ export class Replayer {
         return finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
       }
       case "surface.thicken": {
-        // The steps that made the body it thickens (by the name they gave it).
+        // The step that made the body it thickens, as the thicken recorded it; an entry that records none names the body
+        // by the name its makers gave it.
+        const bound = thickenBinding(step);
+        if (bound !== null) return [bound];
         const source = thickenSource(p);
         return source === null ? [] : folded.steps.filter((s) => s.stepId !== step.stepId && BODY_MAKERS.has(s.command) && s.params["name"] === source).map((s) => s.stepId);
       }
@@ -677,13 +680,15 @@ export class Replayer {
         const name = typeof p["name"] === "string" ? p["name"] : `Body${ctx.bodyOfStep.size + 1}`;
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
-        // The body as it stands at this step; a maker on the path that did not build skips the thicken.
-        const current = ctx.bodies.get(source);
+        // The body the step it recorded built, whatever that body is called now (a rename keeps the thicken, and a body
+        // that takes the name of a retracted one is not read instead); an entry that records none reads the body by name
+        // as it stands at this step. A maker on the path that did not build skips the thicken.
+        const bound = thickenBinding(step);
+        const current = bound !== null ? (ctx.bodyOfStep.has(bound) ? { step: bound, body: ctx.bodyOfStep.get(bound)!.body } : undefined) : ctx.bodies.get(source);
         if (!current) {
           const maker = this.producersOf(step, folded).find((id) => ctx.onPath.has(id));
-          return maker
-            ? { result: { ...base, status: "skipped", error: `producer step ${maker} did not build body ${source}`, memoHit: false } }
-            : { result: { ...base, status: "failed", error: `no body ${source} on the path`, memoHit: false } };
+          if (maker) return { result: { ...base, status: "skipped", error: `producer step ${maker} did not build body ${source}`, memoHit: false } };
+          return { result: { ...base, status: "failed", error: bound !== null ? `the surface body it thickens (made by step ${bound}) is not on the path` : `no body ${source} on the path`, memoHit: false } };
         }
         const made = ctx.bodyOfStep.get(current.step);
         if (!made) return { result: { ...base, status: "failed", error: `body ${source} has no topology`, memoHit: false } };
@@ -2467,6 +2472,13 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken"]);
 
 /** The surface body a thicken names (its one `bodies` entry), or null. */
+/** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
+ *  entry that records none. */
+export function thickenBinding(step: FoldedStep): string | null {
+  const b = step.decided?.["bodies"];
+  return Array.isArray(b) && b.length === 1 && typeof b[0] === "string" ? b[0] : null;
+}
+
 export function thickenSource(p: Record<string, unknown>): string | null {
   const b = p["bodies"];
   return Array.isArray(b) && b.length === 1 && typeof b[0] === "string" ? b[0] : null;
