@@ -449,7 +449,7 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
     const styles: Record<string, { color: string; width: number; dashed?: { dash: number; gap: number } }> = {
       free: { color: t.sketch, width: 2 },
       fixed: { color: t.sketch_fixed, width: 2 },
-      construction: { color: t.construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
+      construction: { color: t.sketch_construction, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       projected: { color: t.sketch_projected, width: 2 },
       projected_construction: { color: t.sketch_projected, width: 1.2, dashed: { dash: 0.3 * minor, gap: 0.2 * minor } },
       conflict: { color: t.error, width: 2 },

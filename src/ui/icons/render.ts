@@ -1,7 +1,9 @@
-// Icon rendering, ported from solidcraft's crates/ui-egui/src/icon_svg.rs: the SVG masters carry colour ROLES as
-// literal source hex values (assets/icons/ui/design/palette.toml), which become the light or dark theme colour; an
-// accent (sketch, constraint, construction, …) replaces the three active roles; `#ffffff` is the gap role, which
-// erases what was drawn before it (DestinationOut), done here with an SVG mask.
+// Icon rendering, ported from solidcraft's crates/icon-svg/src/lib.rs at 54dafd85 (the toolkit-free parser that
+// crates/ui-egui/src/icon_svg.rs grew into): the SVG masters carry colour ROLES as literal source hex values
+// (crates/color/inputs/palette.toml, vendored as src/ui/assets/icons/palette.toml), which become the light or dark theme
+// colour; `currentColor` is the `line` role (lib.rs:20-21, :74); an accent (sketch, constraint, construction, …)
+// replaces the three active roles; the gap role's source (`#ffffff`) erases what was drawn before it (`Knockout`,
+// lib.rs:18-19, :82), done here with an SVG mask.
 
 import palette from "../generated/icon-palette.json";
 import { iconMarkupProblems } from "./allowlist";
@@ -79,8 +81,11 @@ export function renderIcon(raw: string, opts: { dark: boolean; accent?: Accent; 
   let masks = 0;
   for (let el of elements) {
     const isGap = new RegExp(`(fill|stroke)="${GAP}"`, "i").test(el);
-    // A dashed visible stroke is a guide, unless it is drawn in an active role (icon_svg.rs:349-354).
-    if (/stroke-dasharray/.test(el) && !ACTIVE.some((hex) => el.toLowerCase().includes(`stroke="${hex}"`))) el = el.replace(/stroke="#[0-9a-fA-F]{6}"/, `stroke="${GUIDE}"`);
+    // A dashed visible stroke (`currentColor` or a role) is a guide, unless it is drawn in an active role or is a
+    // knockout (lib.rs:157-169).
+    if (!isGap && /stroke-dasharray/.test(el) && !ACTIVE.some((hex) => el.toLowerCase().includes(`stroke="${hex}"`))) {
+      el = el.replace(/stroke="(#[0-9a-fA-F]{6}|currentColor)"/, `stroke="${GUIDE}"`);
+    }
     if (isGap) {
       const id = `${opts.uid}-gap${++masks}`;
       const cut = el.replace(new RegExp(GAP, "gi"), "#000000");

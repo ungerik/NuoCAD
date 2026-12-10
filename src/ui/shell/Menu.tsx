@@ -80,6 +80,11 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   // the modal window.
   useEffect(() => usePrefsWindow.subscribe((s) => s.open && onClose()), [onClose]);
 
+  // The arrow keys can light a row below the fold of a long menu: it scrolls into view.
+  useEffect(() => {
+    if (lit >= 0) document.getElementById(`${id}-${lit}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [id, lit]);
+
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;

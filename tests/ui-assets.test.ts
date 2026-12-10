@@ -1,6 +1,6 @@
-// The UI's vendored assets: the Ubuntu Light font upstream renders with (src/ui/assets/fonts/SOURCE.md) and its licence
-// records; the icon masters' markup allowlist (src/ui/icons/allowlist.ts) and the icon palette generated from upstream's
-// TOML (scripts/gen-ui-assets.ts --palette).
+// The UI's vendored assets: the IBM Plex faces upstream renders with (src/ui/assets/fonts/SOURCE.md) and their licence
+// records; the icon masters' markup allowlist (src/ui/icons/allowlist.ts), the licence gate of the vendoring script
+// (scripts/gen-ui-assets.ts) and the icon palette generated from upstream's TOML (scripts/gen-ui-assets.ts --palette).
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,33 +14,43 @@ import { ICON_TABLES, renderIcon, resolveIcon, type Accent } from "../src/ui/ico
 const ROOT = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
-describe("the Ubuntu font", () => {
+describe("the IBM Plex fonts", () => {
   const css = read("src/ui/styles.css");
+  const FACES = {
+    "IBM Plex Sans": ["ibm-plex-sans/IBMPlexSans-Variable.ttf", "3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3", "400 700"],
+    "IBM Plex Mono": ["ibm-plex-mono/IBMPlexMono-Regular.ttf", "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46", "400"],
+  } as const;
 
-  it("is the body's face, loaded from the vendored file", () => {
-    const face = /@font-face\s*{([^}]*)}/.exec(css)?.[1] ?? "";
-    expect(face).toContain('font-family: "Ubuntu Light"');
-    expect(face).toContain("font-weight: 300");
-    const url = /url\("([^"]+)"\)/.exec(face)?.[1];
-    expect(url).toBe("./assets/fonts/Ubuntu-Light.ttf");
-    expect(existsSync(join(ROOT, dirname("src/ui/styles.css"), url!))).toBe(true);
+  it("are the body's and monospace faces, loaded from the vendored files", () => {
+    const faces = [...css.matchAll(/@font-face\s*{([^}]*)}/g)].map((m) => m[1]!);
+    for (const [family, [file, , weight]] of Object.entries(FACES)) {
+      const face = faces.find((f) => f.includes(`font-family: "${family}"`)) ?? "";
+      expect(face, family).toContain(`font-weight: ${weight};`);
+      const url = /url\("([^"]+)"\)/.exec(face)?.[1];
+      expect(url).toBe(`./assets/fonts/${file}`);
+      expect(existsSync(join(ROOT, dirname("src/ui/styles.css"), url!))).toBe(true);
+    }
     const body = /\nbody\s*{([^}]*)}/.exec(css)?.[1] ?? "";
-    expect(body).toMatch(/font-family: "Ubuntu Light",/);
-    expect(body).toContain("font-weight: 300");
+    expect(body).toMatch(/font-family: "IBM Plex Sans",/);
+    expect(body).toContain("font-weight: 400");
+    expect(css).toMatch(/code, kbd, pre, samp { font-family: "IBM Plex Mono",/);
   });
 
-  it("is egui's file, unmodified, with its licence beside it and in NOTICE", () => {
-    const ttf = readFileSync(join(ROOT, "src/ui/assets/fonts/Ubuntu-Light.ttf"));
-    const sha = createHash("sha256").update(ttf).digest("hex");
-    expect(sha).toBe("80307b8da7649aa4ee4d484b232140e3ce1ec0ca093073d3c53c8f5a5ced7a70");
-    expect(read("src/ui/assets/fonts/SOURCE.md")).toContain(sha);
-    const ufl = read("src/ui/assets/fonts/UFL.txt");
-    expect(ufl).toContain("UBUNTU FONT LICENCE Version 1.0");
-    // NOTICE carries the licence's text (indented), and ATTRIBUTION.md the file's row.
-    const notice = read("NOTICE").replace(/^ {2}/gm, "");
-    expect(notice).toContain("Copyright 2011 Canonical Ltd.");
-    expect(notice).toContain(ufl.trim().split("\n").slice(0, 40).join("\n"));
-    expect(read("ATTRIBUTION.md")).toContain("`src/ui/assets/fonts/Ubuntu-Light.ttf`");
+  it("are upstream's files, unmodified, with the OFL beside them and in NOTICE", () => {
+    // Compared line by line without trailing blanks: the OFL file has CRLF line ends, NOTICE LF.
+    const lines = (text: string) => text.split(/\r?\n/).map((l) => l.trimEnd()).join("\n").trim();
+    const notice = lines(read("NOTICE").replace(/^ {2}/gm, ""));
+    for (const [file, sha] of Object.values(FACES)) {
+      const ttf = readFileSync(join(ROOT, "src/ui/assets/fonts", file));
+      expect(createHash("sha256").update(ttf).digest("hex"), file).toBe(sha);
+      expect(read("src/ui/assets/fonts/SOURCE.md")).toContain(sha);
+      const ofl = read(join("src/ui/assets/fonts", dirname(file), "OFL.txt"));
+      expect(ofl).toContain("SIL OPEN FONT LICENSE Version 1.1");
+      expect(ofl).toContain('Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"');
+      // NOTICE carries the licence's text (indented), and ATTRIBUTION.md the file's row.
+      expect(notice).toContain(lines(ofl));
+      expect(read("ATTRIBUTION.md")).toContain(`\`src/ui/assets/fonts/${file}\``);
+    }
   });
 });
 
@@ -78,31 +88,73 @@ describe("the icon markup allowlist", () => {
     expect(iconMarkupProblems('<svg viewBox="0 0 64 64"><defs><mask id="m"><rect width="64" height="64" fill="#ffffff"/></mask></defs><g mask="url(#m)"><path d="M0 0"/></g></svg>')).toEqual([]);
   });
 
-  /** Runs a copy of the vendoring script, its root a scratch directory, against a stand-in upstream holding `files`
-   *  under assets/icons/ui/design; `check` sees the run and the scratch root. */
-  function vendor(files: Record<string, string>, check: (run: ReturnType<typeof spawnSync>, root: string) => void): void {
+  /** Runs a copy of the vendoring script, its root a scratch directory, against a stand-in upstream of two commits: the
+   *  last one before the brand licence, holding `pre` under assets/icons/ui/design (every row MIT OR Apache-2.0), and
+   *  the pin, holding `files` where upstream keeps them since (palette.toml in crates/color/inputs, the rest in
+   *  crates/look/icons/design), each master's ATTRIBUTION.md row naming MIT OR Apache-2.0 unless `brand` lists it.
+   *  `check` sees the run and the scratch root. */
+  function vendor(
+    files: Record<string, string>,
+    check: (run: ReturnType<typeof spawnSync>, root: string) => void,
+    opts: { pre?: Record<string, string>; brand?: string[] } = {},
+  ): void {
     const tmp = mkdtempSync(join(tmpdir(), "gen-ui-assets-"));
     try {
       const up = join(tmp, "upstream");
-      const design = join(up, "assets/icons/ui/design");
-      for (const [f, text] of Object.entries(files)) {
-        mkdirSync(join(design, dirname(f)), { recursive: true });
-        writeFileSync(join(design, f), text);
-      }
       const git = (...a: string[]) => execFileSync("git", ["-C", up, ...a], { stdio: "pipe" });
+      mkdirSync(up, { recursive: true });
       git("init", "-q");
-      git("add", ".");
-      git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
+      const commit = (tree: Record<string, string>, rows: string[]) => {
+        git("rm", "-rq", "--ignore-unmatch", ".");
+        for (const [f, text] of Object.entries({ ...tree, "ATTRIBUTION.md": `| File | Author | Source | Licence |\n|---|---|---|---|\n${rows.join("\n")}\n` })) {
+          mkdirSync(join(up, dirname(f)), { recursive: true });
+          writeFileSync(join(up, f), text);
+        }
+        git("add", "-A", ".");
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
+      };
+      const row = (f: string, licence: string) => `| ${f} | t | t | ${licence} |`;
+      const pre = Object.fromEntries(Object.entries(opts.pre ?? {}).map(([f, t]) => [`assets/icons/ui/design/${f}`, t]));
+      commit(pre, Object.keys(pre).map((f) => row(f, "MIT OR Apache-2.0")));
+      const pin = Object.fromEntries(Object.entries(files).map(([f, t]) => [f === "palette.toml" ? "crates/color/inputs/palette.toml" : `crates/look/icons/design/${f}`, t]));
+      commit(pin, Object.keys(files).filter((f) => f.endsWith(".svg")).map((f) => row(`crates/look/icons/design/${f}`, opts.brand?.includes(f) ? "SolidCraft Brand Licence (LICENSE-BRAND)" : "MIT OR Apache-2.0")));
       const root = join(tmp, "root");
-      for (const f of ["scripts/gen-ui-assets.ts", "src/ui/icons/allowlist.ts", "docs/solidcraft-port-ledger.json"]) {
+      for (const f of ["scripts/gen-ui-assets.ts", "src/ui/icons/allowlist.ts", "docs/solidcraft-port-ledger.json", "docs/generated/solidcraft-commands.json", "docs/cad-catalogue.overlay.json"]) {
         mkdirSync(join(root, dirname(f)), { recursive: true });
         copyFileSync(join(ROOT, f), join(root, f));
       }
-      check(spawnSync("bun", [join(root, "scripts/gen-ui-assets.ts"), "--repo", up, "--rev", "HEAD"], { encoding: "utf8" }), root);
+      check(spawnSync("bun", [join(root, "scripts/gen-ui-assets.ts"), "--repo", up, "--rev", "HEAD", "--pre-brand", "HEAD~1"], { encoding: "utf8" }), root);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   }
+
+  it("vendors only masters published under MIT OR Apache-2.0: the pin's, else the copy before the brand licence", () => {
+    const svg = (d: string) => `<svg viewBox="0 0 64 64"><path d="${d}" fill="#34465b"/></svg>`;
+    const files = {
+      "svg/model/open.svg": svg("M1 1"),
+      "svg/model/redrawn.svg": svg("M2 2"),
+      "svg/flat/new.svg": svg("M3 3"),
+      "palette.toml": read("src/ui/assets/icons/palette.toml"),
+      "aliases.toml": read("src/ui/assets/icons/aliases.toml"),
+    };
+    vendor(
+      files,
+      (run, root) => {
+        expect(run.stderr).toContain("2 icon masters");
+        expect(run.status).toBe(0);
+        const icons = join(root, "src/ui/assets/icons");
+        expect(readFileSync(join(icons, "svg/model/open.svg"), "utf8")).toBe(svg("M1 1"));
+        expect(readFileSync(join(icons, "svg/model/redrawn.svg"), "utf8")).toBe(svg("M0 0"));
+        expect(existsSync(join(icons, "svg/flat/new.svg"))).toBe(false);
+        expect(readFileSync(join(icons, "palette.toml"), "utf8")).toBe(files["palette.toml"]);
+        const source = readFileSync(join(icons, "SOURCE.md"), "utf8");
+        expect(source).toMatch(/1 as they were at `[0-9a-f]{40}` \(`assets\/icons\/ui\/design\/svg`\)[^:]*: `model\/redrawn`;/);
+        expect(source).toMatch(/not vendored, 1 masters[^:]*: `flat\/new`\./);
+      },
+      { pre: { "svg/model/redrawn.svg": svg("M0 0") }, brand: ["svg/model/redrawn.svg", "svg/flat/new.svg"] },
+    );
+  });
 
   it("stops the vendoring script before it writes anything", () => {
     vendor({ "svg/model/bad.svg": hostile.handler!, "palette.toml": "" }, (run, root) => {
@@ -143,15 +195,31 @@ describe("the icon palette", () => {
 
   it("carries the roles and accents the renderer reads, and resolves aliases and default accents", () => {
     const p = JSON.parse(read("src/ui/generated/icon-palette.json")) as { roles: Record<string, { source: string }>; accents: Record<string, unknown> };
-    expect(Object.keys(p.roles).sort()).toEqual(["active-1", "active-2", "active-3", "gap", "guide", "ink", "line", "passive-1", "passive-2", "passive-3"]);
+    expect(Object.keys(p.roles).sort()).toEqual([
+      "active-1", "active-2", "active-3",
+      "component-orange-1", "component-orange-2", "component-orange-3", "component-yellow-1", "component-yellow-2", "component-yellow-3",
+      "gap", "guide", "ink", "line", "passive-1", "passive-2", "passive-3",
+    ]);
     const accents: Accent[] = ["sketch", "constraint", "construction", "surface", "form", "mesh"];
     expect(Object.keys(p.accents).sort()).toEqual([...accents].sort());
     expect(resolveIcon("surface_extrude", ICON_TABLES)).toEqual({ master: "extrude", accent: "surface" });
     expect(resolveIcon("c_fix", ICON_TABLES)).toEqual({ master: "c_fix", accent: "constraint" });
-    // palette.toml's dark ink and the construction accent's dark active-3, as drawn.
-    const raw = '<svg viewBox="0 0 64 64"><path d="M0 0" fill="#34465b"/><path d="M1 1" stroke="#236ead"/></svg>';
+    // palette.toml's dark ink (outlines over a face, dark on dark since 54dafd85) and line (currentColor, line art on
+    // the background), and the construction accent's dark active-3, as drawn.
+    const raw = '<svg viewBox="0 0 64 64"><path d="M0 0" fill="#34465b"/><path d="M2 2" stroke="currentColor"/><path d="M1 1" stroke="#236ead"/></svg>';
     const drawn = renderIcon(raw, { dark: true, accent: "construction", uid: "p" });
-    expect(drawn).toContain('fill="#d8dfeb"');
+    expect(drawn).toContain('fill="#1f2021"');
+    expect(drawn).toContain('stroke="#dbe4ee"');
     expect(drawn).toContain('stroke="#a75d00"');
+  });
+
+  it("draws a dashed visible stroke as a guide, but keeps an active role's and a knockout's (icon-svg lib.rs:157-169)", () => {
+    const guide = (JSON.parse(read("src/ui/generated/icon-palette.json")) as { roles: Record<string, { light: string }> }).roles;
+    const raw = (stroke: string) => `<svg viewBox="0 0 64 64"><path d="M0 0" fill="#e2e8ef"/><path d="M1 1" stroke="${stroke}" stroke-dasharray="3 4"/></svg>`;
+    expect(renderIcon(raw("currentColor"), { dark: false, uid: "g" })).toContain(`stroke="${guide["guide"]!.light}"`);
+    expect(renderIcon(raw("#b8c3cf"), { dark: false, uid: "g" })).toContain(`stroke="${guide["guide"]!.light}"`);
+    expect(renderIcon(raw("#236ead"), { dark: false, uid: "g" })).toContain(`stroke="${guide["active-3"]!.light}"`);
+    // The knockout still masks out what was drawn before it.
+    expect(renderIcon(raw("#ffffff"), { dark: false, uid: "g" })).toMatch(/<mask id="g-gap1"[^]*stroke="#000000" stroke-dasharray="3 4"/);
   });
 });

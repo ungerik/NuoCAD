@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Exit isolation</title>
+  <path d="M5 5L21 5L21 21L5 21ZM43 43L59 43L59 59L43 59Z" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="currentColor" stroke-width="4"/>
+  <path d="M32 16L46 24L46 40L32 48L18 40L18 24Z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+</svg>

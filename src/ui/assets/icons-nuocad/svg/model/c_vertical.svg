@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Vertical</title>
+  <path d="M34 14L43 32L52 14" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="currentColor" stroke-width="4.25"/>
+  <path d="M20 10L20 54" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25"/>
+  <circle cx="20" cy="10" r="5.8" fill="#ffffff"/>
+  <circle cx="20" cy="10" r="3.4" fill="#236ead"/>
+  <circle cx="20" cy="54" r="5.8" fill="#ffffff"/>
+  <circle cx="20" cy="54" r="3.4" fill="#236ead"/>
+</svg>

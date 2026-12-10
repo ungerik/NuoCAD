@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Plane</title>
+  <path d="M5 38L30 24L59 38L34 52Z" fill="#b9ddf8" stroke="#236ead" stroke-width="2.89" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38 4L38 30L44 24L49 34L53 32L48 22L56 22Z" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M38 4L38 30L44 24L49 34L53 32L48 22L56 22Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

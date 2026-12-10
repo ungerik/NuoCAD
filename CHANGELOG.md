@@ -4,6 +4,58 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Stage 1 of
+`docs/plans/2026-12-07-shell-redesign.md` (following upstream's redesigned shell, #2016).
+
+- **Assets from upstream's new places.** `scripts/gen-ui-assets.ts` reads the icon masters and `aliases.toml` from
+  `crates/look/icons/design` and the palette from `crates/color/inputs/palette.toml`; `assets/icons/ui/design` holds no
+  masters any more, so the old run stopped with "no [roles] table". The header no longer says to wait for the shell
+  decision: the script runs on every pin move.
+- **Icons and upstream's brand licence.** Since 2026-11-10 (`312454f899`) most masters are under upstream's
+  `LICENSE-BRAND`, whose §3a needs the maintainers' written permission to use the icon artwork in another program. The
+  script now vendors a master only as published under MIT OR Apache-2.0: from the pin when its `ATTRIBUTION.md` row
+  names that licence (60), else as it was at `a3475683`, the last commit before the licence (375; §5 keeps earlier
+  versions under their licences), else not at all (125, among them the Discord and Ko-fi marks).
+  `src/ui/assets/icons/SOURCE.md` lists both groups.
+- **NuoCAD's own icons for the 13 in-scope commands left without one** (owner, 2026-12-07: draw them so every command
+  works, review them later). `src/ui/assets/icons-nuocad` holds original drawings for the Horizontal, Vertical and
+  Pierce constraints, Merge Lines, Edge Center Rectangle, Insert Airfoil, 3D Sketch, Dogbone, Dome, Plane, Plane
+  Through Point Square To Line, Show Isolated-Away Parts and Exit Isolation. They use the open palette's colour roles,
+  so they recolour like the vendored masters. `Icon.tsx` reads them where no vendored master exists, so a master
+  vendored later wins. The vendoring script never touches them. A test requires every in-scope command to resolve to a
+  real icon, and each NuoCAD drawing to stand in for a master the brand licence keeps out. The owner has not yet
+  reviewed them visually (TODOS.md).
+- **Palette.** The pin's `palette.toml`: dark ink `#1f2021` (outlines over a face, dark on dark), the six component
+  roles, the new ramps of the sketch, constraint, construction and mesh accents. `render.ts` cites
+  `crates/icon-svg/src/lib.rs` (the renderer's new home) and follows its guide rule: a dashed `currentColor` stroke
+  is a guide too, and a dashed knockout stays a knockout (it lost its mask before).
+- **Theme tokens.** The new `scripts/gen-theme-tokens.ts` reads `crates/theme/src/palettes.rs` (`Tokens::light()`, and
+  `Tokens::dark()` on top of it) into `src/ui/generated/theme-tokens.json`: 269 of the 271 fields, light and dark
+  (`borders` and `analysis` are constants defined elsewhere and are listed as not taken). `theme.ts` serves them,
+  colours and numbers as CSS variables, and keeps `heading_bg` and `subheading_bg` from `e9b1a077` until the cards of
+  stage 4. The visible changes are dark toolbar and dialogs in `#272b34`, a dark dialog border of `#3f4552`, sketch
+  dimensions in upstream's plum (`#822a6e`, dark `#e0b0e0`, #7861), constraint glyph text and the dark sketch accent
+  from the icon strokes, linked geometry `#963cbe` in both themes, and the origin axes in the one set of axis colours
+  the compass already used (#976).
+- **Font.** IBM Plex Sans (variable, 400 to 700) and Plex Mono, copied unmodified from `crates/look/fonts`, replace
+  Ubuntu Light; body text at 400. SIL Open Font License 1.1: `OFL.txt` beside each font, the text in `NOTICE`, the rows
+  in `ATTRIBUTION.md`.
+- **Command list.** `src/ui/generated/commands.json` holds the 493-id scope at the pin. Break Link, Inspect Sketch's
+  place and the Cancel Sketch and Drag Sketch Geometry labels come from the registry now, so their overrides in
+  `commands.ts` are gone. Project, Intersect and Include 3D Geometry, which the registry moved to SKETCH › REFERENCE,
+  keep their place in SKETCH › CREATE until stage 2 builds the ribbon. The old panels get longer drop-downs (SKETCH ›
+  CREATE 52 commands, SOLID › CONSTRUCT 25); the new ones are disabled with "not ported". A drop-down stops at the
+  window's height and scrolls, and a row the arrow keys light scrolls into view, so the end of a long one stays
+  reachable. The panels promote the buttons upstream's `SECTIONS` names (SKETCH › MODIFY: Trim, Offset, Fillet;
+  INSPECT: Inspect Sketch; FINISH SKETCH: Finish and Cancel Sketch; SOLID › MODIFY: Fillet, Chamfer, Shell, Press
+  Pull), not the first commands in registry order, which would put unported ones first. Cancel Sketch starts from its
+  button and has its `sketch_cancel` icon in the viewport menu too. In a sketch, M starts Move (upstream's shortcut
+  for it at the pin). The ten Construction Line commands draw their own icons, because the vendoring script also reads
+  the `variant!(…)` macro upstream builds them with. Command search hides upstream's four agent-only commands.
+- Porting guide §2.6, §11 and §13.4 (the pin-move runbook now runs both UI generators), `ATTRIBUTION.md`, `NOTICE` and TODOS follow. Recorded sessions pass unchanged.
+
 ## Unreleased: the port's scope by category, components first, and the shell redesign decided (2026-12-04 to 2026-12-07)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged.

@@ -558,8 +558,7 @@ export function Viewport() {
         { label: "Sketch Dimension", icon: "dimension", key: "D", run: () => void start("sketch.dimension") },
         "sep",
         { label: "Finish Sketch", icon: "finish", run: () => void finishSketch() },
-        // Upstream's icon (sketch_cancel) comes with the re-vendored icons (TODOS.md, shell redesign).
-        { label: "Cancel Sketch", run: () => void cancelSketch() },
+        { label: "Cancel Sketch", icon: "sketch_cancel", run: () => void cancelSketch() },
         "sep",
         { label: "Undo", key: "Ctrl+Z", run: () => void start("edit.undo") },
         { label: "Redo", key: "Ctrl+Y", run: () => void start("edit.redo") },

@@ -10,11 +10,15 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
-import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, matchScore, promoted, searchCommands } from "../src/ui/commands.js";
+import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
 import { editPatternOf, patternDialogClick, patternGlyphs } from "../src/ui/sketch/patterns.js";
+import { iconMarkupProblems } from "../src/ui/icons/allowlist.js";
 import { ICON_TABLES, renderIcon, resolveIcon } from "../src/ui/icons/render.js";
+import { Icon } from "../src/ui/icons/Icon.js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { exportSketchDxf } from "../src/ui/dxfExport.js";
@@ -49,6 +53,7 @@ import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 
 const ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons");
+const OWN_ICONS = path.resolve(import.meta.dirname, "../src/ui/assets/icons-nuocad");
 
 describe("sketch snapping", () => {
   const base: SnapInput = { cursor: [10.3, 4.9], px: 0.1, points: [{ id: "p1", pos: [10, 5] }], lines: [{ id: "l1", a: [0, 20], b: [8, 20] }], minor: 1, snapOn: true, suppress: false, midpointsOnly: false };
@@ -502,8 +507,37 @@ describe("command model", () => {
     expect(searchCommands("", () => false, ["solid.extrude"])[0]!.id).toBe("solid.extrude");
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
-    expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish"]);
-    expect(COMMANDS.length).toBe(168); // the vendored registry's 167 and Break Link (commands.ts NEWER_COMMANDS)
+    expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
+    expect(COMMANDS.length).toBe(493); // the in-scope ids of the vendored registry at 54dafd85
+  });
+
+  // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
+  // Include 3D in SKETCH › CREATE); core commands keep their names; fails_when=OLD_PLACES is dropped or misspelt and the
+  // three land in REFERENCE, which no toolbar panel shows; why_new=registry moved to 54dafd85; seam=none; no_claim=stage
+  // 2's ribbon from upstream's SECTIONS.
+  it("keeps every implemented command on a panel the toolbar draws", () => {
+    const drawn = new Set([...SOLID_PANELS.map((p) => `SOLID/${p}`), ...SKETCH_PANELS.map((p) => `SKETCH/${p}`)]);
+    const offToolbar = [...IMPLEMENTED].filter((id) => !drawn.has(`${BY_ID.get(id)!.tab}/${BY_ID.get(id)!.panel}`));
+    // Placeless upstream too (no `.at(…)`): reached from menus, keys and the S box.
+    expect(offToolbar.map((id) => [id, BY_ID.get(id)!.tab]).filter(([, tab]) => tab !== "")).toEqual([]);
+    expect(panelCommands("SKETCH", "CREATE").map((c) => c.id)).toEqual(expect.arrayContaining(["sketch.project", "sketch.intersect", "sketch.include_3d"]));
+    expect(BY_ID.get("sketch.inspect")).toMatchObject({ tab: "SKETCH", panel: "INSPECT" });
+    expect(["sketch.cancel", "sketch.drag", "sketch.break_link"].map(commandLabel)).toEqual(["Cancel Sketch", "Drag Sketch Geometry", "Break Link"]);
+  });
+
+  // Value: protects=a panel's buttons are the ones upstream's SECTIONS promotes (54dafd85), so the commands a person
+  // uses most are a click away; fails_when=the panel promotes by registry order, which at 54dafd85 puts unported
+  // commands (Blend Curve, Merge Lines, Curvature Comb, Finger Joint) first and drops Cancel Sketch; why_new=registry
+  // moved to 54dafd85 (2026-12-07 ship review); seam=none; no_claim=the panel names, which stage 2 takes from SECTIONS.
+  it("promotes the buttons upstream's SECTIONS name, all of them implemented in the sketch panels", () => {
+    const ids = (tab: string, panel: string) => promoted(tab, panel).map((c) => c.id);
+    expect(ids("SKETCH", "MODIFY")).toEqual(["sketch.trim", "sketch.offset", "sketch.fillet"]);
+    expect(ids("SKETCH", "INSPECT")).toEqual(["sketch.inspect"]);
+    expect(ids("SKETCH", "FINISH SKETCH")).toEqual(["sketch.finish", "sketch.cancel"]);
+    expect(ids("SOLID", "MODIFY")).toEqual(["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]);
+    const unported = SKETCH_PANELS.flatMap((p) => ids("SKETCH", p)).filter((id) => !IMPLEMENTED.has(id));
+    // SKETCH › INSERT has nothing ported yet; every other sketch panel promotes only working commands.
+    expect(unported).toEqual(["sketch.insert_dxf", "sketch.insert_svg"]);
   });
 
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
@@ -587,14 +621,58 @@ describe("icons", () => {
     expect(resolveIcon("extrude", tables).accent).toBeUndefined();
     const raw = '<svg viewBox="0 0 64 64"><title>T</title><path d="M0 0" fill="#34465b"/><path d="M1 1" fill="#236ead"/><circle r="2" fill="#ffffff"/></svg>';
     const dark = renderIcon(raw, { dark: true, uid: "t" });
-    expect(dark).toContain('fill="#d8dfeb"');
+    expect(dark).toContain('fill="#1f2021"'); // the ink role, near-black on dark since 54dafd85
     expect(dark).toContain('fill="#2976b8"');
     expect(dark).not.toContain("<title>");
     expect(dark).toMatch(/<mask id="t-gap1"[^>]*>.*fill="#000000".*<\/mask><g mask="url\(#t-gap1\)">/);
     expect(renderIcon(raw, { dark: false, accent: "sketch", uid: "u" })).toContain('fill="#057f45"');
-    const files = new Set(fs.readdirSync(path.join(ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(ICONS, "svg", d)).map((f) => f.replace(/\.svg$/, ""))));
-    const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !files.has(resolveIcon(c.icon, tables).master)).map((c) => c.id);
-    expect(missing).toEqual([]);
+    const masters = (dir: string): Set<string> => new Set(fs.readdirSync(path.join(dir, "svg")).flatMap((d) => fs.readdirSync(path.join(dir, "svg", d)).map((f) => f.replace(/\.svg$/, ""))));
+    const vendored = masters(ICONS);
+    const own = masters(OWN_ICONS);
+    // Every in-scope command draws a real icon: its master is vendored, or NuoCAD draws its own for a master upstream's
+    // brand licence keeps out (src/ui/assets/icons-nuocad/README.md).
+    const missing = COMMANDS.filter((c) => c.icon !== "placeholder" && !vendored.has(resolveIcon(c.icon, tables).master) && !own.has(resolveIcon(c.icon, tables).master));
+    expect(missing.map((c) => `${c.id} (${resolveIcon(c.icon, tables).master})`)).toEqual([]);
+    // Upstream names an icon for every in-scope command: a placeholder means the extractor missed how a command is built
+    // (gen-ui-assets.ts reads `CommandSpec::new(` and the Construction Line family's `variant!(`; 2026-12-08 ship review).
+    expect(COMMANDS.filter((c) => c.icon === "placeholder").map((c) => c.id)).toEqual([]);
+  });
+
+  // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out, are drawing
+  // only, and each is used; fails_when=a vendoring run brings in a master NuoCAD also draws (delete NuoCAD's), or a
+  // drawing goes unused or carries markup beyond drawing; why_new=NuoCAD draws its own icons; seam=none;
+  // no_claim=how the drawings look (TODOS "Review NuoCAD's own icons").
+  it("draws NuoCAD's own icons only for masters the brand licence keeps out", () => {
+    const notVendored = /not vendored, \d+ masters[^:]*:([^]*)$/.exec(fs.readFileSync(path.join(ICONS, "SOURCE.md"), "utf8"))![1]!;
+    const listed = new Set([...notVendored.matchAll(/`([a-z]+\/[a-z0-9_]+)`/g)].map((m) => m[1]!));
+    const own = fs.readdirSync(path.join(OWN_ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(OWN_ICONS, "svg", d)).map((f) => `${d}/${f.replace(/\.svg$/, "")}`));
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.filter((m) => !listed.has(m))).toEqual([]);
+    const used = new Set(COMMANDS.map((c) => resolveIcon(c.icon, tables).master));
+    expect(own.filter((m) => !used.has(m.split("/")[1]!))).toEqual([]);
+    for (const m of own) expect(iconMarkupProblems(fs.readFileSync(path.join(OWN_ICONS, "svg", `${m}.svg`), "utf8")), m).toEqual([]);
+    const readme = fs.readFileSync(path.join(OWN_ICONS, "README.md"), "utf8");
+    for (const m of own) expect(readme, m).toContain(`svg/${m}.svg`);
+  });
+
+  // Value: protects=<Icon> loads NuoCAD's own masters next to the vendored ones (Icon.tsx's second glob), so the commands
+  // they serve do not draw the placeholder; fails_when=the icons-nuocad glob is dropped or its path drifts; why_new=
+  // NuoCAD draws its own icons; seam=none; no_claim=the order when both sets hold a master (the test above forbids it).
+  it("draws NuoCAD's own master in <Icon>, a vendored one beside it, and the placeholder for an unknown id", () => {
+    const uids = (html: string) => html.replace(/(id="|url\(#)[a-z0-9]+-gap/g, "$1U-gap");
+    const drawnBy = (id: string, master: string) => {
+      const dir = fs.existsSync(path.join(OWN_ICONS, "svg/model", `${master}.svg`)) ? OWN_ICONS : ICONS;
+      const raw = fs.readFileSync(path.join(dir, "svg/model", `${master}.svg`), "utf8");
+      const accent = resolveIcon(id, tables).accent;
+      return uids(renderIcon(raw, { dark: true, uid: "x", ...(accent ? { accent } : {}) }));
+    };
+    const icon = (id: string) => uids(renderToStaticMarkup(createElement(Icon, { id, size: 32, dark: true })));
+    for (const id of ["c_pierce", "sketch3d"]) {
+      expect(icon(id), id).toContain(drawnBy(id, id));
+      expect(icon(id), id).not.toContain(drawnBy("placeholder", "placeholder"));
+    }
+    expect(icon("extrude")).toContain(drawnBy("extrude", "extrude"));
+    expect(icon("no_such_icon")).toContain(drawnBy("placeholder", "placeholder"));
   });
 });
 
@@ -1573,8 +1651,11 @@ describe("app state and sketch tools", () => {
     expect([useStore.getState().snapshot!.sketches.length, camera.goal()]).toEqual([1, turned]);
     await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "another sketch");
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [10, 0]] } }, "a line");
-    await cancelSketch();
+    // The FINISH SKETCH panel's button, as at 54dafd85, where Cancel Sketch joined the registry.
+    expect(disabledReason("sketch.cancel")).toBeNull();
+    await start("sketch.cancel");
     expect([useStore.getState().snapshot!.state.activeSketch, useStore.getState().snapshot!.sketches.length]).toEqual([null, 1]);
+    expect(disabledReason("sketch.cancel")).toBe("no sketch is being edited");
     await mutated({ op: "undo" }, "back to it");
     await finishSketch();
     await mutated({ op: "undo" }, "not finished after all");

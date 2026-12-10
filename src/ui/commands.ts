@@ -13,15 +13,16 @@ export interface Command {
   readonly icon: string;
 }
 
-/** Where upstream puts in-scope commands that the vendored registry (e9b1a077) lists off the toolbar; regenerating it waits
- *  for the shell redesign (TODOS.md). sketch.inspect: `.at("SKETCH", "INSPECT")` at 578451de (inspect.rs). */
-const NEWER_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = { "sketch.inspect": { tab: "SKETCH", panel: "INSPECT" } };
+/** Commands the registry at 54dafd85 moved off the panels this toolbar draws (SOLID and SKETCH as at e9b1a077): they
+ *  keep their e9b1a077 place until stage 2 of docs/plans/2026-12-07-shell-redesign.md builds the ribbon from upstream's
+ *  `SECTIONS` (workspace.rs:585), where they sit in SKETCH › REFERENCE. */
+const OLD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel: string }>> = {
+  "sketch.project": { tab: "SKETCH", panel: "CREATE" },
+  "sketch.intersect": { tab: "SKETCH", panel: "CREATE" },
+  "sketch.include_3d": { tab: "SKETCH", panel: "CREATE" },
+};
 
-/** In-scope commands newer than the vendored registry, as upstream registers them at 578451de: Break Link
- *  (sketch_project.rs, no ribbon place; its icon `sketch_break`). */
-const NEWER_COMMANDS: readonly Command[] = [{ id: "sketch.break_link", label: "Break Link", tab: "", panel: "", shortcut: null, icon: "sketch_break" }];
-
-export const COMMANDS: readonly Command[] = [...registry.commands.map((c) => (NEWER_PLACES[c.id] ? { ...c, ...NEWER_PLACES[c.id] } : c)), ...NEWER_COMMANDS];
+export const COMMANDS: readonly Command[] = registry.commands.map((c) => (OLD_PLACES[c.id] ? { ...c, ...OLD_PLACES[c.id] } : c));
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
@@ -82,6 +83,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.pattern.circular",
   "sketch.offset",
   "sketch.finish",
+  "sketch.cancel",
   "sketch.edit",
   "solid.extrude",
   "solid.fillet",
@@ -97,11 +99,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
 
 export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
 
-/** Labels of core commands newer than the vendored registry (regenerating it waits for the shell redesign, TODOS.md). */
-const NEWER_LABELS: Readonly<Record<string, string>> = { "sketch.cancel": "Cancel Sketch", "sketch.drag": "Drag Sketch Geometry" };
-
 export function label(id: string): string {
-  return BY_ID.get(id)?.label ?? NEWER_LABELS[id] ?? id;
+  return BY_ID.get(id)?.label ?? id;
 }
 
 /** Tabs and panels of the DESIGN workspace (ui-egui workspace.rs:99, toolbar.rs:26). */
@@ -111,16 +110,20 @@ export const SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INS
 /** Promoted buttons per panel (toolbar.rs:38-47, workspace.rs:109-124); explicit lists where upstream names them. */
 const PROMOTED_COUNT: Record<string, number> = {
   "SOLID/CREATE": 4,
-  "SOLID/MODIFY": 4,
   "SKETCH/CONSTRAINTS": 6,
   "SKETCH/PATTERN": 3,
-  "SKETCH/FINISH SKETCH": 1,
 };
 const PROMOTED_IDS: Record<string, readonly string[]> = {
   "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],
   // Upstream promotes Interference and Bill of Materials here, both outside the port scope.
   "SOLID/INSPECT": ["inspect.measure", "inspect.section"],
   "SOLID/CONFIGURE": ["parameters.change"],
+  // As upstream's SECTIONS at 54dafd85 (workspace.rs:869-917, MODEL › MODIFY at :676): the registry's order would
+  // promote commands NuoCAD has not ported ahead of these.
+  "SOLID/MODIFY": ["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"],
+  "SKETCH/MODIFY": ["sketch.trim", "sketch.offset", "sketch.fillet"],
+  "SKETCH/INSPECT": ["sketch.inspect"],
+  "SKETCH/FINISH SKETCH": ["sketch.finish", "sketch.cancel"],
 };
 
 // The registry is fixed, so each panel's lists are worked out once: the toolbar asks for them on every render, and it
@@ -189,8 +192,9 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "solid.shell": "Hollows out a solid, leaving walls of the thickness you set, and can open the faces you pick. Use it for boxes, covers and other thin-walled parts.",
 };
 
-/** Commands for agents only, never offered in the UI (workspace.rs AGENT_ONLY): sketches solve on every edit. */
-export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve"]);
+/** Commands for agents only, never offered in the UI (workspace.rs:583 AGENT_ONLY at 54dafd85): sketches solve on every
+ *  edit, and the others have no place a person reaches them from. */
+export const AGENT_ONLY: ReadonlySet<string> = new Set(["sketch.solve", "sketch.move3d", "surface.offset_curve", "view.toolbar_reset_all"]);
 
 export function searchCommands(query: string, enabled: (id: string) => boolean, recent: readonly string[]): Command[] {
   const scored = COMMANDS.filter((c) => !AGENT_ONLY.has(c.id)).map((c) => {

@@ -79,10 +79,12 @@ describe("the Sketch Report window", () => {
   });
 
   // Value: protects=sketch.solve stays off the UI (upstream workspace.rs AGENT_ONLY): sketches solve on every edit;
-  // fails_when=the S box offers it; why_new=sketch.solve is new; seam=commands.ts AGENT_ONLY; no_claim=the toolbar.
+  // fails_when=the S box offers it or another of upstream's AGENT_ONLY ids; why_new=sketch.solve is new, AGENT_ONLY grew at 54dafd85; seam=commands.ts AGENT_ONLY; no_claim=the toolbar.
   it("keeps Solve Sketch for agents", () => {
-    expect(AGENT_ONLY.has("sketch.solve")).toBe(true);
+    expect(AGENT_ONLY).toEqual(new Set(["sketch.solve", "sketch.move3d", "surface.offset_curve", "view.toolbar_reset_all"]));
     expect(searchCommands("solve", () => true, []).map((c) => c.id)).not.toContain("sketch.solve");
+    // In the registry since 54dafd85, and agents' only there too (workspace.rs:583).
+    expect(searchCommands("offset", () => true, []).map((c) => c.id)).not.toContain("surface.offset_curve");
   });
 });
 

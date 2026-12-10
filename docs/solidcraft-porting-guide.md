@@ -171,10 +171,16 @@ means an asset.
 
 ### 2.6 What never to copy
 
-- Icons (`assets/icons`, drawn in code upstream but still assets), screenshots
-  (`docs/screenshots`), fonts (`assets/fonts`, SIL OFL; the Ubuntu Light face NuoCAD's UI renders
-  with is egui's default, which upstream renders with too, and comes from egui's crate under the
-  Ubuntu Font Licence: `src/ui/assets/fonts/SOURCE.md`), localisation files (`assets/locales/*.json`; the English labels in the registry are the command
+- Icon artwork under upstream's brand licence (`LICENSE-BRAND`, since 2026-11-10: the masters in
+  `crates/look/icons/design/svg` whose `ATTRIBUTION.md` row names it; its §3a needs the maintainers'
+  written permission to use them in another program). `scripts/gen-ui-assets.ts` vendors only
+  masters published under MIT OR Apache-2.0: the pin's where their row says so, else the copy from
+  before the brand licence (§5 keeps earlier versions under their licences;
+  `src/ui/assets/icons/SOURCE.md`). Where an in-scope command's master is left out, NuoCAD draws its
+  own in `src/ui/assets/icons-nuocad`, without looking at the brand-licensed drawing (its README). Branding (`assets/branding`, `assets/icons/app`), screenshots
+  (`docs/screenshots`). Fonts other than the IBM Plex faces upstream's UI renders with, which
+  NuoCAD takes from `crates/look/fonts` under their own SIL Open Font License 1.1, not from
+  SolidCraft (`src/ui/assets/fonts/SOURCE.md`), localisation files (`assets/locales/*.json`; the English labels in the registry are the command
   map, the catalogues are not needed), branding (`assets/branding`).
 - Help text and descriptions that solidcraft itself took from elsewhere. If a doc comment or
   skill paragraph in solidcraft reads like a vendor's help page, do not reuse the wording; write
@@ -218,11 +224,11 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `engine/cmd/*` (396 command specs at the first pin, 1017 at 54dafd85) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools (2026-11-21, owner: replaced by a few generic tools that take a command id, stage 4 of `docs/plans/2026-11-21-agent-interface.md`; this row is rewritten when that stage is built) |
-| `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Theme tokens come from `assets/styles/ui/palettes.rs`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
+| `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Since the shell redesign (owner decision 2026-12-07) also `crates/ui-kit`, `crates/theme` and `crates/look`: theme tokens are generated from `crates/theme/src/palettes.rs` by `scripts/gen-theme-tokens.ts`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
 | `render`, `gpu` | 11.9k | browser WebGL/WebGPU through the UI stack | not ported |
 | tests (`tests/oracle`, action matrix, robustness, crash replays) | – | vitest fixtures (`tests/`) | recipes and expected values copied as data (§10) |
 | `skills/` | – | re-authored Agent Skills against NuoCAD's tools (§12) | discipline kept, text rewritten |
-| `xtask`, packaging, locales, icons, fonts, vendor | – | – | not ported (§2.6) |
+| `xtask`, packaging, locales, vendor | – | – | not ported (§2.6) |
 
 ## 4. Command → interface → MCP mapping rules
 
@@ -639,7 +645,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 ## 11. UX command map
 
-The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons and regenerates the toolbar's command list; it is not re-run on pin moves while the shell redesign waits for an owner decision (`TODOS.md`): the UI keeps the assets of `e9b1a077` until then. **The registry columns** (`label`,
+The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons (those published under MIT OR Apache-2.0, §2.6) and regenerates the toolbar's command list, and `bun scripts/gen-theme-tokens.ts --repo <solidcraft> --rev <sha>` the theme tokens; both run on every pin move since the owner decided on 2026-12-07 to follow upstream's redesigned shell (`docs/plans/2026-12-07-shell-redesign.md`). **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
 `generated/solidcraft-command-map.md` (1017 rows at `54dafd85`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
@@ -891,7 +897,9 @@ past it; the row's `notes` carry the decision, the reprint is expected.
    then `pending clear` the ones a decision settled); the pin can still move.
 5. `scripts/solidcraft-extract.sh --publish --from .context/sync-<new12>/head --rev <new>` (no second
    build); `bun scripts/ledger.ts set-pin <new> --date <its date> --version <its Cargo version>`;
-   `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`.
+   `bun scripts/gen-catalogue.ts`; `bun scripts/gen-ledger-units.ts`; `bun scripts/gen-ui-assets.ts --repo <path>`
+   and `bun scripts/gen-theme-tokens.ts --repo <path>` (the UI's icons, command list and theme tokens at the new
+   pin, §11).
 6. Each ported unit: `reconcile` the ones whose change you read and decided, `advance` the ones the
    report did not list (13.3 step 7).
 7. Update the pin facts: `scripts/check-port-docs.sh` (`E_STALE_PIN_FACT`) names every sentence that
@@ -901,8 +909,9 @@ past it; the row's `notes` carry the decision, the reprint is expected.
 8. `scripts/test.sh` (D10 passes: manifest ↔ pin, ids, links, renders, schema, pin facts).
 9. Add a `CHANGELOG.md` entry naming the new pin's full SHA and the units ported or reconciled at it
    (AGENTS.md: every port iteration names its solidcraft commit).
-10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, and
-   any affected examples **together**; ports of upstream changes go in their own commits after it.
+10. Commit pin, snapshot, catalogue, ledger, changelog, the pin-fact docs and `ATTRIBUTION.md`, the
+   regenerated UI assets (`src/ui/assets/icons`, `src/ui/generated`) and any affected examples
+   **together**; ports of upstream changes go in their own commits after it.
 
 ### 13.5 Error code reference
 
