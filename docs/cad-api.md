@@ -137,7 +137,8 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
 its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
-reference geometry reads). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
+reference geometry reads). A surface extrude and a thicken name theirs by role too (2026-12-07; the guide, §6), but no
+reference takes those roles yet (`BadParams`). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
 result face the role of the operand face it came from, qualified by the maker step of that face's body
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
 those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
@@ -249,8 +250,10 @@ understate the authored ones.
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
-  or overlap; 2026-12-13), and sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
-(a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13). Degrees and mm on
+  or overlap; 2026-12-13), sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
+(a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
+bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
+for a surface body). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,

@@ -343,6 +343,13 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
   `side:l1|side:l2|top` (`Topology.vertices`); a fillet's and a boolean's corners are named the same way from their
   faces' roles (below).
+- **Roles a surface extrude and a thicken expose** (2026-12-07, `GeometryKernel.extrudeSheet` and `thicken` in
+  `src/kernel/types.ts`): a surface extrude's walls are `side:<curveId>`, an edge two walls share `<roleA>|<roleB>`, a
+  closed wall's seam `seam:<role>`, and an open edge its wall's role with `bottom` (the start plane), `top` (the far plane)
+  or `end` (a chain's end), sorted and joined with `|`; `#2`, `#3`… in position order where a role repeats (an
+  ellipse's quarters are `side:e1` to `side:e1#4`). A thicken's skin on the side a surface face R's normal points to
+  keeps R, the other skin is `opposite:R`, and the wall on an open edge E is `wall:E`. No reference takes these roles
+  yet (`BadParams`).
 - **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
   source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
   `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner whose
@@ -603,7 +610,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `CapturePosition` | `component.capture_position` (`component.rs`) | not mapped yet (in scope since 2026-12-04) | `op component.capture_position` (extensions plan step A1, occurrences) |
 | `Patch` | `surface.patch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.patch` |
 | `Stitch` | `surface.stitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.stitch` |
-| `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation: new, name}`: the surface stays, the solid is a new body (surfaces plan, step S2) |
+| `Thicken` | `surface.thicken` (`surface.rs`) | `thicken`: OCCT offset by join, a wall on each open edge (a plane where the edge and its offset lie in one, else a ruled loft), sewn and closed; not `MakeThickSolidBySimple`, which is wrong at a sharp crease | `op surface.thicken {bodies: [one], thickness, symmetric, operation: new, name}`: the surface stays, the solid is a new body (surfaces plan, step S2); the entry records the step that made the surface (`decided.bodies`), so a rename keeps the thicken (owner, 2026-12-10; upstream reads the name) |
 | `SurfaceExtrude` | `surface.extrude` (`surface.rs`) | `extrudeSheet`: one OCCT prism per chain of curves, walls only, turned to face the curve's direction crossed with the normal | `op surface.extrude {sketch, curves, profiles, distance, extent, direction, name}` (surfaces plan, step S1) |
 | `Unstitch` | `surface.unstitch` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.unstitch` |
 | `ReverseNormal` | `surface.reverse_normal` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.reverse_normal` |
