@@ -291,7 +291,7 @@ the batch.
 // tools/call solid_fillet           {"edges":[{"step":"01M8…","role":"side:l1|side:l2"},…],"radius":5,"intent":"round the vertical corners","expected_revision":4,"operationId":"op-5"}
 //   → {"feature":"01M9…","revision":5,"changed_bodies":["Plate"],"evaluation":{"status":"ok"}}
 // tools/call inspect_measure        {"body":"Plate"}
-//   → {"bodies":[{"name":"Plate","measures":{"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
+//   → {"bodies":[{"name":"Plate","measures":{"closed":true,"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
 // tools/call parameters_change      {"name":"w","expression":"50","unit":"mm","intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
 //   → (future: the rectangle's p1 bound to w) {"revision":6,"recomputed":["01M8…","01M9…"]}
 ```
