@@ -113,6 +113,19 @@ describe("surface.extrude", () => {
     const left = must(ops.surface.extrude({ profiles: [{ point: [5, 5] }], distance: 5, name: "Left" }, meta(ops, "the left region")));
     expect(left.faces!.some((f) => f.role === "side:l5")).toBe(true);
     expectClose(measures(ops, "Left").area_mm2, 200, 1e-9);
+    // Extended (ship coverage audit, 2026-12-11): Value: protects=a shared arc side cancels as a shared line does: the
+    // union of the two regions an arc cuts the rectangle into sweeps the rectangle's outline only; fails_when=profileChains
+    // matches shared sides by line pieces alone, so the arc grows a wall inside the union (or twice) and the frame is not
+    // one shell; why_new=only lines and a circle were cancelled; seam=none; no_claim=splines shared by two regions.
+    const arcCut = sketched("XY", (o) => {
+      must(o.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(o, "a rectangle")));
+      must(o.sketch.arcThreePoint({ start: [10, 10], through: [12, 5], end: [10, 0] }, meta(o, "an arc across it")));
+    });
+    const arcUnion = must(arcCut.surface.extrude({ distance: 5, name: "Union" }, meta(arcCut, "both regions")));
+    expect(arcUnion.faces!.some((f) => f.role.startsWith("side:a1"))).toBe(false);
+    expectClose(measures(arcCut, "Union").area_mm2, 300, 1e-9);
+    must(arcCut.surface.thicken({ bodies: ["Union"], thickness: 1, name: "Frame" }, meta(arcCut, "a frame")));
+    expectClose(measures(arcCut, "Frame").volume_mm3, (22 * 12 - 20 * 10) * 5, 1e-9);
   });
 
   // Value: protects=picked curves chain end to end in any order and either way round (upstream curve_chains), and a
@@ -133,6 +146,23 @@ describe("surface.extrude", () => {
     // One way round: thickening by 1 is all outward (220) or all inward (180), never a mix.
     must(ops.surface.thicken({ bodies: ["Loop"], thickness: 1, name: "Wall" }, meta(ops, "a wall")));
     expectClose(measures(ops, "Wall").volume_mm3, 220, 1e-9);
+    // Extended (ship coverage audit, 2026-12-11): Value: protects=an open chain joins at its head as at its tail: an L
+    // picked second leg first, and two legs drawn out of the same corner, each sweep one L facing out of the corner;
+    // fails_when=curveChains only appends at the tail, so the legs sweep as two chains, or one leg turns round and the
+    // walls face opposite ways; why_new=only a closed loop was chained here; seam=none; no_claim=a chain that branches.
+    const corner = (draw: (o: PilotCadOps) => void, curves: string[]) => {
+      const o = sketched("XY", draw);
+      must(o.surface.extrude({ curves, distance: 5, name: "L" }, meta(o, `picked ${curves.join(", ")}`)));
+      expect(o.getState().steps.at(-1)!.status).toBe("ok");
+      must(o.surface.thicken({ bodies: ["L"], thickness: 1, name: "Bracket" }, meta(o, "a bracket")));
+      // Out of the corner: two 10 × 1 × 5 legs and the 1 × 1 × 5 block that closes their outer corner (95 if inward).
+      expectClose(measures(o, "Bracket").volume_mm3, 105, 1e-9);
+    };
+    corner((o) => must(o.sketch.line({ points: [[0, 0], [10, 0], [10, 10]] }, meta(o, "an L"))), ["l2", "l1"]);
+    corner((o) => {
+      must(o.sketch.line({ points: [[10, 0], [10, 10]] }, meta(o, "up from the corner")));
+      must(o.sketch.line({ points: [[10, 0], [0, 0]] }, meta(o, "left from the corner")));
+    }, ["l1", "l2"]);
   });
 
   // Value: protects=a circle picked as a curve is a closed chain of its own whose wall faces out, as a counter-clockwise
@@ -224,10 +254,6 @@ describe("surface.extrude", () => {
     expect(ops.getState().steps.filter((s) => s.command.startsWith("surface.")).length).toBe(2);
   });
 
-  // Value: protects=a surface extrude's extent: direction negative sweeps from the sketch plane down its normal, a
-  // symmetric extent half each way, the wall facing the same way in both; fails_when=extentSpan loses the sign or the
-  // half, so the sheet grows up from the plane or twice as far; why_new=only the default (positive) extent was swept in
-  // these tests, symmetric only in the session golden; seam=none; no_claim=the open edges' roles under those extents.
   // Value: protects=two curves that cross each sweep a wall named for its own curve and facing the way that curve runs;
   // fails_when=a wall's role is read from the curve nearest one sample on it alone (both walls' samples lie on the
   // crossing, so both were named for l1 and the sweep refused); why_new=found by the Codex review of PR #44;
@@ -263,6 +289,31 @@ describe("surface.extrude", () => {
     expectClose(m.area_mm2, 2 * Math.PI * 10 * 5, 1e-6);
   });
 
+  // Value: protects=an arc drawn clockwise sweeps a wall facing the way the arc runs crossed with the normal, toward its
+  // centre (+y at its middle), so a positive thickness grows inward; fails_when=facingOut reads an arc's tangent as if
+  // every arc ran counter-clockwise, and the wall faces away from the centre (thicken 1 gives 52.5π, not 47.5π);
+  // why_new=every arc swept here ran counter-clockwise; seam=none; no_claim=arcs inside a closed chain.
+  it("sweeps a clockwise arc facing the way it runs", () => {
+    const ops = sketched("XY", (o) => must(o.sketch.arcThreePoint({ start: [10, 0], through: [0, -10], end: [-10, 0] }, meta(o, "a clockwise half turn"))));
+    must(ops.surface.extrude({ curves: ["a1"], distance: 5, name: "Half" }, meta(ops, "a half-pipe wall")));
+    const step = ops.getState().steps.at(-1)!;
+    expect(step.status).toBe("ok");
+    // One wall, its centre at the arc's middle (x = 0). Its normal is OCCT's surface derivative, the radius long on a
+    // cylinder, so only its direction is the claim.
+    const faces = step.topology!.faces;
+    expect(faces.map((f) => f.role)).toEqual(["side:a1"]);
+    expectClose(faces[0]!.center[0], 0, 1e-6);
+    const n = faces[0]!.normal;
+    expectClose(n.map((x) => x / Math.hypot(...n)), [0, 1, 0], 1e-9);
+    // Inward by 1: half of the ring between radii 9 and 10, 5 high.
+    must(ops.surface.thicken({ bodies: ["Half"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
+    expectClose(measures(ops, "Slab").volume_mm3, 47.5 * Math.PI, 1e-9);
+  });
+
+  // Value: protects=a surface extrude's extent: direction negative sweeps from the sketch plane down its normal, a
+  // symmetric extent half each way, the wall facing the same way in both; fails_when=extentSpan loses the sign or the
+  // half, so the sheet grows up from the plane or twice as far; why_new=only the default (positive) extent was swept in
+  // these tests, symmetric only in the session golden; seam=none; no_claim=the open edges' roles under those extents.
   it("sweeps down the sketch's normal, and about its plane", () => {
     for (const [extent, z0, z1] of [[{ direction: "negative" }, -5, 0], [{ extent: "symmetric" }, -2.5, 2.5]] as const) {
       const ops = sketched("XY", (o) => must(o.sketch.line({ points: [[0, 0], [10, 0]] }, meta(o, "a line"))));
@@ -352,6 +403,19 @@ describe("surface.thicken", () => {
       expect(r.evaluation.status).toBe("failed");
       expect(r.evaluation.error!.what).toMatch(/collapses side:a1.*radius of curvature \(2 mm\)/);
       expect(again.getState().bodies.map((b) => b.name)).toEqual(["Sheet"]);
+    }
+    // Extended (ship coverage audit, 2026-12-11): Value: protects=a symmetric thicken collapses a wall when half its
+    // thickness reaches the radius, and the error says thicken by less than the radius each way; fails_when=the collapse
+    // check compares the whole thickness (refusing 5 about a 3 mm tube) or ignores the inward half; why_new=only one-sided
+    // collapses were checked; seam=none; no_claim=symmetric collapses of free-form walls (sampled curvature).
+    for (const [t, ok] of [[5, true], [7, false]] as const) {
+      const ops = sketched("XY", (o) => must(o.sketch.circleCenter({ center: [0, 0], radius: 3 }, meta(o, "a circle"))));
+      must(ops.surface.extrude({ curves: ["c1"], distance: 5, name: "Tube" }, meta(ops, "a tube")));
+      const r = must(ops.surface.thicken({ bodies: ["Tube"], thickness: t, symmetric: true, name: "Pipe" }, meta(ops, `${t} about it`)));
+      expect(r.evaluation.status).toBe(ok ? "ok" : "failed");
+      // 5 about the wall: radii 0.5 to 5.5, 5 high (150π); 7 about it reaches 3.5 inward, past the radius.
+      if (ok) expectClose(measures(ops, "Pipe").volume_mm3, 150 * Math.PI, 1e-9);
+      else expect(r.evaluation.error!.what).toMatch(/collapses side:c1.*\(3 mm\).*each way/);
     }
   });
 
