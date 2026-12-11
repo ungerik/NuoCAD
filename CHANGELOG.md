@@ -37,7 +37,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   step's body: renaming the surface keeps the thicken, a body made later under the old name is not thickened
   instead, and an amend may name only a body made before the thicken. An entry without the record reads the name.
 - Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported; `inspect.measure` reconciled.
-  Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`.
+  Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`, and the Measure dialog's surface body
+  in `tests/ui-measure.test.ts`.
+
 ## Unreleased: STL and 3MF export at 0d753a90 (2026-12-16)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged). M4 of
