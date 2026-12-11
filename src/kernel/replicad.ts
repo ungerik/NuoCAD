@@ -664,7 +664,7 @@ export class ReplicadKernel implements GeometryKernel {
       } finally {
         freeAll(shells);
       }
-      const overlap = overlapError(solids);
+      const overlap = solids.map(selfCrossError).find((x) => x !== null) ?? overlapError(solids);
       if (overlap) {
         free(...solids);
         throw new KernelFailure("thicken", overlap, summary);
@@ -2037,8 +2037,8 @@ type OccMember =
   | "Add" | "AddWire" | "Axis" | "Build" | "Current" | "Cylinder" | "Direction" | "Edge" | "Face" | "First" | "Generated"
   | "GetType" | "HashCode" | "Init" | "IsDone" | "IsSame" | "Location" | "Modified" | "More" | "Next" | "Perform"
   | "PerformByJoin" | "FixOrientation" | "Radius" | "RemoveFirst" | "Reversed" | "SewedShape" | "Shape" | "ShapeType" | "Shell" | "Size"
-  | "Normal" | "Solid" | "UVBounds" | "Wire" | "X" | "Y" | "Z" | "delete"
-  | "BRep_Tool" | "BRepTools" | "BRepGProp_Face" | "gp_Pnt" | "Degenerated" | "BRepAdaptor_Surface" | "BRepBuilderAPI_MakeSolid" | "BRepBuilderAPI_MakeWire" | "BRepBuilderAPI_Sewing"
+  | "Normal" | "Solid" | "UVBounds" | "Wire" | "X" | "Y" | "Z" | "delete" | "Append" | "SetArguments"
+  | "BRep_Tool" | "BRepTools" | "BRepAlgoAPI_BuilderAlgo" | "NCollection_List_TopoDS_Shape" | "BRepGProp_Face" | "gp_Pnt" | "Degenerated" | "BRepAdaptor_Surface" | "BRepBuilderAPI_MakeSolid" | "BRepBuilderAPI_MakeWire" | "BRepBuilderAPI_Sewing"
   | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
   | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
@@ -2438,6 +2438,36 @@ function overlapError(solids: readonly Shape3D[]): string | null {
     }
   }
   return null;
+}
+
+/** Why a thickened solid cuts through itself, or null. Two walls of one open chain grown into each other (a hooked
+ *  line thickened toward its hook) sew into a closed shell whose faces cross, and its volume counts the shared part
+ *  twice; OCCT's general fuse of the solid's own faces splits a face only where another crosses it, as faces that
+ *  just share an edge stay whole. */
+function selfCrossError(solid: Shape3D): string | null {
+  const o = occ();
+  const faces = explore(solid.wrapped as unknown as Occ, "TopAbs_FACE");
+  const list = new o.NCollection_List_TopoDS_Shape();
+  const gf = new o.BRepAlgoAPI_BuilderAlgo();
+  const range = new o.Message_ProgressRange();
+  let result: Occ | null = null;
+  try {
+    for (const f of faces) list.Append(f);
+    gf.SetArguments(list);
+    gf.Build(range);
+    if (!gf.IsDone()) throw new KernelFailure("thicken", "the check that the thickened walls do not cross each other failed", "general fuse of its faces");
+    result = gf.Shape();
+    const after = explore(result!, "TopAbs_FACE");
+    freeAll(after);
+    if (after.length > faces.length) return `the thickened walls run into each other (${after.length - faces.length} more faces where they cross or touch): a wall grows into another part of the same surface; thicken by less, or the other way`;
+    return null;
+  } finally {
+    result?.delete();
+    range.delete();
+    gf.delete();
+    list.delete();
+    freeAll(faces);
+  }
 }
 
 /** Samples per parameter direction for curvatureRadii, and its step as a fraction of the parameter range. */

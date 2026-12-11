@@ -490,6 +490,23 @@ describe("surface.thicken", () => {
     expect(crossed.ops.getState().bodies.map((b) => b.name)).toEqual(["Ring"]);
   });
 
+  // Value: protects=Thicken refuses one open chain whose walls grow into each other: a hook whose inner leg (y = 1) is
+  // thickened toward the outer one (y = 0) touches it at 1 and crosses it at 2, and both fail naming the walls; by 0.5 it
+  // builds, the 33 mm chain × 5 × 0.5 plus a 0.5 × 0.5 × 5 block at each of its four outer corners; fails_when=only
+  // separate shells are checked against each other (overlapError), so the hook lands ok with a self-intersecting solid
+  // (364.44 mm³ at 2 where the union is 370); why_new=the read-only review of the final head (r3p1/outside-voice#3);
+  // seam=none; no_claim=a single face folding over itself (the curvature samples cover that).
+  it("refuses walls of one chain grown into each other", () => {
+    for (const [t, ok] of [[0.5, true], [1, false], [2, false]] as const) {
+      const ops = sketched("XY", (o) => must(o.sketch.line({ points: [[0, 0], [10, 0], [10, 5], [2, 5], [2, 1], [8, 1]] }, meta(o, "a hook"))));
+      must(ops.surface.extrude({ curves: ["l1", "l2", "l3", "l4", "l5"], distance: 5, name: "Hook" }, meta(ops, "the hook's walls")));
+      const r = must(ops.surface.thicken({ bodies: ["Hook"], thickness: t, name: "Thick" }, meta(ops, `by ${t}`)));
+      expect(r.evaluation.status).toBe(ok ? "ok" : "failed");
+      if (ok) expectClose(measures(ops, "Thick").volume_mm3, 33 * 5 * 0.5 + 4 * 0.5 * 0.5 * 5, 1e-9);
+      else expect(r.evaluation.error!.what).toMatch(/thickened walls run into each other/);
+    }
+  });
+
   // Value: protects=Thicken takes one surface body and new only; fails_when=a solid is thickened, an unknown body or a
   // boolean operation is logged; why_new=S2 (decision 4: join, cut and intersect wait for booleans); seam=none.
   it("refuses a solid, an unknown body and the operations not ported", () => {
@@ -632,6 +649,47 @@ describe("surface.thicken", () => {
     const fresh = replayLog(kernel, solver, [...entries.slice(0, -1), bare as typeof last]);
     expect(fresh.getState().steps.at(-1)!.status).toBe("ok");
     expectClose(measures(fresh, "Slab").volume_mm3, 100, 1e-9);
+  });
+
+  // Value: protects=an entry that records no step reads only a body made before it: with its surface retracted, a taller
+  // surface made after it under the same name is not thickened, and the thicken fails naming the body; fails_when=the
+  // name fallback counts makers anywhere in the log (producersOf), so the thicken waits for the later surface and
+  // thickens it (160 mm³, not a failure); why_new=the read-only review of the final head (r3p1/outside-voice#1); seam=the
+  // log's decided record, removed as a hand edit would.
+  it("never reads a body made after an entry that records no step", () => {
+    const ops = lineSheet();
+    const sheet = ops.getState().steps.at(-1)!.stepId;
+    const thick = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, name: "Slab" }, meta(ops, "a slab")));
+    must(ops.retract(sheet, meta(ops, "drop the wall")));
+    must(ops.surface.extrude({ sketch: ops.getState().steps[0]!.stepId, curves: ["l1"], distance: 8, name: "Sheet" }, meta(ops, "a taller wall")));
+    const entries = ops.entries().map((e) => e.entry).map((e) => {
+      if (!(e.kind === "op" && e.stepId === thick.feature)) return e;
+      const { decided: _d, ...bare } = e as typeof e & { decided?: unknown };
+      void _d;
+      return bare as typeof e;
+    });
+    const fresh = replayLog(kernel, solver, entries);
+    const step = fresh.getState().steps.find((s) => s.stepId === thick.feature)!;
+    expect([step.status, step.error]).toEqual(["failed", "no body Sheet made before it on the path"]);
+    expect(fresh.getState().bodies.map((b) => b.name)).toEqual(["Sheet"]);
+  });
+
+  // Value: protects=replay checks a thicken's operation and symmetric as the command does: a log edited to join, or to a
+  // symmetric that is not a boolean, fails the step naming the param instead of building a new body; fails_when=replay
+  // reads symmetric as `=== true` and ignores operation, so the edited join lands as an ok new body; why_new=the
+  // read-only review of the final head (r3p1/outside-voice#2); seam=the log's params, edited as a hand edit would.
+  it.each([
+    [{ operation: "join" }, /operation "join" is not ported yet/],
+    [{ symmetric: "yes" }, /symmetric must be true or false/],
+  ])("fails a logged thicken edited to %j", (edit, error) => {
+    const ops = lineSheet();
+    const thick = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, name: "Slab" }, meta(ops, "a slab")));
+    const entries = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === thick.feature ? { ...e, params: { ...(e as { params: object }).params, ...edit } } : e));
+    const fresh = replayLog(kernel, solver, entries);
+    const step = fresh.getState().steps.find((s) => s.stepId === thick.feature)!;
+    expect(step.status).toBe("failed");
+    expect(step.error).toMatch(error);
+    expect(fresh.getState().bodies.map((b) => b.name)).toEqual(["Sheet"]);
   });
 
   // Value: protects=amends of both commands are checked as their first landing is (curves of the sketch, not construction;

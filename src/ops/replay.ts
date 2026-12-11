@@ -404,12 +404,10 @@ export class Replayer {
         return finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
       }
       case "surface.thicken": {
-        // The step that made the body it thickens, as the thicken recorded it; an entry that records none names the body
-        // by the name its makers gave it.
-        const bound = thickenBinding(step);
-        if (bound !== null) return [bound];
-        const source = thickenSource(p);
-        return source === null ? [] : folded.steps.filter((s) => s.stepId !== step.stepId && BODY_MAKERS.has(s.command) && s.params["name"] === source).map((s) => s.stepId);
+        // The step that made the body it thickens, as the thicken recorded it, or for an entry that records none the
+        // last step before it in the log that makes a body of that name (thickenMaker).
+        const bound = thickenBinding(step) ?? thickenMaker(step, folded);
+        return bound === null ? [] : [bound];
       }
       case "solid.fillet":
         return (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
@@ -674,6 +672,9 @@ export class Replayer {
       case "surface.thicken": {
         const t = p["thickness"];
         if (!(typeof t === "number" && Number.isFinite(t) && Math.abs(t) >= MIN_LENGTH_MM)) return { result: { ...base, status: "failed", error: `thickness must be a finite number at least ${MIN_LENGTH_MM} mm either way`, memoHit: false } };
+        // As the command checks them (cadops paramsError): a log edited by hand does not build a join as a new body.
+        if (p["symmetric"] !== undefined && typeof p["symmetric"] !== "boolean") return { result: { ...base, status: "failed", error: "symmetric must be true or false", memoHit: false } };
+        if (p["operation"] !== undefined && p["operation"] !== "new") return { result: { ...base, status: "failed", error: `operation ${JSON.stringify(p["operation"])} is not ported yet: a thicken makes a new body (join, cut and intersect wait for booleans)`, memoHit: false } };
         const symmetric = p["symmetric"] === true;
         const source = thickenSource(p);
         if (source === null) return { result: { ...base, status: "failed", error: "bodies must name one surface body", memoHit: false } };
@@ -681,14 +682,15 @@ export class Replayer {
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
         // The body the step it recorded built, whatever that body is called now (a rename keeps the thicken, and a body
-        // that takes the name of a retracted one is not read instead); an entry that records none reads the body by name
-        // as it stands at this step. A maker on the path that did not build skips the thicken.
-        const bound = thickenBinding(step);
-        const current = bound !== null ? (ctx.bodyOfStep.has(bound) ? { step: bound, body: ctx.bodyOfStep.get(bound)!.body } : undefined) : ctx.bodies.get(source);
+        // that takes the name of a retracted one is not read instead); an entry that records none reads the body the last
+        // step before it of that name built, never one made after it. A maker on the path that did not build skips the
+        // thicken.
+        const recorded = thickenBinding(step);
+        const bound = recorded ?? thickenMaker(step, folded);
+        const current = bound !== null && ctx.bodyOfStep.has(bound) ? { step: bound, body: ctx.bodyOfStep.get(bound)!.body } : undefined;
         if (!current) {
-          const maker = this.producersOf(step, folded).find((id) => ctx.onPath.has(id));
-          if (maker) return { result: { ...base, status: "skipped", error: `producer step ${maker} did not build body ${source}`, memoHit: false } };
-          return { result: { ...base, status: "failed", error: bound !== null ? `the surface body it thickens (made by step ${bound}) is not on the path` : `no body ${source} on the path`, memoHit: false } };
+          if (bound !== null && ctx.onPath.has(bound)) return { result: { ...base, status: "skipped", error: `producer step ${bound} did not build body ${source}`, memoHit: false } };
+          return { result: { ...base, status: "failed", error: recorded !== null ? `the surface body it thickens (made by step ${recorded}) is not on the path` : `no body ${source} made before it on the path`, memoHit: false } };
         }
         const made = ctx.bodyOfStep.get(current.step);
         if (!made) return { result: { ...base, status: "failed", error: `body ${source} has no topology`, memoHit: false } };
@@ -2477,6 +2479,19 @@ export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surfa
 export function thickenBinding(step: FoldedStep): string | null {
   const b = step.decided?.["bodies"];
   return Array.isArray(b) && b.length === 1 && typeof b[0] === "string" ? b[0] : null;
+}
+
+/** For a thicken entry that records no binding (thickenBinding): the last step before it in the log, not retracted, that
+ *  makes a body of the name it thickens, or null. A body made under that name after the thicken is never read. */
+function thickenMaker(step: FoldedStep, folded: Folded): string | null {
+  const source = thickenSource(step.params);
+  if (source === null) return null;
+  const at = folded.steps.indexOf(step);
+  for (let i = at - 1; i >= 0; i--) {
+    const s = folded.steps[i]!;
+    if (BODY_MAKERS.has(s.command) && s.params["name"] === source && !folded.retracted.has(s.stepId)) return s.stepId;
+  }
+  return null;
 }
 
 export function thickenSource(p: Record<string, unknown>): string | null {

@@ -29,13 +29,16 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   planar (else ruled) wall per open edge and sewing, not `MakeThickSolidBySimple`, which gives wrong volumes at a
   sharp crease. Upstream's #13704 oracle matches to rounding; an offset past a face's radius of curvature is refused
   naming the collapse and the radius (exact for a cylinder, sampled for a spline's or an ellipse's wall), and so are
-  a ring's outline and hole grown into each other. Join, cut and intersect stay in `rejectedModes` until booleans
+  a ring's outline and hole grown into each other, and walls of one chain that cross or touch (a hook thickened
+  toward its own leg). Replay refuses a logged thicken whose `operation` is not `new` or whose `symmetric` is not a
+  boolean, as the command does. Join, cut and intersect stay in `rejectedModes` until booleans
   exist. A spline or ellipse sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's
   offset refuses a face C0 inside) and gives an ellipse's quarters a wall each.
 - **Thicken keeps its surface across a rename** (owner, 2026-12-10), unlike upstream, whose `Thicken { bodies }`
   reads the body by name. The entry records the step that made the body (`decided.bodies`), and replay reads that
   step's body: renaming the surface keeps the thicken, a body made later under the old name is not thickened
-  instead, and an amend may name only a body made before the thicken. An entry without the record reads the name.
+  instead, and an amend may name only a body made before the thicken. An entry without the record reads the body the
+  last step before it of that name made, never one made after it.
 - Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported; `inspect.measure` reconciled.
   Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`, and the Measure dialog's surface body
   in `tests/ui-measure.test.ts`.
