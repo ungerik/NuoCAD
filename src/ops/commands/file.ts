@@ -13,7 +13,7 @@ export const fileSave = defineCommand({
   params: object({ path: optional(text(1000, "where to save; default the design's own file. The host decides which paths it writes")) }),
   result: object({ path: text(1000), bytes: integer("the file's size"), revision: integer("the revision saved") }),
   supported: ["path (default the design's own file)"],
-  rejected: ["format: container|json (NuoCAD writes its project container only)", "compression", "cache", "preview", "overwrite", "sign, signing_key"],
+  rejected: ["format: container|json (NuoCAD writes its project container only)", "compression", "cache", "preview", "overwrite", "sign, signing_key", "also_export: stl|3mf|step (files written beside the design, upstream #30835)", "cache_level (upstream #25968: NuoCAD keeps no model cache)"],
 });
 
 export const docOpen = defineCommand({
