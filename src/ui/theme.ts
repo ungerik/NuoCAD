@@ -48,6 +48,10 @@ export const FIXED = {
   logo: ["#609eec", "#3a88ee", "#376cc5", "#ffffff"],
   /** Faces under the cursor are drawn this much lighter per channel (lib.rs `hover_face_lift`). */
   hover_face_lift: LIGHT.hover_face_lift,
+  /** The placement handles' core and the casing under it (place_gizmo/look.rs core, casing: the icon highlight and the
+   *  marker halo), white with a dark edge in both themes so they carry on any body. */
+  handle_core: LIGHT.icons.highlight,
+  handle_case: LIGHT.icons.marker_halo,
 } as const;
 
 /** The CSS custom properties a theme sets: every token whose value is a colour or a number (lists and structs stay in

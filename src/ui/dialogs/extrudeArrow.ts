@@ -16,6 +16,11 @@
 // (upstream merges the regions first, merge_regions, and takes the mean of the merged outline as a polyline within
 // 0.01 mm). Like upstream's, it is a mean of vertices, not an area centroid: a line gives one point and an arc
 // many, so a filleted corner or a D shape pulls the arrow towards its arcs.
+//
+// The Emboss dialog's depth arrow (embossHandles.ts, NuoCAD's own) runs on the same rules at a scale: its geometry's
+// `scale` draws the arrow that many times as long as the value and divides the drag by it, so the value moves at
+// 1/scale of the pointer's rate along the arrow and snaps to 1/scale of the zoom's step, while the tip stays under the
+// pointer. Extrude's scale is 1.
 
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
@@ -46,6 +51,10 @@ export interface ArrowGeometry {
   readonly length: number | null;
   /** Symmetric's distance is the total: the arrow on each side shows half of it (ExtrudeConvention::TotalDistance). */
   readonly symmetric: boolean;
+  /** The model length the arrow is drawn per unit of the value, 1 when absent (Extrude). Emboss's depth arrow is drawn
+   *  EMBOSS_ARROW_SCALE (10) times its depth: a drag moves the value at a tenth of the pointer's rate and snaps it to a
+   *  tenth of snapStep, and the tip stays under the pointer. */
+  readonly scale?: number;
 }
 
 /** A round step for dragged values at this zoom: 1, 2 or 5 times a power of ten (canvas.rs snap_step). */
@@ -174,7 +183,7 @@ type Px = { x: number; y: number };
  *  arrow the other way (drawn half the distance, without the 40 px stub). */
 export function arrowOnScreen(geom: ArrowGeometry): { bs: Px; ts: Px | null; back: Px | null } {
   const min = ARROW_MIN_PX * pixelSize(camera.get());
-  const l = geom.length;
+  const l = geom.length === null ? null : geom.length * (geom.scale ?? 1);
   return {
     bs: project(geom.base),
     ts: l === null ? null : project(add(geom.base, geom.n, drawnLength(l, min))),
@@ -193,14 +202,20 @@ export function pressGap(geom: ArrowGeometry, p: Px): number {
   const { bs, ts } = arrowOnScreen(geom);
   if (!ts || geom.length === null || !onStem(p, bs, ts)) return 0;
   const at = alongAt(geom, p);
-  return at === null ? 0 : at - geom.length;
+  return at === null ? 0 : at - geom.length * (geom.scale ?? 1);
+}
+
+/** The step a snapped drag of the arrow writes at the live zoom: snapStep, a `scale` times finer for a scaled arrow. */
+export function arrowStep(geom: Pick<ArrowGeometry, "scale">): number {
+  return snapStep(halfHeight(camera.get())) / (geom.scale ?? 1);
 }
 
 /** The Distance the drag writes with the pointer at `p` (null when looking straight along the arrow), snapped to the
- *  zoom's step unless `free`. */
+ *  zoom's step unless `free`. A scaled arrow writes the pointer's place along it divided by its scale, on its finer step
+ *  (arrowStep). */
 export function dragTo(geom: ArrowGeometry, gap: number, p: Px, free: boolean): string | null {
   const at = alongAt(geom, p);
-  return at === null ? null : draggedDistance(geom, at - gap, snapStep(halfHeight(camera.get())), free);
+  return at === null ? null : draggedDistance(geom, (at - gap) / (geom.scale ?? 1), arrowStep(geom), free);
 }
 
 /** What a double-click on the arrow changes (#17402): One Side reverses; Symmetric has no direction to reverse. */

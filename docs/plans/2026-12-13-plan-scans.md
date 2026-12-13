@@ -165,6 +165,11 @@ adapters) and the Electron path. Where the build differs from the above:
   `mode: emboss | deboss`, `targets?`, `face?`, `offset_x?`, `offset_y?`, `angle?`. Any closed profile, a logo or text
   or a plate outline, is raised onto the face or sunk into it. Planar faces first; cylinder walls and tangent rings
   are refused with a typed error until they are ported, and the ledger row says so.
+
+  **Handles (owner request, 2026-12-13).** The dialog's move marker and turn ring port upstream's
+  `place_gizmo/emboss.rs` for flat faces and no face. The depth arrow is NuoCAD's own: upstream's Emboss has no arrow.
+  It is the Extrude arrow at a scale of 10 (drawn 10 times the depth, a tenth of the drag rate, a 10 times finer snap
+  step), and it flips Emboss and Deboss past the face as Extrude's distance goes negative past its plane.
 - **P9.** `solid.engrave` is NuoCAD's own (upstream has none). It cuts along sketch curves, open or closed, with a tool
   shape that is rotationally symmetric about the face normal: `tool: {shape: "v", angle, depth} | {shape: "ball",
   diameter, depth} | {shape: "flat", diameter, depth}`. The cut is the tool's cross-section swept along each chain

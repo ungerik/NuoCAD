@@ -161,6 +161,14 @@ these units took from it.
   of the body in its plane. SOLID › CREATE › Emboss opens upstream's EMBOSS dialog (Profiles, Target Face, Depth 1 mm,
   Type, Offset X, Offset Y, Angle, empty meaning none) with a live preview, and Edit Feature opens it again. Tests port
   upstream's planar emboss cases with their volumes; `tests/sessions/emboss` records an emboss and a deboss.
+  The dialog has handles on the canvas (owner request): upstream's move marker, which drags the profiles across the
+  Target Face (or, with none, across the model in the sketch) as Offset X and Offset Y on the view's round step, and
+  its turn ring, which sets Angle in 5° steps, both free with Alt or Ctrl/Cmd and outlining the profiles' box while they
+  drag (`place_gizmo/emboss.rs` at the pin, planar faces; a curved face shows no handles). NuoCAD adds a depth arrow,
+  which upstream's Emboss lacks: the Extrude arrow, generalised with a scale, drawn at 10 times the depth (40 px at
+  least) so a drag changes the depth at a tenth of Extrude's rate on a 10 times finer step. It points out of the face
+  for Emboss and into the body for Deboss, and dragged back past the face it flips the Type. A value box beside its tip
+  takes the Depth typed.
 - **P9, engrave.** `solid.engrave` is NuoCAD's own command (upstream solidcraft has none at
   `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the pin). It cuts a groove along a sketch's curves (open or closed: lines,
   arcs, circles, splines, ellipses; `curves` by id, by default every drawn curve) with a tool that turns about the

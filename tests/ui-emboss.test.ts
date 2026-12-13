@@ -1,16 +1,22 @@
 // The Emboss dialog (ui-egui dialogs.rs Kind::Emboss and tool_definitions.rs Kind::Emboss at
 // 0d753a903ace19a2d8c0ddee6f98d845df70b223), through the app's store over an in-process runtime: the dialog opens from the
 // command with the last unused sketch's profile, a face pick fills Target Face, the empty placement fields stay out of the
-// call, and Edit Feature opens the step again.
+// call, and Edit Feature opens the step again. Its handles on the canvas (src/ui/dialogs/embossHandles.ts: upstream's
+// marker and ring, NuoCAD's own depth arrow) are dragged through the screen at the live camera, as a person drags them.
 
 import { describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { embossCall } from "../src/ui/dialogs/calls.js";
+import { depthDragTo, embossArrow, embossOnto, embossPicked, facePlane, gripAngle, markerPlace, moveTo, pointerRingAngle, ringPoint, ringRadius, turnTo, type EmbossPicked } from "../src/ui/dialogs/embossHandles.js";
+import { extrudeDialogSketch, pressGap, snapStep } from "../src/ui/dialogs/extrudeArrow.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureList } from "../src/ui/shell/features.js";
 import { label } from "../src/ui/commands.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
+import { add, camera, dot, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
+import { pickAt } from "../src/ui/viewport/pick.js";
+import { project } from "../src/ui/viewport/view.js";
 import { connected, mutated } from "./ui-support.js";
 
 /** Upstream's block_logo as the UI's calls build it: Block, 40 × 30 × 10, and a 10 × 10 square on its top. */
@@ -86,5 +92,135 @@ describe("the Emboss dialog", () => {
   it("needs a body", async () => {
     await connected();
     expect(disabledReason("solid.emboss")).toBe("no body to emboss yet");
+  });
+});
+
+/** What the open Emboss dialog's handles place, as the canvas reads it from the store. */
+function handles(): EmbossPicked {
+  const s = useStore.getState();
+  const d = dialog();
+  const p = embossPicked(d, extrudeDialogSketch(d, s.snapshot!.sketches, s.snapshot!.steps), embossOnto(d, s.snapshot!.bodies, s.meshes));
+  if (!p) throw new Error("the dialog shows no handles");
+  return p;
+}
+
+/** A drag of the depth arrow from `from` to `to` mm along it, written into the dialog as the overlay writes it. */
+function dragDepth(from: number, to: number): void {
+  const d = dialog();
+  const g = embossArrow(handles(), d)!;
+  const at = (mm: number) => project(add(g.base, g.n, mm));
+  const next = depthDragTo({ geom: g, mode: d.mode }, pressGap(g, at(from)), at(to), false);
+  if (!next) throw new Error("nothing to drag");
+  useStore.getState().patchDialog(next);
+}
+
+/** A drag of the marker to the screen point over the world point `to`: the face under it as the overlay picks it. */
+function dragMarker(to: V3): void {
+  const s = useStore.getState();
+  const px = project(to);
+  const hit = pickAt(px.x, px.y, { bodies: s.snapshot!.bodies, meshes: s.meshes, hidden: s.hiddenBodies, planeSize: 0, accept: new Set(["face"]), planesXray: false });
+  const face = hit?.sel.kind === "face" ? { body: hit.sel.body, index: hit.sel.index, point: [hit.point.x, hit.point.y, hit.point.z] as V3 } : null;
+  const next = moveTo(handles(), dialog(), face, snapStep(halfHeight(camera.get())), false);
+  if (!next) throw new Error("nothing under the pointer takes the profiles");
+  useStore.getState().patchDialog(next);
+}
+
+/** A turn of the ring's grip by `degrees` about the marker, counter-clockwise seen from the face's front. */
+function turnGrip(degrees: number): void {
+  const p = handles();
+  const { at, n } = markerPlace(p)!;
+  const r = ringRadius(at, n)!;
+  const grip = gripAngle(p, n);
+  const from = ringPoint(at, n, r, grip), to = ringPoint(at, n, r, grip + (degrees * Math.PI) / 180);
+  const grab = pointerRingAngle(at, n, from)! - grip;
+  useStore.getState().patchDialog({ angle: turnTo(p, dialog().angle, n, pointerRingAngle(at, n, to)! - grab, false) });
+}
+
+describe("the Emboss handles", () => {
+  /** Block and logo, Emboss open with the block's top as its Target Face. */
+  async function onTheTop(): Promise<{ block: string; logo: string }> {
+    const made = await blockLogo();
+    await start("solid.emboss");
+    useStore.getState().patchDialog({ face: { ref: { step: made.block, role: "top" }, label: "top" } });
+    return made;
+  }
+
+  // Value: protects=the depth arrow on the drawn block: on the top face, pointing out of it (the mesh's normals read as
+  // the face's outward side), a drag of 10 mm along it adding 1 mm of depth, and a drag back past the face making a
+  // deboss that OK builds; fails_when=the mesh normal points in, the drag runs 1:1, or the flip is lost in the call;
+  // seam=EmbossHandles.tsx onDepth, calls embossCall; no_claim=pointer events (emboss-handles-overlay.test.ts).
+  it("drags the depth at a tenth of the arrow's rate and past the face into a deboss", async () => {
+    await onTheTop();
+    const p = handles();
+    expect(p.onto.kind).toBe("flat");
+    const g = embossArrow(p, dialog())!;
+    expect(g.n.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([0, 0, 1]);
+    expect(g.base[2]).toBeCloseTo(10, 9);
+    dragDepth(10, 20);
+    expect(dialog()).toMatchObject({ depth: "2.00 mm", mode: "emboss" });
+    dragDepth(20, -15);
+    expect(dialog()).toMatchObject({ depth: "1.50 mm", mode: "deboss" });
+    await mutated(embossCall(dialog()) as OpCall, "deboss by the arrow");
+    expect(volume("Block")).toBeCloseTo(12000 - 150, 6);
+  });
+
+  // Value: protects=upstream's marker on a picked face: a drag puts the profiles' middle under the pointer on the round
+  // step, the marker follows, and OK builds the offsets the drag wrote; fails_when=the pick under the pointer is not
+  // the Target Face's, or the offsets count from the wrong point; seam=view.ts project and pick.ts pickAt at the live
+  // camera; no_claim=a free drag (emboss-handles.test.ts).
+  it("moves the profiles with the marker and builds them there", async () => {
+    await onTheTop();
+    const f = handles().frame;
+    // The logo's middle (10, 10) in its sketch, dragged to the world point (25, 20) on the top.
+    const to: V3 = [25, 20, 10];
+    dragMarker(to);
+    const want = [dot(sub(to, f.origin), f.xDir) - 10, dot(sub(to, f.origin), f.yDir) - 10];
+    expect([parseFloat(dialog().offsetX || "0"), parseFloat(dialog().offsetY || "0")]).toEqual(want.map((v) => Math.round(v / 0.5) * 0.5));
+    expect(markerPlace(handles())!.at.map((v) => Math.round(v * 1e6) / 1e6)).toEqual([25, 20, 10]);
+    const r = await mutated(embossCall(dialog()) as OpCall, "emboss moved by the marker");
+    expect(volume("Block")).toBeCloseTo(12000 + 100, 6);
+    const step = useStore.getState().snapshot!.steps.find((x) => x.stepId === r.feature)!;
+    expect([step.params["offset_x"] ?? 0, step.params["offset_y"] ?? 0]).toEqual(want);
+  });
+
+  // Value: protects=the ring dragged on screen setting Angle in 5° steps, counter-clockwise seen from the face's front
+  // positive; fails_when=the screen angle is read about the wrong normal or the grab offset jumps the grip;
+  // seam=embossHandles.ts ringPoint, pointerRingAngle; no_claim=none beyond protects.
+  it("turns the profiles with the ring", async () => {
+    await onTheTop();
+    turnGrip(90);
+    expect(dialog().angle).toBe("90 deg");
+    turnGrip(37);
+    expect(dialog().angle).toBe("125 deg");
+    expect(dialog()).toMatchObject({ offsetX: "", offsetY: "" });
+  });
+
+  // Value: protects=handles editing the open dialog only: Esc or Cancel after dragging all three leaves the log as it
+  // was; fails_when=a drag commits a step; seam=store openDialog; no_claim=the preview's own lifecycle.
+  it("changes nothing in the log until OK", async () => {
+    await onTheTop();
+    const before = useStore.getState().snapshot!.state.revision;
+    dragDepth(10, 30);
+    dragMarker([30, 20, 10]);
+    turnGrip(45);
+    useStore.getState().openDialog(null);
+    expect(useStore.getState().snapshot!.state.revision).toBe(before);
+  });
+
+  // Value: protects=no handles on a curved Target Face, which NuoCAD's emboss does not place on (upstream shows none for
+  // faces it does not place on); fails_when=a cylinder's side gets a marker and an arrow that place nothing the build
+  // makes; seam=embossHandles.ts facePlane; no_claim=upstream's handles round a cylinder (not ported).
+  it("shows no handles on a curved face", async () => {
+    await blockLogo();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a disc's sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [60, 15], radius: 5 } }, "a circle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 10, name: "Disc", operation: "new" } }, "Disc");
+    const s = useStore.getState();
+    const disc = s.snapshot!.bodies.find((b) => b.name === "Disc")!;
+    const side = disc.faces.find((f, k) => f.ref?.role !== undefined && facePlane(s.meshes.get(disc.meshId)!, k) === null)!;
+    await start("solid.emboss");
+    useStore.getState().patchDialog({ face: { ref: { step: side.ref!.step, role: side.ref!.role! }, label: side.label } });
+    expect(embossOnto(dialog(), useStore.getState().snapshot!.bodies, useStore.getState().meshes)).toBeNull();
   });
 });

@@ -24,6 +24,7 @@ import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity 
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
+import { EmbossHandles } from "./EmbossHandles";
 import { InsertSvgGhost } from "./InsertSvgGhost";
 import { CanvasImages } from "./CanvasImages";
 import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
@@ -506,8 +507,9 @@ export function Viewport() {
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
     if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
-      // Over the extrude's arrow or its value box (ExtrudeArrow.tsx), nothing under them is hovered.
-      const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .canvas-value"));
+      // Over the extrude's or the emboss's arrow, the emboss's marker and ring, or a value box (ExtrudeArrow.tsx,
+      // EmbossHandles.tsx), nothing under them is hovered.
+      const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .place-grip, .canvas-value"));
       const p = onArrow ? null : profileUnder(x, y);
       setProfileHover(p?.index ?? null);
       if (p || onArrow) return s.setHover(null);
@@ -811,6 +813,7 @@ export function Viewport() {
       <CanvasPointsOverlay />
       <TraceRegionOverlay />
       <ExtrudeArrow />
+      <EmbossHandles />
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />
