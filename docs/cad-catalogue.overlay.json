@@ -15724,12 +15724,195 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "sketch (a finished sketch's step id; defaults to the last finished sketch)",
+        "profiles: omitted (every profile, a loop inside another its hole), \"all\", or picks by index, {curves} or {point}, as solid.extrude takes them",
+        "depth (number, mm)",
+        "mode: emboss|deboss (default emboss: raised and joined; deboss: sunk and cut)",
+        "targets (body names, recorded by the step that made each; default every body before the step; with face, only the face's body)",
+        "face: {step, role} or {step, index} naming a flat face of a step's body (upstream's world point on the face is a pick): the profiles are laid on that face along the sketch's normal, and a profile off the face refuses the emboss with upstream's words",
+        "no face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) the bodies they meet; a flat top with rounded edges or a pocket floor with rounded inside corners is raised flat (#21195)",
+        "offset_x, offset_y (mm, along the sketch's x and y) and angle (degrees, counter-clockwise about the middle of the profiles' bounds; the offsets are not turned)",
+        "warnings: an emboss or deboss that changes nothing, a join apart from its target (no New Body hint)"
+      ],
+      "rejectedModes": [
+        "face on a curved face (a cylinder wall, a round, any non-planar face): not ported yet, refused (cause not_ported)",
+        "no face with the sketch tangent to a cylinder wall the profiles reach and no flat face holding them (upstream wraps them round the wall): not ported yet, refused (cause not_ported)",
+        "tangent rings: a pick on a ring of faces tangent to each other standing for the ring's face under the text (#22845, #21423)",
+        "a partial cylinder wall carrying on onto a tangent rectangle beside it",
+        "expressions and unit strings for depth, offset_x, offset_y and angle (\"1 mm\", \"90 deg\"): plain numbers only",
+        "mode in other letter case (\"Deboss\"): upstream lowercases it, NuoCAD refuses it",
+        "face as a world point [x,y,z]: NuoCAD names faces by reference",
+        "touching, name (a feature name: NuoCAD steps carry none)",
+        "components (an emboss across a moved part's placement)"
+      ],
+      "dependencies": [
+        "sketch.finish",
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "depth"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the finished sketch whose profiles are embossed, by its step id; defaults to the last finished sketch"
+          },
+          "profiles": {
+            "description": "the profiles to emboss: by default every profile, a loop inside another being its hole; \"all\" for every profile; or picks by index, by the curves of a profile's outer loop or by a point inside it, as solid.extrude takes them",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "depth": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm: how far the profiles are raised (emboss) or sunk (deboss)"
+          },
+          "mode": {
+            "enum": [
+              "emboss",
+              "deboss"
+            ],
+            "default": "emboss",
+            "description": "emboss: raised from the face (or the sketch's plane) and joined to the body; deboss: sunk into it and cut"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies it changes, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step; with face, the face's body, which is then the only target allowed"
+          },
+          "face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "a flat face of a step's body, by role or index (recorded by role): the profiles are laid on it along the sketch's normal; a profile off the face refuses the emboss and the design is left as it was. A curved face (a cylinder wall, a round) is refused as not ported yet"
+          },
+          "offset_x": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: a shift of the profiles along the sketch's x before they are laid on the face; the sketch is not changed"
+          },
+          "offset_y": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: a shift of the profiles along the sketch's y"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -3600,
+            "maximum": 3600,
+            "description": "degrees: a turn of the profiles, counter-clockwise in the sketch, about the middle of their bounds; the offsets are not turned with them"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true
     },
     "solid.extrude": {
       "canonicalId": "solid.extrude",

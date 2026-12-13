@@ -142,7 +142,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;

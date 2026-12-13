@@ -2,7 +2,7 @@
 // run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
 
 import type { OpCall } from "../../runtime/protocol";
-import { parseLength } from "../sketch/snap";
+import { parseAngle, parseLength } from "../sketch/snap";
 import type { Dialog } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 
@@ -47,6 +47,37 @@ export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | s
   const params = { target: d.target, tools, operation: d.operation, keep_tools: d.keepTools };
   if (d.editing) return { op: "amend", stepId: d.editing, params };
   return { op: "solid.combine", params };
+}
+
+/** The Emboss dialog's call (dialogs.rs Kind::Emboss apply): the profiles as Extrude sends them, the depth, the mode, the
+ *  face when one is picked, and the offsets and angle when their fields are filled (upstream leaves an empty one out). */
+export function embossCall(d: Extract<Dialog, { kind: "emboss" }>): OpCall | string {
+  const depth = parseLength(d.depth);
+  if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
+  const params: Record<string, unknown> = { depth, mode: d.mode };
+  for (const [key, text, parse, what] of [["offset_x", d.offsetX, parseLength, "Offset X must be a length such as 5 or 5 mm"], ["offset_y", d.offsetY, parseLength, "Offset Y must be a length such as 5 or 5 mm"], ["angle", d.angle, parseAngle, "Angle must be an angle such as 30 or 30 deg"]] as const) {
+    if (!text.trim()) continue;
+    const v = parse(text);
+    if (v === null) return what;
+    params[key] = v;
+  }
+  if (d.face) params["face"] = { step: d.face.ref.step, role: d.face.ref.role };
+  if (d.editing) {
+    // Keys that go away are set to null (DocumentLog.fold removes them).
+    const shape = { offset_x: null, offset_y: null, angle: null, face: null, ...params };
+    if (d.all) return { op: "amend", stepId: d.editing, params: { ...shape, profiles: "all" } };
+    if (!d.profiles.length) return "select a profile: click a closed region of the sketch";
+    const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
+    return { op: "amend", stepId: d.editing, params: { ...shape, profiles: asDefault ? null : profilePicks(d.profiles) } };
+  }
+  if (!d.profiles.length) return d.sketch ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
+  const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
+  return { op: "execute", id: "solid.emboss", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles: profilePicks(d.profiles) }) } };
+}
+
+/** Region picks as the commands take them. */
+function profilePicks(picks: readonly ProfilePick[]): unknown[] {
+  return picks.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] }));
 }
 
 /** Whether two region selections name the same regions (each by its pick), in any order. */

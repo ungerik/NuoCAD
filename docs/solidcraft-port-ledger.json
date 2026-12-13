@@ -4387,11 +4387,11 @@
       "id": "solid.emboss",
       "kind": "command",
       "source": "crates/engine/src/cmd/features_more.rs:60",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.emboss",
+      "status": "ported",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0d753a903ace: 2026-12-13 (plan scans P8): ported for flat faces: sketch, profiles (as solid.extrude), depth, mode emboss|deboss, targets, face, offset_x, offset_y, angle (degrees, counter-clockwise about the middle of the profiles' outline bounds; the offsets are not turned; eval.rs emboss_placement). No face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) every body before the step or the named targets (eval_more.rs Emboss, apply_op), and a flat face in the sketch's plane holding every profile keeps a flat top with rounded edges or a pocket floor with rounded inside corners from being taken for a cylinder wrap (#21195). A picked flat face: upstream emboss_project_pieces' slab (overlap clamp(0.2 d, 0.1, 2)), each profile's prism cut to it, refused as a whole with upstream's words when a profile lies off the face (not fitting the selected target face ... profile k of n lies off it); the face's body is the one target. Warnings: an emboss or deboss that changes nothing, a join apart from its target (no New Body hint). Refused as not ported (cause not_ported): a curved face (cylinder walls, rounds, any non-planar face), and with no face a sketch tangent to a cylinder wall the profiles reach that no flat face holds them on (upstream wraps them round it: infer_cylinder_emboss, emboss_cylinder_*); tangent rings (#22845, #21423), a partial wall carrying on onto a tangent rectangle, expressions and unit strings, a mode in other letter case, touching, name and components are not ported (overlay rejectedModes). Deviations: face is a reference {step, role|index} recorded by role (upstream a world point); bodies are recorded by their maker step, so a rename keeps them (owner rule); an emboss that would not build is refused when it lands and leaves the design unchanged, an amend that would not build lands as a failed step (as an extrude's); touching profiles are not merged first (join_touching), the boolean fuses them; decision: adapt"
     },
     {
       "id": "solid.extrude",

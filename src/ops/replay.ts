@@ -14,6 +14,11 @@
 // apply_traced_with) at 54dafd856a4ca349dfce7ece7446447405a3a761 (MIT OR Apache-2.0, taken under MIT; see NOTICE and
 // ATTRIBUTION.md): it changes its targets and removes its tools, so a step may build several bodies (buildBodies). A body
 // is known by its maker, the step that made it: a rename keeps every step that names it.
+//
+// solid.emboss is adapted from solidcraft crates/doc/src/eval_more.rs (Emboss) and crates/feature-plastic/src/emboss.rs
+// (emboss_project_pieces, the flat-face half of infer_cylinder_emboss) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT
+// OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the slab, the prisms, the refusals and the warnings, not
+// the Rust. Curved faces and the cylinder wrap are refused as not ported.
 
 import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
@@ -24,7 +29,8 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPS
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
-import { faceFrame, flipAxis, flipFrame, parseFacePlane } from "./sketchplane.js";
+import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef } from "./sketchplane.js";
+import { onFrame, outlinePoints, placeProfiles, tangentWalls } from "./emboss.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
 import { isCanvasCommand, runCanvasStep } from "./canvasops.js";
@@ -234,6 +240,7 @@ export class Replayer {
       faceGeometry: cached("face", kernel.faceGeometry.bind(kernel)),
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
+      faceSurfaces: cached("surfaces", kernel.faceSurfaces.bind(kernel)),
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
@@ -346,6 +353,16 @@ export class Replayer {
       }
       case "solid.combine":
         return bodyStepsBefore(step, folded);
+      case "solid.emboss": {
+        // The sketch and its last finish, the bodies as they stand at its place in the log, and the face's step (after its
+        // resolution: a rebind may name a later one).
+        if (typeof p["sketch"] !== "string") return bodyStepsBefore(step, folded);
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        const face = parseFaceRef(p["face"]);
+        const res = face ? folded.resolutions.get(conflictKey(step.stepId, face)) : undefined;
+        const faceStep = face ? [res && "rebind" in res ? res.rebind.step : face.step] : [];
+        return [p["sketch"], ...(finish ? [finish.stepId] : []), ...bodyStepsBefore(step, folded), ...faceStep];
+      }
       case "solid.fillet":
         return (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
@@ -559,6 +576,8 @@ export class Replayer {
           };
         });
       }
+      case "solid.emboss":
+        return this.emboss(step, folded, ctx, noSketch);
       case "solid.fillet": {
         const radius = p["radius"];
         if (!(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return { result: { ...base, status: "failed", error: `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`, memoHit: false } };
@@ -845,44 +864,71 @@ export class Replayer {
    * whose step is off the path, whose role is gone, or which a step before the sketch removed from its body is a
    * conflict, answered by a resolution; one whose step did not build skips the sketch.
    */
+  /**
+   * A face a step names (`face`, a sketch's plane or an emboss's face), after the step's resolution, as it stands at the
+   * step's place in the log: the body part it is on, its topology entry, the body as it stands there (`now`), a point on
+   * the face (`at`) and the face's geometry. A face whose step is off the path, whose role is gone or which a later step
+   * took off the body is a conflict keyed by the face as the step names it; a producer that did not build skips the step;
+   * a retract answering the conflict is `retracted` (the caller takes the step off the path).
+   */
+  private locateFace(step: FoldedStep, face: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; part: StepPart; info: Topology["faces"][number]; now: Body; at: Vec3; geometry: NonNullable<ReturnType<GeometryKernel["faceGeometry"]>> } {
+    const base = { stepId: step.stepId, command: step.command };
+    let ref = face;
+    const resolution = folded.resolutions.get(conflictKey(step.stepId, face));
+    if (resolution && "retract" in resolution) return { retracted: true };
+    if (resolution && "rebind" in resolution) ref = resolution.rebind;
+    const conflictOf = (candidates: readonly string[], error: string) => ({
+      result: { ...base, status: "conflict" as const, conflict: { conflictKey: conflictKey(step.stepId, face), ownerStep: step.stepId, ref: { ...face }, phrase: step.intent, reason: "orphan" as const, candidates }, error, memoHit: false },
+    });
+    if (!ctx.onPath.has(ref.step)) return conflictOf([], `the face's step ${ref.step} is not on the path`);
+    const producer = ctx.bodyOfStep.get(ref.step);
+    if (!producer) return { result: { ...base, status: "skipped", error: `producer step ${ref.step} did not build`, memoHit: false } };
+    const info = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
+    if (!info) return conflictOf(producer.topology.faces.map((f) => f.role), `face ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
+    // The body of the step the face is on (a cut across two bodies changed both), and the face's own number on it.
+    const part = partOf(producer, "faces", ref);
+    // A body a boolean took away before the step is gone with its faces, as a face a fillet removed is.
+    const removedBy = removedBefore(ctx, part.name, part.maker, step.stepId);
+    if (removedBy) return conflictOf([], `face ${info.role} of step ${ref.step} is on ${part.name}, which step ${removedBy} removed: name a face of that step's result`);
+    const now = bodyAt(ctx, part.name, step.stepId) ?? part.body;
+    let at = this.reads.faceInside(part.body, info.index - part.faceOffset) ?? info.center;
+    // Read from the body as it stands: a face a step before this one removed is gone.
+    let geometry = this.reads.faceGeometry(now, at);
+    // A flat face a later step built on (an emboss, a boss joined over the point read inside it) is still there with that
+    // point covered: the one face of the body as it stands in the same plane, facing the same way, is that face. Two or
+    // more there (a groove cut the face in two) stay a conflict.
+    if (!geometry) {
+      const was = this.reads.faceGeometry(part.body, at)?.plane;
+      const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const coplanar = was ? this.reads.faceSurfaces(now).flatMap((f, k) => (f.kind === "plane" && dot(f.normal, was.normal) > 1 - 1e-9 && Math.abs(dot([f.origin[0] - was.origin[0], f.origin[1] - was.origin[1], f.origin[2] - was.origin[2]], was.normal)) < 1e-6 ? [k] : [])) : [];
+      const inside = coplanar.length === 1 ? this.reads.faceInside(now, coplanar[0]!) : null;
+      const there = inside ? this.reads.faceGeometry(now, inside) : null;
+      if (inside && there) [at, geometry] = [inside, there];
+    }
+    // The face a step before this one removed (a fillet) is a conflict, as a face whose step is retracted: the step does
+    // not build on a face the model no longer has, and a rebind to a face still there, or a retract, answers it.
+    if (!geometry) {
+      const still = part.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center));
+      return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
+    }
+    return { ref, part, info, now, at, geometry };
+  }
+
   private sketchPlane(step: FoldedStep, folded: Folded, ctx: Ctx): { frame: Frame; onFace: boolean } | { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
     const face = parseFacePlane(p["plane"]);
     let frame: Frame | null;
     if (face) {
-      let ref = face;
-      const resolution = folded.resolutions.get(conflictKey(step.stepId, face));
-      if (resolution && "retract" in resolution) {
+      const located = this.locateFace(step, face, folded, ctx);
+      if ("retracted" in located) {
         ctx.onPath.delete(step.stepId);
         ctx.sketchesOff.add(step.stepId);
         return { result: { ...base, status: "retracted", memoHit: false } };
       }
-      if (resolution && "rebind" in resolution) ref = resolution.rebind;
-      const conflictOf = (candidates: readonly string[], error: string) => ({
-        result: { ...base, status: "conflict" as const, conflict: { conflictKey: conflictKey(step.stepId, face), ownerStep: step.stepId, ref: { ...face }, phrase: step.intent, reason: "orphan" as const, candidates }, error, memoHit: false },
-      });
-      if (!ctx.onPath.has(ref.step)) return conflictOf([], `the face's step ${ref.step} is not on the path`);
-      const producer = ctx.bodyOfStep.get(ref.step);
-      if (!producer) return { result: { ...base, status: "skipped", error: `producer step ${ref.step} did not build`, memoHit: false } };
-      const info = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
-      if (!info) return conflictOf(producer.topology.faces.map((f) => f.role), `face ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
-      // The body of the step the face is on (a cut across two bodies changed both), and the face's own number on it.
-      const part = partOf(producer, "faces", ref);
-      // A body a boolean took away before the sketch is gone with its faces, as a face a fillet removed is.
-      const removedBy = removedBefore(ctx, part.name, part.maker, step.stepId);
-      if (removedBy) return conflictOf([], `face ${info.role} of step ${ref.step} is on ${part.name}, which step ${removedBy} removed: name a face of that step's result`);
-      const now = bodyAt(ctx, part.name, step.stepId) ?? part.body;
-      const at = this.reads.faceInside(part.body, info.index - part.faceOffset) ?? info.center;
-      // Read from the body as it stands: a face a step before the sketch removed is gone, and so is the sketch's plane.
-      const geometry = this.reads.faceGeometry(now, at);
-      // The face a step before the sketch removed (a fillet) is a conflict, as a face whose step is retracted: the sketch
-      // does not build on a plane the model no longer has, and a rebind to a face still there, or a retract, answers it.
-      if (!geometry) {
-        const still = part.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center));
-        return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
-      }
-      if (!geometry.plane) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${ref.step} is curved: a sketch goes on a flat face or a plane`, memoHit: false } };
+      if ("result" in located) return located;
+      const { info, geometry } = located;
+      if (!geometry.plane) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${located.ref.step} is curved: a sketch goes on a flat face or a plane`, memoHit: false } };
       frame = faceFrame(geometry.plane.origin, geometry.plane.normal);
     } else frame = resolveFrame(p["plane"]);
     if (!frame) return { result: { ...base, status: "failed", error: `unknown plane ${JSON.stringify(p["plane"])}`, memoHit: false } };
@@ -1201,7 +1247,7 @@ export class Replayer {
       this.memoSet(step.stepId, memoKey, { result, outcome, names, gen: this.gen });
       return { result };
     } catch (e) {
-      const result: StepResult = { stepId: step.stepId, command: step.command, status: "failed", error: describe(e), memoHit: false };
+      const result: StepResult = { stepId: step.stepId, command: step.command, status: "failed", error: describe(e), ...(e instanceof NotPorted ? { cause: "not_ported" as const } : {}), memoHit: false };
       this.memoSet(step.stepId, memoKey, { result, names, gen: this.gen });
       return { result };
     }
@@ -1227,7 +1273,7 @@ export class Replayer {
 
   /** The bodies a join, cut or intersect extrude applies to (upstream extrude_from): the targets it recorded or names;
    *  else, for a join from a sketch on a body's face, that body; else every body standing before the step in the log. */
-  private extrudeScope(step: FoldedStep, folded: Folded, ctx: Ctx, operation: BooleanOperation): { targets: ResolvedBody[]; named: boolean } | { result: StepResult } {
+  private extrudeScope(step: FoldedStep, folded: Folded, ctx: Ctx, operation: BooleanOperation, faceRule = true): { targets: ResolvedBody[]; named: boolean } | { result: StepResult } {
     const p = step.params;
     const decided = step.decided?.["targets"];
     const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
@@ -1240,7 +1286,7 @@ export class Replayer {
       }
       return { targets: out, named: true };
     }
-    if (operation === "join" && p["all_bodies_touched"] !== true) {
+    if (faceRule && operation === "join" && p["all_bodies_touched"] !== true) {
       const face = this.faceBody(folded, ctx, p["sketch"], step.stepId);
       if (face) return { targets: [face], named: true };
     }
@@ -1284,7 +1330,7 @@ export class Replayer {
    *  intersection is an error. The tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on
    *  (upstream `F<feature>:<role>`, with the body: a cut across two bodies names each pocket's faces apart), so no face
    *  of the result takes the name of one of the body's own faces. */
-  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean): Outcome {
+  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss"): Outcome {
     const toolOn = (t: ResolvedBody): RoledBody => {
       const faceRoles: string[] = [];
       for (const f of tool.topology.faces) faceRoles[f.index] = `${t.maker}:${step.stepId}:${f.role}`;
@@ -1300,7 +1346,8 @@ export class Replayer {
       return {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
-        ...(apart ? { warning: `the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces (New Body makes it a body of its own)` } : made.pieces > 1 ? { warning: piecesWarning(first.name, made.pieces) } : {}),
+        // An emboss has no operation to pick, so no New Body to point to (upstream note_join_apart's hint).
+        ...(apart ? { warning: `the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces${emboss ? "" : " (New Body makes it a body of its own)"}` } : made.pieces > 1 ? { warning: piecesWarning(first.name, made.pieces) } : {}),
       };
     }
     const changes: Outcome["changes"][number][] = [];
@@ -1316,9 +1363,163 @@ export class Replayer {
     // Upstream #9969: a cut whose tool lies clear of every target (a profile beside the body, a distance that stops short,
     // the wrong direction) changes nothing, and says so.
     const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(targets.find((t) => t.maker === c.maker)!.body, c.body);
-    if (operation === "cut" && changes.every(kept)) warnings.push("the cut removes no material; check where its profile lies, the direction and the distance");
+    // Upstream #10940: a deboss whose tool lies clear of the body says so in its own words.
+    if (operation === "cut" && changes.every(kept)) warnings.push(emboss ? `the ${emboss} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth` : "the cut removes no material; check where its profile lies, the direction and the distance");
     const primary = changes.find((c) => c.body)?.name;
     return { changes, ...(primary ? { primary } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+  }
+
+  /**
+   * Upstream solid.emboss (crates/doc/src/eval_more.rs, Emboss): the profiles, placed by the offsets and the angle, raised
+   * `depth` from the sketch's plane and joined to the targets (emboss), or sunk `depth` into them and cut (deboss), as an
+   * extrude's join or cut applies its tool (applyTool); with `face`, laid on that flat face of its body instead (embossOnFace).
+   * A sketch tangent to a cylinder wall the profiles reach, which upstream wraps them round, is refused as not ported.
+   */
+  private emboss(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const failed = (error: string): { result: StepResult } => ({ result: { ...base, status: "failed", error, memoHit: false } });
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (!target.finished) return { result: { ...base, status: "skipped", error: "sketch is not finished or did not solve", memoHit: false } };
+    const depth = p["depth"];
+    if (!(typeof depth === "number" && Number.isFinite(depth) && depth >= MIN_LENGTH_MM)) return failed(`the emboss depth must be a finite number of at least ${MIN_LENGTH_MM} mm`);
+    const mode = p["mode"] ?? "emboss";
+    if (mode !== "emboss" && mode !== "deboss") return failed(`unknown mode ${JSON.stringify(mode)} (emboss or deboss)`);
+    const place: number[] = [];
+    for (const k of ["offset_x", "offset_y", "angle"]) {
+      const v = p[k] ?? 0;
+      if (!(typeof v === "number" && Number.isFinite(v))) return failed(`${k} must be a finite number`);
+      place.push(v);
+    }
+    const [dx, dy, angle] = place as [number, number, number];
+    const deboss = mode === "deboss";
+    const recorded = step.decided?.["profiles"] ?? p["profiles"];
+    const profiles = () => placeProfiles(selectProfiles(target.model, recorded), dx, dy, angle);
+    const shape = [step.stepId, depth, mode, dx, dy, angle, recorded === NESTED ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+    const face = parseFaceRef(p["face"]);
+    if (p["face"] !== undefined && !face) return failed("face must be {step, role} or {step, index}");
+    if (face) {
+      const located = this.locateFace(step, face, folded, ctx);
+      if ("retracted" in located) {
+        ctx.onPath.delete(step.stepId);
+        return { result: { ...base, status: "retracted", memoHit: false } };
+      }
+      if ("result" in located) return located;
+      const body = this.namedBody(ctx, located.part.maker, located.part.name, step.stepId);
+      if ("error" in body) return failed(`the face's body: ${body.error}`);
+      // Upstream: an emboss on a picked face keeps that face's body as its one target.
+      const decided = step.decided?.["targets"];
+      const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
+      if (Array.isArray(decided) ? decided.length !== 1 || decided[0] !== body.maker : names !== undefined && (names.length !== 1 || names[0] !== body.name)) {
+        return failed(`an emboss on a face keeps the face's body, ${body.name}, as its one target`);
+      }
+      const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+      return this.buildBodies(step, ctx, key, [body.name], () => this.embossOnFace(ctx, step, body, located.at, located.info.role, target.frame, profiles(), depth, deboss));
+    }
+    const scope = this.extrudeScope(step, folded, ctx, deboss ? "cut" : "join", false);
+    if ("result" in scope) return scope;
+    if (!scope.targets.length) return failed("there is no body to emboss: the design has no body before this step");
+    const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
+      const placed = profiles();
+      this.refuseTangentWalls(scope.targets, target.frame, placed);
+      const tool = this.kernel.extrude(placed, target.frame, { type: "distance", distance: depth, direction: deboss ? "negative" : "positive" });
+      return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope.targets, scope.named, deboss ? "deboss" : "emboss");
+    });
+  }
+
+  /**
+   * Upstream emboss_project_pieces on a flat face: a slab of the face from just inside it to `depth` out (an emboss) or
+   * from `depth` in to just outside (a deboss), so the pieces overlap the body rather than touch it; each profile's prism
+   * across the slab, cut to it, is that profile's piece, which is then joined to or cut from the body. A profile whose prism
+   * misses the slab, or which the slab does not cut in two (it runs off the face, or over a hole in it), is refused with
+   * upstream's words, and the emboss with it: no letter goes missing. A curved face is refused as not ported.
+   */
+  private embossOnFace(ctx: Ctx, step: FoldedStep, body: ResolvedBody, at: Vec3, role: string, frame: Frame, profiles: readonly Profile[], depth: number, deboss: boolean): Outcome {
+    const geometry = this.reads.faceGeometry(body.body, at);
+    if (!geometry) throw new RangeError(`face ${role} is not on ${body.name}`);
+    if (!geometry.plane) throw new NotPorted(`face ${role} is curved: an emboss onto a curved face (a cylinder wall, a round, a ring of faces tangent to each other) is not ported yet; pick a flat face, or leave out face to raise the profiles from the sketch's plane`);
+    const overlap = Math.min(2, Math.max(0.1, depth * 0.2));
+    const [lo, hi] = deboss ? [-depth, overlap] : [-overlap, depth];
+    const slab = this.kernel.faceSlab(body.body, at, lo, hi);
+    const roles = (t: Topology) => {
+      const out: string[] = [];
+      for (const f of t.faces) out[f.index] = f.role;
+      return out;
+    };
+    // The prisms reach past the slab on both sides along the sketch's normal.
+    const { min, max } = this.measure(slab.body).bbox;
+    const heights = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => {
+      const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
+      return (c[0] - frame.origin[0]) * frame.normal[0] + (c[1] - frame.origin[1]) * frame.normal[1] + (c[2] - frame.origin[2]) * frame.normal[2];
+    });
+    const start = Math.min(...heights) - depth - 1, end = Math.max(...heights) + depth + 1;
+    const from: Frame = { ...frame, origin: [frame.origin[0] + frame.normal[0] * start, frame.origin[1] + frame.normal[1] * start, frame.origin[2] + frame.normal[2] * start] };
+    const slabRoled: RoledBody = { body: slab.body, faceRoles: roles(slab.topology) };
+    const pieces: { body: Body; topology: Topology }[] = [];
+    const missed: number[] = [];
+    profiles.forEach((profile, i) => {
+      const prism = this.kernel.extrude([profile], from, { type: "distance", distance: end - start, direction: "positive" });
+      const prismRoled: RoledBody = { body: prism.body, faceRoles: roles(prism.topology) };
+      const piece = this.kernel.boolean("intersect", prismRoled, [slabRoled]);
+      // The face cuts the prism in two where the profile lies within it; one piece means the profile runs off the face.
+      const rest = piece.body ? this.kernel.boolean("cut", prismRoled, [slabRoled]) : null;
+      if (!piece.body || rest?.pieces !== 2) missed.push(i + 1);
+      else pieces.push({ body: piece.body, topology: piece.topology });
+    });
+    if (missed.length) {
+      const n = profiles.length;
+      const last = missed[missed.length - 1]!;
+      const which = missed.length === 1 ? `profile ${last} of ${n} lies` : `profiles ${missed.slice(0, -1).join(", ")} and ${last} of ${n} lie`;
+      throw new RangeError(`emboss: the text is not fitting the selected target face. Either scale the face up or the text down (${which} off it)`);
+    }
+    // The pieces' faces are named on the body as an extrude's tool faces are (applyTool): <body maker>:<step>:<role>.
+    const tools: RoledBody[] = pieces.map((pc) => ({ body: pc.body, faceRoles: roles(pc.topology).map((r) => `${body.maker}:${step.stepId}:${r}`) }));
+    const made = this.kernel.boolean(deboss ? "cut" : "join", this.roled(ctx, body), tools);
+    if (!made.body) throw new KernelFailure("boolean", "a profile would leave nothing of the body", "solid.emboss");
+    const warnings = [
+      ...(made.pieces > 1 ? [piecesWarning(body.name, made.pieces)] : []),
+      ...(this.sameVolume(body.body, made.body) ? [`the ${deboss ? "deboss" : "emboss"} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`] : []),
+    ];
+    return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+  }
+
+  /**
+   * Upstream infer_emboss_selection: a sketch tangent to a cylinder wall of a target body, which the profiles reach, is
+   * wrapped round that wall, unless a flat face of that body in the sketch's plane holds every profile (#21195: a flat top
+   * with rounded edges, a pocket floor with rounded inside corners). NuoCAD does not wrap yet: such an emboss is refused as
+   * not ported rather than built flat where upstream would wrap.
+   */
+  private refuseTangentWalls(targets: readonly ResolvedBody[], frame: Frame, profiles: readonly Profile[]): void {
+    const points = outlinePoints(profiles).map((q) => onFrame(frame, q));
+    for (const t of targets) {
+      const surfaces = this.kernel.faceSurfaces(t.body);
+      const { min, max } = this.measure(t.body).bbox;
+      const tol = Math.max(1e-6, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 1e-7);
+      const walls = tangentWalls(surfaces, frame, points, tol);
+      if (!walls.length) continue;
+      // A flat face in the sketch's plane that holds every profile: the slab of the face cuts each profile's prism in two.
+      const holds = surfaces.some((s, k) => {
+        if (s.kind !== "plane" || Math.abs(Math.abs(s.normal[0] * frame.normal[0] + s.normal[1] * frame.normal[1] + s.normal[2] * frame.normal[2]) - 1) > 1e-9) return false;
+        const off = (s.origin[0] - frame.origin[0]) * frame.normal[0] + (s.origin[1] - frame.origin[1]) * frame.normal[1] + (s.origin[2] - frame.origin[2]) * frame.normal[2];
+        if (Math.abs(off) > tol) return false;
+        const at = this.reads.faceInside(t.body, k);
+        return at !== null && this.flatFaceHolds(t.body, at, frame, profiles);
+      });
+      if (holds) continue;
+      throw new NotPorted(`the sketch is tangent to a cylinder wall of ${t.name} that the profiles reach: upstream wraps them round the wall, and an emboss onto a cylinder wall is not ported yet; pick a flat face with face, or move the sketch off the wall`);
+    }
+  }
+
+  /** Whether the flat face of `body` at `at` holds every profile: the face's thin slab cuts each profile's prism in two. */
+  private flatFaceHolds(body: Body, at: Vec3, frame: Frame, profiles: readonly Profile[]): boolean {
+    const slab = this.kernel.faceSlab(body, at, -0.5, 0.5);
+    const from: Frame = { ...frame, origin: [frame.origin[0] - frame.normal[0] * 2, frame.origin[1] - frame.normal[1] * 2, frame.origin[2] - frame.normal[2] * 2] };
+    return profiles.every((profile) => {
+      const prism = this.kernel.extrude([profile], from, { type: "distance", distance: 4, direction: "positive" });
+      return this.kernel.boolean("cut", { body: prism.body, faceRoles: [] }, [{ body: slab.body, faceRoles: [] }]).pieces === 2;
+    });
   }
 
   /** Whether a boolean left a body as it was: the same volume to 1e-9 of it (upstream cut_left_bodies_unchanged compares
@@ -1499,7 +1700,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (s.command === "solid.extrude" || s.command === "solid.fillet" || s.command === "solid.combine") out.push(s.stepId);
+    if (s.command === "solid.extrude" || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss") out.push(s.stepId);
   }
   return out;
 }

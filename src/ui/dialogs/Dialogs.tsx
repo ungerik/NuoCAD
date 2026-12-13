@@ -10,7 +10,7 @@ import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
-import { combineCall, extrudeCall, filletCall, offsetCall } from "./calls";
+import { combineCall, embossCall, extrudeCall, filletCall, offsetCall } from "./calls";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -284,6 +284,63 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
       <input type="checkbox" checked={d.keepTools} onChange={(e) => s.patchDialog({ keepTools: e.target.checked })} style={{ justifySelf: "start" }} />
       <span className="lbl">New Component</span>
       <input type="checkbox" disabled checked={false} title="components are not ported to NuoCAD yet" style={{ justifySelf: "start" }} />
+    </Frame>
+  );
+}
+
+// ---- EMBOSS (dialogs.rs Kind::Emboss, tool_definitions.rs Kind::Emboss) -----------------------------------------------
+
+function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
+  const s = useStore.getState();
+  const call = embossCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(typeof call === "string" && (d.profiles.length || d.all) ? call : null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, d.editing ? `edit the ${d.mode}: ${d.depth}` : `${d.mode} ${d.depth}`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title={d.editing ? "EDIT EMBOSS" : "EMBOSS"} ok={ok}>
+      <span className="lbl">Profiles</span>
+      <Chip
+        text={d.all ? "All profiles" : d.profiles.length ? `${d.profiles.length} selected` : "Select"}
+        filled={d.all === true || d.profiles.length > 0}
+        active={!d.pickFace}
+        title="click closed regions of the sketch in the viewport (click again to remove)"
+        onClear={() => s.patchDialog({ profiles: [] })}
+        onActivate={() => s.patchDialog({ pickFace: false })}
+      />
+      <span className="lbl">Target Face</span>
+      <Chip
+        text={d.face ? d.face.label : "Select"}
+        filled={d.face !== null}
+        active={d.pickFace === true}
+        title="a flat face to lay the profiles on (optional): click a face in the viewport. Left empty, the profiles are raised from the sketch's plane into the bodies they meet. Curved faces are not ported to NuoCAD yet."
+        onClear={() => s.patchDialog({ face: null })}
+        onActivate={() => s.patchDialog({ pickFace: true })}
+      />
+      <span className="lbl">Depth</span>
+      <input type="text" autoFocus value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
+      <span className="lbl">Type</span>
+      <select value={d.mode} onChange={(e) => s.patchDialog({ mode: e.target.value as typeof d.mode })}>
+        <option value="emboss">Emboss</option>
+        <option value="deboss">Deboss</option>
+      </select>
+      <span className="lbl">Offset X</span>
+      <input type="text" placeholder="none" value={d.offsetX} onChange={(e) => s.patchDialog({ offsetX: e.target.value })} />
+      <span className="lbl">Offset Y</span>
+      <input type="text" placeholder="none" value={d.offsetY} onChange={(e) => s.patchDialog({ offsetY: e.target.value })} />
+      <span className="lbl">Angle</span>
+      <input type="text" placeholder="none" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} />
+      <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
+        Leave Target Face empty to use the face the sketch lies on. Pick a face if Emboss chooses the wrong one.
+      </span>
     </Frame>
   );
 }
@@ -615,6 +672,7 @@ export function DialogDock() {
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "combine": return <CombineDialog key={gen} d={d} />;
+    case "emboss": return <EmbossDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;

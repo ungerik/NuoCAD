@@ -169,6 +169,14 @@ export interface BooleanResult {
   readonly pieces: number;
 }
 
+/** The surface a face lies on, as far as a command needs it: a plane (a point on the face and its outward normal), a
+ *  cylinder (a point on its axis, the axis, the radius, whether the face bulges out of the material, and how far along the
+ *  axis from that point the face reaches), or any other surface by the kernel's name for its type. */
+export type FaceSurface =
+  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
+  | { readonly kind: "cylinder"; readonly origin: Vec3; readonly axis: Vec3; readonly radius: number; readonly convex: boolean; readonly along: readonly [number, number] }
+  | { readonly kind: "other"; readonly type: string };
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -208,6 +216,12 @@ export interface GeometryKernel {
   faceInside(body: Body, index: number): Vec3 | null;
   /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
+  /** The surface of each face of `body`, in face order (the order its Topology indexes). */
+  faceSurfaces(body: Body): FaceSurface[];
+  /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
+   *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
+   *  is a KernelFailure. */
+  faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology };
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the

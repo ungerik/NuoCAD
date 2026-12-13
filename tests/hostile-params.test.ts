@@ -263,6 +263,42 @@ describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5
   });
 });
 
+describe("hostile params: solid.emboss on a box with a finished sketch on its top (plan scans P8)", () => {
+  // Value: protects=a hostile value reaching the emboss's own checks (the other keys valid, no sketch open, a body and a
+  // face) is a typed refusal or an emboss that undoes; fails_when=an offset, an angle, a face or a depth past the params'
+  // checks throws in the placement, the slab or the kernel; why_new=richer()'s open sketch refuses every solid command
+  // before its params are read; seam=cadops.ts emboss, replay.ts emboss; no_claim=what a landed emboss builds.
+  let ids = { sketch: "", block: "" };
+  const embossed = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
+    const sketch = must(ops.sketch.create({ plane: { face: { step: block.feature, role: "top" } } }, meta(ops, "the logo's sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [15, 15] }, meta(ops, "the logo")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    ids = { sketch: sketch.feature, block: block.feature };
+    return ops;
+  };
+  const seed = () => ({ sketch: ids.sketch, profiles: "all", depth: 1, mode: "emboss", targets: ["Block"], face: { step: ids.block, role: "top" }, offset_x: 1, offset_y: 2, angle: 10 });
+  it("the seed lands, and fits its schema", () => {
+    const ops = embossed();
+    const r = call(ops, "solid.emboss", seed());
+    expect(r.ok ? null : r.error.what).toBeNull();
+    const ajv = new Ajv2020({ strict: false });
+    const v = ajv.compile(OVERLAY.entries["solid.emboss"]!.paramsSchema!);
+    expect(v(seed()) ? null : ajv.errorsText(v.errors)).toBeNull();
+  });
+  it("solid.emboss: a landing call with one key hostile at a time: a typed result", () => {
+    const keys = Object.keys(OVERLAY.entries["solid.emboss"]!.paramsSchema!.properties ?? {});
+    expect(keys.sort()).toEqual(["angle", "depth", "face", "mode", "offset_x", "offset_y", "profiles", "sketch", "targets"]);
+    const problems = sendAll("solid.emboss", embossed, (send) => {
+      for (const v of HOSTILE) for (const k of keys) send({ ...seed(), [k]: v });
+      // Extremes that pass the params' checks: the largest offsets and angle, a depth past the body, a face by index.
+      for (const extra of [{ offset_x: 1e6, offset_y: -1e6 }, { angle: 3600 }, { angle: -3600 }, { depth: 1e6 }, { depth: 1e-3 }, { face: { step: ids.block, index: 0 } }, { face: { step: ids.block, index: 999999 } }, { mode: "deboss", depth: 50 }]) send({ ...seed(), ...extra });
+    });
+    expect(problems).toEqual([]);
+  });
+});
+
 /** Sends each call of `calls` to a session from `fresh` and lists what is not a typed result: a throw, Internal, an
  *  unknown code, or a refusal that committed. A call that lands is undone (or the session started again). */
 function sendAll(id: string, fresh: () => PilotCadOps, calls: (send: (params: unknown) => void) => void): string[] {

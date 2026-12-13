@@ -78,7 +78,7 @@ export function formatModelLength(mm: number): string {
 }
 
 /** The sketch the Extrude dialog takes its profiles from: the preview's copy while one is shown. */
-export function extrudeDialogSketch(d: ExtrudeDialog, sketches: readonly SketchView[], steps: readonly { readonly stepId: string; readonly params: Readonly<Record<string, unknown>> }[]): SketchView | null {
+export function extrudeDialogSketch(d: Pick<ExtrudeDialog, "sketch" | "editing">, sketches: readonly SketchView[], steps: readonly { readonly stepId: string; readonly params: Readonly<Record<string, unknown>> }[]): SketchView | null {
   const id = d.sketch ?? (d.editing ? String(steps.find((x) => x.stepId === d.editing)?.params["sketch"]) : null);
   return sketches.find((k) => k.stepId === id) ?? null;
 }

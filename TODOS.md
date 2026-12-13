@@ -484,6 +484,24 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Owner request, 2026-12-13. Decisions: HF Endpoint and HF Space routes for Unlimited-SVG (not fal.ai),
   booleans before emboss and engrave, one commit per step.
 
+## P2 — Emboss onto curved faces (upstream's cylinder wrap)
+
+- **What:** `solid.emboss` refuses a curved `face` and, with no face, a sketch tangent to a cylinder wall the profiles
+  reach (cause `not_ported`). Upstream wraps the profiles round the wall: `crates/feature-plastic/src/emboss.rs`
+  (`infer_cylinder_emboss`, `emboss_cylinder_*`, the radial depth, outside walls and bores, partial walls carrying on
+  onto a tangent rectangle) and `features_more.rs` (`ring_face_under_text`, `infer_emboss_selection`: a pick on a ring
+  of faces tangent to each other stands for the ring's face under the text, #22845, #21423). Port the wrap onto a full
+  or partial cylinder wall first (upstream's tests `emboss_on_a_tangent_plane_beside_a_drilled_wall_wraps_round_it_not_raised_flat`,
+  `emboss_text_wraps_round_a_whole_tube_outside_and_in_its_bore`, `cylinder_emboss_offsets_slide_the_wrap_round_and_along_the_wall`),
+  then tangent rings. Also not ported: expressions and unit strings for depth, offsets and angle.
+- **Why:** Lettering round a can, a knob or a pipe is a common use of emboss; the plan-scans plan ported the flat half.
+- **Context:** P8 of `docs/plans/2026-12-13-plan-scans.md`, 2026-12-13, at `0d753a90`. The seam has what the wrap needs
+  to start: `faceSurfaces` gives a cylinder's axis, radius, side and extent along the axis (`src/kernel/replicad.ts`
+  `surfaceOf`), and `tangentWalls` (`src/ops/emboss.ts`) finds the walls a sketch is tangent to. The wrap itself needs a
+  kernel method that maps a flat profile onto the cylinder (OCCT `BRepBuilderAPI` on a `Geom_CylindricalSurface`, or a
+  sweep of each piece).
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
+
 ## P2 — planegcs's size check does not count equations
 
 - **What:** `checkSize` in `src/sketch/planegcs.ts` bounds unknowns, but planegcs's memory grows with unknowns ×

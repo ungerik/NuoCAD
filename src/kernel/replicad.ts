@@ -6,7 +6,9 @@
 //
 // The boolean names each result face after the operand face it came from, as solidcraft crates/doc/src/eval.rs
 // (apply_traced_with) at 54dafd856a4ca349dfce7ece7446447405a3a761 names faces F<feature>:<role> (MIT OR Apache-2.0, taken
-// under MIT; see NOTICE and ATTRIBUTION.md): the rule, not the Rust, over OCCT's own face history.
+// under MIT; see NOTICE and ATTRIBUTION.md): the rule, not the Rust, over OCCT's own face history. faceSlab is the slab
+// of solidcraft crates/feature-plastic/src/emboss.rs (emboss_project_pieces) at 0d753a903ace19a2d8c0ddee6f98d845df70b223
+// (same licence): a flat face offset and thickened along its outward normal.
 
 import opencascade from "replicad-opencascadejs";
 import {
@@ -41,6 +43,7 @@ import {
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
+  type FaceSurface,
   type Extent,
   type FaceInfo,
   type Frame,
@@ -626,6 +629,71 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  faceSurfaces(body: Body): FaceSurface[] {
+    refuseIfTrapped("faceSurfaces");
+    const { shape } = body as ReplicadBody;
+    try {
+      const faces = shape.faces;
+      try {
+        return faces.map((f) => surfaceOf(f));
+      } finally {
+        free(...faces);
+      }
+    } catch (e) {
+      throw explain("faceSurfaces", e, "body faces");
+    }
+  }
+
+  faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
+    refuseIfTrapped("faceSlab");
+    const summary = `face at ${JSON.stringify(at)}, ${from} to ${to} mm`;
+    if (![from, to, ...at].every(Number.isFinite) || [from, to, ...at].some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("faceSlab", `the offsets and the point must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (!(to - from >= MIN_LENGTH_MM)) throw new KernelFailure("faceSlab", `the slab must be at least ${MIN_LENGTH_MM} mm thick`, summary);
+    const { shape } = body as ReplicadBody;
+    let made: Shape3D;
+    let normal: Vec3;
+    try {
+      const face = faceAt(shape, at);
+      if (!face) throw new KernelFailure("faceSlab", "no face of the body holds the point", summary);
+      try {
+        if (face.geomType !== "PLANE") throw new KernelFailure("faceSlab", `the face is ${face.geomType.toLowerCase()}, not flat`, summary);
+        normal = unit(tuple(face.normalAt()));
+        // The face moved off itself by `from`, then swept to `to`: a prism of its outline with its holes.
+        const moved = face.clone().translate([normal[0] * from, normal[1] * from, normal[2] * from]) as unknown as ReplicadFace;
+        try {
+          const length = to - from;
+          made = basicFaceExtrusion(moved as never, new Vector([normal[0] * length, normal[1] * length, normal[2] * length])) as unknown as Shape3D;
+        } finally {
+          free(moved);
+        }
+      } finally {
+        free(face);
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("faceSlab", e, summary);
+    }
+    try {
+      const faces = made.faces;
+      let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+      try {
+        let wall = 0;
+        raw = faces.map((f, index) => {
+          const n = tuple(f.normalAt());
+          const along = dot(n, normal);
+          const role = along > 1 - 1e-6 ? "top" : along < -1 + 1e-6 ? "bottom" : `wall:${wall++}`;
+          return { index, role, center: tuple(f.center), normal: n };
+        });
+      } finally {
+        free(...faces);
+      }
+      const slab: ReplicadBody = { __brand: "Body", shape: made };
+      return { body: slab, topology: namedTopology(made, raw) };
+    } catch (e) {
+      throw explain("faceSlab", e, `topology of the slab, ${summary}`);
+    }
+  }
+
   section(body: Body, frame: Frame, at?: Vec3): EdgeCurve[] {
     refuseIfTrapped("section");
     const { shape } = body as ReplicadBody;
@@ -762,6 +830,53 @@ function liftCurve(c: EdgeCurve, lift: (p: Vec3) => Vec3, sign: number, normal: 
 }
 
 type ReplicadFace = Shape3D["faces"][number];
+
+/** The OCCT surface adaptor faceSurfaces reads a cylinder with (replicad wraps only the surface type). */
+interface OcSurface {
+  BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => {
+    Cylinder(): { Position(): { Location(): OcXYZ; Direction(): OcXYZ; delete(): void }; Radius(): number; delete(): void };
+    FirstVParameter(): number;
+    LastVParameter(): number;
+    delete(): void;
+  };
+}
+interface OcXYZ {
+  X(): number;
+  Y(): number;
+  Z(): number;
+  delete(): void;
+}
+
+/** A face's surface (FaceSurface): a plane by its centre and outward normal, a cylinder by its axis, radius and side and
+ *  the reach of the face along the axis (the face's own v range: a cylinder's v runs along its axis from its location). */
+function surfaceOf(f: ReplicadFace): FaceSurface {
+  const type = f.geomType;
+  if (type === "PLANE") return { kind: "plane", origin: tuple(f.center), normal: unit(tuple(f.normalAt())) };
+  if (type !== "CYLINDRE") return { kind: "other", type };
+  const o = getOC() as unknown as OcSurface;
+  const adaptor = new o.BRepAdaptor_Surface(f.wrapped, true);
+  try {
+    const cyl = adaptor.Cylinder();
+    const pos = cyl.Position();
+    const loc = pos.Location(), dir = pos.Direction();
+    try {
+      const origin: Vec3 = [loc.X(), loc.Y(), loc.Z()];
+      const axis = unit([dir.X(), dir.Y(), dir.Z()]);
+      const radius = cyl.Radius();
+      const v0 = adaptor.FirstVParameter(), v1 = adaptor.LastVParameter();
+      // Which side the material is on: the outward normal at a point of the face points away from the axis on a convex wall.
+      const p = tuple(f.pointOnSurface(0.5, 0.5));
+      const n = tuple(f.normalAt(p as never));
+      const h = dot(sub3(p, origin), axis);
+      const radial = sub3(p, add(origin, axis, h));
+      return { kind: "cylinder", origin, axis, radius, convex: dot(n, radial) > 0, along: [Math.min(v0, v1), Math.max(v0, v1)] };
+    } finally {
+      loc.delete(), dir.delete(), pos.delete(), cyl.delete();
+    }
+  } finally {
+    adaptor.delete();
+  }
+}
 
 /** The face of `shape` that holds `at` (the caller frees it). */
 function faceAt(shape: Shape3D, at: Vec3): ReplicadFace | null {

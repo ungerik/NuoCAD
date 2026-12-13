@@ -20,7 +20,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "canvas.insert"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "canvas.insert"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -51,7 +51,7 @@ export function pendingToolAfterSketch(): string | null {
 
 /** The sketch an extrude takes by default: the last finished sketch no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
-  const used = new Set(snap.steps.filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"])));
+  const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss") && !s.retracted).map((s) => String(s.params["sketch"])));
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId);
   return free.at(-1)?.stepId ?? null;
 }
@@ -106,6 +106,8 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to fillet yet";
     case "solid.combine":
       return state.bodies.length >= 2 ? null : "combine needs two bodies";
+    case "solid.emboss":
+      return !state.bodies.length ? "no body to emboss yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to emboss";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "sketch.inspect":
@@ -220,6 +222,14 @@ export async function start(id: string): Promise<void> {
       const edges = preselectedEdges();
       s.select(null);
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      return;
+    }
+    case "solid.emboss": {
+      // As Extrude: the last sketch no feature uses yet, its only profile picked (dialogs.rs default_profiles).
+      if (sketching) noteCommandView(), await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const sketch = defaultProfileSketch(snap);
+      s.openDialog({ kind: "emboss", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), face: null, depth: "1 mm", mode: "emboss", offsetX: "", offsetY: "", angle: "" });
       return;
     }
     case "solid.combine": {

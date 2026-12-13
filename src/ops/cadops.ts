@@ -1,6 +1,6 @@
 // CadOps: sketch.create, the sketch editing commands (sketchops.ts: drawing, constraints, dimensions, delete),
-// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.combine and
-// inspect.measure, the display reads and live
+// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.combine,
+// solid.emboss and inspect.measure, the display reads and live
 // preview the UI runtime uses, plus the log-level verbs every mutation needs (amend, retract,
 // resolve, undo, redo, get_state, get_operation) and the generic execute(id, params). Every mutation
 // takes `intent`, `expected_revision` (required) and `operationId` (idempotency key).
@@ -10,7 +10,8 @@
 //
 // solid.combine and the extrude's operation and targets adapt solidcraft crates/engine/src/cmd/features.rs (combine,
 // extrude_from) at 54dafd856a4ca349dfce7ece7446447405a3a761 (MIT OR Apache-2.0, taken under MIT; see NOTICE and
-// ATTRIBUTION.md): behaviour, not the Rust.
+// ATTRIBUTION.md): behaviour, not the Rust. solid.emboss adapts solidcraft crates/engine/src/cmd/features_more.rs (emboss)
+// at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): its parameters, defaults and refusals.
 
 import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
@@ -32,7 +33,7 @@ import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseF
 import { badParams, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
-import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
+import { flipAxis, keepFacing, parseFacePlane, parseFaceRef } from "./sketchplane.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
@@ -530,6 +531,7 @@ const KEYS = {
   "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
+  "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
   "inspect.measure": ["body"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -560,6 +562,21 @@ export const WARNINGS_LIMIT = 20;
 export const MAX_FILLET_REFS = 1000;
 /** The most bodies a combine's tools or an extrude's targets may name (upstream caps picks at 1000). */
 export const MAX_BODY_REFS = 1000;
+/** The largest turn an emboss's `angle` may give, in degrees (ten whole turns; whole turns change nothing). */
+export const MAX_EMBOSS_ANGLE = 3600;
+
+/** solid.emboss's params (upstream EMBOSS_CONTRACT; `face` a reference instead of upstream's point). */
+export interface EmbossParams {
+  sketch?: string;
+  profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
+  depth: number;
+  mode?: "emboss" | "deboss";
+  targets?: string[];
+  face?: EntityRef;
+  offset_x?: number;
+  offset_y?: number;
+  angle?: number;
+}
 /** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
 export const MAX_LIST = 10_000;
 
@@ -864,6 +881,44 @@ export class PilotCadOps implements CadOps {
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.keep_tools !== undefined) p["keep_tools"] = params.keep_tools;
         return this.appendOp("solid.combine", p, meta, this.mintStep(), this.combineDecision(p));
+      }),
+    /**
+     * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
+     * plane and joined to the bodies they touch (`mode: emboss`, the default), or sunk `depth` into them and cut (`deboss`);
+     * `targets` limits the bodies. With `face` (a flat face of a step's body, by role or index) they are laid on that face
+     * of that body instead, along the sketch's normal, and a profile that runs off the face refuses the emboss.
+     * `offset_x`, `offset_y` (mm) and `angle` (degrees, counter-clockwise about the middle of the profiles' bounds) place
+     * the profiles without changing the sketch. A curved face, or a sketch tangent to a cylinder wall the profiles reach
+     * (which upstream wraps them round), is refused as not ported; so is any emboss that would not build: nothing lands.
+     */
+    emboss: (params: EmbossParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.emboss", params, meta, () => {
+        const bad = paramsError("solid.emboss", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.emboss", "a sketch is being edited", "sketch.finish"));
+        const sketch = params.sketch ?? this.lastSketch();
+        if (!sketch) return fail(disabled("solid.emboss", "no finished sketch on the path", "sketch.create, sketch.rectangle.two_point, sketch.finish"));
+        const unusable = this.sketchError(sketch);
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError("solid.emboss", sketch, params.profiles);
+        if (picks) return fail(picks);
+        if (!this.state.bodies.size) return fail(disabled("solid.emboss", "no body to emboss", "solid.extrude"));
+        const targets = this.targetsError("solid.emboss", "/targets", params.targets);
+        if (targets) return fail(targets);
+        const p: Record<string, unknown> = { sketch, depth: params.depth };
+        for (const k of ["profiles", "mode", "targets", "offset_x", "offset_y", "angle"] as const) if (params[k] !== undefined) p[k] = params[k];
+        if (params.face !== undefined) {
+          const face = this.embossFace("solid.emboss", params.face, params.targets);
+          if (!face.ok) return face;
+          p["face"] = face.value;
+        }
+        const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.embossTargetsDecision(p));
+        // Tried on a copy first: an emboss that would not build (a profile off its face, a curved face) is refused, and
+        // the design is left as it was (upstream refuses it as a whole).
+        const stepId = this.mintStep();
+        const tried = this.trial("solid.emboss", () => this.appendOp("solid.emboss", p, meta, stepId, decided), stepId);
+        if ("error" in tried) return fail(tried.error);
+        return this.appendOp("solid.emboss", p, meta, stepId, decided);
       }),
   };
 
@@ -1316,6 +1371,7 @@ export class PilotCadOps implements CadOps {
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
+      case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -1413,7 +1469,9 @@ export class PilotCadOps implements CadOps {
       if (!c) return fail(badParams("resolve", "/conflictKey", `one of ${this.state.conflicts.map((x) => x.conflictKey).join(", ") || "(no open conflicts)"}`, key));
       const owner = this.folded.steps.find((s) => s.stepId === c.ownerStep);
       // A projection or a sketch on a face names faces, corners, bodies and sketch entities, not only edges.
-      const kind = owner ? referenceKind(owner, c.ref) : "edge";
+      // An emboss's face is its one reference.
+      const onFace = owner?.command === "solid.emboss";
+      const kind = onFace ? "face" : owner ? referenceKind(owner, c.ref) : "edge";
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
@@ -1422,7 +1480,15 @@ export class PilotCadOps implements CadOps {
       // A projection's references (an edge's too) and a sketch's face name geometry before the sketch; a fillet's edges may
       // be rebound to a later producer (guide §6).
       const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create");
-      if ("rebind" in choice && linked) {
+      if ("rebind" in choice && onFace) {
+        // Checked as the emboss checks its face: a flat-or-not face of a step's body, the body its targets name.
+        const targets = owner.params["targets"];
+        const face = this.embossFace("resolve", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
+        if (!face.ok) return face;
+        const order = this.folded.steps.map((s) => s.stepId);
+        if (order.indexOf(face.value.step) > order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a face of a body built before step ${owner.stepId}`, choice.rebind));
+        if (canonical(face.value) !== canonical(choice.rebind)) decided = { rebind: face.value };
+      } else if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind);
         const refused = this.rebindError(kind, to, sketch);
@@ -1439,7 +1505,7 @@ export class PilotCadOps implements CadOps {
       const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
-      if ("rebind" in choice && linked) {
+      if ("rebind" in choice && (linked || onFace)) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
@@ -1545,7 +1611,7 @@ export class PilotCadOps implements CadOps {
     };
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
-      const nested = s.command === "solid.extrude" && s.decided?.["profiles"] === NESTED;
+      const nested = (s.command === "solid.extrude" || s.command === "solid.emboss") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[] } | undefined;
       if (s.command === "solid.combine") {
         const target = nameOf(s.decided?.["target"], s.params["target"]);
@@ -1553,7 +1619,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if (s.command === "solid.extrude" && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -2229,6 +2295,12 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.combine":
         return changed("target") || changed("tools") ? this.combineDecision(merged, step, params) : step.decided;
+      case "solid.emboss": {
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const targets = changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"];
+        return composeDecided(profiles, targets);
+      }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
@@ -2398,6 +2470,32 @@ export class PilotCadOps implements CadOps {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
+    if (command === "solid.emboss") {
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      if ("sketch" in params && params["sketch"] !== current["sketch"]) {
+        const unusable = this.sketchError(String(params["sketch"]));
+        if (unusable) return unusable;
+      }
+      const same = (v: unknown) => v !== undefined && canonical(params["profiles"] ?? null) === canonical(v);
+      const kept = !("profiles" in params) || same(current["profiles"]) || same(recordedPicks(step));
+      if (("sketch" in params && params["sketch"] !== current["sketch"]) || !kept) {
+        const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
+        if (picks) return picks;
+      }
+      const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
+      if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
+        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
+        if (refused) return refused;
+      }
+      if (("face" in params && canonical(params["face"] ?? null) !== canonical(current["face"] ?? null)) || ("targets" in params && merged["face"] !== undefined)) {
+        if (merged["face"] !== undefined) {
+          const face = this.embossFace("amend", merged["face"], merged["targets"] as string[] | undefined, keptTargets);
+          if (!face.ok) return face.error;
+          const order = this.folded.steps.map((s) => s.stepId);
+          if (order.indexOf(face.value.step) > order.indexOf(stepId)) return badParams("amend", "/face", `a face of a body built before step ${stepId}: the emboss reads the body as it stands at its place`, params["face"]);
+        }
+      }
+    }
     if (command === "solid.combine" && (("target" in params && params["target"] !== current["target"]) || ("tools" in params && canonical(params["tools"]) !== canonical(current["tools"])))) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       const refused = this.combineBodiesError("amend", merged, step, params)
@@ -2474,8 +2572,8 @@ export class PilotCadOps implements CadOps {
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
     if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
-    if (producer.command !== "solid.extrude" && producer.command !== "solid.combine") {
-      return badParams(id, pointer, `edges of a solid.extrude or solid.combine step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+    if (producer.command !== "solid.extrude" && producer.command !== "solid.combine" && producer.command !== "solid.emboss") {
+      return badParams(id, pointer, `edges of a solid.extrude, solid.combine or solid.emboss step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
     }
     if (!producer.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))) {
       return unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
@@ -2593,6 +2691,41 @@ export class PilotCadOps implements CadOps {
       if (!kept?.has(String(t)) && !this.knownBody(id, String(t))) return badParams(id, `${pointer}/${i}`, `a body of the design (${[...this.state.bodies.keys()].join(", ") || "none"})`, t);
     }
     return null;
+  }
+
+  /**
+   * An emboss's face as its step records it: a face picked by index named by its role, refused when its step built no
+   * body or has no such face, when the face is numbered by position (a fillet's), or when `targets` names any body but the
+   * face's own (upstream: an emboss on a picked face has that one target). `kept`: names the step already held, by maker.
+   */
+  private embossFace(id: string, face: unknown, targets: readonly string[] | undefined, kept?: ReadonlyMap<string, string>): Result<{ step: string; role: string }> {
+    const ref = parseFaceRef(face);
+    if (!ref) return fail(badParams(id, "/face", "{step, role} or {step, index}: a face of a step that built a body", brief(face)));
+    const producer = this.state.steps.find((s) => s.stepId === ref.step);
+    if (!producer?.topology) return fail(unresolvedReference(ref, ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
+    const unstable = positionalRoles(id, "/face/step", producer, "face", ref.step);
+    if (unstable) return fail(unstable);
+    const hit = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
+    if (!hit) return fail(unresolvedReference(ref, ref.step, producer.topology.faces.map((f) => f.role)));
+    const numbered = numberedRole(id, "/face", hit.role, "face", ref.step);
+    if (numbered) return fail(numbered);
+    if (targets !== undefined) {
+      const part = producer.bodies?.find((b) => b.topology.faces.some((f) => f.role === hit.role));
+      const maker = part?.maker ?? this.state.makerOf.get(ref.step);
+      const name = part?.name ?? producer.bodyName;
+      const named = targets.length === 1 ? (kept?.get(targets[0]!) ?? this.bodyMaker(targets[0]!)) : undefined;
+      if (targets.length !== 1 || named !== maker) return fail(badParams(id, "/targets", `absent, or [${name}]: an emboss on a face changes the face's body only`, targets));
+    }
+    return ok({ step: ref.step, role: hit.role });
+  }
+
+  /** What an emboss's targets mean, recorded when it lands: the maker of each body it names; undefined when it names none
+   *  (every body before it, or its face's body). */
+  private embossTargetsDecision(params: Record<string, unknown>, kept?: ReadonlyMap<string, string>): string[] | undefined {
+    const targets = params["targets"];
+    if (!Array.isArray(targets) || !targets.length) return undefined;
+    const makers = targets.map((t) => kept?.get(String(t)) ?? this.bodyMaker(String(t)));
+    return makers.every((m) => m !== undefined) ? (makers as string[]) : undefined;
   }
 
   /** What an extrude's targets mean, recorded when it lands: the maker of each body it names, or for a join from a sketch on
@@ -2836,7 +2969,7 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
  * projection would silently move with it. An extrude's role still reads its body after a fillet where the item survives.
  */
 function positionalRoles(id: string, path: string, producer: { readonly command: string }, kind: "face" | "edge" | "vertex" | string, step: string): ErrorBase | null {
-  if (producer.command === "solid.extrude" || producer.command === "solid.combine") return null;
+  if (producer.command === "solid.extrude" || producer.command === "solid.combine" || producer.command === "solid.emboss") return null;
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
 }
@@ -2997,6 +3130,20 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["keep_tools"] === undefined || typeof p["keep_tools"] === "boolean" ? null : badParams(id, "/keep_tools", "true or false", p["keep_tools"]))
       );
     }
+    case "solid.emboss":
+      return (
+        optionalString(id, p, "sketch") ??
+        (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
+        pickShapeError(id, p["profiles"]) ??
+        repeatedIndex(id, p["profiles"]) ??
+        boundedValues(id, p, false) ??
+        positiveLength(id, p, "depth") ??
+        oneOf(id, p, "mode", ["emboss", "deboss"]) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["face"] === undefined || parseFaceRef(p["face"]) ? null : badParams(id, "/face", "a face of a step's body: {step, role} or {step, index} (upstream's point on the face is a pick, which NuoCAD names by reference)", brief(p["face"]))) ??
+        (["offset_x", "offset_y"] as const).map((k) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k]) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, `a number in mm within ±${MODEL_RANGE_MM} (expressions are not ported yet)`, p[k]))).find((e) => e) ??
+        (p["angle"] === undefined || (typeof p["angle"] === "number" && Number.isFinite(p["angle"]) && Math.abs(p["angle"]) <= MAX_EMBOSS_ANGLE) ? null : badParams(id, "/angle", `a number of degrees within ±${MAX_EMBOSS_ANGLE} (expressions are not ported yet)`, p["angle"]))
+      );
     case "solid.fillet":
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
     case "inspect.measure":
@@ -3373,9 +3520,10 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
-  const picks = s.command === "solid.extrude" ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
+  const regions = s.command === "solid.extrude" || s.command === "solid.emboss";
+  const picks = regions ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
   const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
-  const recorded = Array.isArray(picks) && (s.command === "solid.extrude" ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
+  const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
   let rebound = false;
   const meant = refs.refs.map((r, i) => {

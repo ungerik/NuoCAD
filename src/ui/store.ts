@@ -100,6 +100,24 @@ export type Dialog =
       readonly pickTargets?: boolean;
     }
   | {
+      /** Emboss (dialogs.rs Kind::Emboss, tool_definitions.rs Kind::Emboss): Profiles (as Extrude's), Target Face (a flat
+       *  face by its step and role, optional), Depth, Type (Emboss or Deboss), and Offset X, Offset Y and Angle, each left
+       *  out of the call while empty. `pickFace`: Target Face is the active input, so a click picks a face, not a region. */
+      readonly kind: "emboss";
+      readonly sketch: string | null;
+      readonly profiles: readonly ProfilePick[];
+      readonly defaults?: readonly ProfilePick[];
+      readonly all?: true;
+      readonly face: { readonly ref: { readonly step: string; readonly role: string }; readonly label: string } | null;
+      readonly pickFace?: boolean;
+      readonly depth: string;
+      readonly mode: "emboss" | "deboss";
+      readonly offsetX: string;
+      readonly offsetY: string;
+      readonly angle: string;
+      readonly editing?: string;
+    }
+  | {
       /** Combine (dialogs.rs Kind::Combine): Target Body, Tool Bodies, Operation (Join, Cut, Intersect) and Keep Tools;
        *  `active` is the input a body pick goes to. */
       readonly kind: "combine";

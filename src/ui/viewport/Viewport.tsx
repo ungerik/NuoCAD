@@ -102,6 +102,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
+    : s.dialog?.kind === "emboss" ? (s.dialog.pickFace ? ["face"] : [])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
@@ -206,11 +207,11 @@ function faceRef(body: string, index: number): { ref: { step: string; role: stri
   return f?.ref?.role !== undefined ? { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } : null;
 }
 
-/** The sketch the Extrude dialog takes its profiles from. */
+/** The sketch the Extrude or Emboss dialog takes its profiles from. */
 function extrudeSketch(): SketchView | null {
   const s = useStore.getState();
   const d = s.dialog;
-  if (d?.kind !== "extrude" || !s.snapshot) return null;
+  if ((d?.kind !== "extrude" && d?.kind !== "emboss") || !s.snapshot) return null;
   return extrudeDialogSketch(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, s.snapshot.steps);
 }
 
@@ -397,6 +398,12 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (dialog?.kind === "measure") return [...dialog.items];
     if (dialog?.kind === "combine" || dialog?.kind === "extrude") return pickedBodies(dialog);
+    if (dialog?.kind === "emboss") {
+      // The Target Face, found again on its body by its reference.
+      const f = dialog.face?.ref;
+      if (!f) return [];
+      return bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref?.step === f.step && x.ref.role === f.role ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
+    }
     if (dialog?.kind !== "fillet") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
@@ -406,8 +413,8 @@ export function Viewport() {
     }
     return out;
   }, [dialog, bodies]);
-  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
-  const dialogSketch = dialog?.kind === "extrude" ? extrudeSketch()?.stepId : undefined;
+  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
+  const dialogSketch = dialog?.kind === "extrude" || dialog?.kind === "emboss" ? extrudeSketch()?.stepId : undefined;
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
@@ -416,7 +423,7 @@ export function Viewport() {
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
   const profileLit = useMemo((): SketchLit | undefined => {
-    if (dialog?.kind !== "extrude") return undefined;
+    if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss") return undefined;
     const sk = sketches.find((k) => k.stepId === dialogSketch);
     const picked = new Set(dialog.profiles.map(pickKey));
     const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
@@ -477,7 +484,7 @@ export function Viewport() {
     if (s.tool) return toolMove(x, y, mods);
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
-    if (s.dialog?.kind === "extrude" && !s.dialog.pickTargets) {
+    if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
       // Over the extrude's arrow or its value box (ExtrudeArrow.tsx), nothing under them is hovered.
       const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .canvas-value"));
       const p = onArrow ? null : profileUnder(x, y);
@@ -537,7 +544,18 @@ export function Viewport() {
         if (p?.sel.kind === "body") pickBody(p.sel.body);
         return;
       }
-      if (dlg?.kind === "extrude") {
+      if (dlg?.kind === "emboss" && dlg.pickFace) {
+        // Target Face is the active input: a click picks a flat face by its step and role.
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        if (p?.sel.kind === "face") {
+          const face = faceRef(p.sel.body, p.sel.index);
+          if (!face) return s.say("Emboss: this face has no stable reference yet (a fillet's faces are numbered by position; pick the face of the extrude it came from)", true);
+          s.patchDialog({ face, pickFace: false });
+        }
+        return;
+      }
+      if (dlg?.kind === "extrude" || dlg?.kind === "emboss") {
         const p = profileUnder(x, y);
         if (p) {
           const pick = p.sketch.profiles[p.index]!.pick;

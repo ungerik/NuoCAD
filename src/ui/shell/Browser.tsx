@@ -321,6 +321,36 @@ function RenameField({ name, done }: { name: string; done: (name: string | null)
 /** Edit Feature (lib.rs edit_feature): the open sketch's own item does nothing, as it is being edited already
  *  (edit_sketch); any other feature finishes the open sketch first (finish_sketch_for_edit), as starting Extrude does,
  *  so the edit is not made inside it and Cancel Sketch keeps its way back. */
+/** The profiles an extrude or emboss step builds, as its dialog lists them, and the default rule's regions when it names
+ *  none (only such a step is sent back as the default). */
+function stepProfiles(params: { readonly params: Record<string, unknown>; readonly picks?: readonly unknown[]; readonly nested?: true }): { profiles: ProfilePick[]; defaults: ProfilePick[] | undefined } {
+  const s = useStore.getState();
+  const p = params.params;
+  const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
+  // The profiles it builds: the regions its index or point picks or its default recorded, its {curves} and {point}
+  // picks, the default rule's regions on the sketch as it stands (a step that recorded "nested": loops inside are
+  // holes), or (a log written before defaults recorded, naming none) every profile of its sketch. An index is read in
+  // the current order only for a step that recorded none. A pick that names a region now is shown as that region's own
+  // pick, so the region lights; one that names none is kept as it is.
+  const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
+  const regions = sketch?.profiles ?? [];
+  const listed = (named ?? regions.map((_, i) => i)).flatMap((x): ProfilePick[] => {
+    if (typeof x === "number") return regions[x] ? [regions[x].pick] : [];
+    const curves = (x as { curves?: unknown }).curves, point = (x as { point?: unknown }).point;
+    if (Array.isArray(curves)) {
+      const hit = profileByCurves(regions.map((r) => r.curves), curves.map(String));
+      return ["index" in hit ? regions[hit.index]!.pick : { curves: curves.map(String) }];
+    }
+    if (Array.isArray(point) && point.length === 2) {
+      const at: Vec2 = [Number(point[0]), Number(point[1])], i = profileAtPoint(regions, at);
+      return [i >= 0 ? regions[i]!.pick : { point: at }];
+    }
+    return [];
+  });
+  const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
+  return { profiles: !named && params.nested && defaults ? defaults : listed, defaults };
+}
+
 export async function editFeature(step: string): Promise<void> {
   let s = useStore.getState();
   const open = s.snapshot?.state.activeSketch ?? null;
@@ -341,31 +371,31 @@ export async function editFeature(step: string): Promise<void> {
     if (r.ok && useStore.getState().snapshot?.state.activeSketch === step) lookAtOpenedSketch(step);
     return;
   }
+  if (params.command === "solid.emboss") {
+    const p = params.params;
+    const { profiles, defaults } = stepProfiles(params);
+    const num = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : "");
+    const f = p["face"] as { step?: unknown; role?: unknown } | undefined;
+    const face = f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
+    s.openDialog({
+      kind: "emboss",
+      sketch: String(p["sketch"]),
+      profiles,
+      face,
+      depth: `${Number(p["depth"])} mm`,
+      mode: p["mode"] === "deboss" ? "deboss" : "emboss",
+      offsetX: num(p["offset_x"], "mm"),
+      offsetY: num(p["offset_y"], "mm"),
+      angle: num(p["angle"], "deg"),
+      editing: step,
+      ...(defaults ? { defaults } : {}),
+      ...(p["profiles"] === "all" ? { all: true as const } : {}),
+    });
+    return;
+  }
   if (params.command === "solid.extrude") {
     const p = params.params;
-    const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-    // The profiles it builds: the regions its index or point picks or its default recorded, its {curves} and {point}
-    // picks, the default rule's regions on the sketch as it stands (a step that recorded "nested": loops inside are
-    // holes), or (a log written before defaults recorded, naming none) every profile of its sketch. An index is read in
-    // the current order only for a step that recorded none. A pick that names a region now is shown as that region's own
-    // pick, so the region lights; one that names none is kept as it is.
-    const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
-    const regions = sketch?.profiles ?? [];
-    const listed = (named ?? regions.map((_, i) => i)).flatMap((x): ProfilePick[] => {
-      if (typeof x === "number") return regions[x] ? [regions[x].pick] : [];
-      const curves = (x as { curves?: unknown }).curves, point = (x as { point?: unknown }).point;
-      if (Array.isArray(curves)) {
-        const hit = profileByCurves(regions.map((r) => r.curves), curves.map(String));
-        return ["index" in hit ? regions[hit.index]!.pick : { curves: curves.map(String) }];
-      }
-      if (Array.isArray(point) && point.length === 2) {
-        const at: Vec2 = [Number(point[0]), Number(point[1])], i = profileAtPoint(regions, at);
-        return [i >= 0 ? regions[i]!.pick : { point: at }];
-      }
-      return [];
-    });
-    const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
-    const profiles = !named && params.nested && defaults ? defaults : listed;
+    const { profiles, defaults } = stepProfiles(params);
     s.openDialog({
       kind: "extrude",
       sketch: String(p["sketch"]),

@@ -147,6 +147,20 @@ these units took from it.
   job API with server-sent events, `openai-chat` and `subprocess` adapters (for a local `vllm serve` and, later,
   Wingwright's AeroSandbox runner) and a queue per adapter. Tokens stay in the browser's storage, never in a design,
   the log or a session track. `docs/compute-bridge.md` documents it all.
+- **P8, emboss.** `solid.emboss` is ported for flat faces from upstream's `features_more.rs`, `eval_more.rs` and
+  `feature-plastic/src/emboss.rs` at `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the pin). A sketch's profiles are
+  raised (`mode: emboss`, joined) or sunk (`deboss`, cut) by `depth`, placed by `offset_x`, `offset_y` and `angle`
+  (degrees, about the middle of their bounds) without changing the sketch. With no `face` they go from the sketch's
+  plane into every body they meet, or the `targets`; a flat top with rounded edges or a pocket floor with rounded inside
+  corners is raised flat (#21195). With a `face` (`{step, role}` or `{step, index}`, recorded by role) they are laid on
+  that flat face, and a profile off it refuses the emboss with upstream's words, leaving the design as it was. An emboss
+  that changes nothing, or a join apart from its target, warns. A curved face, and a sketch tangent to a cylinder wall
+  the profiles reach (where upstream wraps them round the wall), are refused as not ported (TODOS). The kernel seam
+  gains `faceSlab` (a flat face swept along its normal) and `faceSurfaces` (each face's plane, cylinder or other
+  surface). A face a later step covered the point of (a second emboss on the same face) is found again as the one face
+  of the body in its plane. SOLID › CREATE › Emboss opens upstream's EMBOSS dialog (Profiles, Target Face, Depth 1 mm,
+  Type, Offset X, Offset Y, Angle, empty meaning none) with a live preview, and Edit Feature opens it again. Tests port
+  upstream's planar emboss cases with their volumes; `tests/sessions/emboss` records an emboss and a deboss.
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 
