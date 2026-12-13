@@ -44,7 +44,8 @@ mechanical parts, fasteners first; Studio's library of RC components is a librar
 ## What exists today
 
 - **Five kernel operations** (`GeometryKernel`, `src/kernel/types.ts`): extrude, fillet, measure,
-  topology, tessellate. No loft, revolve, mirror or boolean.
+  topology, tessellate. No loft, revolve, mirror or boolean. (As of 2026-11-18; the boolean was
+  built 2026-12-13, #45: `GeometryKernel.boolean`.)
 - **A log of five entry kinds** (`src/log/document.ts`): `op`, `amend`, `retract`, `resolution`,
   `head`. An `op` or `amend` may carry `decided`, what the step decided when it landed, which
   replay applies instead of deciding again. Nothing groups entries.
@@ -876,8 +877,8 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **S1** | Spline curves in the sketcher: `sketch.spline.fit_point`, `sketch.spline.control_point`, in the model, the solver, the profile finder and the kernel's profile segments. **Done** 2026-11-18: the solver holds a spline's points, not a fit spline's curve (planegcs has no natural cubic) | nothing | M |
 | **K1** | Loft: the kernel operation with a ruled or smooth skin and apex ends, upstream's `solid.loft`, and the point-list loft | milestone 1 | M |
 | **K2** | `solid.mirror` | milestone 1 | S |
-| **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes | milestone 1 | M |
-| **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled | milestone 1, the combine of K3 | M |
+| **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes. The combine is **done** 2026-12-13 (#45), with `solid.extrude`'s join, cut and intersect; `solid.revolve` is open | milestone 1 | M |
+| **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled | milestone 1 | M |
 | **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
 | **C1** | Components (decision 24): the ledger's scope widened to the component tree; `component` on every `op` entry, the root left out; `component.create` minting the component's id; the active component; steps, bodies and sketches scoped to their component and drawn in its frame; moving features and bodies between components; the browser tree. Every component sits once at its parent's origin until A1 | nothing | L |
@@ -918,11 +919,9 @@ L1 to L6 are the part libraries (decisions 25 to 33), with K4 for the holes of t
 features. L3 does not wait for A3: a library entry is not a linked design ("Open", "How a library
 entry gets into a design"). L6 needs the sketcher only and can be built at any time.
 
-The combine half of K3 is also planned elsewhere (noted 2026-12-13): the scans plan
-(`docs/plans/2026-12-13-plan-scans.md`, on branch `feat/plan-scan-svg-ocr`, not merged on that
-day) has it as its step P7, with `solid.extrude`'s `operation` and `targets`, the kernel's boolean
-and the roles of a boolean's result. It is built once, by whichever plan reaches it first, and K3
-then keeps `solid.revolve`. Three things here go through that one boolean and its role rules, and
+The combine half of K3 is built (2026-12-13, #45): `solid.combine`, `solid.extrude`'s `operation`
+and `targets`, the kernel's boolean (`GeometryKernel.boolean`) and the roles of a boolean's
+result (`docs/cad-api.md`). Three things here go through that one boolean and its role rules, and
 build none of their own: K4, because a hole is a cut; the holes `partlib.mate` owns (L2); and a
 pocket an extension's builder cuts ("Open", "How a pocket for a placed part gets into a body").
 
