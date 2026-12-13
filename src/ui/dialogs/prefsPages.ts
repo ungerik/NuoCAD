@@ -9,7 +9,7 @@
 import { create } from "zustand";
 import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
 import { useVoice } from "../voice";
-import { chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
+import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
 type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
 
@@ -17,9 +17,11 @@ type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyo
 export type Row =
   | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly enabledBy?: BoolKey }
   | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
-  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
+  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view" | "free_orbit_key"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
+  /** A setting that is on or off, shown as two segments (prefs/navigation.rs Turntable | Free). */
+  | { readonly kind: "toggle"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly off: string; readonly on: string }
   | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
-  | { readonly kind: "scale"; readonly setting: "dimension_text_scale"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number }
+  | { readonly kind: "scale"; readonly setting: "dimension_text_scale" | "arcball_sensitivity"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number; readonly enabledBy?: BoolKey; readonly format?: (v: number) => string }
   | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
   | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void }
   /** NuoCAD's Compute page (ComputePage.tsx), drawn whole; `keywords` are what a search finds it by. */
@@ -149,9 +151,49 @@ export const PAGES: readonly Page[] = [
     ],
   },
   {
+    id: "Navigation",
+    label: "Navigation",
+    group: "Input",
+    subtitle: "How the mouse and keys turn the view.",
+    sections: [
+      {
+        // prefs/navigation.rs orbit_style and the texts of en.json's nav.* keys.
+        title: "Orbit style",
+        rows: [
+          { kind: "toggle", setting: "free_orbit", label: "Orbit", off: "Turntable", on: "Free", help: "Mouse rotates through both poles and preserves roll. Hold Shift during an orbit drag to snap the view direction and roll." },
+          { kind: "check", setting: "arcball_orbit", label: "Rounded Arcball (FreeCAD)", help: "Use FreeCAD's rounded arcball for orbit drags: moving the pointer near a screen corner rolls the model." },
+          { kind: "scale", setting: "arcball_sensitivity", label: "Arcball sensitivity", min: ARCBALL_SENSITIVITY.min, max: ARCBALL_SENSITIVITY.max, step: 0.05, enabledBy: "arcball_orbit", format: (v) => `${v.toFixed(2)}×` },
+          { kind: "check", setting: "free_orbit_upright", label: "Turn around the vertical axis", help: "Sideways mouse drags spin the model around the world's vertical axis; up and down drags tilt over the top without a limit.", enabledBy: "free_orbit" },
+          {
+            kind: "choice",
+            setting: "free_orbit_key",
+            label: "Free orbit while holding",
+            help: 'Hold this key when an orbit drag starts and that drag is a free orbit, or a turntable orbit if Free is chosen above. The drag keeps its style until the button is released. A key the mouse mapping already needs for the orbit (Ctrl/Cmd for the Ctrl+left orbit) does nothing.',
+            options: [
+              { value: "none", label: "No key" },
+              { value: "alt", label: "Alt/Option" },
+              { value: "ctrl", label: "Ctrl/Cmd" },
+            ],
+          },
+          {
+            kind: "check",
+            setting: "upright_orbit_unrolls",
+            label: "Orbiting stands a rolled view upright",
+            help: "When the view is rolled, orbiting stands it upright again as you drag, and the model turns the way the pointer goes. Off: a rolled view keeps its roll while you orbit, so an upside-down view stays upside down.",
+          },
+          {
+            kind: "check",
+            setting: "nav_drag_keeps_mode",
+            label: "A drag keeps the navigation it started with",
+            help: "A middle drag goes on orbiting or panning as it began until the button is released, whatever keys are pressed or let go meanwhile. Off: Shift held at each moment of a middle drag decides.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "Shortcuts",
     label: "Shortcuts",
-    group: "Input",
     subtitle: "Keys for each command.",
     sections: [
       {
@@ -191,6 +233,8 @@ function rowTexts(row: Row): string[] {
   switch (row.kind) {
     case "choice":
       return [row.label, ...row.options.map((o) => o.label)];
+    case "toggle":
+      return [row.label, row.off, row.on];
     case "combo":
       return [row.label, ...row.options.map((o) => comboLabel(o))];
     case "compute":

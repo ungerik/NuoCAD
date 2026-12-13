@@ -229,7 +229,7 @@ export function eventShapeOk(e: TrackEvent): boolean {
     case "camera": {
       const c = x["camera"];
       // Within what the view can draw: a target in the model range, a distance the near and far planes can hold.
-      return obj(c) && v3(c["target"]) && (c["target"] as number[]).every((v) => Math.abs(v) <= MODEL_RANGE_MM) && num(c["yaw"]) && Math.abs(c["yaw"] as number) <= 1e6 && num(c["pitch"]) && Math.abs(c["pitch"] as number) <= 2 * Math.PI && num(c["distance"]) && (c["distance"] as number) > 0 && (c["distance"] as number) <= MAX_CAMERA_DISTANCE && typeof c["perspective"] === "boolean";
+      return obj(c) && v3(c["target"]) && (c["target"] as number[]).every((v) => Math.abs(v) <= MODEL_RANGE_MM) && num(c["yaw"]) && Math.abs(c["yaw"] as number) <= 1e6 && num(c["pitch"]) && Math.abs(c["pitch"] as number) <= 2 * Math.PI && (c["roll"] === undefined || (num(c["roll"]) && Math.abs(c["roll"] as number) <= 1e6)) && num(c["distance"]) && (c["distance"] as number) > 0 && (c["distance"] as number) <= MAX_CAMERA_DISTANCE && typeof c["perspective"] === "boolean";
     }
     case "viewport":
       return num(x["width"]) && num(x["height"]);

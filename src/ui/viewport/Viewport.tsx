@@ -43,7 +43,8 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
-import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
+import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
@@ -54,6 +55,7 @@ import { pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { minZoomDistance, onPlane, syncCamera, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
+import { prefs } from "../prefs";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
@@ -289,7 +291,8 @@ export function fitView(): void {
 }
 
 interface Drag {
-  readonly kind: "orbit" | "pan" | "zoom" | "click";
+  /** What the drag does; a middle drag with "A drag keeps the navigation it started with" off follows Shift. */
+  kind: "orbit" | "pan" | "zoom" | "click";
   /** The pointer that started the gesture: another one (a second finger) is ignored until it ends. */
   readonly pointerId: number;
   readonly button: number;
@@ -297,8 +300,31 @@ interface Drag {
   readonly y0: number;
   lastX: number;
   lastY: number;
-  readonly cam0: OrbitCamera;
   moved: boolean;
+  /** The free-orbit key flipped this drag's orbit style at its press (navigation.ts orbitFlip). */
+  readonly flip: boolean;
+  /** The orbit under way, for Shift's snap. */
+  readonly orbit: OrbitDrag;
+  /** Where the orbit last turned the view from: each move turns the camera as it is by the pointer's step since. */
+  ox: number;
+  oy: number;
+}
+
+/** Whether nothing is under the viewport pixel (x, y): no canvas, sketch geometry or glyph, body, plane or origin
+ *  (navigation.rs empty_space, for the Ctrl+left orbit). */
+function emptyAt(x: number, y: number): boolean {
+  if (canvasAt(x, y)) return false;
+  const sk = activeSketch();
+  if (sk && sketchSelAt(sk, x, y)) return false;
+  const input = pickInput();
+  return !(input && pickAt(x, y, input));
+}
+
+/** One step of an orbit drag (navigation.rs orbit_drag_styled): the pointer moved (dx, dy) to (x, y); `shift` is held
+ *  now. The camera as it is now turns, in the drag's style. */
+function orbitDragStep(d: Drag, x: number, y: number, dx: number, dy: number, shift: boolean): void {
+  camera.set(orbitDragTurn(d.orbit, camera.get(), { x, y, dx, dy }, { button: d.button, flip: d.flip, shift }, prefs(), view.width, view.height));
+  d.orbit.shownAs(camera.get());
 }
 
 export function Viewport() {
@@ -459,16 +485,22 @@ export function Viewport() {
   const onPointerDown = (e: React.PointerEvent) => {
     if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
+    // A grip, handle or value box over the view owns its press (they stop it themselves; this keeps one that does not
+    // from starting an orbit under it).
+    if ((e.target as Element | null)?.closest?.(".extrude-grip, .place-grip, .canvas-value")) return;
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     const s = useStore.getState();
-    let kind: Drag["kind"] = "click";
-    if (e.button === 1) kind = e.shiftKey ? "orbit" : "pan";
-    else if (e.button === 2) kind = "orbit";
-    else if (e.button === 0 && mode) kind = mode;
-    // Ctrl/Cmd + left drag orbits (navigation.rs:384-387); in Trace Region a Ctrl/Cmd+click adds or removes a region (#20798).
-    else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool && s.dialog?.kind !== "traceCanvas") kind = "orbit";
-    drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
+    const ctrl = e.ctrlKey || e.metaKey;
+    // Ctrl/Cmd + left drag orbits from empty space only (navigation.rs ctrl_orbit); in Trace Region a Ctrl/Cmd+click adds
+    // or removes a region (#20798). Nothing under the pointer is looked for only when it decides that.
+    const facts: PressFacts = { button: e.button, shift: e.shiftKey, ctrl, alt: e.altKey, mode, tool: Boolean(s.tool), traceRegion: s.dialog?.kind === "traceCanvas", empty: false };
+    const needsEmpty = e.button === 0 && !mode && ctrl && !e.shiftKey && !e.altKey && !s.tool && !facts.traceRegion;
+    const press = needsEmpty ? { ...facts, empty: emptyAt(x, y) } : facts;
+    const kind: Drag["kind"] = pressKind(press);
+    // The free-orbit key counts at the press only, and only for an orbit whose binding does not need it.
+    const flip = kind === "orbit" && orbitFlip(prefs().free_orbit_key, press);
+    drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, moved: false, flip, orbit: new OrbitDrag(), ox: x, oy: y };
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
@@ -492,9 +524,16 @@ export function Viewport() {
       const dx = x - d.lastX, dy = y - d.lastY;
       d.lastX = x;
       d.lastY = y;
-      // A horizontal drag turns the yaw as upstream's Camera::orbit does (yaw + dx); orbit() itself subtracts.
-      if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, -(x - d.x0), y - d.y0));
-      else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
+      // With "A drag keeps the navigation it started with" off, Shift held now decides a middle drag (#9557).
+      if (d.button === 1 && !prefs().nav_drag_keeps_mode && (d.kind === "orbit" || d.kind === "pan")) {
+        const kind = e.shiftKey ? "orbit" : "pan";
+        if (kind !== d.kind) [d.kind, d.ox, d.oy] = [kind, d.lastX, d.lastY];
+      }
+      if (d.kind === "orbit" && d.moved) {
+        orbitDragStep(d, x, y, x - d.ox, y - d.oy, e.shiftKey);
+        d.ox = x;
+        d.oy = y;
+      } else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
       // A Trim press that moves draws a path across the pieces to remove (sketch_tools.rs trim_drag_*).
       else if (d.kind === "click" && s.tool === "sketch.trim" && d.button === 0 && d.moved) trimDragTo(x, y);
@@ -554,7 +593,10 @@ export function Viewport() {
     if (!d) return;
     const { x, y } = local(e);
     const s = useStore.getState();
-    if (d.kind === "click" && d.button === 0) {
+    // A Ctrl/Cmd+left press on empty space that never moved was a Ctrl+click, not an orbit: it selects as one.
+    const ctrlClick = d.kind === "orbit" && d.button === 0 && !d.moved && !mode;
+    if (ctrlClick) recorder.pressAt(d.x0, d.y0);
+    if ((d.kind === "click" || ctrlClick) && d.button === 0) {
       recorder.releaseAt(x, y, d.moved);
       if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
       if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
@@ -725,7 +767,12 @@ export function Viewport() {
     // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).
     const action = wheelAction(e, e.timeStamp);
     if (action === "pan") return camera.set(pan(c, -e.deltaX, -e.deltaY, view.height));
-    if (action === "orbit") return camera.set(orbit(c, -e.deltaX, -e.deltaY));
+    if (action === "orbit") {
+      // The trackpad's orbit takes the Orbit style preference; the free-orbit key is a mouse drag's (navigation.rs orbit).
+      const p = prefs();
+      const [dx, dy] = [-e.deltaX, -e.deltaY];
+      return camera.set(p.arcball_orbit ? arcballStep(c, x, y, dx, dy, view.width, view.height, p.arcball_sensitivity) : orbitStep(c, dx, dy, p, p.free_orbit));
+    }
     // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
     const input = pickInput();
     const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;

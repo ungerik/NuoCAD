@@ -112,6 +112,38 @@ describe("Preferences in the mounted app", () => {
     expect(document.activeElement?.className).toBe("prefs-search"); // the keyboard went into the window
   });
 
+  // Value: protects=the Navigation page as a person uses it (prefs/navigation.rs orbit_style): the Turntable | Free
+  // segments set `free_orbit`, the free-orbit key's choices set `free_orbit_key`, and the arcball's sensitivity is
+  // dimmed until the arcball is on; each change is stored at once; fails_when=a segment or choice does not reach its
+  // setting or the storage, or the slider takes input while the arcball is off; why_new=the page is new; seam=real
+  // clicks on the mounted app; no_claim=what the settings do (tests/orbit.test.ts).
+  it("sets the orbit style on the Navigation page", async () => {
+    const s = storage();
+    const el = document.body.appendChild(document.createElement("div"));
+    const m = mountNuoCAD(el, { runtime: runtime(), preferences: { storage: s } });
+    live.push(m);
+    await m.ready;
+    await until(() => document.querySelector(".appbar") !== null);
+    await openWithCtrlComma();
+    [...document.querySelectorAll<HTMLButtonElement>(".prefs-page")].find((b) => b.textContent === "Navigation")!.click();
+    await until(() => document.querySelector(".prefs-head h2")?.textContent === "Navigation");
+    const segment = (group: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`[aria-label="${group}"] button`)].find((b) => b.textContent === text)!;
+    expect(segment("Orbit", "Turntable").getAttribute("aria-checked")).toBe("true");
+    segment("Orbit", "Free").click();
+    expect(prefsModule.prefs().free_orbit).toBe(true);
+    expect(JSON.parse(s.data.get("nuocad.prefs")!).preferences.free_orbit).toBe(true);
+    await until(() => segment("Orbit", "Free").getAttribute("aria-checked") === "true");
+    segment("Free orbit while holding", "Alt/Option").click();
+    expect(prefsModule.prefs().free_orbit_key).toBe("alt");
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Arcball sensitivity"]')!;
+    expect(slider.disabled).toBe(true);
+    const arcball = [...document.querySelectorAll(".pcheck")].find((l) => l.textContent === "Rounded Arcball (FreeCAD)")!;
+    (arcball.querySelector("input") as HTMLInputElement).click();
+    await until(() => !slider.disabled);
+    expect(slider.disabled).toBe(false);
+    expect(document.querySelector('input[aria-label="Arcball sensitivity"] + .psample')?.textContent).toBe("2.00×");
+  });
+
   // Value: protects=the window being modal for the keys that listen ahead of it: Ctrl+, does not start it over at its
   // first page, V typed into it is a letter for the search and no voice note, Space presses the button it is on, and a
   // decimals field cleared to type another number changes nothing until it holds one; fails_when=the file keys or the
