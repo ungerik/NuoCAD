@@ -60,8 +60,8 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
 }
 
 /** The kernel's reads a fake kernel built around the real one passes through: what a projection or a section asks. */
-export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette"> {
-  return { edgeCurve: k.edgeCurve.bind(k), faceInside: k.faceInside.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k) };
+export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets"> {
+  return { edgeCurve: k.edgeCurve.bind(k), faceInside: k.faceInside.bind(k), faceGeometry: k.faceGeometry.bind(k), section: k.section.bind(k), silhouette: k.silhouette.bind(k), boolean: k.boolean.bind(k), meets: k.meets.bind(k) };
 }
 
 /** The outline of the plan's bracket fixture (docs/plans/2026-11-21-agent-interface.md, stage 1 acceptance): an L of six
