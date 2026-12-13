@@ -14,13 +14,13 @@ export const sketchExportDxf = defineCommand({
   params: object({
     sketch: optional(sketchRef()),
     units: optional(oneOf(DXF_UNITS, "default mm: scales the geometry and names the unit ($INSUNITS); \"design\" is mm (no document units yet); ASCII case ignored")),
-    layer: optional(text(255, "the one layer's name (default \"0\"), on one line, without control characters")),
+    layer: optional(text(255, "the one layer's name (default \"0\"), on one line, without control characters or < > / \\ \" ' : ; ? * | = , `")),
     layers: optional(oneOf(["single", "roles"], "default single (every curve on `layer`); roles puts outer outlines on OUTLINE and holes on CUT")),
     join: optional(flag("write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves")),
     path: optional(literal(null, "refused unless null: NuoCAD's core writes no files; the DXF text is returned, and the app saves it")),
   }),
   result: object({ dxf: string("the DXF file's text"), entities: integer("how many entities the file holds") }),
   supported: ["sketch, units, layer, layers, join"],
-  rejected: ["path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"],
+  rejected: ["path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)", "curves: exact|arcs (ellipses and splines as ELLIPSE/SPLINE entities or as arcs, upstream #28258)"],
   ownChecks: "exportDxfRead",
 });

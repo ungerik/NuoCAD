@@ -1809,7 +1809,9 @@
         "cache",
         "preview",
         "overwrite",
-        "sign, signing_key"
+        "sign, signing_key",
+        "also_export: stl|3mf|step (files written beside the design, upstream #30835)",
+        "cache_level (upstream #25968: NuoCAD keeps no model cache)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -8462,7 +8464,8 @@
         "sketch, units, layer, layers, join"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"
+        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)",
+        "curves: exact|arcs (ellipses and splines as ELLIPSE/SPLINE entities or as arcs, upstream #28258)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -8494,7 +8497,7 @@
             "minLength": 1,
             "maxLength": 255,
             "x-kind": "text",
-            "description": "the one layer's name (default \"0\"), on one line, without control characters"
+            "description": "the one layer's name (default \"0\"), on one line, without control characters or < > / \\ \" ' : ; ? * | = , `"
           },
           "layers": {
             "enum": [

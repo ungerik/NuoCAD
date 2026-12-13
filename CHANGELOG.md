@@ -22,6 +22,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   intersect NuoCAD's default scope already is every body before the step (upstream's hidden-body scope is not ported).
   The overlay accepts the key; the Extrude dialog does not offer it yet. `tests/booleans.test.ts`, and the recorded
   session `booleans` gains a bridge joined this way and a cut that removes nothing.
+- **`sketch.export_dxf` refuses a layer name CAD programs refuse** (upstream `DxfLayer::name_refusal`, #29868): besides
+  control characters (now C1 too), any of `< > / \ " ' : ; ? * | = , `` ` ``, naming the character and what a name may
+  hold. `tests/dxf.test.ts`. The `rejected` lists of the `file.save` and `sketch.export_dxf` definitions name the keys
+  the pin move refused (`also_export`, `cache_level`; `curves`): those overlay entries are generated from the
+  definitions, so the pin commit's hand edit there did not hold.
 
 ## Unreleased: pin moved to 0d753a90 (2026-12-13)
 
