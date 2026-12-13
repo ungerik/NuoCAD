@@ -29,6 +29,8 @@ import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
+import { addDrawing, planSvgInsert } from "../sketch/drawing.js";
+import { INSERT_SVG_KEYS, svgInsertParams } from "./svgops.js";
 import {
   addArc,
   addCircle,
@@ -192,6 +194,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.pattern.rectangular": PATTERN_KEYS["sketch.pattern.rectangular"],
   "sketch.pattern.circular": PATTERN_KEYS["sketch.pattern.circular"],
   "sketch.offset": ["curves", "distance", "side", "chain", "direction", "symmetric", "distance2", "flip", "instances", "param", "param2", "sketch"],
+  "sketch.insert_svg": INSERT_SVG_KEYS,
 } as const;
 
 export type SketchEditCommand = keyof typeof SKETCH_EDIT_KEYS;
@@ -1373,6 +1376,11 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.offset": {
       applyOffset(m, p);
       return { created: created(), strict: true };
+    }
+    case "sketch.insert_svg": {
+      // Upstream's insert (src/sketch/drawing.ts): geometry, not a constraint, so a sketch that does not solve keeps it.
+      addDrawing(m, planSvgInsert(svgInsertParams(p)));
+      return { created: created(), strict: false };
     }
   }
 }

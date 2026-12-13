@@ -14,6 +14,18 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   with a filter set, SVG fuzzing, canvases, the tracer, a compute bridge for heavy local software (Unlimited-SVG,
   later Wingwright's aerodynamics), booleans, emboss, NuoCAD's own engrave, and a three-view-to-solid mode. TODOS
   gains the idea of calibrating a canvas from its dimension text.
+- **P1, SVG import (core).** `sketch.insert_svg` and `sketch.drawing_bounds` are ported (upstream's
+  `crates/io/src/svg.rs` and `crates/engine/src/cmd/sketch_import.rs` at `54dafd856a4c`). An SVG's text goes into the
+  open sketch as lines, circles, arcs, ellipses and control splines (a quadratic as its exact cubic), sized by
+  `width`, `height` or `scale`, read at a `dpi`, sized by its sheet with `size_from`, turned, placed by its origin or
+  middle, its runs of lines simplified, and held with `fixed`. The insert is a sketch edit: it replays from its
+  decision and an amend keeps its ids. `sketch.drawing_bounds` is a registry read that gives the box, the sheet, the
+  edge count and, with `fit`, the smallest Simplify distance that fits. Differences from upstream: `path` is refused
+  (the app sends the file's text); `plane` and `name` are refused (the insert goes into the open sketch); text is
+  left out with a warning; a DXF format is refused until `sketch.insert_dxf` is ported. NuoCAD's sketch limit and
+  the solver's are refused before anything is added: 2000 unknowns, 600 in one connected outline, and a bound on
+  the dense diagnosis, where each Fix adds two equations. The parser `readSvgDrawing` (`src/sketch/svg.ts`) gives
+  each piece with its source element and each element with its span, for the import dialog to reuse.
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 

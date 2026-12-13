@@ -7990,14 +7990,185 @@
       "toolName": "sketch_drawing_bounds",
       "method": "ops.sketch.drawingBounds",
       "namespace": "sketch",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "text (an SVG file's text)",
+        "format svg",
+        "dpi",
+        "fit (auto_simplify)"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core reads no files: the app sends the file's text as `text`)",
+        "format dxf (refused until sketch.insert_dxf is ported)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 67108864,
+            "x-kind": "text",
+            "description": "the SVG file's text (the app reads the file and sends its text)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core reads no files; the app sends the file's text as `text`"
+          },
+          "format": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream); \"dxf\" in any case is refused until sketch.insert_dxf is ported"
+          },
+          "dpi": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "the dots per inch the SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96)",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "fit": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg adds it to a sketch within the sketch's and the solver's limits"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "min": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "point2",
+            "description": "the drawn geometry's lower left corner, [x, y] in mm, y up, in the file's own size"
+          },
+          "max": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "point2",
+            "description": "the drawn geometry's upper right corner, [x, y] in mm"
+          },
+          "width": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "max[0] - min[0] in mm"
+          },
+          "height": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "max[1] - min[1] in mm"
+          },
+          "sheet": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "min": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "items": false,
+                "x-kind": "point2",
+                "description": "the box's lower left corner, [x, y] in mm"
+              },
+              "max": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "items": false,
+                "x-kind": "point2",
+                "description": "the box's upper right corner, [x, y] in mm"
+              },
+              "width": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "max[0] - min[0]: the box's width in mm"
+              },
+              "height": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "max[1] - min[1]: the box's height in mm"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "width",
+              "height"
+            ],
+            "x-kind": "object",
+            "description": "the SVG's sheet (its viewBox, else its width and height) in the same coordinates; left out when it names none"
+          },
+          "edges": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many drawn elements it has (lines, arcs, circles, ellipses, splines, quadratic curves and texts): about what the insert adds curves for"
+          },
+          "auto_simplify": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "with `fit`: the smallest Simplify distance in mm (0 when it fits as drawn); left out when no distance up to the cap (a hundredth of the drawing's span, and 100 mm) does"
+          }
+        },
+        "required": [
+          "min",
+          "max",
+          "width",
+          "height",
+          "edges"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.edit": {
       "canonicalId": "sketch.edit",
@@ -8986,14 +9157,137 @@
       "toolName": "sketch_insert_svg",
       "method": "ops.sketch.insertSvg",
       "namespace": "sketch",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "text (the SVG file's text)",
+        "at, scale, width, height, angle, align",
+        "dpi, size_from",
+        "tolerance, simplify",
+        "fixed"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
+        "plane and name (the drawing goes into the open sketch; upstream opens a new sketch when none is)",
+        "text elements (sketch text is not ported: left out with a warning, `texts` is 0)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 67108864,
+            "x-kind": "text",
+            "description": "the SVG file's text (the app reads the file; byte-order marks, UTF-16 and gzip are its to decode)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core reads no files; send the file's text as `text`"
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "[x, y] in mm where the file's origin goes (or, with align center, the drawing's middle); default [0, 0]"
+          },
+          "scale": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "a size factor; outside 1e-9 to 1e6 it reads as 1; width or height win over it"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's width before rotation, aspect kept; wins over height and scale"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's height before rotation, aspect kept; wins over scale"
+          },
+          "dpi": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "the dots per inch the file's pixels are read at (default 96); lengths with a unit such as mm keep it"
+          },
+          "size_from": {
+            "enum": [
+              "geometry",
+              "viewbox"
+            ],
+            "description": "default geometry (width and height are the drawn geometry's box); viewbox sizes and centres by the SVG's sheet"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees, counter-clockwise about the file's origin (or the drawing's middle with align center)"
+          },
+          "align": {
+            "enum": [
+              "origin",
+              "center"
+            ],
+            "description": "default origin (`at` is where the file's origin goes); center: `at` is where the drawing's (or sheet's) middle goes, and it turns and scales about it"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm within which ends join (default 0.0001; brought inside 1e-9 to 10, one not above 0 reads as the default)"
+          },
+          "simplify": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm on the drawing as drawn, brought inside 0 to 100 and a hundredth of the drawing (default 0: every edge as drawn): runs of lines are followed within it by fewer lines"
+          },
+          "fixed": {
+            "type": "boolean",
+            "description": "every point it adds gets a Fix constraint, so the drawing stays where it is put"
+          },
+          "plane": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: the drawing goes into the open sketch (sketch.create first)"
+          },
+          "name": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: the drawing goes into the open sketch, which keeps its name"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the open sketch"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.inspect": {
       "canonicalId": "sketch.inspect",

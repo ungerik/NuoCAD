@@ -133,6 +133,9 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.solve": () => ({}),
   // A shape with its typed dimensions in one step (upstream's id; NuoCAD built it before the id came into scope, 2026-12-04).
   "sketch.draw.dimensioned": () => ({ command: "sketch.line", params: { points: [[10, 120], [20, 120]] }, dimensions: { length: 10 } }),
+  // Plan scans to sketches, P1 (docs/plans/2026-12-13-plan-scans.md): a drawing's text in, and a read of its box.
+  "sketch.insert_svg": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/><circle cx="5" cy="5" r="2"/></svg>', at: [200, 200] }),
+  "sketch.drawing_bounds": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>', fit: true }),
 };
 
 /** Implemented sketch commands without an authored schema: NuoCAD's own (no upstream id, so no catalogue entry), or an

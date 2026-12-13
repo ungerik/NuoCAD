@@ -3002,11 +3002,11 @@
       "id": "sketch.drawing_bounds",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_import.rs:54",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/sketch.drawing_bounds.ts",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P1 (SVG half, core): a registry read. Differs: format dxf refused until sketch.insert_dxf is ported; path refused (send the file's text as text); fit's auto_simplify also counts the solver's limits (2000 unknowns, 600 in one connected outline), so the distance it gives is one the insert takes."
     },
     {
       "id": "sketch.edit",
@@ -3192,11 +3192,11 @@
       "id": "sketch.insert_svg",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_import.rs:42",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/drawing.ts#planSvgInsert",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P1 (SVG half, core): a sketch edit (sketchops.ts applyEdit, its decision replayed, never reparsed); reader in src/sketch/svg.ts, params and reply in src/ops/svgops.ts. Differs: path refused (the core reads no files; the app sends the file's text as text, and decodes BOM, UTF-16 and gzip); plane and name refused (it inserts into the open sketch; created_sketch is always null); text elements left out with a warning (sketch text is not ported; texts 0), and a drawing of only text refused; a quadratic becomes the exact cubic control spline; a full ellipse under a skew gets exact axes; a cubic the curve check would refuse is kept whole (no split, no CurveWarning); a piece that makes no curve adds no points; every given key is checked (upstream leaves height beside width and scale beside either unread); NuoCAD's limits are refused before anything is added: 10000 points, curves and constraints, and the solver's (2000 unknowns, 600 in one connected outline, and a dense-diagnosis bound for equations, each Fix being two); param_warnings not ported."
     },
     {
       "id": "sketch.inspect",

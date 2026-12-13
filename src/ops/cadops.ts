@@ -9,6 +9,8 @@
 
 import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
+import { insertSvgParamsError, insertSvgReply, insertSvgWarnings } from "./svgops.js";
+import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
@@ -74,6 +76,16 @@ export interface OpResult {
   readonly skipped?: TrimmedPath["skipped"];
   /** sketch.offset (upstream OffsetResult.sides): each side's signed distance, its copies and the dimension driving it. */
   readonly sides?: readonly OffsetSide[];
+  /** sketch.insert_svg (upstream DrawingInserted): the sketch the drawing went into (its sketch.create step id), the new
+   *  sketch made for it (always null: NuoCAD inserts into the open sketch), the curves and the sketch texts it added (none:
+   *  sketch text is not ported, and `warnings` counts the texts left out), the points it fixed (with `fixed: true`), and
+   *  the sketch's solve afterwards (null when the solver did not run). */
+  readonly sketch?: string;
+  readonly created_sketch?: null;
+  readonly curves?: number;
+  readonly texts?: number;
+  readonly fixed?: number;
+  readonly info?: { readonly solved: boolean; readonly dof: number } | null;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -309,6 +321,15 @@ export interface SketchEditParams {
    *  unless `chain: false`; `symmetric` or `distance2` add the other side; `flip` reverses the primary side. Each side is
    *  driven by an offset dimension, listed in the reply's `sides`. */
   "sketch.offset": { curves: string[]; distance: number; side?: [number, number]; chain?: boolean; direction?: "one_side" | "symmetric"; symmetric?: boolean; distance2?: number; flip?: boolean; instances?: number; sketch?: string };
+  /** An SVG drawing's curves into the open sketch (upstream sketch.insert_svg; src/sketch/drawing.ts): `text` the file's
+   *  text (`path` is refused: the core reads no files); sized by `width`, else `height`, else `scale` (the drawn geometry's
+   *  box, or with `size_from: "viewbox"` the sheet's), turned by `angle` degrees about the file's origin (or with
+   *  `align: "center"` its middle), placed at `at`; its pixels read at `dpi`; ends within `tolerance` mm joined; runs of
+   *  lines followed within `simplify` mm; every point it adds fixed with `fixed`. `plane` and `name` are refused. */
+  "sketch.insert_svg": {
+    text: string; path?: null; at?: [number, number]; scale?: number; width?: number; height?: number; dpi?: number; size_from?: "geometry" | "viewbox";
+    angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: null; name?: null; sketch?: string;
+  };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -409,6 +430,10 @@ export interface CadOps {
     patternRectangular: Edit<"sketch.pattern.rectangular">;
     patternCircular: Edit<"sketch.pattern.circular">;
     offset: Edit<"sketch.offset">;
+    insertSvg: Edit<"sketch.insert_svg">;
+    /** sketch.drawing_bounds, a read (src/ops/commands/sketch.drawing_bounds.ts): an SVG drawing's box, its sheet and its
+     *  edges, before it is inserted. */
+    drawingBounds(params: DrawingBoundsParams): Result<DrawingBounds>;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     /** sketch.export_dxf, a read (dxfops.ts): the sketch as DXF text, no log entry. */
     exportDxf(params: ExportDxfParams): Result<DxfExport>;
@@ -666,6 +691,8 @@ export class PilotCadOps implements CadOps {
     patternRectangular: this.editOp("sketch.pattern.rectangular"),
     patternCircular: this.editOp("sketch.pattern.circular"),
     offset: this.editOp("sketch.offset"),
+    insertSvg: this.editOp("sketch.insert_svg"),
+    drawingBounds: (params: DrawingBoundsParams): Result<DrawingBounds> => this.read("sketch.drawing_bounds", params) as Result<DrawingBounds>,
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => this.read("sketch.export_dxf", params) as Result<DxfExport>,
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
     solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
@@ -2093,6 +2120,11 @@ export class PilotCadOps implements CadOps {
     } catch (e) {
       warnings.unshift(`no change report for this entry: ${e instanceof Error ? e.message : String(e)}`);
     }
+    // An inserted drawing's own warnings (the texts it left out) come first, as upstream's DrawingInserted.warnings.
+    if (step?.status === "ok" && step.command === "sketch.insert_svg") {
+      const params = folded.steps.find((s) => s.stepId === feature)?.params;
+      if (params) warnings.unshift(...insertSvgWarnings(params));
+    }
     // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
     const created = step?.sketch?.created;
@@ -2118,6 +2150,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
       // The sides the step made, as it recorded them: a later step may have released them since.
       ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(sketchDecision(op) ?? { constraints: [] }, created.curves) } : {}),
+      ...(op?.command === "sketch.insert_svg" && step?.status === "ok" && created ? insertSvgReply(op.params, created, step.sketch?.report) : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -2278,6 +2311,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.pattern.circular":
     case "sketch.offset":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
+    case "sketch.insert_svg":
+      // The file's text is no short id (boundedValues): svgops.ts checks it, and every other key.
+      return optionalString(id, p, "sketch") ?? insertSvgParamsError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
     case "sketch.cancel":
@@ -2571,6 +2607,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const bad = patternParamsError(id, p);
       return bad ? badParams(id, bad.path, bad.expected, p[bad.path.slice(1)]) : null;
     }
+    case "sketch.insert_svg":
+      return insertSvgParamsError(id, p);
     case "sketch.offset": {
       const cs = p["curves"];
       if (!(Array.isArray(cs) && cs.length > 0 && cs.length <= MAX_OFFSET_CURVES && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", `1 to ${MAX_OFFSET_CURVES} curve ids`, brief(cs));

@@ -164,9 +164,11 @@ describe("read(id, params)", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
     for (const d of DEFINITIONS.filter((x) => x.effects === "read-only")) {
-      const empty = must(ops.read(d.id, {}));
-      expect(must(ops.read(d.id)), d.id).toEqual(empty);
-      expect(must(ops.read(d.id, null)), d.id).toEqual(empty);
+      // A read with a required param (sketch.drawing_bounds' text) refuses {} as it refuses absent params.
+      const empty = ops.read(d.id, {});
+      expect(ops.read(d.id), d.id).toEqual(empty);
+      expect(ops.read(d.id, null), d.id).toEqual(empty);
+      if (d.id !== "sketch.drawing_bounds") must(empty);
     }
   });
 });
