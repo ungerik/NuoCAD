@@ -1,0 +1,35 @@
+// Body picks into a dialog's body inputs (ui-egui dialogs.rs SelInput with BODIES): Combine's Target Body and Tool Bodies,
+// Extrude's Target Bodies. A body clicked in the view or on a browser row goes to the active input; a tool or target
+// picked again comes out.
+
+import { useStore, type Dialog, type Sel } from "../store";
+
+/** Puts `body` into the open dialog's active body input; false when no dialog takes a body now. */
+export function pickBody(body: string): boolean {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind === "combine") {
+    // The target is one body: picking it moves on to the tools, as upstream's single-pick input does.
+    if (d.active === "target") s.patchDialog({ target: body, tools: d.tools.filter((t) => t !== body), active: "tools" });
+    else if (body === d.target) s.say("Combine: that body is the target; a body cannot be its own tool", true);
+    else s.patchDialog({ tools: d.tools.includes(body) ? d.tools.filter((t) => t !== body) : [...d.tools, body] });
+    return true;
+  }
+  if (d?.kind === "extrude" && d.pickTargets) {
+    const targets = d.targets ?? [];
+    s.patchDialog({ targets: targets.includes(body) ? targets.filter((t) => t !== body) : [...targets, body] });
+    return true;
+  }
+  return false;
+}
+
+/** Whether the open dialog takes bodies from a click now. */
+export function takesBodies(d: Dialog | null): boolean {
+  return d?.kind === "combine" || (d?.kind === "extrude" && d.pickTargets === true);
+}
+
+/** The bodies the open dialog has picked, lit as a selection. */
+export function pickedBodies(d: Dialog | null): Sel[] {
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "extrude" && (d.operation === "join" || d.operation === "cut") ? (d.targets ?? []) : [];
+  return names.map((body) => ({ kind: "body", body }));
+}

@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: twelve upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
+bun run test       # vitest: fourteen upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -59,24 +59,24 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 493 of upstream's 1017
-command ids at `54dafd85` and 73 of its 101 `FeatureKind`
+scope, including the ones upstream adds later. That is 533 of upstream's 1160
+command ids at `0d753a90` and 73 of its 106 `FeatureKind`
 variants. In scope:
 
 | Category | Namespaces (ids in scope) |
 |---|---|
-| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 156 |
-| Solid: every primitive and operation, alignment, bodies and faces | `solid` 43, `body` 6, `face` 1, `model` 5 |
-| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 24 |
-| Construction and parameters | `construct` 25, `parameters` 13, `expr` 1 |
-| Components and occurrences (the base of assemblies and extensions) | `component` 35, `occurrence` 9 |
+| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 163 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 46, `body` 7, `face` 1, `model` 6 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 25 |
+| Construction and parameters | `construct` 25, `parameters` 14, `expr` 1 |
+| Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 9 |
 | Materials (physical: density and engineering cards) | `material` 8 |
 | Mesh bodies | `mesh` 3 |
-| Selection | `select` 10, `selection` 2 |
+| Selection | `select` 11, `selection` 2 |
 | History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
-| View and browser: named views, fit, home, visibility, isolate | `view` 47, `browser` 16 |
-| Inspect and analysis | `inspect` 30 |
-| Files, recovery and part metadata | `file` 15, `doc` 5, `document` 6, `engine` 2 |
+| View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
+| Inspect and analysis | `inspect` 41 |
+| Files, recovery and part metadata | `file` 20, `doc` 5, `document` 7, `engine` 2 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
@@ -221,7 +221,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
 | `io` (JSON designs, STEP/STL/3MF/OBJ/IGES/glTF, FreeCAD/Rhino) | 10.8k | OCCT readers/writers through replicad + own mesh writers; **imported assets are immutable**: an import op records the asset's content hash and the asset travels with the log in a container of log + blobs (upstream's design container does the same, `docs/design-container.md:17`); a missing asset is `E_ASSET_MISSING`, never a silent re-read of a path | FreeCAD/Rhino import, IGES, glTF out of scope |
-| `engine/cmd/*` (396 command specs at the first pin, 1017 at 54dafd85) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
+| `engine/cmd/*` (396 command specs at the first pin, 1160 at 0d753a90) | 89k | `CadOps` interface + command catalogue (`spec/cad-api.ts`, `spec/cad-catalogue.generated.ts`, the overlay) | ids, params names, reply fields and preconditions ported as the contract; `run` bodies re-implemented per unit |
 | `engine` (session, undo, selection, crash, control) | – | `src/ops/cadops.ts`; selection is UI state, not log state | undo snapshots → `head` entries; the control protocol's lessons → §12 |
 | `mcp` (15 tools) | 2.8k | MCP tool generator from the catalogue (`docs/cad-api.md` §6) | not hand-written: one tool per in-scope method plus the six non-catalogue tools (2026-11-21, owner: replaced by a few generic tools that take a command id, stage 4 of `docs/plans/2026-11-21-agent-interface.md`; this row is rewritten when that stage is built) |
 | `ui-egui` (egui front end) | 97.7k | React UI in `src/ui` (React, react-three-fiber, three.js, zustand) over the CAD runtime worker (`src/runtime`) | **ported** (owner decision 2026-10-20): the egui source is read for layout, measurements, colours and interaction behaviour, which are re-implemented in React with `path:line` receipts in each component; no Rust is translated. Since the shell redesign (owner decision 2026-12-07) also `crates/ui-kit`, `crates/theme` and `crates/look`: theme tokens are generated from `crates/theme/src/palettes.rs` by `scripts/gen-theme-tokens.ts`; the icon masters are vendored by `scripts/gen-ui-assets.ts` (§11) |
@@ -266,7 +266,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 6. **Every mutation takes `intent`, `expected_revision` (required) and `operationId`.** Reads take
    nothing extra and append nothing.
 7. **Preconditions are `Disabled` errors naming the command that satisfies them**, not booleans.
-   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 281 of 1017 false at `54dafd85`)
+   Upstream's `enabled` snapshot in the registry (evaluated on an empty session, 306 of 1160 false at `0d753a90`)
    is never the contract.
 8. **Effects are declared, not discovered.** `read-only | mutating | file-io | external` in the
    overlay; `batchable` = mutating minus history, cutoff, camera and lifecycle commands (`edit.*`,
@@ -330,14 +330,14 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   when the extent variants (to-object, two-sided) are ported.
 - **Corners** (2026-11-19, owner decision): an extrude names a vertex by the roles of the faces that meet there,
   sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
-  `side:l1|side:l2|top` (`Topology.vertices`); any other body's corners are `vertex:<k>`, numbered by position, which
-  reference geometry refuses (below).
+  `side:l1|side:l2|top` (`Topology.vertices`); a fillet's and a boolean's corners are named the same way from their
+  faces' roles (below).
 - **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
   source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
-  `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner of any
-  other step (a fillet's `face:<k>`, numbered by position, which an amend of the fillet moves) is refused (`BadParams`,
-  2026-11-21) as a source, as a sketch's face and as a rebind: name the extrude's role, which reads the body as it
-  stands after the fillet. Upstream's point-in-space lookup is not ported. A source whose step left the path, whose
+  `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner whose
+  role holds a number by position (`face:<k>`, `edge:<k>`, alone or inside another role, with any `#n`), which an amend
+  of an earlier step moves, is refused (`BadParams`, 2026-11-21) as a source, as a sketch's face, as a fillet's edge and
+  as a rebind of any of them. Upstream's point-in-space lookup is not ported. A source whose step left the path, whose
   role is gone, or which a step between its producer and the projection took off the body (a fillet that rounded the
   edge away; a live call is refused, saying so) makes the projecting step a `conflict` keyed `owner:producer:role` (a
   sketch curve's role is its curve id), answered by a rebind to the same kind of source or a retract, as a fillet's is.
@@ -350,9 +350,32 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   recorded by its role, `flip` is refused (by the call and on replay), and an amend of the sketch's `plane` or `flip` is
   checked and tried as `sketch.redefine` is (the face on a body built before the sketch, every step of the sketch that
   built still building there).
-- **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
-  `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`
-  roles are the next unit to port.
+- **Roles a boolean exposes** (2026-12-13; `solid.combine` and an extrude's join, cut or intersect;
+  `GeometryKernel.boolean`): each result face keeps the role of the operand face it came from (OCCT's face history after
+  `SimplifyResult`), as upstream's `F<feature>:<role>` keeps a face's first name through later booleans. Replay
+  qualifies an operand's roles with its body's maker step, `<makerStep>:<role>` (a role already qualified stays: one
+  that starts with a step id of the log and a colon, so a log written by hand with short ids works too), and names an
+  extrude's tool faces by the body they land on and the extrude, `<makerStep>:<extrudeStep>:<role>`: a boss joined onto
+  a plate has `<plate>:<boss>:top` and `<plate>:<boss>:side:c1` and `<plate>:top` for the plate's face around it, so no
+  later boolean can give a tool face the name of one of the body's own (upstream `F<feature>:<role>`; NuoCAD adds the
+  body, so a cut across two bodies names each pocket apart). Duplicate roles are numbered `#2`, `#3` by position, edges
+  and corners named from the face roles as an extrude's are. A step that changed several bodies (a cut across two)
+  exposes all their faces, edges and corners in one numbering, the primary body's first (`StepResult.bodies` gives each
+  body's part and maker); a reference reaches the body whose part holds it. A body is known by its maker (the step that made it): a
+  combine's `target` and `tools` and an extrude's `targets` are recorded by maker (`decided`), so renaming the body keeps
+  them, and a body step's memo entry is keyed by makers, so a rename rebuilds nothing. Only an extrude that makes a body
+  takes a `name` (New Body, or a join with nothing to join); Edit Extrude switching to New Body mints one, switching
+  away drops it. A body a boolean consumed is gone: a fillet of its edges by its own steps fails naming the step that removed
+  it; name the edges of the boolean's step instead. Faces, edges and corners of a `solid.combine` step are references
+  as an extrude's are.
+- **Roles a fillet exposes** (2026-12-13; `GeometryKernel.fillet` with `FilletNames`, from OCCT's
+  `BRepFilletAPI_MakeFillet` history): a face the fillet trims or leaves keeps its role, a round is
+  `<filletStep>:blend(<edgeRole>)` after the edge it replaced (upstream `F<feature>:blend(<edge>)`), and a corner patch
+  where rounds meet is `<filletStep>:blend(<cornerRole>)` after its corner (upstream names it after one of the edges
+  it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
+  references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
+  edges and corners of a `solid.fillet` step are references as an extrude's are. Upstream's `inner:<face>` (a shell's
+  inner wall) waits for shell.
 - **No geometric fallback, measured.** A reference whose role does not exist on the producer at
   call time is refused with `UnresolvedReference` and the list of roles that do exist (nothing is
   appended). A reference that stops resolving on replay (the producer was retracted, or an
@@ -508,7 +531,7 @@ destroyed after (WASM memory). Measured: 8 ms module load, a small sketch solves
 ## 9. Feature semantics
 
 For each in-scope `FeatureKind` variant: its **fields and referenced types with serde defaults are
-the generated table** `generated/solidcraft-features.md` (D8; 101 variants and 69 same-file types at `54dafd85`);
+the generated table** `generated/solidcraft-features.md` (D8; 106 variants and 83 same-file types at `0d753a90`);
 this companion table adds the commands that create it (the `crates/engine/src/cmd/*.rs` files that
 construct the variant at the pin [measured by grep of `FeatureKind::<Kind> {`]), the kernel calls
 it needs (upstream's `crates/kernel` functions, `docs/solidcraft-investigation.md` §8, mapped to
@@ -526,7 +549,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) | `op solid.cylinder` |
 | `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) | `op solid.sphere` |
 | `Torus` | `solid.torus` (`features.rs`) | `torus` (`primitive`) | `op solid.torus` |
-| `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {targets, tools, operation, keep_tools}` |
+| `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {target, tools, operation, keep_tools}` |
 | `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
 | `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {features | bodies, plane, combine}` |
 | `Hole` | `solid.hole` (`features.rs`) | `cylinder`/`revolve` tool + `boolean cut` | `op solid.hole {position: ref, diameter, depth, hole: simple|counterbore|countersink|…}` |
@@ -647,7 +670,7 @@ evaluating on the last good state (upstream `eval.rs:1343-1396`; NuoCAD §7 outc
 
 The React UI is ported from `crates/ui-egui` (owner decision 2026-10-20, replacing the earlier rule that it is written from this map without reading egui code): structure, sizes, colours and interaction patterns are read from the egui source and re-implemented in `src/ui`, and this map stays the command source. Commands the core does not implement yet are shown disabled with the reason, never hidden. `bun scripts/gen-ui-assets.ts --repo <solidcraft> --rev <sha>` re-vendors the icons (those published under MIT OR Apache-2.0, §2.6) and regenerates the toolbar's command list, and `bun scripts/gen-theme-tokens.ts --repo <solidcraft> --rev <sha>` the theme tokens; both run on every pin move since the owner decided on 2026-12-07 to follow upstream's redesigned shell (`docs/plans/2026-12-07-shell-redesign.md`). **The registry columns** (`label`,
 `tab`, `panel`, `shortcut`, source line, params doc) are the generated table
-`generated/solidcraft-command-map.md` (1017 rows at `54dafd85`; the in-scope rows are the ones the ledger's scope
+`generated/solidcraft-command-map.md` (1160 rows at `0d753a90`; the in-scope rows are the ones the ledger's scope
 selects). Tabs and panels at the first pin (f9342aa8; the generated map has the current ones): SOLID 90 (ASSEMBLE 18, CONFIGURE 2, CONSTRUCT 19, CREATE 23,
 INSERT 3, INSPECT 3, MODIFY 20, POSITION 2), SKETCH 86 (CONSTRAINTS 15, CREATE 41, FINISH SKETCH 2,
 INSERT 5, INSPECT 9, MODIFY 11, PATTERN 3), SURFACE 20, SHEET METAL 9, PLASTIC 6, RENDER 2, MESH 1;
@@ -1065,8 +1088,7 @@ retry; undo and redo as head entries.
   suite (`tests/pilot.test.ts`), with every replay rebuilding from the log, runs in ≈0.4 s. Replays are cheap enough that
   the pilot rebuilds the whole path on every mutation and relies on the memo only for correctness.
 
-**Still open before the broad API is committed:** the `start|top|bottom` cap rule; roles for blend
-faces; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; imports whose
+**Still open before the broad API is committed:** the `start|top|bottom` cap rule; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; imports whose
 original file is deleted before reload; the exposure-policy eval (`TODOS.md`).
 
 **The full acceptance scenario** the first implementation must pass before the broad API is
@@ -1097,7 +1119,7 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
@@ -1107,5 +1129,5 @@ as an implementation commitment.
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
 hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 with ellipses and Curvature; loft of
 milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
-revolve and combine follow (K2, K3); upstream's components and occurrences join the scope when its step
+revolve and combine follow (K2, K3; combine landed 2026-12-13); upstream's components and occurrences join the scope when its step
 A1 starts, with mirrored placements of NuoCAD's own.

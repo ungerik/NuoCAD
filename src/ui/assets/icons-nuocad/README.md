@@ -31,5 +31,10 @@ command off the placeholder, not to be final.
 | `svg/model/dome.svg` | `solid.dome` (Dome) |
 | `svg/model/plane_auto.svg` | `construct.plane` (Plane) |
 | `svg/model/plane_square_to_line.svg` | `construct.plane.square_to_line` (Plane Through Point, Square To Line) |
+| `svg/model/c_group.svg` | `sketch.group.make`, `.ungroup`, `.properties`, `.open`, `.close` (sketch groups, added at `0d753a90`) |
+| `svg/model/overhang_analysis.svg` | `inspect.overhang` (Overhang) |
+| `svg/model/midsurface.svg` | `surface.midsurface`, `surface.midsurface_analyze` (Midsurface) |
+| `svg/model/wedge.svg` | `solid.wedge` (Wedge) |
+| `svg/flat/review_mark.svg` | `view.review` (Review) |
 | `svg/flat/isolate.svg` | `view.isolate_others` (Show Isolated-Away Parts) |
 | `svg/flat/unisolate.svg` | `browser.unisolate` (Exit Isolation) |

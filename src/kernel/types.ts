@@ -1,5 +1,5 @@
-// The GeometryKernel seam (plan §7). The pilot slice exposes the four operations the slice needs;
-// the full seam (revolve, loft, sweep, boolean, shell, draft, …) is authored with D3. No kernel
+// The GeometryKernel seam (plan §7). The pilot slice exposes the operations the ported commands need (extrude, fillet,
+// boolean, and the reads); the full seam (revolve, loft, sweep, shell, draft, …) is authored with D3. No kernel
 // type leaks through this interface: a Body is opaque to everything above the kernel adapter.
 
 /** Lengths and rectangle sides below this are refused at every layer: OCCT never returns on an extrusion of ~1e-162 mm. */
@@ -146,6 +146,36 @@ export type Tessellation = DisplayTessellation | PrintTessellation;
 /** The tessellation `tessellate` returns for `P`. */
 export type TessellationFor<P extends TessellationPurpose> = Extract<Tessellation, { readonly purpose: P }>;
 
+/** A boolean's operation (upstream `Operation` without `new`): `join` the union, `cut` the target less the tools,
+ *  `intersect` the volume the target shares with the tools (taken as one body). */
+export type BooleanOperation = "join" | "cut" | "intersect";
+
+/** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
+ *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
+/** How a fillet names its faces: the input body's topology, and the role of a face it made from what that face
+ *  replaced (an edge's or a corner's role). */
+export interface FilletNames {
+  readonly topology: Topology;
+  readonly blend: (replaced: string) => string;
+}
+
+export interface RoledBody {
+  readonly body: Body;
+  readonly faceRoles: readonly string[];
+}
+
+/** What a boolean leaves: the body (null when nothing is left: a cut that takes the whole target, an empty
+ *  intersection) with its topology, and how many solids it holds. */
+export interface BooleanResult {
+  readonly body: Body | null;
+  /** Each face named by the operand face it came from (the target's before the tools', when coplanar faces of both were
+   *  merged into one); a role two faces would share (a face cut in two) is numbered `#2`, `#3`… in position order. Edges
+   *  and corners are named by their faces as an extrude's are. Empty when `body` is null. */
+  readonly topology: Topology;
+  /** Solids in the result: a join of bodies that do not meet, or a cut through the middle, leaves more than one. */
+  readonly pieces: number;
+}
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -161,8 +191,19 @@ export interface GeometryKernel {
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
    *  wall split in two takes `#2`, `#3`… in position order). */
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
-  /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). */
-  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body;
+  /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
+   *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend(<edge role>)` of the
+   *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
+   *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`. */
+  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames): { body: Body; topology: Topology };
+  /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
+   *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
+   *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure
+   *  when the operation fails or leaves an invalid shape. */
+  boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult;
+  /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
+   *  other). */
+  meets(a: Body, b: Body): boolean;
   measure(body: Body): Measures;
   /** Faces and edges of any body, roles unknown (`face:<k>`, `edge:<k>`), for inspection. */
   topology(body: Body): Topology;

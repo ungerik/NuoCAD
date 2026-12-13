@@ -178,7 +178,9 @@ describe("refusals that keep the log clean", () => {
     expect(refused(ops.resolve(second.conflictKey, { rebind: { step: other.feature, role: second.ref.role! } }, meta(ops, "onto another body")), "BadParams").what).toContain("other edges");
     must(ops.resolve(second.conflictKey, { rebind: { step: e2.feature, role: second.ref.role! } }, meta(ops, "the second edge onto e2")));
     expect(status(ops, f.feature)).toBe("ok");
-    expect(refused(ops.solid.fillet({ edges: [{ step: f.feature, index: 0 }], radius: 1 }, meta(ops, "an edge of the fillet result")), "BadParams").what).toContain("no stable roles");
+    // A fillet's edges carry roles (its rounds are named after the edges they replaced), so a fillet may name them.
+    const sharp = must(ops.solid.fillet({ edges: [{ step: f.feature, role: "bottom|side:l3" }], radius: 1 }, meta(ops, "an edge of the fillet result")));
+    expect(status(ops, sharp.feature)).toBe("ok");
     // Value: protects=a whole-body fillet may name a fillet's result (the only way to fillet a filleted body as a
     // whole); fails_when=the {all} exemption is narrowed to extrudes; why_new=untested; seam=none; no_claim=none.
     expect(must(ops.solid.fillet({ edges: { all: f.feature }, radius: 0.5 }, meta(ops, "then soften everything"))).revision).toBe(ops.getState().revision);
@@ -650,7 +652,7 @@ describe("memo keys and bound", () => {
     const stub: GeometryKernel = {
       ...kernelReads(kernel),
       extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
-      fillet: (b) => b,
+      fillet: (b) => ({ body: b, topology: { faces: [], edges: [] } }),
       measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
       topology: () => ({ faces: [], edges: [] }),
       // Only display meshes are asked for here (the runtime draws them), so the stub gives one for any purpose.
@@ -1640,15 +1642,58 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
     // amended record keeps no tie incidental (passed the whole suite) and R2 fails when R1 goes.
     ["a tied drawing amended keeps its tie incidental: it loses only the tie when what it was tied to goes", () => {
       const ops = sketchOps();
-      const r1 = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "R1")));
-      const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [20, 20] }, meta(ops, "R2 on R1's corner")));
+      const pt = must(ops.sketch.point({ point: [10, 10] }, meta(ops, "a point")));
+      must(ops.sketch.constraintFix({ entity: "p1" }, meta(ops, "held")));
+      const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [20, 20] }, meta(ops, "R on the held point")));
       const tie = view(ops).constraints.find((c) => c.kind.kind === "coincident" && r2.created!.constraints.includes(c.id))!;
-      expect(tie.kind).toEqual({ kind: "coincident", a: "p3", b: "p5" });
-      must(ops.amend(r2.feature, { p1: [25, 25] }, meta(ops, "R2 larger, still on the corner")));
+      expect(tie.kind).toEqual({ kind: "coincident", a: "p1", b: "p2" });
+      must(ops.amend(r2.feature, { p1: [25, 25] }, meta(ops, "R larger, still on the point")));
       expect(view(ops).constraints.find((c) => c.kind.kind === "coincident" && c.id === tie.id)?.kind).toEqual(tie.kind); // the re-run's tie took its id back
+      must(ops.retract(pt.feature, meta(ops, "no p1")));
+      expect(status(ops, r2.feature)).toBe("ok");
+      expect(view(ops).curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+      expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
+    }],
+    // Value: protects=a drawing merged into a point an earlier step made (upstream #20489) replays the merge from its
+    // record: an amend re-runs it under the ids it gave (the merged point's included), and when the point it joined goes
+    // the drawing keeps a point of its own there, in its place among the step's points; fails_when=decisionOf drops
+    // `merged` (R2 fails: its line names R1's corner), unmerged() misses a curve (a line on a point that is gone), or
+    // adoptIds lets the merged point take a fresh id (its id moves on the amend); seam=none.
+    ["a drawing merged into an earlier corner keeps its own point when that corner goes", () => {
+      const ops = sketchOps();
+      const r1 = must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [10, 10] }, meta(ops, "R1, clear of the origin")));
+      const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [20, 20] }, meta(ops, "R2 on R1's corner")));
+      // R2's first corner, p5, merged into R1's p3: R2's lines run from p3, and no Coincident ties them.
+      expect(view(ops).points.map((q) => q.id)).toEqual(["origin", "p1", "p2", "p3", "p4", "p6", "p7", "p8"]);
+      expect(view(ops).curves.filter((c) => r2.created!.curves.includes(c.id)).map((c) => c.type === "line" && [c.start, c.end])).toEqual([["p3", "p6"], ["p6", "p7"], ["p7", "p8"], ["p8", "p3"]]);
+      expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
+      expect(decidedOf(ops, r2.feature)).toMatchObject({ sketch: { merged: [{ point: "p5", index: 0, into: "p3", pos: [10, 10], curves: ["l5", "l8"], constraints: [] }] } });
+      must(ops.amend(r2.feature, { p1: [25, 25] }, meta(ops, "R2 larger, still on the corner")));
+      expect(decidedOf(ops, r2.feature)).toMatchObject({ sketch: { merged: [{ point: "p5", into: "p3" }] } });
       must(ops.retract(r1.feature, meta(ops, "no R1")));
       expect(status(ops, r2.feature)).toBe("ok");
+      expect(view(ops).points.map((q) => q.id)).toEqual(["origin", "p5", "p6", "p7", "p8"]);
       expect(view(ops).curves.map((c) => c.id)).toEqual(["l5", "l6", "l7", "l8"]);
+      expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
+    }],
+    // Value: protects=a Coincident on two curve ends merges them once the solve holds (upstream c_coincident, #20489), the
+    // step records the merge, and a replay after an earlier amend merges again; fails_when=replay.ts drops `made`'s
+    // coincidentMerge (the replay keeps a Coincident the live run did not) or applyDecision stops asking for the merge;
+    // seam=none; no_claim=a redundant Coincident (kept, as upstream).
+    ["a Coincident on two curve ends merges them, and merges again on replay", () => {
+      const ops = sketchOps();
+      const a = must(ops.sketch.line({ points: [[2, 2], [10, 2]] }, meta(ops, "a")));
+      must(ops.sketch.line({ points: [[12, 4], [12, 14]] }, meta(ops, "b, apart")));
+      const k = must(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "join them")));
+      expect(k.merged).toBe("l1.end");
+      expect(view(ops).points.some((q) => q.id === "l2.start")).toBe(false);
+      expect(view(ops).curves.find((c) => c.id === "l2")).toMatchObject({ start: "l1.end" });
+      expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
+      expect(decidedOf(ops, k.feature)).toMatchObject({ sketch: { coincidentMerge: { survive: "l1.end", remove: "l2.start" } } });
+      must(ops.amend(a.feature, { points: [[2, 2], [8, 2]] }, meta(ops, "a shorter")));
+      expect(status(ops, k.feature)).toBe("ok");
+      expect(view(ops).points.some((q) => q.id === "l2.start")).toBe(false);
+      expect(view(ops).curves.find((c) => c.id === "l2")).toMatchObject({ start: "l1.end" });
       expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
     }],
     ["an extrude by curves records nothing and builds the region its amended curves bound", () => {

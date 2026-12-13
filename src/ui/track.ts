@@ -71,6 +71,17 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Direction", d.direction === "symmetric" ? "Symmetric" : "One side"],
         ...(d.reverse ? ([["Reverse", "yes"]] as [string, string][]) : []),
         ["Profiles", d.all ? "All profiles" : String(d.profiles.length)],
+        ...(d.operation && d.operation !== "new"
+          ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"]] as [string, string][])
+          : []),
+        ...(d.operation && d.operation !== "new" && d.targets?.length ? ([["Targets", d.targets.join(", ")]] as [string, string][]) : []),
+      ];
+    case "combine":
+      return [
+        ["Target", d.target ?? "none"],
+        ["Tools", d.tools.join(", ") || "none"],
+        ["Operation", d.operation === "cut" ? "Cut" : d.operation === "intersect" ? "Intersect" : "Join"],
+        ...(d.keepTools ? ([["Keep Tools", "yes"]] as [string, string][]) : []),
       ];
     case "fillet":
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
@@ -103,7 +114,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -216,7 +227,17 @@ function dialogShapeOk(d: unknown): boolean {
     case "createSketch":
       return true;
     case "extrude":
-      return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"]);
+      return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])
+        && (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
+        && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
+        && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
+    case "combine":
+      return (d["target"] === null || (str(d["target"]) && (d["target"] as string).length <= 200))
+        && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)
+        && (d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
+        && typeof d["keepTools"] === "boolean"
+        && (d["active"] === "target" || d["active"] === "tools")
+        && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":

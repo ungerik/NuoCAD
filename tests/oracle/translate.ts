@@ -137,8 +137,8 @@ function extent(f: Obj, p: Obj): void {
   if (e["taper_deg"] !== undefined) p["taper"] = e["taper_deg"];
 }
 
-/** recipe.rs to_script, for the ops the sketch cases use: parameters, sketches and extrudes. Any other feature op is
- *  RecipeUnsupported here (upstream knows thirty; they are ported with the solid cases of milestone 2). */
+/** recipe.rs to_script, for the ops NuoCAD's cases use: parameters, sketches, extrudes and combines. Any other feature op
+ *  is RecipeUnsupported here (upstream knows thirty; they are ported with the solid cases of milestone 2). */
 export function toScript(recipe: Json): Step[] {
   const r = obj(recipe);
   const out: Step[] = [];
@@ -154,6 +154,9 @@ export function toScript(recipe: Json): Step[] {
         out.push({ command: "solid.extrude", params: p });
         break;
       }
+      case "combine":
+        out.push({ command: "solid.combine", params: { target: f["target_body"] ?? f["target"] ?? null, tools: f["tool_bodies"] ?? f["tools"] ?? null, operation: f["operation"] ?? "new", keep_tools: f["keep_tools"] ?? false, name: f["name"] ?? null } });
+        break;
       default: throw new RecipeUnsupported(`recipe: feature op \`${String(f["op"])}\` is not in the sketch translator yet`);
     }
   }
@@ -166,7 +169,9 @@ export function toScript(recipe: Json): Step[] {
  */
 export const DIALECT = [
   { what: "caller-chosen ids (sketch.line `ids`, the other drawing commands' `id`)", how: "dropped; the translator maps the recipe's ids to the ids NuoCAD mints (`created`)", owner: "nobody: NuoCAD mints its ids" },
-  { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the only one ported), the first body name as `name`", owner: "milestone 2 (join/cut/intersect)" },
+  { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the default), join/cut/intersect sent as they are; a new body's first body name as `name`, none for a join, cut or intersect (the body keeps its own)", owner: "nobody: NuoCAD steps carry no feature names" },
+  { what: "solid.extrude `through_all`", how: "a distance past every body: twice the design's bounding-box diagonal plus its farthest corner's distance from the origin (upstream's reach is the same kind of bound)", owner: "the extent package (through_all, to, two sides)" },
+  { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
 
@@ -188,7 +193,7 @@ function ref(names: Names, v: Json): Json {
 const refs = (names: Names, v: Json): Json => (Array.isArray(v) ? v.map((x) => ref(names, x)) : ref(names, v));
 
 /** Upstream's step as NuoCAD takes it (DIALECT), and the recipe ids it names: the caller-chosen ids it will mint. */
-function adapt(step: Step, names: Names): { command: string; params: Obj; mints: string[] } {
+function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; params: Obj; mints: string[] } {
   const p: Obj = { ...step.params };
   const mints: string[] = [];
   if (step.command.startsWith("sketch.") && step.command !== "sketch.create" && step.command !== "sketch.finish") {
@@ -203,12 +208,19 @@ function adapt(step: Step, names: Names): { command: string; params: Obj; mints:
     }
   }
   if (step.command === "solid.extrude") {
-    if (p["operation"] !== "new") throw new RecipeUnsupported(`solid.extrude operation ${JSON.stringify(p["operation"])} (join/cut/intersect, milestone 2)`);
-    delete p["operation"];
+    const makes = p["operation"] === "new";
+    if (makes) delete p["operation"];
     const bodies = arr(p["body_names"]);
     delete p["body_names"];
-    if (bodies.length > 0) p["name"] = bodies[0];
+    if (makes && bodies.length > 0) p["name"] = bodies[0];
     else delete p["name"];
+    if (p["through_all"] === true) {
+      delete p["through_all"];
+      const bb = ops.getState().bodies.map((b) => b.measures.bbox);
+      const corners = bb.flatMap((b) => [b.min, b.max]);
+      const diag = Math.max(0, ...bb.map((b) => Math.hypot(...[0, 1, 2].map((k) => b.max[k]! - b.min[k]!))));
+      p["distance"] = 2 * diag + Math.max(0, ...corners.map((c) => Math.hypot(...c)));
+    }
     if (typeof p["sketch"] === "string") p["sketch"] = names.sketches.get(p["sketch"]) ?? p["sketch"];
     if (Array.isArray(p["profiles"])) {
       p["profiles"] = p["profiles"].map((pr) => {
@@ -216,8 +228,9 @@ function adapt(step: Step, names: Names): { command: string; params: Obj; mints:
         return { curves: [...new Set(arr(outer?.["curves"]).map((c) => ref(names, c)))] };
       });
     }
-    for (const k of ["through_all", "distance2", "taper"]) if (p[k] !== undefined) throw new RecipeUnsupported(`solid.extrude ${k} (milestone 2)`);
+    for (const k of ["distance2", "taper"]) if (p[k] !== undefined) throw new RecipeUnsupported(`solid.extrude ${k} (milestone 2)`);
   }
+  if (step.command === "solid.combine") delete p["name"];
   return { command: step.command, params: p, mints };
 }
 
@@ -241,7 +254,7 @@ const metaOf = (ops: PilotCadOps, intent: string): Meta => ({ intent, expected_r
 export function runScript(ops: PilotCadOps, script: readonly Step[]): OpResult[] {
   const names: Names = { entities: new Map(), sketches: new Map() };
   return script.map((step, i) => {
-    const { command, params, mints } = adapt(step, names);
+    const { command, params, mints } = adapt(step, names, ops);
     const r = ops.execute(command, params, metaOf(ops, `recipe step ${i}: ${step.command}`));
     if (!r.ok) throw new StepFailed(i, step, r.error.code, r.error.what);
     const v = r.value;

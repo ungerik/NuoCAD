@@ -36,7 +36,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   commits of "Sketch-tool UI commits triaged at 578451de".
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
-  the extensions plan (loft, `solid.mirror`, revolve and combine; only extrude and fillet exist); step 1 of the
+  the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
+  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); step 1 of the
   workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`) and M4 (mesh export, `file.save_mesh`), which also touch `src/runtime/protocol.ts`.
 
@@ -65,8 +66,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
     later is additive.
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
-  - Four from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): point merging (#20489), the fillet
-    corner default (#20464), finishing an open sketch implicitly (#19654), and whether to port Pierce (#24515).
+  - Two from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): finishing an open sketch implicitly
+    (#19654), and whether to port Pierce (#24515). Point merging (#20489) was decided 2026-12-13, follow upstream,
+    and is ported (CHANGELOG "ports at 0d753a90"). The fillet corner default (#20464) settled itself at `0d753a90`:
+    upstream's `turn: auto` now mitres first, as NuoCAD does.
 - **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
@@ -96,7 +99,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Surfaces and thicken (the plan)
 
-- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, `operation: new` until booleans exist) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
+- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, with join/cut/intersect through `GeometryKernel.boolean`, which landed 2026-12-13) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
 - **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
 - **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
@@ -165,7 +168,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.
 - **Stage 1 landed 2026-12-07 (assets and tokens):** `scripts/gen-ui-assets.ts` reads `crates/look/icons/design` and `crates/color/inputs/palette.toml` at `54dafd85`; `scripts/gen-theme-tokens.ts` generates the 271 tokens' light and dark values (269 taken) for `theme.ts`; IBM Plex replaces Ubuntu Light; the command list holds the 493-id scope, with Project, Intersect and Include 3D Geometry kept in SKETCH › CREATE until stage 2. **Icons and upstream's brand licence:** since 2026-11-10 most masters are under `LICENSE-BRAND`, whose §3a needs the maintainers' written permission to use them in another program, so the script vendors only masters published under MIT OR Apache-2.0 (60 from the pin, 375 as they were before the licence) and leaves out 125 (`src/ui/assets/icons/SOURCE.md` lists them). **Owner decision (2026-12-07): draw NuoCAD's own** for the 13 masters in-scope commands use (`src/ui/assets/icons-nuocad`), so every command works now; the drawings still need a visual review (below). A master that comes into scope later and is not vendored needs a NuoCAD drawing too (`tests/ui.test.ts` fails until it has one).
-- **Review NuoCAD's own icons (P2, owner):** the 13 drawings in `src/ui/assets/icons-nuocad` (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
+- **Review NuoCAD's own icons (P2, owner):** the 18 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
 - **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). What it changed:
   - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
   - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
@@ -322,13 +325,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   ported unit; each row's `notes` names the upstream commit and PR. These are the *adapt* decisions, grouped by where
   the work lands. None is started.
   - **Owner decisions first** (they shape several bullets below):
-    - Point merging (e0c7fe50d0, #20489): a point drawn exactly onto a plain point is merged into it rather than tied
-      with Coincident, and Coincident on two curve ends merges them. Following it breaks the documented
-      `connect: true` contract and replays of old logs; keeping ties makes NuoCAD drift in every drawing command.
-      `pending[]` holds it on `sketch.constraint.coincident`.
-    - Fillet corners (b6bed2ad52, #20464): new upstream fillets sweep a corner where the rounds and a sharp side
-      edge differ in convexity (an L-prism's inner corner); NuoCAD on OCCT mitres there. Preserve with a pinned
-      test (recommended), or build swept corners on OCCT (L). `pending[]` holds it on `featureKind:Fillet`.
+    - ~~Point merging (e0c7fe50d0, #20489)~~: decided 2026-12-13, follow upstream; ported at `0d753a90` (CHANGELOG
+      "ports at 0d753a90", `docs/cad-api.md` §9). The commands that came with it are in "Upstream changes found at
+      0d753a90".
+    - ~~Fillet corners (b6bed2ad52, #20464)~~: settled upstream at `0d753a90`: `turn: auto` now mitres first and
+      sweeps a corner only where the mitre does not build (e195282641, #27140), which is what NuoCAD on OCCT does.
     - Finish an open sketch implicitly (c07793a42d, #19654) when another edit begins, or keep refusing with
       `disabled`.
     - Port `sketch.constraint.pierce` (#24515) or exclude it, as the 3D-only constraints were.
@@ -355,11 +356,52 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Solver tests to pin (S):** a radius on an exact half circle drives it (#23548, #23859); Equal of two circles
     tangent to two long parallel lines stays redundant (#24148); linked lines keep their sense when a projection
     moves far (#17810); a large change does not collapse a hexagon (#19611).
-  - **The UI triage is not done:** 5,148 commits touched `crates/ui-egui/src` since `ui.baseline` `2741cd9a`; it
-    waits for the shell-redesign decision with the earlier windows'.
+  - **The UI triage** is done at `0d753a90`: see "Upstream changes found at 0d753a90".
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
-- **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet; the UI triage human L / CC M.
+- **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet.
   **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
+
+## P2 — Upstream changes found at 0d753a90, not ported yet
+
+- **What:** The `0d753a90` pin move (CHANGELOG "pin moved to 0d753a90") recorded a decision for every change to a
+  ported unit; each row's `notes` names the upstream commit and PR. These are the *adapt* decisions not ported in
+  that round, grouped by where the work lands. None is started.
+  - **Sketch target with none open (M):** every sketch tool that takes `sketch` now works on that sketch with no
+    sketch open, and by name (1ecf02aeb3, #25959); NuoCAD takes `sketch` only as the open sketch's id
+    (`editedSketch` in `src/ops/cadops.ts`). It is a widening, so old logs replay.
+  - **Small, independent (S each):** `inspect.measure` names the failed feature of a body that did not build
+    (4312e960f7, #30249); `sketch.intersect` counts a lone linked point as present only when it reads the same
+    bodies (#30183, `geometryPresent` in `src/sketch/link.ts`); a picked loop whose curves were all deleted is
+    left out with a warning at replay (#31105, `selectProfiles`); Perpendicular of a line and a circle or arc
+    holds the line through the centre (#29416); `sketch.dimension` `aligned` means distance (#26398) and a length
+    set to 0 and back parts its ends (89b2d13699); Fix refuses to release an offset-pinned point (#28023); model
+    operands for `equal.curves`, `horizontal_vertical.points` and `curvature` a/b; `sketch.offset`
+    `construction` (#29333); Move keeps a held point and moves the rest (#24823); Mirror about an origin or
+    construction axis (6634b6e282); Trim of a whole source releases a line-and-arc offset (#26522); the conflict
+    refusal names the clashing constraint and its operands (5356b80b75, #18474); Export DXF saves no empty file
+    (#29043); `auto_constrain` keeps the measured value (#26188, if NuoCAD rounds).
+  - **With the point merge (S-M each):** `sketch.detach_point` (take one curve's end off a point other curves share,
+    a new point at an offset or distance, optionally tied back by a constraint) and `sketch.unlink_curve_group`
+    (equal or parallel) came with e0c7fe50d0 (#20489); a Coincident on a point already at a line's Midpoint reports
+    that Midpoint (#20489); the Coincident tool's UI says when two points merged (the reply's `merged`).
+  - **Medium (M each):** a curve pick matched by its loop order (#30310, with the twin-region item above);
+    `sketch.dimension` `far` and x/y circle dimensions (#26202); the conflict probe (75d880c685); Midpoint
+    shifts a dimensioned slot whole (#26218); tangent at the touch point on splines, conics and ellipses
+    (3c271adf90); Break reuses held points (#30180, with #18811); the Extend rewrite (#25266, #25534) and
+    extending splines and conics; fillet of crossing circles (#2379), T-junctions (#28556), spent lines
+    (115a21ef64), released offset lines (#24878); a patterned circle trimmed opens into arcs (#27474).
+  - **Large (L each):** live cut of projected curves by Trim, Extend and Break (#8979, #28710); chamfer of arcs,
+    conics and open splines (af3fe2ee00); pattern spacing dimensions and driven offsets (d9264764d1,
+    1bf65d3bf5); `solid.fillet` `overflow: keep_edges` built on OCCT, where OCCT fails today (#30567, #24737).
+  - **Refused for now (overlay `rejectedModes`):** extrude `to_next`, `keep_removed`, `whole_curves` and the
+    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `also_export` and `cache_level`;
+    DXF `curves`.
+  - **UI:** the triage at `0d753a90` (9,890 commits since `2741cd9a`) put 267 commits in PORT, 4,134 in WAITS and
+    5,489 in IRRELEVANT; the lists are in `docs/plans/2026-12-13-ui-port-backlog.md`. None of the PORT commits is
+    ported; `ui.baseline` moved to `0d753a90` so the next triage starts after them.
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** human S / CC S per small item, M / S-M per medium, L / M per large; the UI backlog human XL / CC L.
+  **Priority:** P2. **Depends on:** nothing (the point-merge decision, 2026-12-13, was to follow upstream).
 
 ## DONE (2026-11-18, package 5) — Name a clockwise three-point arc's own points by role
 

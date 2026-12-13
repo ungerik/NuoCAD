@@ -14,20 +14,39 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   const params: Record<string, unknown> = { distance: Math.abs(distance) };
   if (d.direction === "symmetric") params["extent"] = "symmetric";
   else if (reverse) params["direction"] = "negative";
+  // Operation and the Target Bodies (dialogs.rs:7874, extrude_targets): picked for Join and Cut; an edited Intersect keeps
+  // the targets it has without an input for them, as upstream keeps them in the dialog's extra.
+  const operation = d.operation ?? "new";
+  if (operation !== "new") params["operation"] = operation;
+  if (operation !== "new" && d.targets?.length) params["targets"] = [...d.targets];
   // "all" left alone goes back as "all" even while the sketch lists no region: the step takes whatever its sketch has.
-  if (d.editing && d.all) return { op: "amend", stepId: d.editing, params: { ...amendShape(params), profiles: "all" } };
+  if (d.editing && d.all) return { op: "amend", stepId: d.editing, params: { ...amendShape(params, d), profiles: "all" } };
   if (!d.profiles.length) return d.sketch || d.editing ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
   const profiles = d.profiles.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] as [number, number] }));
   // The selection the default takes goes as the default (no profiles), so the step records the rule and keeps following
   // the sketch through Edit Sketch, where curve picks would stop matching an outline that changed.
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
-  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...amendShape(params), profiles: asDefault ? null : profiles } };
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { ...amendShape(params, d), profiles: asDefault ? null : profiles } };
   return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), ...(asDefault ? {} : { profiles }) } };
 }
 
-/** Edit Extrude's amend of the shape keys: keys that go away are set to null (DocumentLog.fold removes them). */
-function amendShape(params: Record<string, unknown>): Record<string, unknown> {
-  return { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
+/** Edit Extrude's amend of the shape keys: keys that go away are set to null (DocumentLog.fold removes them). Operation and
+ *  targets go along once the dialog has an operation (the step had one, or it was chosen), so a plain edit of a new
+ *  body's extrude amends what it always did. */
+function amendShape(params: Record<string, unknown>, d: Extract<Dialog, { kind: "extrude" }>): Record<string, unknown> {
+  const shape: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
+  if (d.operation !== undefined) Object.assign(shape, { operation: params["operation"] ?? null, targets: params["targets"] ?? null });
+  return shape;
+}
+
+/** The Combine dialog's call (dialogs.rs:9153-9190): the target, the tools other than it, the operation, Keep Tools. */
+export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | string {
+  if (!d.target) return "select the target body";
+  const tools = d.tools.filter((t) => t !== d.target);
+  if (!tools.length) return "select tool bodies";
+  const params = { target: d.target, tools, operation: d.operation, keep_tools: d.keepTools };
+  if (d.editing) return { op: "amend", stepId: d.editing, params };
+  return { op: "solid.combine", params };
 }
 
 /** Whether two region selections name the same regions (each by its pick), in any order. */

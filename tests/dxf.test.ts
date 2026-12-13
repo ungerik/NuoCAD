@@ -220,6 +220,9 @@ describe("sketch.export_dxf", () => {
     const ops = open();
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a square")));
     for (const layer of ["CUT\n0\nEOF", "A\r\nB", "TAB\tHERE"]) refused(ops.sketch.exportDxf({ layer }), "BadParams");
+    // Upstream DxfLayer::name_refusal (#29868): characters CAD programs refuse in a layer name.
+    for (const layer of ["CUT/OUTER", "A:B", "Laser*", "CUT,OUTER", "a`b"]) expect(refused(ops.sketch.exportDxf({ layer }), "BadParams").context["expected"], layer).toMatch(/holds ".+"; use letters, digits, spaces and - _ \. \$ \( \) # \+/);
+    expect(must(ops.sketch.exportDxf({ layer: "Laser cut (3 mm) #2" })).dxf).toContain("\n8\nLaser cut (3 mm) #2\n");
     expect(must(ops.sketch.exportDxf({ layer: " CUT\n" })).dxf).toContain("\n8\nCUT\n"); // trimmed, as written
     expect(must(ops.sketch.exportDxf({ layer: "Ü-Kontur 2" })).dxf).toContain("\n8\nÜ-Kontur 2\n");
 

@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1017 commands at the pin)
-filtered by the ledger's `scope` block (493 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1160 commands at the pin)
+filtered by the ledger's `scope` block (533 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-four (`sketch`,
@@ -133,9 +133,16 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
 its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
-reference geometry reads). Any other step's faces, edges and corners are numbered by position (a fillet's `face:<k>`),
-which an amend of that step moves, so a projection source, a sketch's face and a rebind of either refuse them
-(`BadParams`, 2026-11-21). References resolve by `role` when given, else by `index`.
+reference geometry reads). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
+result face the role of the operand face it came from, qualified by the maker step of that face's body
+(`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
+those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
+the edge it replaced, `<filletStep>:blend(<edgeRole>)`, and a corner patch after its corner,
+`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`). A role that holds a number by position
+(`face:<k>` for a face the kernel's history did not explain, `edge:<k>` for an edge between other than two faces, as a
+cylinder's seam), alone or inside another role, moves when an earlier step is amended, so a fillet, a projection
+source, a sketch's face and a rebind of any of them refuse it (`BadParams`, 2026-11-21). References resolve by `role`
+when given, else by `index`.
 A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
@@ -202,11 +209,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-07 with `--dry-run`
-at the `54dafd85` pin (no API key was available in the implementation session): 499 tools (493 catalogue
-+ 6 non-catalogue), 73 params schemas (67 authored, 6 generated from the command registry), 420 of 493 fell
-back to a draft from the params doc (658 params were opaque and carry only a description; every draft
-validates as JSON Schema), 518,642 bytes of serialised tool definitions (482,521 on 2026-12-04 at the same pin, before
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-13 with `--dry-run`
+at the `0d753a90` pin (no API key was available in the implementation session): 539 tools (533 catalogue
++ 6 non-catalogue), 74 params schemas (68 authored, 6 generated from the command registry), 459 of 533 fell
+back to a draft from the params doc (789 params were opaque and carry only a description; every draft
+validates as JSON Schema), 582,980 bytes of serialised tool definitions (580,516 earlier the same day, before the ports
+at this pin: `all_bodies_touched`, the DXF layer-name rule and point merging; 518,642 on 2026-12-07 at `54dafd85`, before
+`solid.combine` and this pin's 40 new in-scope ids; 482,521 on 2026-12-04 at the same pin, before
 `surface.*` came into scope; 239,755 on 2026-12-01, before the scope became one rule per namespace and grew
 from 189 to 469 ids; 228,796 on 2026-11-24 at
 `578451de`, before upstream's params docs grew and five ids came into scope; 228,548 on 2026-11-23, before
@@ -225,7 +234,8 @@ understate the authored ones.
 
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
-  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19). Degrees and mm on
+  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
+  or overlap; 2026-12-13). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
@@ -308,6 +318,18 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-12-13, solidcraft `0d753a90` (following upstream #20489, refined by #24862; the owner's decision of 2026-12-13):
+  a new point a drawing command places exactly on an existing point (`connect: true`, the default) is merged into it:
+  the new curve is built on the existing point, and no Coincident ties them. Where either point is the origin, fixed
+  (Fix), linked, or held by a pattern or an offset, a Coincident ties them as before. `sketch.constraint.coincident` on
+  two points that curves are built on merges them once the solve holds, the older point staying where the solve put
+  it: the reply's `merged` names it and `created` lists no constraint; a Coincident the sketch already holds
+  (redundant), or one on a protected point, is added as before. A curve's own point merged away is still found by
+  its role (`l2.start` names the point `l2` starts at), and Tangent at an end takes the curve its `<curve>.start` or
+  `.end` names (upstream end_owner). The step records each merge (`merged`, `coincidentMerge` in its decision): a
+  replay merges again where the point it joined is still there, ties it where a merge is no longer allowed, and keeps
+  the step's own point where the point it joined is gone. A step recorded before keeps the Coincident it recorded.
 
 - 2026-11-19, solidcraft `578451de` (following upstream 935fe72f8, #18281; the owner's decision of 2026-11-18):
   `sketch.constraint.coincident` on two lines makes them collinear (a `collinear` constraint; the second line moves
