@@ -29,7 +29,10 @@ import { CanvasImages } from "./CanvasImages";
 import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
 import { TraceRegionOverlay } from "./TraceRegionOverlay";
 import { canvasAt, canvasDragCancel, canvasDragging, canvasDragMove, canvasDragPress, canvasDragRelease, canvasInFront, canvasPointsClick, canvasPointsMove } from "./canvasPick";
-import { canvasById, canvasMenuItems } from "../canvasActions";
+import { canvasById, canvasMenuItems, placeCanvas } from "../canvasActions";
+import { rayOnPlane } from "../canvases";
+import { PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCanvasPlacement, type PlacementTarget } from "../dialogs/canvas";
+import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, referenceAt } from "../sketch/reference";
@@ -49,9 +52,9 @@ import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
-import { pickAt, type Pick, type PickInput } from "./pick";
+import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
-import { minZoomDistance, onPlane, syncCamera, view } from "./view";
+import { minZoomDistance, onPlane, rayAt, syncCamera, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 
@@ -88,9 +91,32 @@ function insertChoosesPlane(): boolean {
   return s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch;
 }
 
-/** Insert Canvas takes an origin plane picked in the view (a face is not ported for canvases yet). */
+/** Insert Canvas waits for the click that places its image: on a body face or an origin plane, whichever is nearer
+ *  (upstream's hits, nearest first: no x-ray planes), else the open sketch's plane. */
 function canvasChoosesPlane(): boolean {
   return useStore.getState().dialog?.kind === "insertCanvas";
+}
+
+/** Where a click at (x, y) would place Insert Canvas's image (sketch_tools.rs, the canvas.insert click) and what the
+ *  pointer lights: the body face or origin plane under it, else the open sketch's plane; null over empty space with no
+ *  sketch open. */
+function canvasPlacementAt(x: number, y: number): { target: PlacementTarget | null; hover: Sel | null } {
+  const s = useStore.getState();
+  const input = pickInput();
+  const p = input ? pickAt(x, y, input) : null;
+  const r = rayAt(x, y);
+  const ray: Vec3 = [r.direction.x, r.direction.y, r.direction.z];
+  if (p?.sel.kind === "face") {
+    const sel = p.sel;
+    const body = s.snapshot?.bodies.find((b) => b.name === sel.body);
+    const mesh = body ? s.meshes.get(body.meshId) : undefined;
+    const face = faceRef(sel.body, sel.index);
+    return { target: placeOnFace(face?.ref ?? null, face?.label ?? "", mesh ? flatFaceNormal(mesh, sel.index) : null, [p.point.x, p.point.y, p.point.z]), hover: sel };
+  }
+  if (p?.sel.kind === "plane") return { target: placeOnPlane(p.sel.name, [p.point.x, p.point.y, p.point.z], ray), hover: p.sel };
+  const sk = activeSketch();
+  const on = sk ? rayOnPlane({ origin: [r.origin.x, r.origin.y, r.origin.z], direction: ray }, sk.frame) : null;
+  return { target: sk && on && on.t >= 0 ? placeOnSketch(sk.frame, on.at) : null, hover: null };
 }
 
 function pickInput(): PickInput | null {
@@ -98,7 +124,7 @@ function pickInput(): PickInput | null {
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "face"]
-    : canvasChoosesPlane() ? ["plane"]
+    : canvasChoosesPlane() ? ["plane", "face"]
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
@@ -107,7 +133,7 @@ function pickInput(): PickInput | null {
     : s.dialog ? []
     : ["edge", "face", "plane"];
   const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() || canvasChoosesPlane();
-  const showPlanes = s.showOrigin || choosesPlane;
+  const showPlanes = s.showOrigin || choosesPlane || canvasChoosesPlane();
   return {
     bodies: s.snapshot.bodies,
     meshes: s.meshes,
@@ -149,10 +175,6 @@ function clickPick(p: Pick | null, toggle: boolean): void {
       if (!face) return s.say("Insert SVG: this face has no stable reference yet (it was not made by an extrude)", true);
       s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
     }
-    return;
-  }
-  if (d?.kind === "insertCanvas") {
-    if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name });
     return;
   }
   if (d?.kind === "redefine") {
@@ -324,6 +346,8 @@ export function Viewport() {
   const meshes = useStore((s) => s.meshes);
   const dialog = useStore((s) => s.dialog);
   const insertPlane = useStore((s) => (s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || s.dialog?.kind === "insertCanvas");
+  // Insert Canvas shows the origin planes but picks the nearest of them and the faces (no x-ray).
+  const insertXray = useStore((s) => s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch);
   const hover = useStore((s) => s.hover);
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
@@ -502,6 +526,12 @@ export function Viewport() {
       return;
     }
     if (s.tool) return toolMove(x, y, mods);
+    // Insert Canvas draws its image where a click would place it.
+    if (s.dialog?.kind === "insertCanvas") {
+      const at = canvasPlacementAt(x, y);
+      useCanvasPlacement.setState({ target: at.target });
+      return s.setHover(at.hover);
+    }
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
     if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
@@ -557,6 +587,11 @@ export function Viewport() {
       if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
       dragCancel(); // a press that did not move is a click: it selects below
       canvasDragCancel();
+      // Insert Canvas: the click places the image (or says why it cannot go there).
+      if (s.dialog?.kind === "insertCanvas") {
+        const target = canvasPlacementAt(x, y).target;
+        return target ? void placeCanvas(target) : s.say(PLACE_HINT);
+      }
       // Calibrate and Straighten take clicks on the image.
       if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey)) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -776,7 +811,7 @@ export function Viewport() {
         <CameraAnimator />
         {/* An open sketch has its grid whatever the Grid switch says (viewport.rs build_sketch_scene). */}
         {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane} hover={hover} />}
+        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
         <CanvasImages />
         {bodies.map(({ view: b, tint }) => {
           const m = meshOf(b.meshId);

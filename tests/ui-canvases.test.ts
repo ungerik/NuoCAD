@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 // Canvases in the app (docs/plans/2026-12-13-plan-scans.md, P4; upstream ui-egui browser.rs, browser_canvas.rs and
 // sketch_tools.rs at 54dafd856a4c): the pure parts first (previews by the core's own transitions, rays onto a canvas,
-// drags, snaps, the dialogs' params, the texture and asset books), then the dialogs and the viewport's picks over an
-// in-process runtime: Insert Canvas from a stand-in file picker (a PNG, and an SVG drawn by a stand-in rasteriser),
-// Edit, Calibrate and Straighten, Canvas to Sketch and Trace Region (P5), a drag on the canvas's plane, the refusals of a locked canvas, the browser's rows and
-// context menu, and the steps that need no dialog.
+// drags, snaps, where a click places an image, the dialogs' params, the texture and asset books), then the dialogs and
+// the viewport's picks over an in-process runtime: Insert Canvas from a stand-in file picker placed by a click on a
+// plane, a body face or the sketch's plane (a PNG, and an SVG drawn by a stand-in rasteriser), the live Edit card and
+// its one step on closing, Calibrate and Straighten, Canvas to Sketch and Trace Region (P5), a drag on the canvas's
+// plane, the refusals of a locked canvas, Delete through selection.delete, the browser's rows and context menu, and the
+// steps that need no dialog.
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -12,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Vec3 } from "../src/kernel/types";
 import type { CanvasView } from "../src/ops/canvas";
 import { start } from "../src/ui/actions";
-import { canvasAssets, canvasById, canvasMenuItems, deleteCanvases, editCanvas, frameCanvas, pickCanvasPoints, renameCanvas, setCanvasesLocked, setCanvasVisible, traceCanvas, traceRegion, useCanvasRename } from "../src/ui/canvasActions";
+import { canvasAssets, canvasById, canvasMenuItems, deleteCanvases, editCanvas, frameCanvas, pickCanvasPoints, placeCanvas, renameCanvas, setCanvasesLocked, setCanvasVisible, traceCanvas, traceRegion, useCanvasRename } from "../src/ui/canvasActions";
 import { useTracePreview } from "../src/ui/canvasTracePreview";
 import { shapes } from "./image-fixtures";
 import { AssetCache, canvasHit, draggedCenter, imageUv, LOCKED_TIP, placementRefusal, pointsOnPlane, previewStep, roundTo, snapNear, stateOf, TextureBook, useCanvasGhost, type Ray3 } from "../src/ui/canvases";
@@ -22,6 +24,12 @@ import {
   editCanvasIntent,
   insertCanvasIntent,
   insertCanvasParams,
+  placeOnFace,
+  placeOnPlane,
+  placeOnSketch,
+  placementGhost,
+  useCanvasPlacement,
+  type PlacementTarget,
   newCalibrateDialog,
   newEditCanvasDialog,
   newInsertCanvasDialog,
@@ -44,7 +52,9 @@ import {
 import { DialogDock } from "../src/ui/dialogs/Dialogs";
 import { setFileIO } from "../src/ui/file";
 import { Browser } from "../src/ui/shell/Browser";
+import { prefs, setPref } from "../src/ui/prefs";
 import { useStore } from "../src/ui/store";
+import { flatFaceNormal } from "../src/ui/viewport/pick";
 import { dialogFields, eventShapeOk } from "../src/ui/track";
 import { canvasDragCancel, canvasDragMove, canvasDragPress, canvasDragRelease, canvasPointsClick } from "../src/ui/viewport/canvasPick";
 import { toScreen } from "../src/ui/viewport/view";
@@ -127,21 +137,44 @@ describe("canvas previews, hits and drags", () => {
 });
 
 describe("the canvas dialogs' params", () => {
-  it("inserts on the open sketch's plane by default, sending only what differs from the core's defaults", () => {
-    const d = newInsertCanvasDialog("plan.png", false, true);
-    expect(d).toMatchObject({ kind: "insertCanvas", plane: "sketch", width: "100", opacity: "0.5", frame: false });
-    expect(newInsertCanvasDialog("plan.png", false, false).plane).toBe("XY");
-    const xy = { ...d, plane: "XY" as const };
-    expect(insertCanvasParams(xy, null, false)).toEqual({ plane: "XY", center: [0, 0], width: 100, opacity: 0.5 });
-    expect(insertCanvasParams({ ...xy, angle: "30", flip: true, name: " Plan ", frame: true, opacity: "25%" }, null, true)).toEqual({ plane: "XY", center: [0, 0], width: 100, angle: 30, opacity: 0.25, flip: true, name: "Plan", frame: "auto" });
-    expect(insertCanvasParams({ ...xy, frame: true }, null, false)).toMatchObject({ frame: true });
-    expect(insertCanvasParams(d, null, false)).toBe("no sketch is open: pick XY, XZ or YZ");
+  it("places where the click is: an origin plane not seen edge-on, a flat face by its role, or the open sketch's plane", () => {
+    // Upstream's defaults: 100 mm wide, half opaque, centred on the point clicked; frame only when asked.
+    const xy = placeOnPlane("XY", [10, 5, 0], [0, 0, -1]);
+    expect(xy).toMatchObject({ plane: "XY", at: [10, 5, 0], label: "the XY plane" });
+    expect(insertCanvasParams(xy as Extract<PlacementTarget, { plane: unknown }>, false, false)).toEqual({ plane: "XY", at: [10, 5, 0] });
+    expect(insertCanvasParams(xy as Extract<PlacementTarget, { plane: unknown }>, true, false)).toMatchObject({ frame: true });
+    expect(insertCanvasParams(xy as Extract<PlacementTarget, { plane: unknown }>, true, true)).toMatchObject({ frame: "auto" });
+    // Seen edge-on (|n·ray| ≤ 0.2 |ray|, #4717): no image goes on it out of sight.
+    expect(placeOnPlane("XY", [10, 5, 0], [1, 0, -0.1])).toEqual({ refused: expect.stringContaining("edge-on") });
+    const ghost = placementGhost(xy, { state: "ready", bytes: new Uint8Array(), format: "png", pixels: [200, 100], key: "local:x", side: null })!;
+    expect(ghost).toMatchObject({ image: "local:x", opacity: 0.5 });
+    expect(near(ghost.corners[0], [-40, -20, 0]) && near(ghost.corners[2], [60, 30, 0])).toBe(true);
+    // A face: its step and role, as Create Sketch sends them; refused without a role or when curved.
+    const top = placeOnFace({ step: "e1", role: "top" }, "Body1 · face 1 (top)", [0, 0, 1], [20, 15, 10]);
+    expect(top).toMatchObject({ plane: { face: { step: "e1", role: "top" } }, at: [20, 15, 10] });
+    expect(placementGhost(top, { state: "ready", bytes: new Uint8Array(), format: "png", pixels: [200, 100], key: "k", side: null })!.corners.every((c) => Math.abs(c[2] - 10) < 1e-9)).toBe(true);
+    expect(placeOnFace(null, "", [0, 0, 1], [0, 0, 0])).toEqual({ refused: expect.stringContaining("no stable reference") });
+    expect(placeOnFace({ step: "e1", role: "side:a1" }, "", null, [0, 0, 0])).toEqual({ refused: expect.stringContaining("curved") });
     const sketchFrame = { origin: [0, 0, 5] as Vec3, xDir: [1, 0, 0] as Vec3, yDir: [0, 1, 0] as Vec3, normal: [0, 0, 1] as Vec3 };
-    expect(insertCanvasParams(d, sketchFrame, true)).toMatchObject({ plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } });
-    expect(insertCanvasParams({ ...xy, width: "0" }, null, false)).toMatch(/width/);
-    expect(insertCanvasParams({ ...xy, opacity: "2" }, null, false)).toMatch(/opacity/);
+    expect(placeOnSketch(sketchFrame, [1, 2, 5])).toMatchObject({ plane: { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, label: "the sketch's plane" });
+    expect(insertCanvasIntent("plan.png", "the XY plane")).toBe("Insert Canvas plan.png on the XY plane");
     expect(parseOpacity("50 %")).toBe(0.5);
-    expect(insertCanvasIntent(xy, 100)).toBe("Insert Canvas plan.png on the XY plane, 100 mm wide");
+  });
+
+  it("reads a face's normal from the drawn mesh only when the face is flat", () => {
+    // Two triangles of one face: their vertex normals agree (flat), or bend (a curved face: no canvas goes on it).
+    const mesh = (bend: number) => ({
+      purpose: "display" as const,
+      positions: new Float32Array(12),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, bend, 1, 0, 0, 1]),
+      indices: new Uint32Array([0, 1, 2, 0, 2, 3]),
+      faces: [{ start: 0, count: 6, center: [0, 0, 0] as Vec3 }],
+      lines: new Float32Array(),
+      edges: [],
+    });
+    expect(flatFaceNormal(mesh(0), 0)).toEqual([0, 0, 1]);
+    expect(flatFaceNormal(mesh(0.3), 0)).toBeNull();
+    expect(flatFaceNormal(mesh(0), 1)).toBeNull(); // no such face
   });
 
   it("edits only the keys that changed, and frames when Follow is ticked on a free canvas", async () => {
@@ -185,7 +218,7 @@ describe("the canvas dialogs' params", () => {
     const v = await placed();
     const ok = (dialog: unknown) => eventShapeOk({ kind: "dialog", dialog, rev: 0, t: 0 } as never);
     for (const d of [newInsertCanvasDialog("plan.svg", true, false), newEditCanvasDialog(v), newCalibrateDialog(v), newStraightenDialog(v)]) expect(ok(d)).toBe(true);
-    expect(ok({ ...newInsertCanvasDialog("plan.png", false, false), plane: "XW" })).toBe(false);
+    expect(ok({ ...newInsertCanvasDialog("plan.png", false, false), frame: "yes" })).toBe(false);
     expect(ok({ ...newStraightenDialog(v), direction: "diagonal" })).toBe(false);
     expect(ok({ ...newCalibrateDialog(v), a: [1, 2] })).toBe(false);
     expect(dialogFields(newInsertCanvasDialog("plan.png", false, false))).toContainEqual(["File", "plan.png"]);
@@ -302,33 +335,64 @@ const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("butto
 const said = () => store().messages.map((m) => m.text).join("\n");
 
 describe("Insert Canvas", () => {
-  it("places a picked PNG on XY with no sketch open: its asset, then canvas.insert, then the canvas selected", async () => {
+  it("places a picked PNG with one click: its asset, then canvas.insert {path, plane, at}, the canvas selected, the Edit card open", async () => {
     await connected();
     standInPicker("plan.png", png(400, 200));
     await start("canvas.insert");
-    await until(() => dialog<InsertCanvasState>()?.kind === "insertCanvas", "the dialog");
+    await until(() => dialog<InsertCanvasState>()?.kind === "insertCanvas", "the card");
     const el = render();
     expect(el.textContent).toContain("INSERT CANVAS");
+    expect(el.textContent).toContain("Click a plane or face to place the canvas");
     expect(el.querySelector('input[aria-label="Resolution"]')).toBeNull(); // a PNG is drawn as it is
-    expect(button(el, "Sketch").disabled).toBe(true);
-    await until(() => useCanvasGhost.getState().ghost !== null, "the ghost");
+    expect(button(el, "OK")).toBeUndefined(); // the click places it
+    await until(() => useInsertCanvasSource.getState().image?.state === "ready", "the image");
     expect(el.textContent).toContain("400 × 200 px · 100 × 50 mm");
-    act(() => store().patchDialog({ width: "80", name: "Plan" }));
-    await until(() => near(useCanvasGhost.getState().ghost!.corners[0], [-40, -20, 0]), "the ghost at 80 mm");
-    act(() => button(el, "OK").click());
-    await until(() => dialog() === null, "OK");
+    // The pointer over XY: the image is drawn where the click would place it.
+    const target = placeOnPlane("XY", [10, 5, 0], [0, 0, -1]);
+    act(() => useCanvasPlacement.setState({ target }));
+    await until(() => near(useCanvasGhost.getState().ghost?.corners[0] ?? [], [-40, -20, 0]), "the image under the pointer");
+    expect(el.textContent).toContain("Click to place it on the XY plane");
+    await act(() => placeCanvas(target));
+    await until(() => dialog<EditCanvasState>()?.kind === "editCanvas", "the Edit card");
     const step = lastStep();
     expect(step.command).toBe("canvas.insert");
-    expect(step.intent).toBe("Insert Canvas plan.png on the XY plane, 80 mm wide");
-    expect(step.params).toMatchObject({ plane: "XY", width: 80, name: "Plan", path: expect.stringMatching(/^assets\/[0-9a-f]{64}\.png$/) });
-    expect(canvases().map((c) => c.name)).toEqual(["Plan"]);
-    expect(store().selection).toEqual([{ kind: "canvas", id: canvases()[0]!.id }]);
-    expect(useCanvasGhost.getState().ghost).toBeNull();
+    expect(step.intent).toBe("Insert Canvas plan.png on the XY plane");
+    expect(step.params).toEqual({ plane: "XY", at: [10, 5, 0], name: "Canvas1", path: expect.stringMatching(/^assets\/[0-9a-f]{64}\.png$/) });
+    const c = canvases()[0]!;
+    expect(c).toMatchObject({ name: "Canvas1", center: [10, 5], width: 100, opacity: 0.5 });
+    expect(store().selection).toEqual([{ kind: "canvas", id: c.id }]);
+    expect(dialog<EditCanvasState>()).toMatchObject({ canvas: c.id });
     expect(useInsertCanvasSource.getState().bytes).toBeNull();
+    expect(useCanvasPlacement.getState().target).toBeNull();
   });
 
-  it("draws an SVG at the typed resolution and frames it in the open sketch", async () => {
+  it("places on a body's top face by its role, and the canvas follows the face when the body changes", async () => {
     await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const block = (await mutated({ op: "solid.extrude", params: { distance: 10, name: "Block" } }, "Block")).feature;
+    const body = store().snapshot!.bodies.find((b) => b.name === "Block")!;
+    const top = body.faces.findIndex((f) => f.ref?.role === "top");
+    // The face's normal from the mesh the viewport draws: flat, facing up.
+    const mesh = store().meshes.get(body.meshId)!;
+    expect(flatFaceNormal(mesh, top)).toEqual([0, 0, 1]);
+    standInPicker("plan.png", png(200, 100));
+    await start("canvas.insert");
+    await until(() => useInsertCanvasSource.getState().image === null && dialog() !== null, "the card");
+    render();
+    await until(() => useInsertCanvasSource.getState().image?.state === "ready", "the image");
+    await act(() => placeCanvas(placeOnFace({ step: block, role: "top" }, "Block · face (top)", [0, 0, 1], [20, 15, 10])));
+    await until(() => canvases().length === 1, "the canvas");
+    expect(lastStep().params).toMatchObject({ plane: { face: { step: block, role: "top" } }, at: [20, 15, 10] });
+    expect(canvases()[0]!.corners.map((k) => k[2])).toEqual([10, 10, 10, 10]);
+    act(() => store().openDialog(null));
+    await mutated({ op: "amend", stepId: block, params: { distance: 14 } }, "taller");
+    expect(canvases()[0]!.corners.map((k) => k[2])).toEqual([14, 14, 14, 14]);
+  });
+
+  it("frames an SVG drawn at the typed resolution in the open sketch, keeping the choice for the next image", async () => {
+    await sketchOnXY();
+    setPref("frame_images_in_sketch", false);
     const sides: number[] = [];
     svgRasterizer.draw = async (_bytes, opts) => {
       sides.push(opts?.side ?? 0);
@@ -336,25 +400,35 @@ describe("Insert Canvas", () => {
     };
     standInPicker("plan.svg", new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>'));
     await start("canvas.insert");
-    await until(() => dialog<InsertCanvasState>()?.kind === "insertCanvas", "the dialog");
-    expect(dialog<InsertCanvasState>()).toMatchObject({ svg: true, plane: "sketch" });
+    await until(() => dialog<InsertCanvasState>()?.kind === "insertCanvas", "the card");
+    expect(dialog<InsertCanvasState>()).toMatchObject({ svg: true, frame: false });
     const el = render();
     await until(() => useInsertCanvasSource.getState().image?.state === "ready", "the drawn SVG");
     expect(sides).toEqual([1024]);
-    act(() => store().patchDialog({ resolution: "512", frame: true }));
-    await until(() => sides.length === 2, "the redraw");
+    act(() => store().patchDialog({ resolution: "512" }));
+    act(() => (el.querySelector('input[aria-label="Frame in sketch"]') as HTMLInputElement).click());
+    expect(prefs().frame_images_in_sketch).toBe(true);
+    await until(() => sides.length === 2 && useInsertCanvasSource.getState().image?.state === "ready", "the redraw");
     expect(sides[1]).toBe(512);
-    await until(() => !button(el, "OK").disabled, "OK");
-    act(() => button(el, "OK").click());
-    await until(() => dialog() === null, "OK");
+    const sk = store().snapshot!.sketches[0]!;
+    // Empty space while sketching: the sketch's plane.
+    await act(() => placeCanvas(placeOnSketch(sk.frame, [0, 0, 0])));
+    await until(() => dialog() === null && canvases().length === 1, "the placement");
     const step = store().snapshot!.steps.find((s) => s.command === "canvas.insert")!;
     expect(step.params).toMatchObject({ plane: { origin: [0, 0, 0] } });
-    // `frame: "auto"` on the sketch's plane: the rectangle is drawn in the open sketch and the image follows it.
+    // `frame: "auto"` on the sketch's plane: the rectangle is drawn in the open sketch and the image follows it, so no
+    // Edit card opens (upstream).
     expect(canvases()[0]!.anchor).not.toBeNull();
     expect(canvases()[0]!.pixels).toEqual([512, 256]);
+    standInPicker("plan.png", png(40, 20));
+    await start("canvas.insert");
+    await until(() => dialog() !== null, "the next card");
+    expect(dialog<InsertCanvasState>()!.frame).toBe(true);
+    act(() => store().openDialog(null));
+    setPref("frame_images_in_sketch", false);
   });
 
-  it("refuses a file that is no image, and leaves the design as it was when cancelled", async () => {
+  it("refuses a file that is no image, says why a click cannot place it, and leaves the design as it was when cancelled", async () => {
     const rt = await connected();
     standInPicker("notes.txt", new TextEncoder().encode("hello"));
     await start("canvas.insert");
@@ -362,9 +436,12 @@ describe("Insert Canvas", () => {
     expect(said()).toContain("Insert Canvas: notes.txt");
     standInPicker("plan.png", png(40, 20));
     await start("canvas.insert");
-    await until(() => dialog() !== null, "the dialog");
+    await until(() => dialog() !== null, "the card");
     const el = render();
     const revision = rt.ops.getState().revision;
+    await act(() => placeCanvas(placeOnPlane("XY", [0, 0, 0], [1, 0, 0])));
+    expect(said()).toContain("Insert Canvas: the XY plane is seen edge-on");
+    expect(dialog()).not.toBeNull();
     act(() => button(el, "Cancel").click());
     expect(dialog()).toBeNull();
     expect(rt.ops.getState().revision).toBe(revision);
@@ -373,21 +450,97 @@ describe("Insert Canvas", () => {
 });
 
 describe("Edit, Calibrate and Straighten", () => {
-  it("edits a canvas from its dialog as one step, and refuses to open on a locked one", async () => {
-    await connected();
+  it("shows each change of the Edit card at once and lands them as one step when it closes; refuses a locked canvas", async () => {
+    const rt = await connected();
     const v = await placed();
     editCanvas(v.id);
     expect(dialog<EditCanvasState>()).toMatchObject({ kind: "editCanvas", canvas: v.id, width: "100" });
     const el = render();
-    act(() => store().patchDialog({ width: "60", opacity: "1" }));
-    await until(() => near(useCanvasGhost.getState().ghost?.corners[0] ?? [], [-30, -15, 0]), "the preview");
-    act(() => button(el, "OK").click());
-    await until(() => dialog() === null, "OK");
-    expect(lastStep()).toMatchObject({ command: "canvas.edit", params: { canvas: v.id, width: 60, opacity: 1 } });
+    expect(button(el, "OK")).toBeUndefined();
+    const revision = rt.ops.getState().revision;
+    act(() => store().patchDialog({ width: "60" }));
+    await until(() => near(useCanvasGhost.getState().ghost?.corners[0] ?? [], [-30, -15, 0]), "the live preview");
+    const slider = el.querySelector('input[aria-label="Opacity slider"]') as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "1");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(dialog<EditCanvasState>()!.opacity).toBe("1");
+    act(() => store().patchDialog({ angle: "15" }));
+    expect(rt.ops.getState().revision).toBe(revision); // nothing landed while the card is open
+    act(() => button(el, "Close").click());
+    await until(() => rt.ops.getState().revision === revision + 1, "the card's one step");
+    expect(lastStep()).toMatchObject({ command: "canvas.edit", params: { canvas: v.id, width: 60, opacity: 1, angle: 15 }, intent: `Edit Canvas ${v.name}: set width, set angle, set opacity` });
+    // One undo takes the whole opening back.
+    await mutated({ op: "undo" }, "undo");
+    expect(canvasById(v.id)).toMatchObject({ width: 100, opacity: 0.5, angle: 0 });
+    // Closing with no change lands nothing; Esc closes the same way.
+    editCanvas(v.id);
+    const now = rt.ops.getState().revision;
+    act(() => store().openDialog(null));
+    await until(() => !store().busy, "idle");
+    expect(rt.ops.getState().revision).toBe(now);
     await setCanvasesLocked([v.id], true);
     editCanvas(v.id);
     expect(dialog()).toBeNull();
     expect(said()).toContain(`Edit Canvas: ${LOCKED_TIP}`);
+  });
+
+  it("drops the card's changes on Undo instead of undoing a step, and lands them when another dialog opens", async () => {
+    const rt = await connected();
+    const v = await placed();
+    editCanvas(v.id);
+    render();
+    act(() => store().patchDialog({ width: "70" }));
+    const revision = rt.ops.getState().revision;
+    await act(() => start("edit.undo"));
+    expect(rt.ops.getState().revision).toBe(revision);
+    expect(dialog<EditCanvasState>()).toMatchObject({ width: "100" });
+    expect(said()).toContain(`Edit Canvas ${v.name}: changes dropped`);
+    act(() => store().patchDialog({ x: "12" }));
+    act(() => pickCanvasPoints("canvas.calibrate", v.id));
+    await until(() => rt.ops.getState().revision === revision + 1, "the card's step");
+    expect(lastStep()).toMatchObject({ command: "canvas.edit", params: { canvas: v.id, center: [12, 0] } });
+    expect(dialog()).toMatchObject({ kind: "calibrateCanvas" });
+  });
+
+  it("frames the canvas at once when Follow is ticked, with the changes so far, and shows Edit Sketch while it follows", async () => {
+    await connected();
+    const v = await placed();
+    editCanvas(v.id);
+    const el = render();
+    act(() => store().patchDialog({ width: "80" }));
+    act(() => (el.querySelector('input[aria-label="Follow a frame"]') as HTMLInputElement).click());
+    await until(() => canvasById(v.id)!.anchor !== null, "the frame");
+    const step = lastStep();
+    expect(step.intent).toBe(`Edit Canvas ${v.name}: set width, frame it in a sketch`);
+    expect(canvasById(v.id)!.width).toBeCloseTo(80);
+    expect(dialog<EditCanvasState>()).toMatchObject({ follow: true, width: "80" });
+    await until(() => button(el, "Edit Sketch") !== undefined, "Edit Sketch");
+    expect(el.querySelector('input[aria-label="Center X"]')).toBeNull();
+    // One undo takes the frame and the width back together.
+    act(() => store().openDialog(null));
+    await mutated({ op: "undo" }, "undo");
+    expect(canvasById(v.id)).toMatchObject({ width: 100, anchor: null });
+  });
+
+  it("moves the card's Center fields when its canvas is dragged in the view, landing with the card", async () => {
+    const rt = await connected();
+    const v = await placed();
+    editCanvas(v.id);
+    render();
+    const from = px([0, 0, 0]), to = px([10, 5, 0]);
+    expect(canvasDragPress(from.x, from.y)).toBe(true); // the card's canvas, selected or not
+    canvasDragMove(to.x, to.y);
+    expect(near(useCanvasGhost.getState().ghost!.corners[0], [-40, -20, 0], 0.05)).toBe(true);
+    const revision = rt.ops.getState().revision;
+    await act(() => canvasDragRelease());
+    expect(rt.ops.getState().revision).toBe(revision);
+    const d = dialog<EditCanvasState>()!;
+    expect(near([Number(d.x), Number(d.y)], [10, 5], 0.05)).toBe(true);
+    act(() => store().openDialog(null));
+    await until(() => rt.ops.getState().revision === revision + 1, "the card's step");
+    expect(near(canvasById(v.id)!.center, [Number(d.x), Number(d.y)])).toBe(true);
   });
 
   it("calibrates from two clicks on the image and a typed distance", async () => {
@@ -492,10 +645,14 @@ describe("the steps with no dialog, and the browser's canvas rows", () => {
     await setCanvasesLocked([b.id], false);
     await frameCanvas(b.id);
     expect(canvasById(b.id)!.anchor).not.toBeNull();
+    // Delete sends selection.delete with both, as upstream's delete.rs: the locked one stays, and the status says why.
     await deleteCanvases([a.id, b.id]);
     expect(canvases().map((c) => c.id)).toEqual([a.id]);
+    expect(lastStep()).toMatchObject({ command: "canvas.delete", params: { canvas: b.id } });
+    expect(said()).toContain(`deleted ${b.name}; Plan is locked; unlock it first`);
     await deleteCanvases([a.id]);
-    expect(said()).toContain(`Delete: ${LOCKED_TIP}`);
+    expect(said()).toContain("Plan is locked; unlock it first");
+    expect(canvases().map((c) => c.id)).toEqual([a.id]);
   });
 
   it("lists canvases in a folder with an eye, a lock badge, a context menu in upstream's order, and rename in place", async () => {

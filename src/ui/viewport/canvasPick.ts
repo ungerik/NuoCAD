@@ -1,6 +1,7 @@
 // Canvases under the pointer (docs/plans/2026-12-13-plan-scans.md, P4): which canvas a click picks, dragging a selected
 // canvas on its plane (a live ghost while it moves, canvas.edit `center` on release, Esc or a cancelled pointer drops
-// it), and the Calibrate and Straighten dialogs' point picks (browser_canvas.rs:1366-1424: the click ray on the
+// it; with its Edit card open the drag moves the card's Center fields instead, which land with the card's other
+// changes), and the Calibrate and Straighten dialogs' point picks (browser_canvas.rs:1366-1424: the click ray on the
 // canvas's plane, within 5% of the image, as a point on that plane in mm; NuoCAD snaps it to a sketch point within
 // 8 px). A canvas never takes a click from the sketch's own geometry or from a body face in front of it: the Viewport
 // asks here only after those.
@@ -8,8 +9,8 @@
 import type { Vec2 } from "../../kernel/types";
 import { toLocal, type CanvasView } from "../../ops/canvas";
 import { canvasById, canvasList } from "../canvasActions";
-import { canvasHit, canvasUnder, draggedCenter, PICK_MARGIN, placedCorners, placementRefusal, pointsOnPlane, rayOnPlane, roundTo, snapNear, stateOf, useCanvasGhost, useCanvasPointer, type CanvasHit, type Ray3 } from "../canvases";
-import { takePoint, takeTracePoint } from "../dialogs/canvas";
+import { ANCHORED_TIP, canvasHit, canvasUnder, draggedCenter, LOCKED_TIP, PICK_MARGIN, placedCorners, placementRefusal, pointsOnPlane, rayOnPlane, roundTo, snapNear, stateOf, useCanvasGhost, useCanvasPointer, type CanvasHit, type Ray3 } from "../canvases";
+import { editCardCenter, editCardMoved, editPreview, placementOpen, takePoint, takeTracePoint, type EditCanvasState } from "../dialogs/canvas";
 import { MAX_TRACE_REGIONS } from "../../ops/canvasops";
 import { useStore } from "../store";
 import { camera } from "./camera";
@@ -47,20 +48,33 @@ interface Grab {
   said: boolean;
   /** The centre the pointer has moved it to, once it moved. */
   last: Vec2 | null;
+  /** The Edit card open on it: the drag starts from the card's centre and moves the card's fields. */
+  readonly card: boolean;
+}
+
+/** The Edit card when it is open on canvas `id`, else null. */
+function cardOn(id: string): EditCanvasState | null {
+  const d = useStore.getState().dialog;
+  return d?.kind === "editCanvas" && d.canvas === id ? d : null;
 }
 
 let grab: Grab | null = null;
 
-/** A press with no tool or dialog out on a selected canvas grabs it: moving past the click threshold drags it. */
+/** A press with no tool or dialog out on a selected canvas grabs it, as does a press on the canvas whose Edit card is
+ *  open: moving past the click threshold drags it. */
 export function canvasDragPress(x: number, y: number): boolean {
   grab = null;
   const s = useStore.getState();
-  if (s.tool || s.dialog || s.replay) return false;
+  if (s.tool || s.replay || (s.dialog && s.dialog.kind !== "editCanvas")) return false;
   const hit = canvasAt(x, y);
-  if (!hit || !s.selection.some((q) => q.kind === "canvas" && q.id === hit.id)) return false;
+  if (!hit) return false;
+  const card = cardOn(hit.id);
+  if (s.dialog ? !card : !s.selection.some((q) => q.kind === "canvas" && q.id === hit.id)) return false;
   const v = canvasById(hit.id);
   if (!v) return false;
-  grab = { id: v.id, from: hit.local, refused: placementRefusal(v), said: false, last: null };
+  // The card's own Locked and Follow decide while it is open (its changes have not landed yet).
+  const refused = card ? (placementOpen(card) ? null : card.locked ? LOCKED_TIP : ANCHORED_TIP) : placementRefusal(v);
+  grab = { id: v.id, from: hit.local, refused, said: false, last: null, card: card !== null };
   return true;
 }
 
@@ -81,9 +95,15 @@ export function canvasDragMove(x: number, y: number): boolean {
   }
   const on = rayOnPlane(rayOf(x, y), v.plane);
   if (!on) return true;
-  const center = dragTarget(v, g.from, toLocal(v.plane, on.at));
+  const card = g.card ? cardOn(v.id) : null;
+  if (g.card && !card) return canvasDragCancel();
+  const from = card ? editCardCenter(card) : v.center;
+  if (!from) return true;
+  const center = dragTarget({ center: from }, g.from, toLocal(v.plane, on.at));
   g.last = center;
-  useCanvasGhost.setState({ ghost: { id: v.id, corners: placedCorners({ ...stateOf(v), center }), opacity: v.opacity } });
+  // With the card open the image is drawn as the card's fields would leave it, at the dragged centre.
+  const ghost = card ? editPreview({ ...card, ...editCardMoved(center) }, v).ghost : { id: v.id, corners: placedCorners({ ...stateOf(v), center }), opacity: v.opacity };
+  if (ghost) useCanvasGhost.setState({ ghost });
   return true;
 }
 
@@ -102,7 +122,12 @@ export async function canvasDragRelease(): Promise<boolean> {
   if (!g) return false;
   const v = canvasById(g.id);
   if (!v || !g.last || g.refused) {
-    useCanvasGhost.setState({ ghost: null });
+    if (!g.card) useCanvasGhost.setState({ ghost: null });
+    return true;
+  }
+  if (g.card) {
+    // The card takes the centre; its preview draws the canvas there from now on.
+    if (cardOn(v.id)) useStore.getState().patchDialog(editCardMoved(g.last));
     return true;
   }
   const [x, y] = g.last;
@@ -114,9 +139,13 @@ export async function canvasDragRelease(): Promise<boolean> {
 /** Drops the drag (Esc, a cancelled pointer): the canvas stays where it was. Whether there was one. */
 export function canvasDragCancel(): boolean {
   if (!grab) return false;
-  const id = grab.id;
+  const { id, card } = grab;
   grab = null;
-  if (useCanvasGhost.getState().ghost?.id === id) useCanvasGhost.setState({ ghost: null });
+  // With the card open its own preview comes back (the fields are as they were before the drag).
+  const d = card ? cardOn(id) : null;
+  const v = d ? canvasById(id) : null;
+  if (d && v) useCanvasGhost.setState({ ghost: editPreview(d, v).ghost });
+  else if (useCanvasGhost.getState().ghost?.id === id) useCanvasGhost.setState({ ghost: null });
   return true;
 }
 
@@ -185,6 +214,6 @@ useStore.subscribe((s, prev) => {
   const was = prev.dialog?.kind === "calibrateCanvas" || prev.dialog?.kind === "straightenCanvas";
   const is = s.dialog?.kind === "calibrateCanvas" || s.dialog?.kind === "straightenCanvas";
   if (was && !is) useCanvasPointer.setState({ at: null });
-  // A tool or dialog opening mid-drag takes the gesture over.
-  if (grab && ((s.tool && !prev.tool) || (s.dialog && !prev.dialog))) canvasDragCancel();
+  // A tool or dialog opening mid-drag takes the gesture over, as does the Edit card closing on a card drag.
+  if (grab && ((s.tool && !prev.tool) || (s.dialog && !prev.dialog) || (grab.card && s.dialog?.kind !== "editCanvas"))) canvasDragCancel();
 });
