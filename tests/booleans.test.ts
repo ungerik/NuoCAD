@@ -137,6 +137,28 @@ describe("solid.extrude join, cut and intersect", () => {
     expect(j.faces!.map((f) => f.role)).toEqual(expect.arrayContaining(["top", "side:c1", `${plate.feature}:top`, `${plate.feature}:bottom`]));
   });
 
+  // Value: protects=upstream's all_bodies_touched (31ad5114b8, the Extrude window's All): with no targets a join from a face
+  // sketch takes no face default, records no targets, and joins every body the tool touches; fails_when=the face default
+  // still applies (B stays apart) or the key is recorded as a target; why_new=new key at 0d753a90; seam=cadops
+  // targetsDecision, replay extrudeScope; no_claim=hidden bodies (NuoCAD's scope has none).
+  it("with all_bodies_touched, joins every body the tool touches instead of the face's body", () => {
+    const { ops, a } = twoBodies();
+    must(ops.sketch.create({ plane: { face: { step: a.feature, role: "top" } } }, meta(ops, "on A's top")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [30, 10], p1: [50, 30] }, meta(ops, "over B too")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // Square [30,50]x[10,30] and B's circle r 12 at (40,20): the circle less the four segments past x or y = ±10.
+    const overlap = Math.PI * 144 - 4 * (144 * Math.acos(10 / 12) - 10 * Math.sqrt(44));
+    const face = must(ops.solid.extrude({ distance: 5, operation: "join" }, meta(ops, "the face's body only")));
+    expect(face).toMatchObject({ changed_bodies: ["A"], removed_bodies: [] });
+    expect(decidedOf(ops, face.feature)).toMatchObject({ decided: { targets: [a.feature] } });
+    must(ops.edit.undo(meta(ops, "undo")));
+    const all = must(ops.solid.extrude({ distance: 5, operation: "join", all_bodies_touched: true }, meta(ops, "every body it touches")));
+    expect(all).toMatchObject({ name: "A", changed_bodies: ["A"], removed_bodies: ["B"] });
+    expect((decidedOf(ops, all.feature) as { decided?: Record<string, unknown> }).decided?.["targets"]).toBeUndefined();
+    close(volumes(ops)["A"]!, JOIN + 20 * 20 * 5 - 5 * overlap);
+    expect(refused(ops.solid.extrude({ distance: 5, operation: "join", all_bodies_touched: "yes" as unknown as boolean }, meta(ops, "bad")), "BadParams").context["pointer"]).toBe("/all_bodies_touched");
+  });
+
   // Value: protects=a cut with no targets cuts every body before it (upstream's default scope), and with targets only those;
   // a cut that removes a whole body removes it; fails_when=a cut makes a body, cuts a body it does not name, or leaves an
   // empty body; why_new=extrude never removed material; seam=replay applyTool; no_claim=upstream's hidden-body and

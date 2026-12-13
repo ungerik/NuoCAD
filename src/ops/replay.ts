@@ -1176,7 +1176,7 @@ export class Replayer {
       }
       return { targets: out, named: true };
     }
-    if (operation === "join") {
+    if (operation === "join" && p["all_bodies_touched"] !== true) {
       const face = this.faceBody(folded, ctx, p["sketch"]);
       if (face) return { targets: [face], named: true };
     }

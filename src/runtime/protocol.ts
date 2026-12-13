@@ -20,7 +20,7 @@ export type OpCall =
   | SketchEditCall
   | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
   | { readonly op: "sketch.cancel"; readonly params: Record<string, never> }
-  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body" } }
+  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body"; all_bodies_touched?: boolean } }
   | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
   | { readonly op: "solid.combine"; readonly params: { target: string; tools: string[]; operation?: "join" | "cut" | "intersect"; keep_tools?: boolean } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }

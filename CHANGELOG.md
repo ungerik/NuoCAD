@@ -16,6 +16,12 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   body (upstream: exact volumes to 1e-12). An empty intersection's refusal reads as upstream's: `the intersection is
   empty: nothing of `A` would remain; check that the tool bodies overlap the body` (the profile, for an extrude).
   `tests/booleans.test.ts`.
+- **`solid.extrude` `all_bodies_touched`** (31ad5114b8, upstream's Extrude window All): `true` with no `targets` takes
+  no default of its own, so a join from a sketch on a body's face no longer joins that body alone but every body the
+  tool touches, at each rebuild; no `decided.targets` is recorded. With `targets` the targets win; for a cut or an
+  intersect NuoCAD's default scope already is every body before the step (upstream's hidden-body scope is not ported).
+  The overlay accepts the key; the Extrude dialog does not offer it yet. `tests/booleans.test.ts`, and the recorded
+  session `booleans` gains a bridge joined this way and a cut that removes nothing.
 
 ## Unreleased: pin moved to 0d753a90 (2026-12-13)
 

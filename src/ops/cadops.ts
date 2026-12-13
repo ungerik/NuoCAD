@@ -456,7 +456,7 @@ const KEYS = {
   "sketch.edit": ["sketch"],
   "sketch.inspect": ["sketch"],
   "sketch.solve": ["sketch"],
-  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name", "operation", "targets", "touching"],
+  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "inspect.measure": ["body"],
@@ -726,7 +726,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly solid = {
-    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body" }, meta: Meta): Result<OpResult> =>
+    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body"; all_bodies_touched?: boolean }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.extrude", params, meta, () => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
@@ -755,6 +755,7 @@ export class PilotCadOps implements CadOps {
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
         if (params.touching !== undefined) p["touching"] = params.touching;
+        if (params.all_bodies_touched !== undefined) p["all_bodies_touched"] = params.all_bodies_touched;
         return this.appendOp("solid.extrude", p, meta, this.mintStep(), composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
@@ -1749,7 +1750,7 @@ export class PilotCadOps implements CadOps {
         const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
-        const targets = changed("targets") || changed("operation") || changed("sketch") ? this.targetsDecision(merged) : step.decided?.["targets"];
+        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") ? this.targetsDecision(merged) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
       case "solid.combine":
@@ -2111,7 +2112,8 @@ export class PilotCadOps implements CadOps {
       const makers = targets.map((t) => this.bodyMaker(String(t)));
       return makers.every((m) => m !== undefined) ? (makers as string[]) : undefined;
     }
-    if (operation !== "join") return undefined;
+    // Upstream all_bodies_touched (31ad5114b8): no default of its own, every body the tool touches at each rebuild.
+    if (operation !== "join" || params["all_bodies_touched"] === true) return undefined;
     const create = this.folded.steps.find((s) => s.stepId === params["sketch"] && s.command === "sketch.create");
     const face = create ? parseFacePlane(create.params["plane"]) : null;
     if (!create || !face) return undefined;
@@ -2416,7 +2418,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["operation"] === "auto" ? badParams(id, "/operation", "new, join, cut or intersect (auto, which picks one from what the profile touches, is not ported)", p["operation"]) : oneOf(id, p, "operation", ["new", "join", "cut", "intersect"])) ??
         (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
         (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
-        (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"]))
+        (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"])) ??
+        (p["all_bodies_touched"] === undefined || typeof p["all_bodies_touched"] === "boolean" ? null : badParams(id, "/all_bodies_touched", "true or false", p["all_bodies_touched"]))
       );
     case "solid.combine": {
       const tools = p["tools"];
