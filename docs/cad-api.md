@@ -133,9 +133,12 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
 its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
-reference geometry reads). Any other step's faces, edges and corners are numbered by position (a fillet's `face:<k>`),
+reference geometry reads). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
+result face the role of the operand face it came from, qualified by the maker step of that face's body
+(`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
+those roles (the guide, §6). Any other step's faces, edges and corners are numbered by position (a fillet's `face:<k>`),
 which an amend of that step moves, so a projection source, a sketch's face and a rebind of either refuse them
-(`BadParams`, 2026-11-21). References resolve by `role` when given, else by `index`.
+(`BadParams`, 2026-11-21), as they refuse a boolean face whose role came from such a face. References resolve by `role` when given, else by `index`.
 A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by
@@ -206,7 +209,8 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `0d753a90` pin (no API key was available in the implementation session): 539 tools (533 catalogue
 + 6 non-catalogue), 74 params schemas (68 authored, 6 generated from the command registry), 459 of 533 fell
 back to a draft from the params doc (789 params were opaque and carry only a description; every draft
-validates as JSON Schema), 580,516 bytes of serialised tool definitions (518,642 on 2026-12-07 at `54dafd85`, before
+validates as JSON Schema), 582,980 bytes of serialised tool definitions (580,516 earlier the same day, before the ports
+at this pin: `all_bodies_touched`, the DXF layer-name rule and point merging; 518,642 on 2026-12-07 at `54dafd85`, before
 `solid.combine` and this pin's 40 new in-scope ids; 482,521 on 2026-12-04 at the same pin, before
 `surface.*` came into scope; 239,755 on 2026-12-01, before the scope became one rule per namespace and grew
 from 189 to 469 ids; 228,796 on 2026-11-24 at
@@ -226,7 +230,8 @@ understate the authored ones.
 
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
-  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19). Degrees and mm on
+  geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
+  or overlap; 2026-12-13). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
