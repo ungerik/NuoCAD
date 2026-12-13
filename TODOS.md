@@ -439,6 +439,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Owner request, 2026-12-13. Decisions: HF Endpoint and HF Space routes for Unlimited-SVG (not fal.ai),
   booleans before emboss and engrave, one commit per step.
 
+## P2 — planegcs's size check does not count equations
+
+- **What:** `checkSize` in `src/sketch/planegcs.ts` bounds unknowns, but planegcs's memory grows with unknowns ×
+  (equations + unknowns). A sketch of about 240 fixed lines (two Fix equations per point) runs the solver out of
+  memory, and the solves after it fail until the module reloads. `sketch.insert_svg` refuses such drawings up front
+  with its own measured bound (unknowns × (equations + unknowns) ≤ 1.6M, stricter for fixed arcs, whose third Fix is
+  redundant; `src/sketch/drawing.ts`); a sketch drawn by hand meets no such check.
+- **Fix:** move that bound into `checkSize` (counting equations, redundant ones included), so every path refuses
+  before the solver is called; then `drawing.ts` can use it instead of its own copy.
+- **Context:** Found by the SVG import port (plan-scans P1), 2026-12-13. Related: "planegcs runs out of memory far
+  below MAX_ENTITIES".
+
 ## P3 — Idea: calibrate a canvas's scale from its dimension text
 
 - **What:** A plan or part drawing carries its own scale: dimension values ("3.50", "1200", "Ø 40") beside dimension

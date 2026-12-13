@@ -18,7 +18,7 @@ booleans ported before emboss and engrave, one commit per step.
 | **P4** | Canvas UI: the image drawn under the sketch, placing it (insert dialog, drag, Calibrate and Straighten tools), a Browser row | L | P3 |
 | **P5** | `canvas.to_sketch`: the non-AI tracer, whole picture or picked colour regions | M | P3 |
 | **P6** | The compute bridge and Unlimited-SVG: HF Endpoint, HF Space and local-bridge providers; Vectorize Canvas feeding the P1 dialog | L | P1, P4 |
-| **P7** | Booleans: `solid.combine` and `solid.extrude`'s `operation` (`join`, `cut`, `intersect`) with `targets` | L | nothing |
+| **P7** | Booleans: `solid.combine` and `solid.extrude`'s `operation` (`join`, `cut`, `intersect`) with `targets`. Its own PR from `main` (branch `ungerik/solid-booleans`, owner, 2026-12-13), so other branches can use it first; P8 and P9 build on it once it is merged | L | nothing |
 | **P8** | `solid.emboss`: closed sketch profiles raised or sunk on a planar face | M | P7 |
 | **P9** | `solid.engrave` (NuoCAD's own): a revolved tool shape swept along sketch curves and cut | M | P7 |
 | P10 | Three views to a solid (planned below, not built in this round) | L | P3, P7 |
