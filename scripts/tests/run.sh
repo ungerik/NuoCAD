@@ -29,7 +29,8 @@ scratch() {
   mkdir -p "$d"
   cp -R "$ROOT/docs" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
   ln -s "$ROOT/node_modules" "$d/node_modules"
-  cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/package.json" "$d/"
+  cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
+    "$ROOT/package.json" "$d/"
   printf '%s' "$d"
 }
 
