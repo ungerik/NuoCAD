@@ -18,7 +18,7 @@ upstream extractor):
 ```sh
 bun install --frozen-lockfile
 bun run check      # tsc over src/, spec/, tests/ and scripts/
-bun run test       # vitest: twelve upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
+bun run test       # vitest: fourteen upstream oracle cases plus edge-case, replay, kernel, solver, sketch, runtime and UI tests, ≈4.4 s
 ```
 
 Direct links: the complete example on three surfaces (`docs/cad-api.md` §8, `spec/examples/plate.ts`,
@@ -65,18 +65,18 @@ variants. In scope:
 
 | Category | Namespaces (ids in scope) |
 |---|---|
-| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 156 |
-| Solid: every primitive and operation, alignment, bodies and faces | `solid` 43, `body` 6, `face` 1, `model` 5 |
-| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 24 |
-| Construction and parameters | `construct` 25, `parameters` 13, `expr` 1 |
-| Components and occurrences (the base of assemblies and extensions) | `component` 35, `occurrence` 9 |
+| Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 163 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 46, `body` 7, `face` 1, `model` 6 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 25 |
+| Construction and parameters | `construct` 25, `parameters` 14, `expr` 1 |
+| Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 9 |
 | Materials (physical: density and engineering cards) | `material` 8 |
 | Mesh bodies | `mesh` 3 |
-| Selection | `select` 10, `selection` 2 |
+| Selection | `select` 11, `selection` 2 |
 | History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
-| View and browser: named views, fit, home, visibility, isolate | `view` 47, `browser` 16 |
-| Inspect and analysis | `inspect` 30 |
-| Files, recovery and part metadata | `file` 15, `doc` 5, `document` 6, `engine` 2 |
+| View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
+| Inspect and analysis | `inspect` 41 |
+| Files, recovery and part metadata | `file` 20, `doc` 5, `document` 7, `engine` 2 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
@@ -544,7 +544,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Cylinder` | `solid.cylinder` (`features.rs`) | `cylinder` (`primitive`) | `op solid.cylinder` |
 | `Sphere` | `solid.sphere` (`features.rs`) | `sphere` (`primitive`) | `op solid.sphere` |
 | `Torus` | `solid.torus` (`features.rs`) | `torus` (`primitive`) | `op solid.torus` |
-| `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {targets, tools, operation, keep_tools}` |
+| `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {target, tools, operation, keep_tools}` |
 | `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
 | `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {features | bodies, plane, combine}` |
 | `Hole` | `solid.hole` (`features.rs`) | `cylinder`/`revolve` tool + `boolean cut` | `op solid.hole {position: ref, diameter, depth, hole: simple|counterbore|countersink|…}` |
@@ -1115,7 +1115,7 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |
@@ -1125,5 +1125,5 @@ as an implementation commitment.
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
 hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 with ellipses and Curvature; loft of
 milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
-revolve and combine follow (K2, K3); upstream's components and occurrences join the scope when its step
+revolve and combine follow (K2, K3; combine landed 2026-12-13); upstream's components and occurrences join the scope when its step
 A1 starts, with mirrored placements of NuoCAD's own.
