@@ -13,6 +13,7 @@ import { prefs } from "./prefs";
 import { ANCHORED_TIP, AssetCache, LOCKED_TIP } from "./canvases";
 import type { MenuItem } from "./shell/Menu";
 import { useStore } from "./store";
+import { reloadOnHotUpdate } from "./hot";
 
 /** The asset names the viewport could not fetch (E_ASSET_MISSING: the file opened without them): their canvases are
  *  drawn as a placeholder and their browser rows say so. */
@@ -249,3 +250,6 @@ export function canvasMenuItems(v: CanvasView): MenuItem[] {
     { label: v.visible ? "Hide" : "Show", icon: "eye", key: "V", run: () => void setCanvasVisible(v.id, !v.visible) },
   ];
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

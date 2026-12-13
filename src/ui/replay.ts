@@ -16,6 +16,7 @@ import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
 import { camera, type OrbitCamera } from "./viewport/camera";
 import { fitBodies } from "./viewport/Viewport";
 import type { Snapshot } from "../runtime/protocol";
+import { reloadOnHotUpdate } from "./hot";
 
 /** How the player paces its steps; kept between replays. */
 export const usePace = create<Pace>()(() => DEFAULT_PACE);
@@ -342,3 +343,6 @@ export function setPace(patch: Partial<Pace>): void {
     void play();
   }
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

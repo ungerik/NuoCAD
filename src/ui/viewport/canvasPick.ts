@@ -15,6 +15,7 @@ import { editCardCenter, editCardMoved, editPreview, placementOpen, replaceTrace
 import { useStore } from "../store";
 import { camera } from "./camera";
 import { pixelSize, rayAt, toScreen } from "./view";
+import { reloadOnHotUpdate } from "../hot";
 
 function rayOf(x: number, y: number): Ray3 {
   const r = rayAt(x, y);
@@ -235,3 +236,6 @@ useStore.subscribe((s, prev) => {
   // A tool or dialog opening mid-drag takes the gesture over, as does the Edit card closing on a card drag.
   if (grab && ((s.tool && !prev.tool) || (s.dialog && !prev.dialog) || (grab.card && s.dialog?.kind !== "editCanvas"))) canvasDragCancel();
 });
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

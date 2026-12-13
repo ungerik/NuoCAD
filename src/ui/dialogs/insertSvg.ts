@@ -23,6 +23,7 @@ import { classifySvg, DEFAULT_FILTER, type FilterSettings, type SvgClassified } 
 import { asModel } from "../sketch/geom";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap";
 import { useStore } from "../store";
+import { reloadOnHotUpdate } from "../hot";
 
 /** Largest scale the window takes (upstream MAX_SCALE). */
 export const MAX_SCALE = 1e5;
@@ -351,3 +352,6 @@ export interface InsertGhost {
 }
 
 export const useInsertGhost = create<{ ghost: InsertGhost | null }>(() => ({ ghost: null }));
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

@@ -10,6 +10,7 @@ import { prefs, type SketchExitView } from "./prefs";
 import { useStore } from "./store";
 import { axes, camera, dot, type OrbitCamera } from "./viewport/camera";
 import { standardView } from "./viewport/gestures";
+import { reloadOnHotUpdate } from "./hot";
 
 /** The views around opening the open sketch: from before it, and the one facing it then (null until the look-at runs). */
 let preSketch: { readonly sketch: string; readonly before: OrbitCamera; readonly facing: OrbitCamera | null } | null = null;
@@ -91,3 +92,6 @@ useStore.subscribe((n, p) => {
   if (open && !was && !n.replay) extrudeOpened();
   else if (!open && was) extrudeClosed();
 });
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

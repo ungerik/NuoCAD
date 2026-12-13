@@ -46,6 +46,7 @@ import { clearTracePreview, traceRegionColor, updateTracePreview, useTracePrevie
 import { DEFAULT_TRACE_TOLERANCE } from "../../ops/canvasTrace";
 import { MAX_SIDE } from "../canvasSvg";
 import { sketchName } from "../shell/features";
+import { reloadOnHotUpdate } from "../hot";
 
 // The picked image and the place under the pointer go when the card closes.
 useStore.subscribe((s, prev) => {
@@ -368,3 +369,6 @@ export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
     </Frame>
   );
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

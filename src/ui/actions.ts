@@ -13,6 +13,7 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
+import { reloadOnHotUpdate } from "./hot";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -504,3 +505,6 @@ async function openInsertSvg(): Promise<void> {
   }
   useStore.getState().openDialog(newInsertSvgDialog(picked.name, text));
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);
