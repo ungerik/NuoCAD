@@ -21,8 +21,9 @@ export type OpCall =
   | SketchEditCall
   | { readonly op: "sketch.finish"; readonly params: { sketch?: string } }
   | { readonly op: "sketch.cancel"; readonly params: Record<string, never> }
-  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string } }
+  | { readonly op: "solid.extrude"; readonly params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body"; all_bodies_touched?: boolean } }
   | { readonly op: "solid.fillet"; readonly params: { edges: EntityRef[] | { all: string }; radius: number } }
+  | { readonly op: "solid.combine"; readonly params: { target: string; tools: string[]; operation?: "join" | "cut" | "intersect"; keep_tools?: boolean } }
   | { readonly op: "execute"; readonly id: string; readonly params: Record<string, unknown> }
   /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
   | { readonly op: "batch"; readonly steps: readonly BatchStep[] }
@@ -73,6 +74,9 @@ export interface StepParams {
   /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
    *  profiles and recorded nothing takes every profile. */
   readonly nested?: true;
+  /** Current body names for a combine's target/tools or an extrude's explicit targets, resolved from their recorded maker
+   *  steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
+  readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[] };
 }
 
 export interface Snapshot {

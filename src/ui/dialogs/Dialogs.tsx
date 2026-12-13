@@ -10,7 +10,7 @@ import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
-import { extrudeCall, filletCall, offsetCall } from "./calls";
+import { combineCall, extrudeCall, filletCall, offsetCall } from "./calls";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -125,12 +125,12 @@ export function dialogKeyAction(key: string, target: Element | null, dialog: Ele
   return null;
 }
 
-function Chip({ text, filled, active, onClear, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; title: string }) {
+function Chip({ text, filled, active, onClear, onActivate, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; onActivate?: () => void; title: string }) {
   return (
-    <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title}>
+    <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title} onClick={onActivate}>
       <span>↖ {text}</span>
       {filled && onClear && (
-        <span className="x" onClick={onClear}>
+        <span className="x" onClick={(e) => (e.stopPropagation(), onClear())}>
           ×
         </span>
       )}
@@ -170,6 +170,8 @@ function PlaneButtons() {
 function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   const s = useStore.getState();
   const call = extrudeCall(d);
+  const operation = d.operation ?? "new";
+  const targets = d.targets ?? [];
   // A preview of the design as it is now: an undo or another edit while the dialog is open asks again.
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
@@ -190,9 +192,10 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
       <Chip
         text={d.all ? "All profiles" : d.profiles.length ? `${d.profiles.length} selected` : "Select"}
         filled={d.all === true || d.profiles.length > 0}
-        active
+        active={!d.pickTargets}
         title={d.all ? "every profile of the sketch as it stands when the extrude runs (clear or click a region to pick profiles instead)" : "click closed regions of the sketch in the viewport (click again to remove)"}
         onClear={() => s.patchDialog({ profiles: [] })}
+        onActivate={() => s.patchDialog({ pickTargets: false })}
       />
       <span className="lbl">Start</span>
       <select disabled value="profile" title="start offsets are not ported to NuoCAD yet">
@@ -219,9 +222,68 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
       <span className="lbl">Distance</span>
       <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Operation</span>
-      <select disabled value="new" title="Join, Cut and Intersect are not ported to NuoCAD yet">
-        <option value="new">New Body</option>
+      <select value={operation} onChange={(e) => s.patchDialog({ operation: e.target.value as typeof operation, ...(e.target.value === "join" || e.target.value === "cut" ? {} : { pickTargets: false }) })}>
+        {OPS.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
       </select>
+      {(operation === "join" || operation === "cut") && (
+        <>
+          <span className="lbl">Target Bodies</span>
+          <Chip
+            text={targets.length ? targets.join(", ") : "Select"}
+            filled={targets.length > 0}
+            active={d.pickTargets === true}
+            title={operation === "join" ? "The bodies the extrusion joins. With none picked, it joins the body its sketch or face is on, or else every body." : "The bodies the extrusion cuts. With none picked, it cuts every body."}
+            onClear={() => s.patchDialog({ targets: [] })}
+            onActivate={() => s.patchDialog({ pickTargets: true })}
+          />
+        </>
+      )}
+    </Frame>
+  );
+}
+
+/** Operation's choices (dialogs.rs OPS, OP_LABELS). */
+const OPS = [["new", "New Body"], ["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]] as const;
+
+// ---- COMBINE (dialogs.rs:1547-1558, 9153-9190; dialogs_dense.rs:1800-1834) ---------------------------------------------
+
+function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
+  const s = useStore.getState();
+  const call = combineCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(typeof call === "string" && d.target && d.tools.length ? call : null);
+  }, [JSON.stringify(call), revision]);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, d.editing ? `edit the combine: ${d.operation} ${d.tools.join(", ")} with ${d.target}` : `${d.operation} ${d.tools.join(", ")} with ${d.target}`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  return (
+    <Frame title={d.editing ? "EDIT COMBINE" : "COMBINE"} ok={ok}>
+      <span className="lbl">Target Body</span>
+      <Chip text={d.target ?? "Select"} filled={d.target !== null} active={d.active === "target"} title="the body that keeps the result: click a body in the viewport or the browser" onClear={() => s.patchDialog({ target: null, active: "target" })} onActivate={() => s.patchDialog({ active: "target" })} />
+      <span className="lbl">Tool Bodies</span>
+      <Chip text={d.tools.length ? d.tools.join(", ") : "Select"} filled={d.tools.length > 0} active={d.active === "tools"} title="the bodies combined with the target: click bodies in the viewport or the browser (click again to remove)" onClear={() => s.patchDialog({ tools: [] })} onActivate={() => s.patchDialog({ active: "tools" })} />
+      <span className="lbl">Operation</span>
+      <select value={d.operation} onChange={(e) => s.patchDialog({ operation: e.target.value as typeof d.operation })}>
+        {OPS.slice(1).map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <span className="lbl">Keep Tools</span>
+      <input type="checkbox" checked={d.keepTools} onChange={(e) => s.patchDialog({ keepTools: e.target.checked })} style={{ justifySelf: "start" }} />
+      <span className="lbl">New Component</span>
+      <input type="checkbox" disabled checked={false} title="components are not ported to NuoCAD yet" style={{ justifySelf: "start" }} />
     </Frame>
   );
 }
@@ -552,6 +614,7 @@ export function DialogDock() {
     case "createSketch": return <CreateSketchDialog key={gen} />;
     case "extrude": return <ExtrudeDialog key={gen} d={d} />;
     case "fillet": return <FilletDialog key={gen} d={d} />;
+    case "combine": return <CombineDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;

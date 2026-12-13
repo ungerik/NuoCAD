@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Midsurface</title>
+  <path d="M3 30L32 46L32 56L3 40Z" fill="#b8c3cf"/>
+  <path d="M61 30L32 46L32 56L61 40Z" fill="#8e9faf"/>
+  <path d="M32 14L61 30L32 46L3 30Z" fill="#e2e8ef"/>
+  <path d="M32 14L61 30L61 40L32 56L3 40L3 30ZM3 30L32 46L61 30M32 46L32 56" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#34465b" stroke-width="2.55"/>
+  <path d="M1 35L32 52L63 35" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25" stroke-dasharray="5 4"/>
+</svg>

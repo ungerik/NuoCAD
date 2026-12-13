@@ -3,6 +3,10 @@
 // into KernelFailure with the OCCT message; the instance stays usable afterwards (measured in the
 // pilot: a 50 mm fillet on a 10 mm box throws StdFail_NotDone and the next build succeeds). A
 // WebAssembly trap is different: it latches the adapter, and every later build is refused.
+//
+// The boolean names each result face after the operand face it came from, as solidcraft crates/doc/src/eval.rs
+// (apply_traced_with) at 54dafd856a4ca349dfce7ece7446447405a3a761 names faces F<feature>:<role> (MIT OR Apache-2.0, taken
+// under MIT; see NOTICE and ATTRIBUTION.md): the rule, not the Rust, over OCCT's own face history.
 
 import opencascade from "replicad-opencascadejs";
 import {
@@ -31,6 +35,9 @@ import {
   KernelFailure,
   MIN_LENGTH_MM,
   type Body,
+  type BooleanOperation,
+  type BooleanResult,
+  type RoledBody,
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
@@ -361,31 +368,7 @@ export class ReplicadKernel implements GeometryKernel {
       }
       return { index, role, center, normal };
     });
-    // Two faces with one role (two caps, a wall split by a fuse): numbered in position order.
-    const byRole = new Map<string, typeof raw>();
-    for (const f of raw) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);
-    for (const group of byRole.values()) {
-      if (group.length < 2) continue;
-      group.sort((a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
-      group.forEach((f, k) => { if (k > 0) f.role = `${f.role}#${k + 1}`; });
-    }
-    const faces: FaceInfo[] = raw;
-    const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
-    // Edge roles from the two faces that contain the edge (matched by a point on it).
-    const faceEdges = faceEdgePoints(shape);
-    const faceEdgeMids = faceEdges.map((es) => es.map((e) => e.mid));
-    const edgesRaw = shape.edges.map((e) => tuple(e.pointAt(0.5)));
-    const edges: EdgeInfo[] = edgesRaw
-      .map((midpoint, k) => {
-        const owners: string[] = [];
-        faceEdgeMids.forEach((mids, fi) => { if (mids.some((m) => dist(m, midpoint) < EPS)) owners.push(faceRoles.get(fi)!); });
-        owners.sort();
-        return { index: k, role: owners.length === 2 ? `${owners[0]}|${owners[1]}` : `edge:${k}`, midpoint };
-      })
-      .sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0))
-      .map((e, index) => ({ ...e, index }));
-    const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
-    return { faces, edges, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!) };
+    return namedTopology(shape, raw);
   }
 
   fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body {
@@ -409,6 +392,77 @@ export class ReplicadKernel implements GeometryKernel {
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("fillet", e, `radius ${radius} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`);
+    }
+  }
+
+  boolean(operation: BooleanOperation, target: RoledBody, tools: readonly RoledBody[]): BooleanResult {
+    refuseIfTrapped("boolean");
+    const summary = `${operation} of 1 target and ${tools.length} tool(s)`;
+    if (operation !== "join" && operation !== "cut" && operation !== "intersect") throw new KernelFailure("boolean", `the operation must be join, cut or intersect, not ${JSON.stringify(operation)}`, summary);
+    if (!tools.length) throw new KernelFailure("boolean", "no tool body to combine with", summary);
+    const operands = [target, ...tools].map((x) => ({ shape: (x.body as ReplicadBody).shape, roles: x.faceRoles }));
+    try {
+      // Only closed solids take part: a shell's faces would be dropped or swallowed without a word.
+      const open = operands.findIndex((x) => solidCount(x.shape.wrapped) === 0);
+      if (open >= 0) throw new KernelFailure("boolean", `${open === 0 ? "the target" : `tool ${open}`} is not a closed solid`, summary);
+      const [t, ...rest] = operands as [(typeof operands)[number], ...typeof operands];
+      let made: { shape: Shape3D; roles: (string | null)[] };
+      if (operation === "intersect" && rest.length > 1) {
+        // upstream intersection_tool_union: the tools act as one body.
+        const [first, ...others] = rest as [(typeof rest)[number], ...typeof rest];
+        const union = runBoolean("fuse", [first], others);
+        try {
+          made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
+        } finally {
+          free(union.shape);
+        }
+      } else made = runBoolean(operation === "join" ? "fuse" : operation === "cut" ? "cut" : "common", [t], rest);
+      const pieces = solidCount(made.shape.wrapped);
+      // The result is returned only as a body: an empty or invalid one is freed here.
+      if (pieces === 0) {
+        free(made.shape);
+        return { body: null, topology: { faces: [], edges: [], vertices: [] }, pieces: 0 };
+      }
+      const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(made.shape.wrapped, true);
+      let valid: boolean;
+      try {
+        valid = check.IsValid();
+      } finally {
+        check.delete();
+      }
+      if (!valid) {
+        free(made.shape);
+        throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
+      }
+      const faces = made.shape.faces;
+      let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+      try {
+        raw = faces.map((f, index) => ({ index, role: made.roles[index] ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+      } finally {
+        free(...faces);
+      }
+      const body: ReplicadBody = { __brand: "Body", shape: made.shape };
+      return { body, topology: namedTopology(made.shape, raw), pieces };
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("boolean", e, summary);
+    }
+  }
+
+  meets(a: Body, b: Body): boolean {
+    refuseIfTrapped("meets");
+    const o = getOC() as unknown as OcBoolean;
+    try {
+      const d = new o.BRepExtrema_DistShapeShape((a as ReplicadBody).shape.wrapped, (b as ReplicadBody).shape.wrapped);
+      try {
+        if (!d.IsDone()) throw new KernelFailure("meets", "the kernel could not measure the distance between the bodies", "two bodies");
+        return d.InnerSolution() || d.Value() <= MIN_LENGTH_MM;
+      } finally {
+        d.delete();
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("meets", e, "two bodies");
     }
   }
 
@@ -776,12 +830,175 @@ function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], rol
     const owners = faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])).sort();
     return { role: owners.join("|"), point };
   });
-  const byRole = new Map<string, typeof raw>();
-  for (const v of raw) byRole.set(v.role, [...(byRole.get(v.role) ?? []), v]);
+  numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
+  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
+}
+
+/** Numbers items sharing a role (`#2`, `#3`…) in `order` order, skipping any `#n` another item already holds (a face
+ *  split in an earlier boolean may already carry `#2` when its unnumbered sibling is split again). */
+function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], order: (a: T, b: T) => number): void {
+  const byRole = new Map<string, T[]>();
+  const used = new Set<string>();
+  for (const item of items) {
+    used.add(item.role);
+    byRole.set(item.role, [...(byRole.get(item.role) ?? []), item]);
+  }
   for (const group of byRole.values()) {
     if (group.length < 2) continue;
-    group.sort((a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
-    group.forEach((v, k) => { if (k > 0) v.role = `${v.role}#${k + 1}`; });
+    group.sort(order);
+    let n = 2;
+    for (let k = 1; k < group.length; k++) {
+      const base = group[k]!.role;
+      while (used.has(`${base}#${n}`)) n++;
+      const role = `${base}#${n++}`;
+      group[k]!.role = role;
+      used.add(role);
+    }
   }
-  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
+}
+
+/** A topology from the roles of `shape`'s faces (`raw`, in face order): a role two faces share is numbered `#2`, `#3`…
+ *  after the first in position order (two caps, a wall a fuse split, a face a cut left in two pieces); edges are named
+ *  `<roleA>|<roleB>` by the two faces that hold them (roles sorted; `edge:<k>` for an edge of one face), sorted by role;
+ *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place. */
+function namedTopology(shape: Shape3D, raw: { index: number; role: string; center: Vec3; normal: Vec3 }[]): Topology {
+  numberDuplicateRoles(raw, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
+  const faces: FaceInfo[] = raw;
+  const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
+  // Edge roles from the two faces that contain the edge (matched by a point on it).
+  const faceEdges = faceEdgePoints(shape);
+  const faceEdgeMids = faceEdges.map((es) => es.map((e) => e.mid));
+  const edgesRaw = shape.edges.map((e) => tuple(e.pointAt(0.5)));
+  const edges: { index: number; role: string; midpoint: Vec3 }[] = edgesRaw.map((midpoint, k) => {
+    const owners: string[] = [];
+    faceEdgeMids.forEach((mids, fi) => { if (mids.some((m) => dist(m, midpoint) < EPS)) owners.push(faceRoles.get(fi)!); });
+    owners.sort();
+    return { index: k, role: owners.length === 2 ? `${owners[0]}|${owners[1]}` : `edge:${k}`, midpoint };
+  });
+  // Two edges between the same two faces (a circle a seam cuts in two arcs): numbered in position order, as faces are.
+  numberDuplicateRoles(edges, (a, b) => a.midpoint[0] - b.midpoint[0] || a.midpoint[1] - b.midpoint[1] || a.midpoint[2] - b.midpoint[2]);
+  const sorted: EdgeInfo[] = edges.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
+  const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
+  return { faces, edges: sorted, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!) };
+}
+
+/** The OCCT classes the boolean builds with (replicad wraps the operations, not their history). */
+interface OcBoolean {
+  BRepAlgoAPI_Fuse: new () => OcBooleanBuilder;
+  BRepAlgoAPI_Cut: new () => OcBooleanBuilder;
+  BRepAlgoAPI_Common: new () => OcBooleanBuilder;
+  NCollection_List_TopoDS_Shape: new (from?: unknown) => OcShapeList;
+  BRepCheck_Analyzer: new (s: unknown, geom?: boolean) => { IsValid(): boolean; delete(): void };
+  BRepExtrema_DistShapeShape: new (a: unknown, b: unknown) => { IsDone(): boolean; Value(): number; InnerSolution(): boolean; delete(): void };
+  TopAbs_ShapeEnum: { TopAbs_SOLID: unknown };
+  TopExp_Explorer: new (s: unknown, kind: unknown, avoid?: unknown) => { More(): boolean; Next(): void; delete(): void };
+}
+interface OcShapeList {
+  Append(s: unknown): unknown;
+  First(): OcShape;
+  RemoveFirst(): void;
+  Size(): number;
+  delete(): void;
+}
+interface OcShape {
+  IsSame(o: unknown): boolean;
+  IsNull(): boolean;
+  delete?: () => void;
+}
+interface OcBooleanBuilder {
+  SetArguments(l: OcShapeList): void;
+  SetTools(l: OcShapeList): void;
+  SetRunParallel(f: boolean): void;
+  Build(): void;
+  HasErrors(): boolean;
+  SimplifyResult(edges?: boolean, faces?: boolean, angular?: number): void;
+  Modified(s: unknown): OcShapeList;
+  IsDeleted(s: unknown): boolean;
+  Shape(): unknown;
+  delete(): void;
+}
+
+/** Angular tolerance (radians) under which faces a boolean leaves side by side are merged (replicad's own). */
+const UNIFY_ANGLE = 1e-3;
+
+/** The solids in a shape. */
+function solidCount(shape: unknown): number {
+  const o = getOC() as unknown as OcBoolean;
+  const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum.TopAbs_SOLID);
+  let n = 0;
+  try {
+    for (; ex.More(); ex.Next()) n++;
+  } finally {
+    ex.delete();
+  }
+  return n;
+}
+
+/** The shapes of an OCCT list, read from a copy (the list a builder answers belongs to it). */
+function listed(list: OcShapeList): OcShape[] {
+  const o = getOC() as unknown as OcBoolean;
+  const copy = new o.NCollection_List_TopoDS_Shape(list);
+  const out: OcShape[] = [];
+  try {
+    while (copy.Size() > 0) {
+      out.push(copy.First());
+      copy.RemoveFirst();
+    }
+  } finally {
+    copy.delete();
+    list.delete();
+  }
+  return out;
+}
+
+/** One OCCT boolean of `args` with `tools`: the result and, for each of its faces, the role of the first operand face
+ *  (arguments before tools, in order) it came from. */
+function runBoolean(kind: "fuse" | "cut" | "common", args: readonly { shape: Shape3D; roles: readonly string[] }[], tools: readonly { shape: Shape3D; roles: readonly string[] }[]): { shape: Shape3D; roles: (string | null)[] } {
+  const o = getOC() as unknown as OcBoolean;
+  const builder = kind === "fuse" ? new o.BRepAlgoAPI_Fuse() : kind === "cut" ? new o.BRepAlgoAPI_Cut() : new o.BRepAlgoAPI_Common();
+  const a = new o.NCollection_List_TopoDS_Shape(), t = new o.NCollection_List_TopoDS_Shape();
+  try {
+    for (const x of args) a.Append(x.shape.wrapped);
+    for (const x of tools) t.Append(x.shape.wrapped);
+    builder.SetArguments(a);
+    builder.SetTools(t);
+    // The WASM module runs one thread.
+    builder.SetRunParallel(false);
+    builder.Build();
+    if (builder.HasErrors()) throw new Error(`the ${kind} did not build (OCCT reported errors)`);
+    // Faces a boolean leaves side by side on one surface (a join's flush bottoms) become one; the builder's history
+    // follows the merge.
+    builder.SimplifyResult(true, true, UNIFY_ANGLE);
+    const shape = cast(builder.Shape() as never) as unknown as Shape3D;
+    const resultFaces = shape.faces;
+    const roles: (string | null)[] = resultFaces.map(() => null);
+    try {
+      for (const operand of [...args, ...tools]) {
+        const faces = operand.shape.faces;
+        try {
+          faces.forEach((f, k) => {
+            const role = operand.roles[k] ?? `face:${k}`;
+            if (builder.IsDeleted(f.wrapped)) return;
+            const made = listed(builder.Modified(f.wrapped));
+            // Not modified and not deleted: the face is in the result as it was.
+            const images = made.length ? made : [f.wrapped as unknown as OcShape];
+            for (const image of images) {
+              const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
+              if (at >= 0 && roles[at] === null) roles[at] = role;
+            }
+            for (const m of made) m.delete?.();
+          });
+        } finally {
+          free(...faces);
+        }
+      }
+    } finally {
+      free(...resultFaces);
+    }
+    return { shape, roles };
+  } finally {
+    a.delete();
+    t.delete();
+    builder.delete();
+  }
 }

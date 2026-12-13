@@ -4,7 +4,8 @@
 tracing; position a background image behind a sketch; convert plan scans with Baidu's Unlimited-SVG model through a
 Hugging Face endpoint or a local bridge; filter the clutter out of an imported SVG; emboss any closed shape and engrave
 along lines with a rotationally symmetric tool; fuzz the SVG importer; plan a three-view-to-solid mode. The upstream
-reference is the pin, `54dafd85`. Owner decisions of the same day: the HF Endpoint and HF Space routes (not fal.ai),
+reference was the pin `54dafd85` for P0 to P6; the booleans branch (P7) moved the pin to `0d753a90` (solidcraft
+0.63.0), P0 to P6's ledger rows were read again at it when that branch was merged in, and later steps port from it. Owner decisions of the same day: the HF Endpoint and HF Space routes (not fal.ai),
 booleans ported before emboss and engrave, one commit per step.
 
 ## Steps

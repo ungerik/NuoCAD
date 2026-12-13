@@ -33,8 +33,10 @@ export function exportDxfOptions(params: Record<string, unknown>): Result<DxfOpt
   const layer = given("layer");
   if (layer !== undefined && typeof layer !== "string") return fail(badParams(ID, "/layer", "a string, the layer's name", layer));
   if (typeof layer === "string" && layer.length > 255) return fail(badParams(ID, "/layer", "a layer name of at most 255 characters", layer));
-  // The name is written (trimmed) as one DXF group value: a line break inside it would start records of its own.
-  if (typeof layer === "string" && /[\u0000-\u001f\u007f]/.test(layer.trim())) return fail(badParams(ID, "/layer", "a layer name on one line, without control characters", layer));
+  // The name is written (trimmed) as one DXF group value: a line break inside it would start records of its own, and
+  // CAD programs refuse a layer named with < > / \ " ' : ; ? * | = , ` (upstream DxfLayer::name_refusal, #29868).
+  const refused = typeof layer === "string" ? /[\u0000-\u001f\u007f-\u009f<>/\\"':;?*|=,`]/.exec(layer.trim())?.[0] : undefined;
+  if (refused !== undefined) return fail(badParams(ID, "/layer", `a DXF layer name: it holds ${JSON.stringify(refused)}; use letters, digits, spaces and - _ . $ ( ) # +`, layer));
   const layers = given("layers");
   if (layers !== undefined && (typeof layers !== "string" || !["single", "roles"].includes(layers.toLowerCase()))) return fail(badParams(ID, "/layers", '"single" or "roles"', layers));
   const join = given("join");

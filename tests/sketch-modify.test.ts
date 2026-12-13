@@ -505,9 +505,11 @@ describe("sketch.break", () => {
 
     // Value (extension, /ship coverage audit of 2bf5065): protects=the Tangent also goes when a Coincident, not a shared
     // point, held the corner; fails_when=meetAtEnds compares raw point ids and misses ends tied by a Coincident;
-    // why_new=the case above shares the point; seam=none; no_claim=the drag behaviour (as above).
+    // why_new=the case above shares the point; seam=none; no_claim=the drag behaviour (as above). A drawing merges into a
+    // plain point it lands on (upstream #20489); a fixed one gets the Coincident.
     const tied = open();
     must(tied.sketch.line({ points: [[0, 0], [20, 0]] }, meta(tied, "a line")));
+    must(tied.sketch.constraintFix({ entity: "l1.end" }, meta(tied, "its end held")));
     must(tied.sketch.arcThreePoint({ start: [20, 0], through: [30, 10], end: [20, 20] }, meta(tied, "an arc from its end, tied by a Coincident")));
     must(tied.sketch.constraintTangent({ a: "l1", b: "a1" }, meta(tied, "tangent there")));
     const kinds = () => view(tied).constraints.map((c) => c.kind.kind);
@@ -553,20 +555,25 @@ describe("sketch.break", () => {
     expectClose(pos(ops, l2.start), [20, 0], 1e-9);
   });
 
-  // NuoCAD ties curves drawn one after another with a Coincident where upstream shares the point: Break lets the tie go.
-  it("lets go of a Coincident that ties the end to another curve's, keeping the others tied", () => {
+  // Curves drawn one after another share the corner they meet at (upstream #20489): Break takes l1 off it and leaves the
+  // other two on it.
+  it("takes the curve off a corner three curves share, keeping the others joined", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line")));
     must(ops.sketch.line({ points: [[20, 0], [20, 10]] }, meta(ops, "on from its end")));
     must(ops.sketch.line({ points: [[20, 0], [30, -10]] }, meta(ops, "a third from the same corner")));
-    const ties = () => view(ops).constraints.filter((c) => c.kind.kind === "coincident").map((c) => c.kind as { a: string; b: string });
-    expect(ties().length).toBeGreaterThanOrEqual(2);
+    expect([curve(ops, "l2"), curve(ops, "l3")].map((c) => (c as { start: string }).start)).toEqual(["l1.end", "l1.end"]);
+    const corner = () => view(ops).constraints.some((c) => c.kind.kind === "coincident" && c.kind.a !== "origin" && c.kind.b !== "origin");
+    expect(corner()).toBe(false);
     must(ops.sketch.break({ curve: "l1", at: [20, 0] }, meta(ops, "pull l1 off the corner")));
-    expect(ties().some((k) => k.a === "l1.end" || k.b === "l1.end")).toBe(false);
+    expect((curve(ops, "l1") as { end: string }).end).not.toBe((curve(ops, "l2") as { start: string }).start);
+    expect(corner()).toBe(false);
     // l2 and l3 still meet: dragging l2's start takes l3's start along, and leaves l1's end.
     must(ops.sketch.drag({ entity: "l2.start", to: [22, 2] }, meta(ops, "move the corner")));
-    expectClose(pos(ops, "l3.start"), pos(ops, "l2.start"), 1e-6);
-    expectClose(pos(ops, "l1.end"), [20, 0], 1e-6);
+    const at = (ref: string) => pos(ops, resolvePoint(model(ops), ref)!);
+    expectClose(at("l3.start"), at("l2.start"), 1e-6);
+    expectClose(at("l2.start"), [22, 2], 1e-6);
+    expectClose(at("l1.end"), [20, 0], 1e-6);
   });
 
   it("finds a shared end only within the cut tolerance of the end", () => {
@@ -1262,8 +1269,8 @@ describe("sketch.fillet", () => {
   it("moves what held the second line's end onto the welded corner", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[5, 0], [20, 0]] }, meta(ops, "a")));
-    must(ops.sketch.line({ points: [[20, 0], [20, 20]] }, meta(ops, "b, tied to a's end")));
-    expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(true);
+    // Drawn apart (a drawing merges into the end it lands on, upstream #20489): the fillet welds the two ends.
+    must(ops.sketch.line({ points: [[20, 0], [20, 20]], connect: false }, meta(ops, "b, from a's end, apart")));
     must(ops.sketch.dimension({ entities: ["origin", "l2.start"], value: 20 }, meta(ops, "the corner 20 from the origin")));
     must(ops.sketch.fillet({ a: "l1", b: "l2", radius: 3 }, meta(ops, "round the corner")));
     const v = view(ops);
@@ -1438,6 +1445,8 @@ describe("sketch modify refusals", () => {
   it("refuses a fillet where one constraint names both ends it would weld", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[5, 0], [20, 0]] }, meta(ops, "a")));
+    // A's end held, b's start is tied to it by a Coincident rather than merged into it (upstream #20489).
+    must(ops.sketch.constraintFix({ entity: "l1.end" }, meta(ops, "a's end held")));
     must(ops.sketch.line({ points: [[20, 0], [20, 20]] }, meta(ops, "b, tied to a's end")));
     must(ops.sketch.constraintHorizontalVertical({ points: ["l1.end", "l2.start"] }, meta(ops, "the two ends level")));
     const before = view(ops);

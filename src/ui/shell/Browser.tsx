@@ -20,6 +20,7 @@ import { featureFolder } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/replay";
+import { pickBody } from "../dialogs/bodyPicks";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -130,7 +131,8 @@ export function Browser() {
   const fold = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const s = useStore.getState();
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
-  const click = (x: Sel) => (e: React.MouseEvent) => s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace");
+  // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
+  const click = (x: Sel) => (e: React.MouseEvent) => (x.kind === "body" && pickBody(x.body) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
   const rows: ReactNode[] = [];
   rows.push(<Row key="root" depth={0} icon="component" label={docName} radio open={open["root"]} onFold={() => fold("root")} onClick={() => s.select(null)} />);
@@ -372,6 +374,8 @@ export async function editFeature(step: string): Promise<void> {
       direction: p["extent"] === "symmetric" ? "symmetric" : "one",
       reverse: p["direction"] === "negative",
       editing: step,
+      ...(p["operation"] === "join" || p["operation"] === "cut" || p["operation"] === "intersect" ? { operation: p["operation"] } : {}),
+      ...(Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? (p["targets"] as unknown[]).map(String))] } : {}),
       // Only a default extrude (one that names no profiles) is sent back as the default: explicit picks and "all" go back
       // as they are, so a distance edit never turns them into the default rule.
       ...(defaults ? { defaults } : {}),
@@ -401,6 +405,14 @@ export async function editFeature(step: string): Promise<void> {
         })
       : [];
     s.openDialog({ kind: "fillet", edges, radius: `${Number(p["radius"])} mm`, editing: step });
+    return;
+  }
+  if (params.command === "solid.combine") {
+    const p = params.params;
+    const op = p["operation"] === "cut" || p["operation"] === "intersect" ? p["operation"] : "join";
+    const target = params.bodyNames?.target ?? String(p["target"]);
+    const tools = [...(params.bodyNames?.tools ?? (Array.isArray(p["tools"]) ? (p["tools"] as unknown[]).map(String) : []))];
+    s.openDialog({ kind: "combine", target, tools, operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
     return;
   }
   void start(params.command);

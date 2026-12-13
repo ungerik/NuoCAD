@@ -53,6 +53,7 @@ import { pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
 import { minZoomDistance, onPlane, syncCamera, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
+import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
  *  decide the projection (an open sketch draws orthographic), and react-three-fiber draws with the camera that gives. */
@@ -101,6 +102,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
+    : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
   const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() || canvasChoosesPlane();
@@ -171,6 +173,10 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     const same = (e: EdgePick) => picksEdge(e, ref);
     const edges = d.edges.some(same) ? d.edges.filter((e) => !same(e)) : [...d.edges, { body: sel.body, index: sel.index, ref, label: view.label }];
     s.patchDialog({ edges });
+    return;
+  }
+  if (d?.kind === "combine") {
+    if (p?.sel.kind === "body") pickBody(p.sel.body);
     return;
   }
   if (d?.kind === "measure") {
@@ -390,6 +396,7 @@ export function Viewport() {
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
   const lit: Sel[] = useMemo(() => {
     if (dialog?.kind === "measure") return [...dialog.items];
+    if (dialog?.kind === "combine" || dialog?.kind === "extrude") return pickedBodies(dialog);
     if (dialog?.kind !== "fillet") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
@@ -470,7 +477,7 @@ export function Viewport() {
     if (s.tool) return toolMove(x, y, mods);
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
-    if (s.dialog?.kind === "extrude") {
+    if (s.dialog?.kind === "extrude" && !s.dialog.pickTargets) {
       // Over the extrude's arrow or its value box (ExtrudeArrow.tsx), nothing under them is hovered.
       const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .canvas-value"));
       const p = onArrow ? null : profileUnder(x, y);
@@ -523,6 +530,13 @@ export function Viewport() {
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
+      if (dlg?.kind === "extrude" && dlg.pickTargets) {
+        // Target Bodies is the active input: a click picks a body (dialogs.rs EXTRUDE_TARGETS).
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        if (p?.sel.kind === "body") pickBody(p.sel.body);
+        return;
+      }
       if (dlg?.kind === "extrude") {
         const p = profileUnder(x, y);
         if (p) {

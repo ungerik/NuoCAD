@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "54dafd856a4ca349dfce7ece7446447405a3a761",
+  "pin": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
   "entries": {
     "body.edge_lines": {
       "canonicalId": "body.edge_lines",
@@ -76,6 +76,20 @@
       "canonicalId": "body.repair",
       "toolName": "body_repair",
       "method": "ops.body.repair",
+      "namespace": "body",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "body.triangle_edges": {
+      "canonicalId": "body.triangle_edges",
+      "toolName": "body_triangle_edges",
+      "method": "ops.body.triangleEdges",
       "namespace": "body",
       "effects": "mutating",
       "batchable": true,
@@ -1497,6 +1511,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "component.mirror": {
+      "canonicalId": "component.mirror",
+      "toolName": "component_mirror",
+      "method": "ops.component.mirror",
+      "namespace": "component",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "component.move_bodies": {
       "canonicalId": "component.move_bodies",
       "toolName": "component_move_bodies",
@@ -1665,10 +1693,66 @@
       "resultSchema": null,
       "authored": false
     },
+    "component.save_part": {
+      "canonicalId": "component.save_part",
+      "toolName": "component_save_part",
+      "method": "ops.component.savePart",
+      "namespace": "component",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "component.set_color": {
+      "canonicalId": "component.set_color",
+      "toolName": "component_set_color",
+      "method": "ops.component.setColor",
+      "namespace": "component",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "component.set_link_parameters": {
+      "canonicalId": "component.set_link_parameters",
+      "toolName": "component_set_link_parameters",
+      "method": "ops.component.setLinkParameters",
+      "namespace": "component",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "component.show_history": {
       "canonicalId": "component.show_history",
       "toolName": "component_show_history",
       "method": "ops.component.showHistory",
+      "namespace": "component",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "component.split_all": {
+      "canonicalId": "component.split_all",
+      "toolName": "component_split_all",
+      "method": "ops.component.splitAll",
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
@@ -2181,6 +2265,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "document.certify_geometry": {
+      "canonicalId": "document.certify_geometry",
+      "toolName": "document_certify_geometry",
+      "method": "ops.document.certifyGeometry",
+      "namespace": "document",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "document.inspect": {
       "canonicalId": "document.inspect",
       "toolName": "document_inspect",
@@ -2391,6 +2489,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "file.apps": {
+      "canonicalId": "file.apps",
+      "toolName": "file_apps",
+      "method": "ops.file.apps",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "file.export": {
       "canonicalId": "file.export",
       "toolName": "file_export",
@@ -2560,6 +2672,20 @@
       "authored": true,
       "note": "Opens an empty log."
     },
+    "file.package": {
+      "canonicalId": "file.package",
+      "toolName": "file_package",
+      "method": "ops.file.package",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "file.revert_saved": {
       "canonicalId": "file.revert_saved",
       "toolName": "file_revert_saved",
@@ -2590,7 +2716,9 @@
         "cache",
         "preview",
         "overwrite",
-        "sign, signing_key"
+        "sign, signing_key",
+        "also_export: stl|3mf|step (files written beside the design, upstream #30835)",
+        "cache_level (upstream #25968: NuoCAD keeps no model cache)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -2639,6 +2767,20 @@
       "note": "Maps to persisting the log; the native document is the entry stream.",
       "registry": true
     },
+    "file.save_all": {
+      "canonicalId": "file.save_all",
+      "toolName": "file_save_all",
+      "method": "ops.file.saveAll",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "file.save_as": {
       "canonicalId": "file.save_as",
       "toolName": "file_save_as",
@@ -2674,6 +2816,20 @@
       "resultSchema": null,
       "authored": true
     },
+    "file.send_to_app": {
+      "canonicalId": "file.send_to_app",
+      "toolName": "file_send_to_app",
+      "method": "ops.file.sendToApp",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "file.stl_to_step": {
       "canonicalId": "file.stl_to_step",
       "toolName": "file_stl_to_step",
@@ -2681,6 +2837,20 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.verify_export": {
+      "canonicalId": "file.verify_export",
+      "toolName": "file_verify_export",
+      "method": "ops.file.verifyExport",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -2814,6 +2984,34 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.control_net": {
+      "canonicalId": "inspect.control_net",
+      "toolName": "inspect_control_net",
+      "method": "ops.inspect.controlNet",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.control_net_check": {
+      "canonicalId": "inspect.control_net_check",
+      "toolName": "inspect_control_net_check",
+      "method": "ops.inspect.controlNetCheck",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.curvature_comb": {
       "canonicalId": "inspect.curvature_comb",
       "toolName": "inspect_curvature_comb",
@@ -2870,10 +3068,52 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.face_kernel_info": {
+      "canonicalId": "inspect.face_kernel_info",
+      "toolName": "inspect_face_kernel_info",
+      "method": "ops.inspect.faceKernelInfo",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.free_occurrences": {
+      "canonicalId": "inspect.free_occurrences",
+      "toolName": "inspect_free_occurrences",
+      "method": "ops.inspect.freeOccurrences",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.hole_stacks": {
       "canonicalId": "inspect.hole_stacks",
       "toolName": "inspect_hole_stacks",
       "method": "ops.inspect.holeStacks",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.holes": {
+      "canonicalId": "inspect.holes",
+      "toolName": "inspect_holes",
+      "method": "ops.inspect.holes",
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
@@ -2902,6 +3142,20 @@
       "canonicalId": "inspect.isocurve",
       "toolName": "inspect_isocurve",
       "method": "ops.inspect.isocurve",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.machinability": {
+      "canonicalId": "inspect.machinability",
+      "toolName": "inspect_machinability",
+      "method": "ops.inspect.machinability",
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
@@ -3085,6 +3339,34 @@
       "resultSchema": null,
       "authored": false
     },
+    "inspect.overhang": {
+      "canonicalId": "inspect.overhang",
+      "toolName": "inspect_overhang",
+      "method": "ops.inspect.overhang",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.overhang.report": {
+      "canonicalId": "inspect.overhang.report",
+      "toolName": "inspect_overhang_report",
+      "method": "ops.inspect.overhangReport",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "inspect.parameter_sweep": {
       "canonicalId": "inspect.parameter_sweep",
       "toolName": "inspect_parameter_sweep",
@@ -3201,6 +3483,48 @@
       "canonicalId": "inspect.silhouette",
       "toolName": "inspect_silhouette",
       "method": "ops.inspect.silhouette",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.surface_types": {
+      "canonicalId": "inspect.surface_types",
+      "toolName": "inspect_surface_types",
+      "method": "ops.inspect.surfaceTypes",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.sweep_clearance": {
+      "canonicalId": "inspect.sweep_clearance",
+      "toolName": "inspect_sweep_clearance",
+      "method": "ops.inspect.sweepClearance",
+      "namespace": "inspect",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "inspect.thickness": {
+      "canonicalId": "inspect.thickness",
+      "toolName": "inspect_thickness",
+      "method": "ops.inspect.thickness",
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
@@ -3414,6 +3738,20 @@
       "namespace": "model",
       "effects": "read-only",
       "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "model.control_net": {
+      "canonicalId": "model.control_net",
+      "toolName": "model_control_net",
+      "method": "ops.model.controlNet",
+      "namespace": "model",
+      "effects": "mutating",
+      "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -3819,6 +4157,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "parameters.name_driven": {
+      "canonicalId": "parameters.name_driven",
+      "toolName": "parameters_name_driven",
+      "method": "ops.parameters.nameDriven",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "parameters.rename": {
       "canonicalId": "parameters.rename",
       "toolName": "parameters_rename",
@@ -3935,6 +4287,20 @@
       "canonicalId": "select.mode",
       "toolName": "select_mode",
       "method": "ops.select.mode",
+      "namespace": "select",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "select.parallel_edges": {
+      "canonicalId": "select.parallel_edges",
+      "toolName": "select_parallel_edges",
+      "method": "ops.select.parallelEdges",
       "namespace": "select",
       "effects": "mutating",
       "batchable": true,
@@ -4095,7 +4461,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -4252,7 +4618,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -5231,7 +5597,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -5308,7 +5674,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -5394,7 +5760,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -5483,7 +5849,9 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "two points curves are built on merge into the older one once the solve holds (upstream #20489): the reply's merged names it; a redundant Coincident, or one on the origin or a fixed, linked, pattern or offset point, is added"
+      ],
       "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": {
@@ -8026,6 +8394,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.dimension_tolerance": {
+      "canonicalId": "sketch.dimension_tolerance",
+      "toolName": "sketch_dimension_tolerance",
+      "method": "ops.sketch.dimensionTolerance",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.drag": {
       "canonicalId": "sketch.drag",
       "toolName": "sketch_drag",
@@ -9121,7 +9503,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -9186,7 +9568,8 @@
         "sketch, units, layer, layers, join"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)"
+        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)",
+        "curves: exact|arcs (ellipses and splines as ELLIPSE/SPLINE entities or as arcs, upstream #28258)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -9218,7 +9601,7 @@
             "minLength": 1,
             "maxLength": 255,
             "x-kind": "text",
-            "description": "the one layer's name (default \"0\"), on one line, without control characters"
+            "description": "the one layer's name (default \"0\"), on one line, without control characters or < > / \\ \" ' : ; ? * | = , `"
           },
           "layers": {
             "enum": [
@@ -9673,6 +10056,76 @@
       "canonicalId": "sketch.glyphs",
       "toolName": "sketch_glyphs",
       "method": "ops.sketch.glyphs",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.group.close": {
+      "canonicalId": "sketch.group.close",
+      "toolName": "sketch_group_close",
+      "method": "ops.sketch.groupClose",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.group.make": {
+      "canonicalId": "sketch.group.make",
+      "toolName": "sketch_group_make",
+      "method": "ops.sketch.groupMake",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.group.open": {
+      "canonicalId": "sketch.group.open",
+      "toolName": "sketch_group_open",
+      "method": "ops.sketch.groupOpen",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.group.properties": {
+      "canonicalId": "sketch.group.properties",
+      "toolName": "sketch_group_properties",
+      "method": "ops.sketch.groupProperties",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "sketch.group.ungroup": {
+      "canonicalId": "sketch.group.ungroup",
+      "toolName": "sketch_group_ungroup",
+      "method": "ops.sketch.groupUngroup",
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
@@ -12012,7 +12465,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12889,7 +13342,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13024,7 +13477,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13088,7 +13541,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13195,7 +13648,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13532,7 +13985,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13611,7 +14064,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13674,7 +14127,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13711,7 +14164,7 @@
         "p0, p1",
         "sketch (defaults to the active sketch)",
         "construction",
-        "connect (default true: a corner landing exactly on an existing point, the origin included, is tied to it)"
+        "connect (default true: a corner landing exactly on an existing point is merged into it; on the origin or a fixed, linked, pattern or offset point it is tied by a Coincident)"
       ],
       "rejectedModes": [],
       "dependencies": [
@@ -14050,6 +14503,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "sketch.set_color": {
+      "canonicalId": "sketch.set_color",
+      "toolName": "sketch_set_color",
+      "method": "ops.sketch.setColor",
+      "namespace": "sketch",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "sketch.slot.arc_center": {
       "canonicalId": "sketch.slot.arc_center",
       "toolName": "sketch_slot_arc_center",
@@ -14117,7 +14584,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -14182,7 +14649,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -14247,7 +14714,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -14441,7 +14908,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -14545,7 +15012,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -15048,12 +15515,77 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "target (a body's name)",
+        "tools (body names, at least one, not the target)",
+        "operation: join|cut|intersect (default join)",
+        "keep_tools (default false: the tools are removed)"
+      ],
+      "rejectedModes": [
+        "offset / offset_edges / offset_faces / offset_radius (a cut's clearance round the tools, #3774)",
+        "placement (assembly constraints placing the tool, #23542)",
+        "new_component / component_name (components are not ported)",
+        "name (a feature name: NuoCAD steps carry none)",
+        "operation: new",
+        "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "tools"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body that keeps the result, by name (recorded by the step that made it, so a rename keeps it)"
+          },
+          "tools": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies combined with the target, by name; never the target itself"
+          },
+          "operation": {
+            "enum": [
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "join",
+            "description": "join: fused (several tools at once); cut: subtracted (a target cut away whole is removed); intersect: what lies in every tool at once (the tools are fused first; an empty intersection fails the step)"
+          },
+          "keep_tools": {
+            "type": "boolean",
+            "default": false,
+            "description": "keep the tool bodies; by default the combine removes them"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "removed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true
     },
     "solid.cone": {
       "canonicalId": "solid.cone",
@@ -15152,7 +15684,11 @@
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
         "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
-        "name"
+        "name",
+        "operation: new|join|cut|intersect (upstream extrude_from)",
+        "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
+        "touching: one_body",
+        "all_bodies_touched (with no targets: every body the tool touches, no face default)"
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
@@ -15163,14 +15699,19 @@
         "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
         "to / to_offset / from (To Object, From Object)",
-        "operation: join|cut|intersect|auto",
-        "targets",
         "body_name",
         "thin / curves / thickness / side / thickness2",
         "corner: preserve_curvature|tangent|round (how a taper closes corners; taper is not ported)",
         "exact_regions (each index or point pick is exactly one region)",
         "fixed (a face start that does not follow the face; face is not ported)",
-        "touching: separate|one_body (what a join makes of pieces touching along an edge; join is not ported)"
+        "operation: auto (picks new, join or cut from what the profile touches)",
+        "touching: separate (upstream's default: each piece that shares no face with the rest a body of its own; NuoCAD keeps them in one body and warns)",
+        "participants / to_body_apart (assembly scopes)",
+        "a cut that splits a body into pieces: upstream makes each piece a body (`Bar (1)`); NuoCAD keeps them in one body and warns",
+        "to_next (each part of the profile runs until it first meets a body, upstream fe73c5204e)",
+        "keep_removed (a cut also keeps the material it took as bodies, upstream #29536)",
+        "operation: new_component / new_component / component_name (components)",
+        "whole_curves (thin: keep the picked curves whole, upstream #28306)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -15267,32 +15808,87 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "the new body's name (a new extrude, or a join with no body to join); minted BodyN when omitted"
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own (named `name`); join: fused into the bodies it targets (the first it meets keeps its name, the others it meets are removed into it; a join that meets none adds a piece apart to the first target, kept in that body: NuoCAD keeps a join's pieces in one body); cut: subtracted from each target it meets (a body cut away whole is removed); intersect: each target keeps what lies inside the extrusion (a body of the default scope it misses is removed, a named target it misses fails the step)"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: a join from a sketch on a body's face joins that body; otherwise every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "all_bodies_touched": {
+            "type": "boolean",
+            "description": "with no targets: no default of its own (not the face's body for a join from a face sketch); a join, cut or intersect takes every body it touches, at each rebuild (upstream's Extrude window All, 31ad5114b8)"
           }
         },
-        "if": {
-          "properties": {
-            "extent": {
-              "const": "symmetric"
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "extent": {
+                  "const": "symmetric"
+                }
+              },
+              "required": [
+                "extent"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "direction"
+                ]
+              }
             }
           },
-          "required": [
-            "extent"
-          ]
-        },
-        "then": {
-          "not": {
-            "required": [
-              "direction"
-            ]
+          {
+            "if": {
+              "required": [
+                "targets"
+              ]
+            },
+            "then": {
+              "required": [
+                "operation"
+              ],
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "join",
+                    "cut",
+                    "intersect"
+                  ]
+                }
+              }
+            }
           }
-        }
+        ]
       },
       "resultSchema": {
         "type": "object",
         "required": [
           "feature",
-          "name",
           "created_bodies",
           "faces",
           "edges"
@@ -15354,7 +15950,7 @@
       ],
       "rejectedModes": [
         "edges as [x,y,z] points or {body, index} picks (NuoCAD references entities by (stepId, index, role), never by a point)",
-        "type: curvature|chord|variable|spline",
+        "type: curvature|chord|variable|spline|two_distance (and two_distance's distance / distance2 / flip)",
         "radius2 / start / radii / knots / mid / smooth",
         "corner: g2",
         "fit: reduce|taper (the pilot is exact: a radius that does not fit is a committed EvaluationFailed)",
@@ -15362,7 +15958,9 @@
         "setbacks (corner setbacks)",
         "turn: mitre|swept",
         "body (a pick's body; picks are references here)",
-        "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)"
+        "edge_radii (a radius per picked edge in one fillet, upstream #18732; one radius for every edge here)",
+        "faces (round every boundary edge of the picked faces, upstream 81312ef6cd)",
+        "overflow: keep_edges|roll_past (upstream #30567: new fillets keep the edge past a short face; OCCT fails there, so NuoCAD refuses what upstream builds)"
       ],
       "dependencies": [
         "solid.extrude"
@@ -15480,6 +16078,20 @@
       "canonicalId": "solid.loft",
       "toolName": "solid_loft",
       "method": "ops.solid.loft",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.loft.handles": {
+      "canonicalId": "solid.loft.handles",
+      "toolName": "solid_loft_handles",
+      "method": "ops.solid.loftHandles",
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
@@ -15798,10 +16410,38 @@
       "resultSchema": null,
       "authored": false
     },
+    "solid.vertex_chamfer": {
+      "canonicalId": "solid.vertex_chamfer",
+      "toolName": "solid_vertex_chamfer",
+      "method": "ops.solid.vertexChamfer",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.web": {
       "canonicalId": "solid.web",
       "toolName": "solid_web",
       "method": "ops.solid.web",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.wedge": {
+      "canonicalId": "solid.wedge",
+      "toolName": "solid_wedge",
+      "method": "ops.solid.wedge",
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
@@ -15914,6 +16554,20 @@
       "canonicalId": "surface.loft",
       "toolName": "surface_loft",
       "method": "ops.surface.loft",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "surface.loft.handles": {
+      "canonicalId": "surface.loft.handles",
+      "toolName": "surface_loft_handles",
+      "method": "ops.surface.loftHandles",
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
@@ -16778,6 +17432,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.level": {
+      "canonicalId": "view.level",
+      "toolName": "view_level",
+      "method": "ops.view.level",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.list": {
       "canonicalId": "view.list",
       "toolName": "view_list",
@@ -16960,6 +17628,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "view.review": {
+      "canonicalId": "view.review",
+      "toolName": "view_review",
+      "method": "ops.view.review",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "view.ribbon_tabs_only": {
       "canonicalId": "view.ribbon_tabs_only",
       "toolName": "view_ribbon_tabs_only",
@@ -17076,6 +17758,20 @@
       "canonicalId": "view.status_items",
       "toolName": "view_status_items",
       "method": "ops.view.statusItems",
+      "namespace": "view",
+      "effects": "mutating",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "view.timeline": {
+      "canonicalId": "view.timeline",
+      "toolName": "view_timeline",
+      "method": "ops.view.timeline",
       "namespace": "view",
       "effects": "mutating",
       "batchable": false,

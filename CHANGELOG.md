@@ -116,6 +116,171 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   Wingwright's AeroSandbox runner) and a queue per adapter. Tokens stay in the browser's storage, never in a design,
   the log or a session track. `docs/compute-bridge.md` documents it all.
 
+## Unreleased: ports at 0d753a90 (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin. Small *adapt* decisions of the
+`0d753a90` triage, ported with their tests; each row's ledger note says what was ported.
+
+- **A cut that removes no material warns** and still lands, as upstream: an extrude cut whose tool misses every target
+  or leaves them as they were says `the cut removes no material; check where its profile lies, the direction and the
+  distance` (#9969, already upstream at `54dafd85`, missed by the booleans port), a Combine cut says `the cut removes no
+  material; check that the tool bodies overlap` and the target (c59170af69, #29774). Volumes are compared to 1e-9 of the
+  body (upstream: exact volumes to 1e-12). An empty intersection's refusal reads as upstream's: `the intersection is
+  empty: nothing of `A` would remain; check that the tool bodies overlap the body` (the profile, for an extrude).
+  `tests/booleans.test.ts`.
+- **`solid.extrude` `all_bodies_touched`** (31ad5114b8, upstream's Extrude window All): `true` with no `targets` takes
+  no default of its own, so a join from a sketch on a body's face no longer joins that body alone but every body the
+  tool touches, at each rebuild; no `decided.targets` is recorded. With `targets` the targets win; for a cut or an
+  intersect NuoCAD's default scope already is every body before the step (upstream's hidden-body scope is not ported).
+  The overlay accepts the key; the Extrude dialog does not offer it yet. `tests/booleans.test.ts`, and the recorded
+  session `booleans` gains a bridge joined this way and a cut that removes nothing.
+- **`sketch.export_dxf` refuses a layer name CAD programs refuse** (upstream `DxfLayer::name_refusal`, #29868): besides
+  control characters (now C1 too), any of `< > / \ " ' : ; ? * | = , `` ` ``, naming the character and what a name may
+  hold. `tests/dxf.test.ts`. The `rejected` lists of the `file.save` and `sketch.export_dxf` definitions name the keys
+  the pin move refused (`also_export`, `cache_level`; `curves`): those overlay entries are generated from the
+  definitions, so the pin commit's hand edit there did not hold.
+- **Point merging** (e0c7fe50d0, #20489, with #24862; the owner's decision of 2026-12-13, follow upstream; a
+  draft-contract break, `docs/cad-api.md` §9): a new point a drawing lands exactly on a plain existing point is merged
+  into it, so the new curve is built on that point and no Coincident ties them; where either point is the origin,
+  fixed, linked, or held by a pattern or an offset, a Coincident ties them as before (`pointIsProtected`,
+  `canMergePoints`, `mergePoints` and `connectPoints` in `src/sketch/model.ts`). `sketch.constraint.coincident` on two
+  points curves are built on merges them once the solve holds, the older point staying where the solve put it, unless
+  the Coincident is redundant; the reply's `merged` names the point and `created` lists no constraint. Tangent at an
+  end takes the curve `<curve>.start` / `.end` names (upstream end_owner), so it works at a merged joint. A step
+  records its merges (`merged`, `coincidentMerge`): a replay takes a drawing's merge back and makes it again on the
+  sketch as it stands (a Coincident where a merge is no longer allowed, the step's own point where the point it
+  joined is gone), and merges a Coincident step's points again; a step recorded before keeps the Coincident it
+  recorded, so old logs replay as they did. Tests in `tests/replay.test.ts` (an amend and a retract around a merged
+  corner, a Coincident merge replayed), and the tests that built ties by drawing now share points or hold a point
+  with Fix to get a tie. The recorded sessions `sketch-constrain`, `sketch-corners`, `sketch-faults` and `splines`
+  were recorded again: their first moved entries are the merges themselves ("join the two ends", "a half arc
+  starting where the line ends", "an arc from its end", "a line across the hump"); no step changed status. Not ported
+  with it: `sketch.detach_point`, `sketch.unlink_curve_group`, and a Coincident on a point already at a line's
+  Midpoint reporting that Midpoint (TODOS "Upstream changes found at 0d753a90").
+
+## Unreleased: pin moved to 0d753a90 (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (2026-12-13, Cargo version 0.63.0), the new
+ledger pin, 18,715 commits past `54dafd85`. Nothing is ported in this step; every ported unit was re-read and its
+decision is in its ledger row. The ports that follow from it come in their own commits.
+
+- **Upstream's roadmap:** the solidcore kernel moved into its own crate (`crates/kernel-solidcore`) and upstream
+  can now switch kernels while the app runs (a Preference); NuoCAD builds on OCCT and is unaffected. The G2 fillet
+  wording and sheet-metal mitres moved; both are out of scope. `ROADMAP.md` did not change.
+- **The catalogue:** 1,160 commands (1,017 before), 143 added and none removed; the design format went from 77 to
+  91; five feature kinds were added (106). Eight new namespaces are excluded with a reason in the ledger scope
+  (`annotation.` 3D PMI, `assemble.`, `bend_note.`, `gear.`, `generator.`, `markup.`, `named_selection.`,
+  `route.`); 40 new ids fall under in-scope prefixes and get `not_started` rows (533 in scope, 493 before), among
+  them `sketch.group.*`, `sketch.set_color`, `sketch.dimension_tolerance`, `solid.wedge` and
+  `solid.vertex_chamfer`. No oracle case was added; the one that changed (`83-boundary-loop-thicken`) uses
+  commands NuoCAD lacks. The 12 fixture rows advanced.
+- **Ported units:** all 89 rows were read (77 reconciled with a note, 12 fixtures advanced). Of the 66
+  compatibility events, every one has a decision and was cleared:
+  - 54 are one change: every sketch tool that takes `sketch` now works on that sketch with no sketch open
+    (1ecf02aeb3, #25959). NuoCAD takes `sketch` only as the open sketch; following it is a widening, listed in
+    `TODOS.md`.
+  - New keys NuoCAD refuses, listed in the overlay's `rejectedModes`: extrude `to_next`, `keep_removed`,
+    `all_bodies_touched`, `whole_curves` and the component keys; fillet `faces`, `overflow` and
+    `type: two_distance`; `file.save` `also_export` and `cache_level`; DXF `curves`.
+  - The `54dafd85` owner question on fillet corners settled itself: upstream's `turn: auto` now mitres first and
+    sweeps only where the mitre fails (e195282641, #27140), which is what NuoCAD's OCCT fillet does.
+  - The *adapt* decisions are ports for later, in `TODOS.md` "Upstream changes found at 0d753a90". One event stays
+    in `pending[]` for the owner: point merging on `sketch.constraint.coincident` (#20489), which upstream refined
+    (#24863: a point given an id is never merged; #24862: a merged point is found by its old id).
+- **The UI triage:** 9,890 upstream UI commits since `ui.baseline` `2741cd9a`: 267 PORT, 4,134 WAITS (features
+  NuoCAD lacks, grouped), 5,489 IRRELEVANT. The lists are in `docs/plans/2026-12-13-ui-port-backlog.md`; none is
+  ported yet. `ui.baseline` moved to `0d753a90`.
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons (60 masters from the pin, 375
+  as before upstream's brand licence), the theme tokens (273 of 278; among them a new dimension colour,
+  `#5d4d70` light, and hover and principal-axis colours) and the pin facts in the porting guide, `docs/cad-api.md`
+  (token floor 580,516 bytes for 539 tools) and `ATTRIBUTION.md`.
+- **Icons:** five new in-scope commands use masters upstream first published under its brand licence, so NuoCAD
+  draws its own stand-ins (`src/ui/assets/icons-nuocad`: sketch groups, Overhang, Midsurface, Wedge, Review).
+  `solid.cam` is now registered in `crates/engine-cam`, which `scripts/gen-ui-assets.ts` does not scan, so a
+  command the scan misses takes the icon the registry snapshot reports (`gear`).
+- **Build inputs** read before the head-side build: no toolchain change, no git-sourced crate; the new `build.rs`
+  files (`crates/kernel-solidcore`, `crates/feature-sheet-metal`, `solidcore/crates/solidcore-kernel`) generate
+  code into `OUT_DIR` and touch no network.
+
+## Unreleased: booleans review fixes (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged. Fixes from a code review
+of the booleans port; tests in `tests/booleans.test.ts` ("booleans after review").
+
+- **A tool's faces are named by body and extrude**, `<body maker>:<extrude step>:<role>` (were the extrude's bare
+  roles): a later combine qualified a bare `top` as `<maker>:top`, the name of the body's own top. Roles a boolean
+  qualified are recognised by a step id of the log, not a 26-character id, so a hand-written log is not qualified twice.
+- **A step that changed several bodies** (a cut across two) exposes every body's faces, edges and corners, the primary
+  body's first (`StepResult.bodies`: each body's name, maker and part); fillets, sketches on a face, projections and a
+  join's default target reach the body that holds the reference, and the view's picks name each body's part.
+- **A rename rebuilds nothing**: a body step's memo is keyed by the makers of its bodies and renames the outcome a hit
+  reuses. Booleans read their operands as they stood at the step's own place in the log.
+- **A join that meets nothing** joins the first body in the log (or the first target) as a separate piece and says so
+  as upstream's `note_join_apart` ("the joined piece doesn't touch `A`, so `A` is now in 2 separate pieces (New Body
+  makes it a body of its own)"); the pieces warning names the body in backticks.
+- **Extrude names**: a `name` on a cut, an intersect or a join that makes no body is refused; Edit Extrude switching to
+  New Body mints a name, switching away drops it, and only body-making extrudes hold names.
+- **Kernel**: `boolean` frees the fused tool union of a several-tool intersect and an empty or invalid result.
+
+Then a port review (`30a04dcc`):
+
+- **Renamed bodies stay bound through an edit**: an amend of a combine's tools or an extrude's targets keeps the makers
+  of bodies renamed since, and the Edit Combine and Edit Extrude dialogs show the bodies' current names
+  (`StepParams.bodyNames`). A recorded Combine dialog, and an Extrude's operation and targets, replay from a track.
+- **Duplicate roles** skip a `#n` suffix already in use (faces, edges, corners).
+- **A circular pattern's centre** is protected from point merging.
+
+Then the pre-landing review (`28cae47a`):
+
+- **A consumed body's faces are a conflict**: a sketch on, or a projection or link of, a face, edge or corner of a body
+  a later step removed names that step (`… is on B, which step S removed: name a face of that step's result`) instead
+  of reading the shape the body had before. As upstream; a saved design that did this now replays with a conflict to
+  resolve.
+- **Positional roles are refused**: a sketch plane, a projection or a rebind naming a boolean face whose role comes
+  from a filleted operand's position-numbered `face:<k>` is refused, as one on the fillet's own faces is.
+- **An amend may not name a body made after the step** (a combine's target or tools, an extrude's targets).
+- **A replayed join that mints a name** skips the names later extrudes on the path hold.
+
+## Unreleased: booleans (2026-12-13)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from
+`crates/engine/src/cmd/features.rs` (combine, extrude_from) and `crates/doc/src/eval.rs` (Combine, apply_traced_with).
+
+- **Kernel seam.** `GeometryKernel.boolean(operation, target, tools)` applies a join, cut or intersect (OCCT
+  `BRepAlgoAPI_Fuse`, `_Cut`, `_Common`, then `SimplifyResult`) and names each result face after the operand face it
+  came from (`RoledBody.faceRoles`); several intersect tools are fused first. It returns `{body, topology, pieces}`:
+  `body` null when nothing is left. `meets(a, b)` says whether two bodies touch or overlap. Typed `KernelFailure`s for
+  an unknown operation, no tools, an operand that is not a closed solid and an invalid result.
+- **`solid.combine`** (SOLID › MODIFY): `target`, `tools`, `operation` join (the default), cut or intersect, and
+  `keep_tools`. The tools are removed unless kept; a cut that leaves nothing removes the target; an empty intersection
+  fails the step. Oracle case 13 (combine join) passes at 1e-6.
+- **`solid.extrude` `operation` and `targets`.** join, cut and intersect, as upstream's `extrude_from`: with no
+  targets, a join from a sketch on a body's face joins that body (recorded when the step lands), and otherwise every
+  body before the step is in scope. A join joins the targets the tool meets into the first and removes the others; a cut
+  cuts each target it meets and removes one it cuts away whole; an intersect removes a default-scope body it misses and
+  fails on a named target it misses. A join with no body to join makes a new body. They left the overlay's
+  `rejectedModes`. Oracle case 03 (box through hole) passes, its `through_all` sent as a long distance (the
+  translator's DIALECT).
+- **Bodies by maker.** A step that names a body records the step that made it (`decided.target`, `decided.tools`,
+  `decided.targets`), so renaming the body keeps every combine and join on it (owner rule: references survive renames).
+  Replay builds a step that changes several bodies in one memo entry; a consumed body leaves `get_state`, is reported in
+  `removed_bodies`, and a fillet of it fails naming the step that removed it.
+- **Deviations from upstream.** Bodies bound by maker step, not by name. A result in several pieces stays one body,
+  with a warning (upstream splits a cut's pieces into bodies, and a join's under `touching: separate`, its default);
+  `touching` takes `one_body` only. Refused: `operation: auto`; combine's `offset`, `offset_edges`, `offset_faces`,
+  `offset_radius`, `placement`, `new_component`; the extrude's `participants` and `to_body_apart`. Upstream skips hidden
+  bodies in the default scope; NuoCAD's hiding is the UI's alone, so every body is in it.
+- **UI.** Combine in SOLID › MODIFY's menu (upstream does not promote it): Target Body and Tool Bodies take bodies
+  clicked in the view or on a browser row (the selected body starts as the target), Operation Join, Cut or Intersect,
+  Keep Tools; New Component is shown disabled. The Extrude dialog's Operation offers New Body, Join, Cut and Intersect,
+  and Join and Cut show Target Bodies (none picked: the extrude chooses); clicking the chip makes it the input clicks go
+  to. Edit Feature opens both with what the step holds. A body a boolean consumed leaves the browser's Bodies, and pick
+  references come from the last extrude or combine that built a body. A Combine step is listed in the timeline and the
+  Browser's Features folder (`Combine1`, the combine icon).
+- **Tests.** `tests/replicad-boolean.test.ts` (the seam), `tests/booleans.test.ts` (through `PilotCadOps`: oracle 13's
+  values, rename, amend and a fresh replay, a consumed tool, the default scopes, the refusals), the oracle cases 03 and
+  13, the recorded session `tests/sessions/booleans`, and `tests/ui-booleans.test.ts` (the dialogs).
+
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Stage 1 of

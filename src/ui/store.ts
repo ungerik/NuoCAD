@@ -91,6 +91,24 @@ export type Dialog =
        *  keeps taking every profile of its sketch (upstream dialogs.rs apply, `profile_selection_changed`). A pick or a clear
        *  drops it (patchDialog). */
       readonly all?: true;
+      /** Operation (dialogs.rs OPS): New Body when absent. */
+      readonly operation?: "new" | "join" | "cut" | "intersect";
+      /** Target Bodies (dialogs.rs EXTRUDE_TARGETS), for Join and Cut: none picked, the extrude chooses (its sketch's face
+       *  body for a join, else every body before it). */
+      readonly targets?: readonly string[];
+      /** Target Bodies is the active input: a click in the view or on a browser row picks a body instead of a region. */
+      readonly pickTargets?: boolean;
+    }
+  | {
+      /** Combine (dialogs.rs Kind::Combine): Target Body, Tool Bodies, Operation (Join, Cut, Intersect) and Keep Tools;
+       *  `active` is the input a body pick goes to. */
+      readonly kind: "combine";
+      readonly target: string | null;
+      readonly tools: readonly string[];
+      readonly operation: "join" | "cut" | "intersect";
+      readonly keepTools: boolean;
+      readonly active: "target" | "tools";
+      readonly editing?: string;
     }
   | {
       readonly kind: "fillet";

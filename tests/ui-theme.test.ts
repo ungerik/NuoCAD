@@ -1,6 +1,6 @@
 // The theme tokens: scripts/gen-theme-tokens.ts reads upstream's crates/theme/src/palettes.rs (Tokens::light, a struct
 // literal, and Tokens::dark, assignments on top of it) into src/ui/generated/theme-tokens.json, which src/ui/theme.ts
-// serves to the shell (CSS variables) and the viewport. Oracle values are upstream's at 54dafd85.
+// serves to the shell (CSS variables) and the viewport. Oracle values are upstream's at 0d753a90.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -140,19 +140,19 @@ describe("the token reader (scripts/gen-theme-tokens.ts)", () => {
 });
 
 describe("the generated tokens", () => {
-  it("are upstream's 271 fields at the pin, but two constants defined outside palettes.rs", () => {
+  it("are upstream's 278 fields at the pin, but five that NuoCAD does not take", () => {
     const ledger = JSON.parse(readFileSync(join(import.meta.dirname, "../docs/solidcraft-port-ledger.json"), "utf8")) as { pin: string };
     expect(generated.sha).toBe(ledger.pin);
-    expect(Object.keys(generated.light)).toHaveLength(269);
+    expect(Object.keys(generated.light)).toHaveLength(273);
     expect(Object.keys(generated.dark)).toEqual(Object.keys(generated.light));
-    expect(Object.keys(generated.notTaken).sort()).toEqual(["analysis", "borders"]);
+    expect(Object.keys(generated.notTaken).sort()).toEqual(["analysis", "borders", "kernel_kinds", "paper_dark_lines", "paper_lines"]);
   });
 
-  it("carry upstream's values (palettes.rs at 54dafd85)", () => {
-    // light() :24-342, dark() :343-519.
+  it("carry upstream's values (palettes.rs at 0d753a90)", () => {
+    // light() :31-346, dark() :347-529.
     expect([THEMES.light.panel, THEMES.dark.panel]).toEqual(["#fafbfc", "#272b34"]);
     expect([THEMES.light.toolbar, THEMES.dark.toolbar]).toEqual(["#f6f7f9", "#272b34"]);
-    expect([THEMES.light.dimension, THEMES.dark.dimension]).toEqual(["#822a6e", "#e0b0e0"]);
+    expect([THEMES.light.dimension, THEMES.dark.dimension]).toEqual(["#5d4d70", "#aea2c7"]);
     expect(THEMES.light.app_bar_hover).toBe("rgba(255,255,255,0.11)");
     expect(THEMES.dark.dialog_label).toBe(THEMES.dark.text);
     expect(THEMES.dark.form_primary_fill).toBe(THEMES.dark.accent);

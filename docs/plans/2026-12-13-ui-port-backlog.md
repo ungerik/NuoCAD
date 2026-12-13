@@ -1,0 +1,1055 @@
+# UI port backlog: upstream UI commits triaged at 0d753a90 (2026-12-13)
+
+The triage of the `0d753a90` pin move (CHANGELOG "pin moved to 0d753a90", porting guide §13.3 step 8): every upstream
+commit under the ledger's `ui` paths from `ui.baseline` `2741cd9a` to `0d753a90` in one bucket. PORT changes UI NuoCAD
+has; WAITS concerns a feature NuoCAD lacks; IRRELEVANT is merges, tests, refactors and changes NuoCAD already has.
+Nothing here is ported yet; `ui.baseline` moved past these commits, so this file is the record. Each PORT line names
+the NuoCAD file and the change in measurable terms; "(verify ...)" marks a line whose NuoCAD side was not confirmed.
+Written by a read-only triage pass; check a line against the upstream diff before porting it.
+
+## Counts
+
+| Bucket | Commits |
+|---|---|
+| PORT | 267 |
+| WAITS | 4,134 |
+| IRRELEVANT | 5,489 |
+| **Total** | **9,890** (= the 9,890 lines of `ui-commits.txt`) |
+
+## How it was triaged
+
+1. Merge commits (4,117): 4,108 bring in non-merge commits that are themselves in the list → IRRELEVANT (rule R1). The other 9 (their side commits do not touch the UI paths; the merge itself resolved UI conflicts) were read like any commit: 3 are WAITS, 6 IRRELEVANT (R15).
+2. IRRELEVANT by subject prefix and by test-only file lists (rules R2, R3), then WAITS by subject keywords naming a feature NuoCAD lacks, and by file names (`drawing_*`, `dialogs_sheet*`, `render_workspace*`, `agent_chat/*`, `plugin*`, `panel_runtime/*`, `hole*`, ...) where the subject names no NuoCAD area. Subjects that start with a NuoCAD area (Sketch, Extrude, Fillet, Combine, Browser, Timeline, History, Viewport, Selection, Measure, Preferences, Navigation, Dialogs, ...) were not keyword-bucketed but read. A second keyword pass put subjects that start with a shell-redesign element (Ribbon, Toasts, Home, Panels, UI kit, Command search, Navigator, Status bar, ...) into the shell stages.
+3. The remaining 2,104 commits were read (`git show --stat`, then the hunks of every PORT candidate) and checked against the NuoCAD file named; then a cross-check moved keyword false positives (for example "Sweep boxes" in a 3-Point Arc commit) and follow-ups of PORT commits that had been put in WAITS.
+
+**What NuoCAD has, corrected from the brief:** only stage 1 of the shell redesign (tokens, icons, IBM Plex) is in (`docs/plans/2026-12-07-shell-redesign.md`). NuoCAD has no toast, no start page, no new ribbon, no command search and no history sidebar: it keeps the old two-tab toolbar, the S box and command line, the 40 px timeline strip, the 6 s status chip and the 116 px click compass. So commits on those upstream elements are WAITS under the shell stage that will bring them; a change to behaviour the old shell already has is PORT to the old file. NuoCAD's Browser has no context menu, rename, keyboard navigation, search or groups, and its timeline has no movable marker or suppress, so those are WAITS too.
+
+**Already in NuoCAD:** sketch, navigation-bar, extrude-arrow and Preferences ports were read at `578451de` (2026-11-18) and the pin `54dafd85` (2026-12-01), after the baseline. Commits whose behaviour NuoCAD already has are IRRELEVANT (rule R7), each with the NuoCAD file it was checked in.
+
+## PORT (267)
+
+One line per commit: `<sha10> | NuoCAD file | measurable change`, in upstream order within each area. "(with <sha>)" marks a follow-up that only makes sense ported together with that commit. "(verify ...)" marks a line whose current NuoCAD behaviour was not fully confirmed. Several lines need engine (`src/ops`, `src/sketch`) work besides the UI.
+
+### Sketch (src/ui/sketch, sketch dialogs and palette, src/sketch) (92)
+
+- 5fbe058051 | src/ui/sketch/geom.ts | pickSketch: among curves within 6 px (+2 px active bonus), the open sketch's own (unlinked) curves rank before projected/linked ones regardless of distance (tier first, then distance), so a click on a drawn line over a projected edge takes the drawn line
+- 5d17fa970b | src/ui/sketch/geom.ts + src/ui/sketch/SketchOverlay.tsx | hovering a circle's or arc's edge in the open sketch "wakes" its centre: drawn as a 5 px-radius ring plus a 4 px cross (1.5 px stroke) and pickable from 16 px instead of 8 px (yields to a curve under the pointer); hovering another curve or point, or leaving the sketch, puts it back to sleep
+- 1d2674ebc4 | src/ui/sketch/geom.ts | pickSketch: construction and centre lines get +0.5 px added to their pick distance, so on a tie a regular curve lying on a construction line is hovered and picked first (a construction line clearly nearer still wins)
+- d7252f2240 | src/ui/sketch/tools.ts | constraint tools take a click on a body edge or vertex when nothing of the sketch is under the pointer, sent as {edge|vertex: [x,y,z], body} (the engine already takes it: src/ops/links.ts; TODOS "UI half of sketch axes and model edges as operands")
+- 3a951bc8c3 | src/ui/sketch/tools.ts + src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts | preferences "Dimension new shapes fully" (sketch_auto_dimensions, off) and "Place from the sketch origin" (sketch_auto_locate, off, enabled only with the first): a drawn shape gets its typed values plus every dimension that fixes it, through sketch.draw.dimensioned (Sketch page, Drawing section)
+- 2841210fb2 | src/ops/sketchops.ts (autoOrientation, used by the Dimension tool's live preview) | auto orientation of a two-point/line distance dimension (verify against the pin: this commit's box rule was superseded upstream by crates/sketch/src/dims.rs linear_axis: aligned while the text is between the perpendiculars or within len/10 past them; past an end, |pull.y| >= |pull.x| from that end gives horizontal, else vertical; NuoCAD's rule has neither the margin nor the diagonals)
+- afe7dcd4e1 | src/ui/sketch/tools.ts | Mirror: a click on an origin axis (X/Y/Z lying in the sketch plane) is taken as the mirror line, sent as {axis: X|Y|Z}; NuoCAD ported only the sketch x/y half in the engine (CHANGELOG 2026-11-22; TODOS "Mirror about {axis}", verify the op takes X/Y/Z)
+- 791abbd9b1 | src/ui/sketch/inference.ts + src/ui/sketch/tracking.ts + src/ui/prefs.ts | preference "Line up with other sketch points" (sketch_align_points, off by default): while drawing, the pointer lines up horizontally and vertically with the nearest level/plumb sketch points at once (also with H/V held), dotted guides from those points, and the click adds a Horizontal/Vertical constraint with each in the shape's undo step
+- 184d4720be | src/ui/sketch/tools.ts + src/ui/sketch/dims.ts | the Dimension tool picks a body edge or vertex when the sketch has nothing under the cursor and sends it as {edge|vertex: [x,y,z], body} in entities (engine already ported, tests/sketch-model-operands.test.ts; TODOS UI half open)
+- f3ee34d372 | src/ui/sketch/tools.ts, src/ui/sketch/inference.ts, src/ui/dialogs/pattern.ts, src/ui/dialogs/Dialogs.tsx, src/ui/commands.ts | user-visible English in US spelling (upstream's base catalog; British only in an English (UK) locale): centre->center ("click the centre" tool hints, "Select the centre the pattern turns about", "Centre of mass" in Measure, revolve help "centre line"), colour->color, favourite->favorite, licence->license, cancelled->canceled; the "1 feature, 1 body" singular is upstream's About diagnostics only (no NuoCAD counterpart)
+- d93b1cb282 | src/ui/sketch/geom.ts + src/ui/sketch/tools.ts | while Trim, Extend or Break is active, linked (projected) curves get +3.5 px added to their pick distance, so a drawn curve over a projected face edge is taken instead of refused as projected geometry
+- 8f259d5b83 | src/ui/sketch/tools.ts + src/ui/sketch/ToolOverlay.tsx + src/ui/prefs.ts | preference "Rest on a line's last point to switch to a tangent arc" (line_hover_tangent_arc, off by default): in a Line chain, leaving the last point and resting back on it 0.35 s makes the next click a tangent arc (sketch.arc.tangent, whose end may name an existing point) and the same gesture switches back; a label at the cursor names the mode
+- 7bd66b7c06 | src/ui/sketch/dims.ts + src/ui/sketch/SketchOverlay.tsx + src/ui/prefs.ts | preference "dimension_input" (View, default: the inline box; Window: a small window with step arrows) for entering a dimension's value; the wheel over the window does not reach the camera
+- 4d738cd210 | src/ui/sketch/dims.ts + src/ui/sketch/tools.ts | D on an ellipse's outline measures a half-axis, chosen by the pull: text across the major axis gives the major half-axis, past an end of it the minor one, keeping the previous half-axis near the boundary (previous_axis); a double-click on an ellipse or its axes selects the ellipse with both axes (the axes themselves are already in)
+- abeb232f17 | src/ops/sketchops.ts (sketch.mirror, curveOrAxisRef) | Mirror's line may be a world origin axis X/Y/Z that is not in the sketch plane (sketch on a part face): mirror about the axis's projection into the plane, kept as a linked fixed reference line; an axis perpendicular to the plane stays refused (NuoCAD takes only the sketch's own x/y today)
+- 226a074cf9 | src/ui/sketch/inference.ts + src/ui/sketch/tools.ts | (with 791abbd9 'Line up with other sketch points') a hovered line's midpoint guide is one of the points to line up with; a click on it adds Horizontal or Vertical to a Midpoint point on that line, in the point's undo step
+- 32528d4dcd | src/sketch/transform.ts (moveInPlace) + src/ops/sketchops.ts (sketch.move) | Move lets go of constraints that tie the moved geometry to geometry that stays and that the move breaks (each judged against its own points' scale), keeps those among the moved entities, and returns them as released [{id, kind}]; the status line names the released kinds and offers Undo (NuoCAD only drops coincidences with the origin, #5034)
+- ba45ae8217 | src/ui/sketch/reference.ts + src/ui/sketch/chains.ts (curveChain) | in the Project tool a double-click on another sketch's curve projects its whole connected chain in one step; a curve already taken is not projected twice (the dialog's box/lasso half waits for a Project dialog)
+- bad111b977 | src/ui/sketch/SketchOverlay.tsx | (with 5d17fa97 woken centres) the arc/circle centre goes back to sleep when the pointer leaves it
+- 12cf0b295e | src/ui/sketch/reference.ts (referenceClick) | a Project click inside a hole's opening projects the hole's rim as linked geometry (needs a ray-against-hole query on the kernel); the click-on-nothing refusal is already in
+- 93254f1a71 | src/ui/sketch/SketchOverlay.tsx | (with 5d17fa97) a selected arc's or circle's centre stays drawn (highlighted) while the curve is selected
+- 2616c02b7b | src/ui/sketch/ToolOverlay.tsx + src/ui/dialogs/prefsPages.ts | with "Show the cursor's coordinates in a sketch" off, the running tool's x, y readout beside the pointer is hidden too (today only the idle readout is); help text becomes "Show X and Y beside the pointer in a sketch, with or without a drawing tool. Off hides this readout; dimension and coordinate entry remain available."
+- eae5315372 | src/ui/sketch/SketchOverlay.tsx + src/ui/sketch/annotate.ts | with 950237b3's preference: a glyph shared by grouped constraints (two Midpoints on one point) shows when any member is failing, selected, picked or touches the selection
+- 0d05cdd361 | src/sketch/modify.ts (trimCurve, breakCurve) | Trim and Break bound the piece by points held on the curve (on-curve, along, midpoint) as well as crossings; Break splits a line at the clicked point (ledger sketch.trim row: adapt, M)
+- b5a18a2c93 | src/ui/sketch/splineTool.ts (closesSpline) + src/ops/sketchops.ts (drawSpline) | a control-point spline closes too: a click on the first point with degree + 1 (4) distinct points makes periodic: true, the closed uniform B-spline over the control polygon (today periodic is refused for control splines)
+- a166cf7ad1 | src/ui/sketch/boxPlacement.ts + src/ui/sketch/dims.ts | Two-Point, Center and Rounded Rectangle value boxes are placed at their edge anchors (anchor screen point offset by (-34, -11) px); where a window border or panel leaves no room the box goes to the nearest free spot to that anchor, clear of the pointer and of boxes already placed (2 px), instead of being pushed toward the pointer
+- e478636982 | src/ops/sketchops.ts (sketch.rectangle.two_point, .center) + src/ui/sketch/tools.ts | a 2-Point or Center Rectangle corner clicked on a curve, a midpoint or a crossing is sent as its snap ("on:", "mid:", "x:") and stays held there by the snap's constraints; a model vertex is joined by one Coincident (ledger: adapt, S)
+- 2c391bd278 | src/ui/sketch/ToolOverlay.tsx | ValueBox: ArrowLeft/ArrowRight/Home/End in a box that follows the cursor (not locked, has a value) locks it, keeping the shown value and moving the caret into it, so typing appends (50.00 then -5 gives 50.00-5) instead of replacing the text
+- 7b7d33f435 | src/ui/sketch/tools.ts + src/ui/sketch/dims.ts + src/ui/sketch/inference.ts | 3-Point Arc, third point: Radius and Sweep value boxes follow the arc as the Center Point Arc's do, and typed values lock the third point (sent through sketch.draw.dimensioned); when the arc starts or ends on a line or arc the third point snaps to the exactly tangent arc, with the Line tool's "T" label; a cross marks the arc's centre; plain clicks draw the same arc as before. Base of d68ba9f8, a9ad8b23, ac5dabdf, 9b44d9c7, f48cec5c
+- d68ba9f862 | src/ui/sketch/tools.ts | 3-Point Arc tangent snap for the third point (base feature upstream 7b7d33f4, not in NuoCAD) is opt-in, off by default; with it on, the click takes the tangent point the hover showed (adds Tangent constraints); a typed sweep keeps the third point off the chord
+- 39234aac48 | src/sketch/corners.ts + src/ui/sketch/tools.ts | Sketch Fillet on two parallel lines (now refused "the lines are parallel") joins them with a half circle tangent to both, diameter = gap, centred between them, both lines cut back to its ends; command param end ("start" default / "end"), tool option "Other end" flips it; coincident or non-overlapping lines still refused
+- ac5dabdf3a | src/ui/sketch/tools.ts + src/ui/sketch/ToolOverlay.tsx | 3-Point Arc with its snaps on: the arc centre snaps onto a nearby sketch point (line end, corner, arc centre, origin) with the "Ctr" label and a Coincident on click; dashed 1 px guides (2 on / 3 off, rubber_band colour) from the centre to each end it is level or plumb with (within 3 px)
+- 9b44d9c78c | src/ui/sketch/tools.ts | 3-Point Arc: its tangent and centre snaps win over an alignment snap when their point is nearer the pointer (they used to run only when no alignment snap was found)
+- f48cec5cb4 | src/ui/sketch/tools.ts | 3-Point Arc: the centre snap does not overwrite a tangent snap already taken (else the click adds no Tangent constraint)
+- 839ab9875d | src/ui/sketch/tools.ts | Sketch Fillet's "Other end" option row shows only when the picks are two parallel lines (hidden for ordinary corners, so the window stays short)
+- 15306c6eb6 | src/ui/sketch/SketchOverlay.tsx | finished sketches' points left by Project and Intersect (linked points) are drawn like placed points (NuoCAD already draws them via standalonePoints) and now hide with the sketch's Projected Geometries off (hiddenProjected)
+- ec454ccb59 | src/ui/sketch/inference.ts + src/ui/sketch/tools.ts | (with 791abbd9) a point placed where two midpoint guides cross keeps both Line up constraints
+- f23a0a7e00 | src/ui/sketch/tools.ts | Mirror (and any entity input taking region clicks): a click inside a closed region adds only its outline's curves, not the curves of shapes inside it (now outline and holes, tools.ts:743); a shape inside is picked by a click inside it
+- 99ea6cee8b | src/sketch/corners.ts + src/ui/sketch/tools.ts | Sketch Fillet rounds a corner where a control point spline (or conic) meets a line, arc or curve: spline cut back by knot insertion at the tangent point, keeps its id, Tangent added; refused when a moved control point is held; fit point splines refused; the Fillet tool offers these corners (engine port)
+- 15108584dc | src/ui/sketch/tools.ts + src/ui/dialogs/Dialogs.tsx (SketchPalette) | (with 7b7d33f4) the Radius/Sweep boxes, the centre cross and the typed locks belong to the 3-Point Arc tangent mode (sketch_arc_tangent_snap, default off); with the mode off the tool shows only the pointer's coordinates and a typed value locks nothing; the palette label names what the mode turns on
+- f805ced6bf | src/ui/sketch/SketchOverlay.tsx + src/ui/viewport/scene.tsx + src/ui/prefs.ts/dialogs/prefsPages.ts | dimension lines, arrows and fully constrained (sketch_fixed) sketch lines draw over a rim in the theme's sketch_halo colour (3 px rounded rim under dimension lines); new Sketch preference "Rim under dimensions and fixed sketch lines" (dimension_rim, default on)
+- d26e29618b | src/ui/sketch/dims.ts | effective(): a line's free end turns onto horizontal/vertical (snapAxis, 2.5 deg) only while the snapped end stays within 7 screen px of the pointer; farther, it stays at the pointer; a typed Length or Angle still wins
+- 8b45c726d8 | src/sketch/model.ts + src/ui/viewport/Viewport.tsx + src/ui/dialogs/Dialogs.tsx | sketch points get a construction flag (saved): Normal/Construction (X, context menu, Linetype row) also applies to selected points; the origin does not decide the switch (Hole/Point pattern skipping them waits for Hole)
+- 72c85ff3c3 | src/ui/sketch/tools.ts | Horizontal/Vertical tool: with a point already picked, a click within 8 px of a line's middle (no Shift) takes that middle as the second point (aligned on the closer axis) instead of the line; with no point picked the click still takes the line
+- 23ff3a75b0 | src/ui/sketch/ToolOverlay.tsx + inference.ts + tools.ts + SketchOverlay.tsx | (#17330) snap/inference previews beside the cursor as constraint icon badges (H, V, //, perpendicular, T, Ext) instead of text labels, affected curves/points highlighted; a running constraint or dimension tool shows its icon beside the cursor; a compatible partial preselection seeds the tool's picks and incompatible selection is cleared, and a tool started from a preselection ends after its one commit; a left-click outside the open dimension editor applies its value (NuoCAD's onBlur cancels)
+- 2dad60fb32 | src/ui/sketch/dragSnap.ts + DragSnapOverlay.tsx | dragging: a dragged line or a resized circle/arc snaps tangent (+coincident) to a circle or arc with a preview, applied as Tangent on release; only snap candidates near the cursor activate; an Align snap on an axis an existing constraint already holds is skipped so the drag does not flicker
+- e281bc877f | src/sketch/offset.ts + src/ui/dialogs/Dialogs.tsx (OffsetDialog) | with Chain on, the chain runs on through a corner where three curves meet when exactly one of them is picked; the first picks (in click order) that close a shape decide it and it is offset with every corner joined; a later pick meeting that closed shape at a corner is refused/left out; separate shapes still join one Offset; a picked construction line keeps its own offset
+- 9f9a3f3366 | src/ui/sketch/SketchOverlay.tsx | remove the dof status line drawn over the view ("Sketch1 — fully constrained", the .dof div at :506); the sketch state stays in the palette's Sketch Status
+- 01e6b8d46d | src/ui/sketch/tools.ts (+ engine sketch.rectangle rotatable param) | 2-Point and Center Rectangle can be drawn turnable: one horizontal, one perpendicular and two parallels instead of two horizontals and two verticals (UI moved to the tool switch by c871d862)
+- c3a4891a11 | src/ui/sketch/tools.ts + src/ui/commands.ts | new tools sketch.constraint.horizontal and sketch.constraint.vertical (same picks as Horizontal/Vertical: a line, two points, a point and a line, Shift for a line midpoint; direction set by the command); while either runs a thin dashed guide runs through the cursor along its direction
+- 7cca91d4ac | src/ui/sketch/dims.ts | dimensionBoxAt: editing a placed dimension opens its value box beside the text like the type-first box (EDIT_GAP 30 px below-right, then below-left/above-right/above-left, clamped) instead of over the text at (x-45, y-11); the movable dialogs/value boxes part waits (Docking and panel layout)
+- ab7cbdc81e | src/ui/sketch/boxPlacement.ts | lineBoxPositions: the Line and Midpoint Line Length/Angle boxes also keep clear of the pointer (next to the preview line and the other box); with the pointer on the preview's end they stay put; where nothing clears the pointer they go where they went before
+- c871d86234 | src/ui/sketch/ToolOverlay.tsx + tools.ts | 2-Point and Center Rectangle: a small segmented switch Fixed / Can turn under the Width box sets the tool's rotatable flag; the tool starts at the choice made last (no Preferences row)
+- 65923fed18 | src/ui/sketch/boxPlacement.ts | polygonBoxPositions: the Radius and Sides stack takes the pointer into account and goes to the first side of the outline whose stack is clear of both the outline and the pointer; where no side clears both, as before
+- 3c80f4c4c0 | src/ui/sketch/tools.ts | commitDimension: after a dimension lands with the tool still on, the status says "Dimension applied. Dimension is still on: pick the next one or two entities, or press Esc to leave it"; a dimension started from a preselection ends the tool and shows the confirmation alone
+- bb1d09e762 | src/ui/sketch/tools.ts | enterBoxes: Enter with typed values places the point even when the pointer has not moved since the last click (no hover: the last point plus X stands in), and counts the boxes as focused when no other field has focus
+- 35b8363312 | src/ui/sketch/dragSnap.ts + src/ui/sketch/drag.ts + src/ui/sketch/SketchOverlay.tsx | while sketch geometry or a dimension label is dragged, no hover highlight, glyph hover or dimension hover is drawn (the drag snap highlights its target alone); every point whose position changed by more than 1e-4 mm during a drag solve (constraint-coupled points NuoCAD's movingPoints does not predict) is recorded and excluded, with the curves using it, as a snap or H/V alignment target for the rest of the drag; the record clears when the drag ends (#23697)
+- 0a93b33efe | src/ui/sketch/tools.ts | after Undo/Redo the Dimension tool keeps its picks whose line still exists (a mid:<line> pick stands while its line does) and drops only picks whose line Undo removed, with the midpoints snapped to it; NuoCAD's resetToolPending now clears all picks (no stale-id bug, but valid picks are lost)
+- df7fc3a9a1 | src/ui/sketch/tools.ts | Dimension tool: when the first pick was a line's middle and Undo removed the second pick's line, the lone middle pick reverts to its line with the middle snapped, so placing measures the line's length (follow-up of 0a93b33e)
+- 24384ec662 | src/ui/sketch/tools.ts (symmetryOperands) | Symmetry roles by kind in any pick order: two lines or two circles plus a point take the point as the centre; two circles plus a line take the line; three lines or three points keep the old rule (the one construction line/centerline/axis, else the last pick); an origin axis is accepted as any pick (engine sketch_selection.rs rule)
+- 41ffd61000 | src/ui/sketch/tools.ts (preselectionCall) | a selection of two sketch points and an origin axis (Browser row) applies Symmetry at once, the axis taken as the sketch's own x or y when it lies along it (ownAxis); today axis selections are ignored and the pick tool starts empty
+- 8366eb7baa | src/ui/sketch/tools.ts (squaresRectangle) + src/ui/dialogs/prefsPages.ts | Shift squares Rounded and 3-Point Rectangles too (not Edge-Center); the Equal goes in the rectangle's own undo step via the command's `equal: true` (NuoCAD adds it as a separate step); a side typed while Shift was held keeps the shape square after release; prefs help reads 'Two-Point, Center, Rounded or 3-Point Rectangle'
+- 79365bf5db | src/ui/sketch/SketchOverlay.tsx + src/ui/sketch/annotate.ts (dimension drawing) | extension lines, dimension lines and leaders stop 3.5 px (half the 2 px sketch line plus the 3 px rim) short of every open-sketch curve they cross or run along, split into runs (runs under 0.5 px dropped), worked out on screen from the curves as drawn (#25124)
+- d294ec32de | src/ui/sketch/tracking.ts + src/ui/sketch/tools.ts (snap) | when exactly one dashed H/V alignment guide shows, the placed point takes the guide's coordinate exactly (the other coordinate as before); Shift, the snap-suppress key and Snap off keep free placement and earlier snaps still win; NuoCAD's guides are visual only today (#25163)
+- 1dc3931429 | src/ui/sketch/annotate.ts | fixed curves (lines, arcs, circles) and points fixed by their own flag show the Fix glyph beside them, placed like other glyphs; none on the origin, projected geometry or an equation curve's fit points; these glyphs are not pickable as constraints (verify how NuoCAD stores a curve's Fix)
+- 1fb2114d4f | src/sketch/ends.ts + src/ui/sketch/LooseEnds.tsx | a point-on-curve, point-along or midpoint constraint holds an end only where the point lies on the curve as drawn (within END_TOL), so an end held just past another curve's end gets its open-end ring; the loose-end rings and diamonds are painted after (above) the constraint glyphs (the halo/size change was reverted by 549a9c7c: ring r 7 px 1.8 px, diamond r 7.5 px)
+- 37bcb69cc7 | src/ui/sketch/patterns.ts (patternDialogClick) + src/ui/viewport/Viewport.tsx | with Direction or Direction 2 active, a click takes the straight sketch line under the cursor even when a point at its end, a nearby arc or spline, or a profile is nearer (look past the nearest hit for a line); today sketchSelAt's nearest hit wins and the click is refused with 'Direction: pick a straight sketch line'
+- ca74bc8bc1 | src/ui/sketch/dims.ts | (with 7bd66b7c dimension_input Window) the dimension value window keeps its value selected, so typing replaces it
+- 3a3c00670f | src/ui/sketch/tools.ts | Coincident: a click within 8 px (LINE_MIDDLE_PX) of a sketch line's middle picks {midpoint: line} instead of the line, without Shift (a point there keeps the pick); a preselected line midpoint goes as {midpoint} too (#26244)
+- 284a85aedd | src/ui/sketch/dims.ts | (with 7bd66b7c) a dimension whose value names a parameter opens the value window whatever the preference says
+- 2243b72a9f | src/ui/sketch/SketchOverlay.tsx + src/ui/sketch/dims.ts + src/ui/viewport/Viewport.tsx (sketch menu) | while placing a radial dimension, the right-click menu offers 'Switch to Radius' / 'Switch to Diameter' (also via sketch.toggle_diameter), updating the preview R vs Ø; the value box shows an R or Ø prefix during radial placement and edit; with one circle/arc selected that has exactly one radial dimension, the menu offers 'Toggle Radius / Diameter'; defaults unchanged (circle Ø, arc R) (#26227)
+- 9a128b7529 | src/ui/sketch/SketchOverlay.tsx | (with 5d17fa97) the woken circle/arc centre (1.5 px ring r 5 px + 4 px cross) is drawn in token hover_profile_edge instead of the curve colour, and hides only when the hovered point is that same sketch's point
+- dfcd44ae58 | src/ui/sketch/dims.ts | (with 2243b72a) the dimension value box takes the keyboard back when the Switch to Radius/Diameter menu closes
+- b176da2143 | src/ui/sketch/tools.ts (applyCorner) | Sketch Fillet/Chamfer with 3+ picked lines: one corner at each point where exactly two picked lines end, sent as {point} when that point names the corner alone, else as the two lines {a,b}; construction curves set aside where more than two picked curves meet; a point shared by three picked lines is refused (NuoCAD now takes a line pair only when exactly 2 are picked)
+- 5c36913cce | src/ui/sketch/tools.ts + src/ui/viewport/Viewport.tsx | (with 2243b72a) a right-click while drawing a circle or arc keeps the shape and offers Switch to Radius/Diameter
+- bda10a4f9d | src/ui/sketch/tools.ts (Line tool) + Viewport.tsx | Line tool: press on the chain's last point (within an 8 px box) and drag draws a tangent arc that follows the pointer; release places it (sketch.arc.tangent) and the chain goes on as lines; release back on the point or Esc drops only the arc; hint becomes "Line: click points; drag from the last point for a tangent arc; right-click or Esc to finish" (the reverse/cusp arc this adds is dropped again by 8020e2f9)
+- ad0e1aca87 | src/ui/sketch/tools.ts (Line drag arc, with bda10a4f) | a tangent arc the command refuses at release keeps its error message in the status line instead of it being overwritten by the Line hint
+- 8020e2f97f | src/ui/sketch/tools.ts (Line drag arc, with bda10a4f) | every dragged arc leaves tangent to the previous segment (no reverse/cusp arc: a drag behind the last segment goes the long way round); the drag also starts when the press lands on the new segment's value boxes riding beside the last point
+- 5055f21729 | src/ui/sketch/tools.ts + src/ui/sketch/dims.ts | a drawing tool's value box cleared to empty (whitespace only) counts as not typed: setBox no longer locks it on empty text, so it follows the cursor again, placed() keeps snapping, validateBoxes does not reject it, and it is neither kept in the box history nor sent as a dimension (sketch_dims.rs is_typed, #28157); Move/Change Parameters parts wait
+- 9083c372f9 | src/ui/sketch/tools.ts (Line chain, with 8e359958) | the chain counts as closed when its last segment ends on the chain's first point by merged point id (not position), and a chain of only lines needs 3 segments, so a line back onto a one-line chain's start keeps drawing
+- 8e359958dd | src/ui/sketch/tools.ts (Line chain) | a click whose segment (line or tangent arc) closes the outline on the chain's first point ends the chain as one Esc does and leaves the Line tool on and idle (next click starts a new chain); NuoCAD keeps chaining from the closing point; Line hint adds "clicking the first point closes the outline and ends the chain"
+- 99c33a968d | src/sketch/offset.ts + src/ops/sketchops.ts (sketch.offset) | follow-up of ff0fabc6: a construction offset also marks its offset roles, so a corner arc a smaller distance brings back is construction too; the command is asked for construction curves (one undo step), never converted afterwards
+- 237676043c | src/sketch/edgeDimension.ts + src/ui/sketch/tools.ts (Dimension tool) | the side of a circle/arc clicked picks the edge: the half facing the other pick is the near edge (as now), the half facing away the far edge; two far sides give the overall extent, a line and a far side the distance to the far edge, a slot's two caps its overall length; sketch.dimension takes `far: [ids]`
+- 2620adf88c | src/ui/sketch/dims.ts | (with 2243b72a) a dimension to a centerline or axis can switch to a diameter while it is placed
+- 0384914e59 | src/ui/sketch/tools.ts (trimPathTo) + Viewport.tsx (onPointerUp) | a Trim drag released outside the viewport ends the path at its last point inside the view: the outside release point is not added (NuoCAD now adds it)
+- 63e7756853 | src/ui/sketch/dims.ts + src/ui/sketch/tools.ts | 3-Point Rectangle gets value boxes: stage 1 Length and Angle as a line's; stage 2 one Width box beside the cursor (2.5 offsets across the first edge), a typed Width keeps the cursor's place along the edge and fixes the distance across on the cursor's side (no Height box); stage 2 previews the whole rectangle
+- 9bfa358fe2 | src/sketch/edgeDimension.ts + src/ui/sketch/tools.ts (with 23767604) | sketch.dimension refuses a `far` id that is not a circle or arc, and far edges of circles where one lies inside the other; the Dimension tool records which side a circle was clicked only on the click that adds it, so a click that places the text keeps the picked edges
+- 5e52f0da4c | src/ui/dialogs/SketchReport.tsx | each row of "Not fully constrained" is clickable: selects that curve or point (row shown selected) and frames it with a box at least a fifth of the sketch's diagonal across; zoom to selection includes sketch points
+- e0e562c8c2 | src/sketch/edgeDimension.ts + src/ui/sketch/tools.ts (with 23767604 and c7ffca3d) | along x or y a click on a circle picks its leftmost/rightmost (lowest/highest) point by the side of the centre clicked; with Auto, near edges that would cross or nest along the axis keep the aligned gap, an explicit Horizontal/Vertical measures the overlap
+- 3680647ea1 | src/sketch/edgeDimension.ts + src/ui/sketch/tools.ts (with 23767604 and c7ffca3d) | a point-to-circle/arc dimension goes to the clicked edge, near or far, and measures aligned, horizontal or vertical by where its text is; sketch.dimension takes `far` and a horizontal/vertical `type` for it; rotating a horizontal/vertical dimension between circles turns it with the geometry
+- 3cf72dd8a1 | src/sketch/edgeDimension.ts + src/sketch solver (with 3680647e) | review follow-up: a reference point-to-edge dimension whose point crossed the edge holds it there once made driving; the opening side from a point level with an arc's centre counts the arc's radius; a point held on a circle can drive its diameter from the far edge (no longer forced to a reference dimension)
+- cdac71541f | src/ui/sketch/SketchOverlay.tsx (applyDimensionEdit) | an existing dimension's value box emptied and taken with Enter closes with the value unchanged and no error (NuoCAD now says "Dimension: type a length ...")
+
+### Feature dialogs (src/ui/dialogs) (67)
+
+- a49698ee3d | src/ui/dialogs/Dialogs.tsx, src/ui/viewport/ExtrudeArrow.tsx, src/ui/sketch/dims.ts, src/ui/prefs.ts + dialogs/prefsPages.ts | new opt-in pref step_values "Step values with the arrow keys and the wheel" (Design page, default off): in a focused value field Up/Down step a plain number by 1 in the unit it is written in ("20 mm" -> "21 mm"), Shift 10, Alt 0.1; the wheel over the focused field steps one per notch instead of scrolling; the canvas value box stays put under the pointer while wheeled and returns to the arrow tip when the pointer leaves; expressions left as typed (only PatternDialog's count steps with arrows today)
+- f87b657c82 | src/ui/dialogs/Dialogs.tsx | LineTypeRow: a click on a Line Type button while a drawing tool's value box has the keyboard gives the keyboard back to that box (e.g. preventDefault on mousedown), so the typed value is not lost
+- a1eb63c169 | src/ui/dialogs/calls.ts (extrudeCall) + src/ops/cadops.ts (acrossReferences) | the Extrude dialog sends exact_regions: true with its profile picks and the command keeps each pick to the region it names: a lens or crescent clicked where a face's projected outline cuts a circle extrudes that region (as the dialog highlights and counts), not the whole drawn circle; picks without the flag (scripts, agents, CLI) still widen to the drawn profile (#5302, sketch/linkRegions.ts)
+- 2d629069c6 | src/ui/dialogs/Dialogs.tsx (Frame) + src/ui/prefs.ts + dialogs/prefsPages.ts | new pref "Dialog buttons" Bottom (default) / Top: Top puts OK and Cancel (and Apply) in the dialog's title row right of the title, staying there while sections fold; Cancel then replaces the close button; Enter/Esc unchanged (upstream puts the row on its Interface/Layout page; NuoCAD has neither, so pick a page)
+- 02ac56d12f | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog Operation) + src/ui/prefs.ts + dialogs/prefsPages.ts | Extrude chooses its Operation from what the material touches: Join when it makes one body with a body it touches, New Body when separate (contact test first, no join needed); the choice updates only while no pick was made in the Operation row (any pick there, even of the shown option, stops it for good) and OK waits for a running check; hidden bodies take no part; new pref "Choose the operation automatically" (auto_operation, Design page, default on) - off keeps the operation the dialog opens with (needs a kernel-side join-pieces/contact check)
+- 6459c9fcf0 | src/ui/dialogs/Dialogs.tsx | a refusal that is the engine's Disabled refusal for the dialog's own command (NuoCAD: "<id> is not available: <precondition>", src/ops/errors.ts) is guidance, shown as the plain hint like missingPick, not as the red error row (upstream also drops its Create Issue button there; NuoCAD has none)
+- c9935007e8 | src/ui/dialogs/Dialogs.tsx (SketchPalette) + src/ui/viewport/Viewport.tsx | the palette's Sketch Grid checkbox (now disabled, always checked) works: unchecked hides the open sketch's grid (per sketch, hide_grid); an open sketch shows its grid whatever the ground Grid switch says unless this is off
+- da23eb1377 | src/ui/dialogs/Dialogs.tsx (SketchPalette) | (with 2d629069 'Dialog buttons' Top) the Sketch Palette's footer row (Finish Sketch and its neighbours) moves under the palette header, above the options, when the preference is Top; unchanged when Bottom
+- c512c8e86a | src/ui/store.ts (snapshot update) / src/ui/dialogs/Dialogs.tsx | an Edit Feature dialog whose step no longer exists (undone, or deleted from the timeline/browser) closes at once and its preview is dropped, instead of staying open on a removed feature
+- 9a44641970 | src/ui/dialogs/PatternDialog.tsx + src/ui/dialogs/Dialogs.tsx (verify: may not reproduce) | only one field looks active: a pick chip drops its 1.5 px accent border while a text field of the dialog has keyboard focus, and clicking the chip (or its clear x) takes the keyboard back
+- 6178d1a45e | src/ui/dialogs/Dialogs.tsx Chip (+ styles.css) | a multi-pick field ("N selected": Fillet edges, Combine tools, Extrude Target Bodies, Measure) gets a disclosure arrow beside its x: open, it lists the picked items by name, each with its own remove button (removing = picking it again), in a short scroll area; hovering a row or its remove button lights that item in the view with hover shading; x still clears all and folds the list
+- 08fa042039 | src/ui/dialogs/Dialogs.tsx (value rows' labels) | drag a value row's label sideways to scrub a literal value: about 1/100 of its size per px of drag, on that step's grid, Shift 10x finer, Ctrl/Cmd 10x coarser, measured from the press point; unit and decimal mark kept as typed, a size never goes negative, expressions left alone; the text changes as if typed so the preview follows and OK still makes one command
+- fa2faf99e2 | src/ui/dialogs/Dialogs.tsx + src/ui/prefs.ts + dialogs/prefsPages.ts (Tools page) | new pref remember_dialog_values "Remember command dialog values" in a "Command dialogs" section on Tools, default off, help "Off by default. When on, after a command succeeds, its safe values and options are reused the next time you open the same command, until SolidCraft closes.": after a successful OK, a dialog's safe values and options are reused next time the same command opens, for this app session only
+- 6b91257c02 | src/ui/dialogs/Dialogs.tsx (IntersectDialog) + src/ui/sketch/reference.ts (run) | after OK the Intersect dialog says on the status line what it added ("Intersect added N curves and M points to the sketch", a point counted only when no added curve uses it) plus that Projected Geometries is off when the sketch hides linked geometry; the click tools' message also names curves and lone points together; a repeat pick's refusal ("already intersected into this sketch") shows as a hint, not an error (the refusal itself is in src/ops/links.ts)
+- ea7bc834c3 | src/ui/dialogs/calls.ts (filletCall) | (verify: NuoCAD's engine may already take edges of several bodies) edges picked on two or more bodies (two touching boxes, a combine's pieces) go as one solid.fillet per body, each naming its body, instead of one call the engine refuses; Edit Fillet still takes edges on one body and says so
+- 89897b8e6d | src/ui/dialogs/Dialogs.tsx | (with 08fa0420 label scrubbing) a length's scrub step follows the camera zoom in 1-2-5 decade steps, angles step 1 deg (0.01 rad); transform, coordinate and offset fields may go below zero while radii, thickness and scale stay clamped at 0; the preview does not roll back while a label is being scrubbed
+- 5a7190c6af | src/ui/dialogs/Dialogs.tsx (IntersectDialog, intersectCall) | Intersect dialog gains a "Construction" checkbox row after Projection Link; it defaults to the Construction drawing mode (and the project_construction preference once 3c4b3360 is ported) and sends construction: true|false instead of reading the drawing mode at OK
+- 853e955feb | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) | a small "Invert" button beside the Profiles chip swaps the picked and unpicked drawn profiles of the dialog's sketch (islands inside another profile's hole left out), also with nothing picked; picks of other kinds stay
+- 20a00b5756 | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) | with 853e955f's Invert: the sketch last inverted stays Invert's sketch after every profile is cleared, so a second Invert brings them back
+- 067fe15c8d | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) | with 853e955f's Invert: a profile click sets Invert's sketch even when it toggles the last profile off
+- 1c0ff65056 | src/ui/dialogs/Dialogs.tsx + src/ui/shell/Browser.tsx | with 853e955f's Invert and e9f1b6fb's Browser pick: a sketch picked from the Browser or Timeline becomes Invert's sketch even after its profiles are cleared
+- 648ee6bf90 | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) + dialogs/calls.ts | Extrude gets a Name row (text field above Direction): a new extrude shows the suggested unique name (Extrude<N>), editing shows the feature's name; blank or unchanged is not sent (the engine names a new one, an edit keeps its name); a new name on an edit is applied as a feature rename after the amend
+- 3b20c473f4 | src/ui/dialogs/Dialogs.tsx + dialogs/calls.ts | Extrude Name: a name another feature already has is refused in the dialog before the edit runs (nothing half done); an untouched suggested name is not sent, so the engine names the feature and a name taken meanwhile cannot collide
+- 31ad5114b8 | src/ui/dialogs/Dialogs.tsx (Target Bodies) + dialogs/bodyPicks.ts | Target Bodies fills in live, as soon as a profile is picked, with the bodies OK stores (for Join the body the profile's sketch is on); whatever is in the box is exactly what the Join or Cut uses (no body added at OK), and left empty it takes every body it touches at each rebuild (the To Object part waits for extents)
+- 468a0e168b | src/ui/dialogs/Dialogs.tsx (Target Bodies chip) | the empty Target Bodies chip reads "All" (NuoCAD: "Select"); tooltips: Join "Set to All, it joins every body the extrusion touches or intersects, even hidden bodies.", Cut "Set to All, it cuts every body the extrusion intersects, even hidden bodies."
+- 846764e58b | src/ui/dialogs/Dialogs.tsx (operation === "join" or "cut" guard) + dialogs/bodyPicks.ts | Intersect shows Target Bodies too (NuoCAD shows it for Join and Cut only), tooltip "Set to All, it intersects every body, even hidden bodies: a body the extrusion misses is removed."
+- 6d5d60870c | src/ui/dialogs/Dialogs.tsx (Target Bodies) | Cut and Intersect fill Target Bodies from the body the profile's sketch is on (a sketch on a shown body's face), as Join does; with the sketch on no body the box stays empty (All)
+- 5f4390a3db | src/ui/dialogs/Dialogs.tsx (CreateSketchDialog) | while at least one origin plane is edge-on to the view (|camera back . normal| < 0.01, e.g. XZ and YZ in Top), a hint: "{planes} are seen edge-on from this view, so they cannot be clicked here. Pick them in the Browser's Origin folder, or choose Return to the view before in Preferences > Sketch > When a sketch ends."
+- a9ad8b23b4 | src/ui/dialogs/Dialogs.tsx | SketchPalette: a "Snap tangent" checkbox under the Arc tool choices, shown only while sketch.arc.three_point runs, default off, kept for the next run (not a Preferences row)
+- 3dc14b66dd | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) + dialogs/calls.ts | Extrude gets an optional "Body Name" row while Operation is New Body: empty names the body as before, a typed name is sent as body_name (needs the engine param); not sent for Join/Cut/Intersect
+- aa9d68bfbc | src/ui/dialogs/calls.ts (amendShape) | Body Name on an edit goes into the amended params, and only the command that makes the body carries it (a copied name is dropped from the others)
+- 519ca5bb0c | src/ui/dialogs/Dialogs.tsx | SketchPalette footer gets a "Cancel Sketch" button (secondary style) running cancelSketch(), labelled Cancel Sketch not Cancel (today the footer has only Finish Sketch)
+- 312b625253 | src/ui/dialogs/Dialogs.tsx | SketchPalette footer: Cancel Sketch sits on the same row as Finish Sketch, Cancel left of it, as OK/Cancel in every dialog
+- fada179a9c | src/ui/dialogs/Dialogs.tsx | the Body Name row is greyed out (disabled), not hidden, when Operation is not New Body, so the dialog does not jump and OK does not move under a click
+- ed0962897f | src/ui/dialogs/Dialogs.tsx (dialogKeyAction / useApply) | Shift+Enter in a new (not edited) Extrude applies it as New Body: Operation set to New Body and Target Bodies cleared before applying; the Shift is the one the Enter keydown carried; the OK button keeps the dialog's choice
+- 3139629a6e | src/ui/dialogs/Dialogs.tsx + src/ui/actions.ts | Extrude dialog: New Sketch button beside Profiles (also a click on an origin plane while Profiles is empty); the dialog waits while the sketch is drawn; Finish Sketch (or Extrude again) returns with its other settings kept, a one-profile sketch's profile picked; Cancel Sketch returns without it; OK makes sketch and extrude one undo step, Cancel leaves design and history as they were
+- e58ccb51e0 | src/ui/dialogs/Dialogs.tsx + src/ui/sketch/SketchOverlay.tsx | sketchStatus/dofLine: "No geometry yet" counts only the sketch's own curves, not linked (projected) ones, so a face sketch holding only its projected outline is not "Fully constrained" (the scroll fade of cut dialog bodies is stage 4 ui-kit)
+- 0ac1680c9d | src/ui/dialogs/Dialogs.tsx (SketchPalette) | (with f51d6ed6) the 'Hide design units on sketch dimensions' switch lives in the Sketch Palette instead of Preferences > Sketch
+- 6354068dc7 | src/ui/dialogs/Dialogs.tsx (SketchPalette) | (with 0c04e7fc) the 'When opening an existing sketch' camera choice moves from Preferences > Sketch into the Sketch Palette
+- f98ba94f7d | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) | (with 853e955f Invert) the Invert button sits inside the Profiles row
+- b6b4c911a3 | src/ui/dialogs/Dialogs.tsx (SketchPalette) | (with 950237b3) 'Show constraint glyphs only for selected geometry' moves from Preferences > Sketch into the Sketch Palette
+- 0a9f402996 | src/ui/dialogs/Dialogs.tsx | MeasureDialog: a 'Dual units' checkbox (off when Measure opens) adds the other unit after each value without changing design units: a metric design shows '<v> mm [<v> in]', an inch/foot design '[<v> mm]'; areas and volumes convert with the power (in2, in3), decimals from length_decimals
+- 7f6e1c0664 | src/ui/dialogs/Dialogs.tsx | (with 08fa0420 label scrubbing) dragging a value's label past the window edge wraps the pointer (pointer lock) and keeps scrubbing
+- 444b9add54 | src/ui/dialogs/calls.ts, src/ui/dialogs/Dialogs.tsx | upstream op_auto.rs scope_targets: an extrude Join/Cut/Intersect with no Target Bodies picked, while some bodies are hidden, sends the shown bodies as its targets (none shown: nothing to change), so hidden bodies are left alone; this commit applies it also when an edit changes a saved New Body extrude to Join/Cut/Intersect (an edit of a feature that already had an operation keeps its saved targets). NuoCAD has neither the new-feature nor the edit scoping: calls.ts sends targets only when picked
+- 6056f255c7 | src/ui/dialogs/Dialogs.tsx (FilletDialog, CombineDialog) | every Edit Feature dialog gets a Name row showing the feature's name (Edit Fillet, Edit Combine; only Extrude has it when creating); a changed name is applied as a rename after the amend; a duplicate is refused before the edit runs
+- 3a6e353d13 | src/ui/dialogs/Dialogs.tsx (sketch palette) + src/ui/sketch/splineTool.ts + src/ops/cadops.ts | while Control Point Spline runs the palette shows a Feature Options section with a Degree row: integer 1 to 9, default 3 (closed spline 3 to 9), sent as sketch.spline.control_point `degree` (engine param needed; NuoCAD's SPLINE_DEGREE is fixed at 3)
+- 07627995f0 | src/ui/dialogs/Dialogs.tsx (palette Degree row) | a restarted Control Point Spline starts at the last valid degree (1 to 9), kept apart from the row's text: with 6 set and 12 typed, the next run starts at 6, not 3 (with 3a6e353d)
+- 756a430b1e | src/ui/dialogs/PatternDialog.tsx + src/ui/dialogs/pattern.ts | Rectangular Pattern: each direction gets a Distance Type (Quantity and Spacing as now; Quantity and Extent; Spacing and Extent with Copy at the end; Quantity and a spacing list) with the fields that type takes, labels as solid.pattern.rectangular; needs the engine's sketch.pattern.rectangular distance types (pattern_row)
+- c1c8b44303 | src/ui/dialogs/bodyPicks.ts | (with 47b9f76a's pick undo) undoing a profile pick in an edited Extrude that took all of a sketch's profiles restores that 'all profiles' mark, so OK keeps sending the whole sketch instead of the profiles one by one
+- eccbcb69cf | src/ui/dialogs/pattern.ts | with 756a430b's distance types: spacing-list gaps sent with the design unit explicit, the extent described from the original to the last copy (its drag-arrow clamp at zero waits: NuoCAD has no pattern drag arrows)
+- da31a20d0e | src/ui/dialogs/Dialogs.tsx (ExtrudeDialog) | (with 853e955f Invert) the Profiles picker keeps its full click area beside the Invert button
+- 8f2fffdafc | src/ui/dialogs/Dialogs.tsx (RedefineDialog) | NuoCAD already sends flip (its 'Facing' select: Keep facing / Plane's own side / Turned about X / Turned about Y); upstream's row is 'Flip', a segmented Auto / Vertical / Horizontal / None (Vertical = flip x, Horizontal = flip y, None = false), disabled with a reason on a picked face, plus a hint line: rename and relabel to match
+- 82db581559 | src/ui/dialogs/Dialogs.tsx (RedefineDialog) | the Flip row goes under the XY/XZ/YZ plane buttons on its own full-width line (NuoCAD has it above them in the label/value grid)
+- de8b8b1ef1 | src/ui/dialogs/Dialogs.tsx (Chip; single-pick chips: Combine Target, Redefine plane) | hovering a filled single-pick chip shows the full picked label on its first tooltip line above the input hint, and highlights that picked item in the viewport while hovered; a list row whose label is cut with an ellipsis gets the full label as its tooltip
+- 49775f3c30 | src/ui/dialogs/Dialogs.tsx (palette Sketch Status, line 556) | 'Fully constrained' is drawn in form_success (light #276b2c, dark #8fdb9a) in the bold label font instead of sketch_accent; the Finish Sketch button keeps its normal primary style (net of 676e003a, 0f89586e, 5eb1f084)
+- 8a066a396d | src/ui/dialogs/Dialogs.tsx (FilletDialog) | the Name row also shows while making a new Fillet, not only on Edit, suggesting Fillet<N> (with 648ee6bf and 6056f255)
+- 1f6f8964af | src/ui/dialogs/Dialogs.tsx + dialogs/calls.ts (Name row) | the Name row's duplicate check is case-insensitive; the typed name is cleared from the dialog after Apply; of several features made at once only the first takes the name
+- f77c742a3d | src/ui/dialogs/Dialogs.tsx | (with a49698ee value stepping) the mouse wheel steps a drag-or-type number field while it is being edited
+- 54e9ee30c5 | src/ui/dialogs/Dialogs.tsx (FilletDialog Edges) + shell/Browser.tsx (editFeature fillet) | (verify: how NuoCAD's rebind treats a lost edge ref) Edit Fillet lists saved edges that no longer exist first under Edges, in the error colour, with where each was picked and a remove button; they are never sent; OK with any left refuses with what to do and a "Drop missing edges and apply" button, instead of rounding the nearest edge or failing with "no edge at [x, y, z]"
+- c7ffca3d2a | src/ui/dialogs/Dialogs.tsx (SketchPalette) + src/ui/sketch/tools.ts (autoOrientation) + src/ui/prefs.ts/dialogs/prefsPages.ts | Dimension orientation choice Auto (default, pointer decides as now) / Aligned / Horizontal / Vertical for a two-point or line Dimension: a Sketch Palette row shown while the Dimension tool runs, a new Preferences > Sketch "Dimension orientation" default; with upstream's shortcut_cycles_modes pref (NuoCAD lacks it) D in the Dimension tool cycles it; sketch.dimension takes the chosen horizontal/vertical/aligned type
+- 45ba14fdcd | src/ui/dialogs/Dialogs.tsx (SketchPalette) | follow-up of c7ffca3d: the orientation choice lives only in the Sketch Palette, as a dropdown row labelled "Dimension" (Auto default), no floating chip in the view
+- a8acc8f362 | src/ui/dialogs/Dialogs.tsx (SketchPalette) | follow-up of c7ffca3d: the "Dimension" orientation row sits after the Line Type row and the display check boxes, not first
+- 84bab84d39 | src/ui/dialogs/Dialogs.tsx (RedefineDialog, redefineCall) + src/ops/cadops.ts (sketch.redefine params) | Redefine Sketch Plane gets an Offset field (length along the new plane's normal; empty puts the sketch on the plane itself) sent as sketch.redefine `offset`; NuoCAD's sketch.redefine takes only sketch, plane, flip
+- 1a023db917 | src/ui/dialogs/PatternDialog.tsx, src/ui/dialogs/pattern.ts | sketch Circular Pattern's Total angle field gets step arrows: each arrow steps 10 deg (named "10 deg"), an empty field steps from 0 deg, a plain number keeps its unit, an expression is left as typed, and the up arrow does nothing when the result would pass 360 deg (upstream angle_step with the 927ece22 limit fix)
+- ff0fabc675 | src/ui/dialogs/calls.ts (offsetCall) + src/ops/sketchops.ts (sketch.offset params) | in Construction line-type mode Offset makes construction curves: offsetCall sends ...lineTypeParams() (construction: true) and sketch.offset takes `construction`; curves stay construction when the offset is rebuilt for a new distance
+- bd3d1cb40d | src/ui/dialogs/Dialogs.tsx (RedefineDialog, with 84bab84d) | the Offset field opens empty with placeholder "0 mm"; empty sends no offset
+- bcd35d0433 | src/ui/dialogs/Dialogs.tsx (RedefineDialog, planeDescription) + Viewport.tsx | a sketch on a body face gets the "Now on" row as "A face of Body1, offset by 10 mm" (NuoCAD: "face <role> of step <id>"), the Offset field says it is measured from the new plane, and the view lights the current face or plane until a new plane is picked
+
+### Viewport, navigation, picking and display (src/ui/viewport) (44)
+
+- eb37a82bc0 | src/ui/viewport/scene.tsx + src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts | new preference "Halo under sketch curves" (sketch_halo, off by default, Graphics page): a finished (not the open) sketch's own curves are drawn over a halo 2 px wider than the curve (2 px curve, 1.2 px construction) in token sketch_halo (light #f0f3f7, dark #1c2028, already in generated/theme-tokens.json); projected and lost curves get none; all halos drawn before all curves
+- d17b70241f | src/ui/viewport/Viewport.tsx (onMouseDown) + src/ui/dialogs/Dialogs.tsx | with a feature dialog open and no sketch tool running, a viewport press/click hands the keyboard back to the dialog's last-focused value field (else its first value field, or the canvas value box) once the pointer is idle, with the whole text selected; today the click blurs the field so a number typed after a pick goes nowhere
+- 2eaa15ea04 | src/ui/viewport/Viewport.tsx openContextMenu | a right-click on a face, edge or vertex of a body that is selected (kind body) keeps the selection instead of replacing it with that face/edge (today sameSel compares by identity, so the whole-body selection is lost)
+- c7f86c7309 | src/ui/viewport/Viewport.tsx openContextMenu | add "Look At" to the right-click menu of a planar face and of an origin plane: turns the view (animated) to look straight at that face/plane, as Look At does for a sketch (NavBar lookat)
+- 4ced1d7bcf | src/ui/viewport/scene.tsx Grid | the ground grid fades with distance from the view's middle instead of ending in a cut: reach = halfHeight / max(slant, 0.25); fade end = min(2.2*reach, grid half-size, far-plane reach), fade start = 0.6*min(reach, end); alpha 1 inside start, linear to 0 at end; lines past start drawn in 12 pieces of decreasing alpha (NuoCAD now: "no fade", opaque blended lines)
+- fb7ca86dc7 | src/ui/viewport/scene.tsx + src/ui/viewport/Viewport.tsx | a sketch selected in the Browser or the Timeline (Sel kind "sketch") draws all its curves in the selection colour (sel_edge) over the model, also while the sketch is hidden
+- 9d4d7932ee | src/ui/viewport/Viewport.tsx | sketch context menu: with exactly one arc selected, add "Arc Length Dimension" next to Sketch Dimension, running sketch.dimension {entities:[arc], type:"arc_length"} (the op already supports it)
+- c8c9534022 | src/ui/viewport/Viewport.tsx + src/ui/viewport/scene.tsx (Grid) | while Create Sketch waits for its plane, the grid lies on the origin plane under the pointer (or the plane row hovered in the Browser), previewing the sketch plane before the click
+- 6e98bd474e | src/ui/viewport/Viewport.tsx + src/ui/viewport/scene.tsx (Grid) | with no sketch open, a plane selected in the view (or Browser) draws the grid on that plane, previewing the plane Create Sketch would use; deselecting returns the grid to the ground
+- 561336aab6 | src/ui/viewport/Viewport.tsx (onContextMenu) | a right-click on an in-view text field (sketch .valuebox, .dimeditor, Extrude .canvas-value input) opens a Cut/Copy/Paste/Select All menu: let the browser's native text menu through there (the viewport's onContextMenu preventDefault currently swallows it); dialog fields already get the native menu
+- 9416e975e0 | src/ui/viewport/Compass.tsx (look, Home) | a click on a compass tip computes from camera.goal() (where a running glide is going) instead of camera.get(), so a second quick click on the same tip turns to the opposite side and rapid clicks compose (upstream fix is in the view cube's navigate)
+- ce3b0d4086 | src/ui/viewport/scene.tsx | the origin dot (now a depthTest=false sprite, always on top) hides when a visible body's face lies nearer than the origin along the view ray, as the axes and planes do; it stays on top while a dialog picks a plane (Create Sketch, Redefine) and in the Wireframe visual style
+- 76e009ab10 | src/ui/viewport/scene.tsx Grid (+ camera.ts gridStep unchanged) | near a 1-2-5 grid step switch draw the outgoing and incoming levels together, weighted by a smoothstep over ~19% of zoom either side, each level's lines in place; a line both share drawn once with colour/width blended minor-to-major; the fine level fades out before a non-nested coarser level (2 to 5) appears; today the grid pops at each switch
+- de9a2bc846 | src/ui/viewport/pick.ts + src/ui/dialogs/prefsPages.ts (Sketch page) | new preference select_hidden_edges (off by default): in the Shaded with hidden edges style, edges behind faces can be hovered and picked as ordinary edges (pick.ts skips the face-occlusion test for edges then); off keeps visible-only picking
+- 2405f75c38 | src/ui/viewport/scene.tsx Body (FaceHighlight for faceSel) | a selected face's sel_face fill is drawn lit (lit=true, shaded like the hover fill) instead of flat, so a selected face keeps its shading
+- 05e9020413 | src/ui/viewport/Viewport.tsx (button-2 release) + src/ui/dialogs/prefsPages.ts | new preference "Right-click confirms dialog inputs" (off by default): with a feature dialog open, a short right-click in the view (no drag) moves to the next empty selection input, and once all inputs hold something runs OK as Enter does; a required empty input stays active with a status "Select <input> first"; off/no dialog: context menu as now
+- ab07e1fd28 | src/ui/viewport/Viewport.tsx onDoubleClick | outside a sketch, tool or dialog and with no modifier, a double-click on a body face opens the editor of the feature that made it (as a Browser/Timeline row double-click does, via the face's step ref); a fillet face places the arrow by the clicked face
+- f4b9c16737 | src/ui/viewport/scene.tsx Body/EdgeHighlight | hovering an already selected edge keeps its selected colours and thickens the core one step, 3 px to 4 px (today the hover pass skips selected edges, so nothing shows)
+- c5e612ea17 | src/ui/viewport/navMenus.ts + src/ui/viewport/scene.tsx Origin | enable the View menu's disabled "Origin axes across the whole view" row (opt-in, off by default): X/Y/Z origin axes drawn across the whole view, reach a fixed multiple of the view height and clipped to the view; the long part is picked after every surface and only in an open sketch or by a dialog input that takes axes
+- 2654478f03 | src/ui/viewport/pick.ts + src/ui/viewport/hover.ts (verify: needs an OCCT query for seam-split pieces) | hovering or clicking one piece of an edge a curved surface's seam splits (a slot's arc on a ball) lights and selects every piece; Ctrl/Shift-click takes all out; a box takes it only when all pieces are inside; Measure takes and lights only the clicked piece
+- fb3fd96ca6 | src/ui/viewport/scene.tsx | Body: hovering a face that is already selected now shows something (today faceHover is skipped when faceSel includes it): the selected fill stays (no hover lift on selected faces), and the hovered face's pickable edges are drawn in the hover-edge colour at 1.5 px, or in the selected-edge colour at 4 px for an edge that is itself selected
+- d9db7e362c | src/ui/viewport/Viewport.tsx (bodies/tint) + viewport/scene.tsx | Combine's live preview shows what the operation does: Join draws the joined body in the selection colour, untinted; Cut draws each tool body whole as a red (preview_cut) see-through ghost with an opaque outline in the same colour, a kept tool too; Intersect draws the tool material it drops as yellow (preview_new) ghosts; ghosts are depth-tested, never drawn through bodies; a picked body under the live preview is not lit as a selection
+- 8c0bbbfaaf | src/ui/viewport/Viewport.tsx | a right-click the web browser takes for itself (Firefox Shift+right-click, which never fires the page's contextmenu event) opens no NuoCAD menu under the browser's: the viewport opens its menu on pointerup of button 2 only if a contextmenu event arrived for that click, else the status line says "The browser took this right-click and opened its own menu. Right-click without Shift for NuoCAD's menu."
+- e652629c59 | src/ui/viewport/scene.tsx (Origin) + src/ui/prefs.ts + dialogs/prefsPages.ts (Design page) | new pref origin_plane_scale "Origin plane size" (Design > Origin, slider 0.5-4.0 step 0.25 shown as 50 %-400 %, default 1): scales the XY/XZ/YZ squares drawn and picked; the origin axes keep their length; a stored value out of range reads as 1
+- 56befc4b8d | src/ui/viewport/scene.tsx | with two or more regions of a sketch picked (Extrude Profiles), their outlines draw over the fills in the sketch's own line colour so the line between them stays visible; one picked region looks as before (verify NuoCAD's fill/outline order)
+- 1b097a2f1b | src/ui/dialogs/extrudeArrow.ts | formatModelLength (free drag) writes 12 significant digits with trailing zeros dropped instead of the raw float: 2.8000000000000003 -> "2.8 mm", 0.1+0.2 -> "0.3 mm", 123456.78912 stays; 0 and -0 -> "0 mm"
+- 0b33e6984a | src/ui/viewport/ExtrudeArrow.tsx + src/ui/keys.ts | (with dfd636d9 handle-drag undo) typing while the mouse button is still held on a handle forgets that drag, so Ctrl+Z never puts back the values from before the typed one (the rebound-key and spline-fillet parts wait)
+- 05f94edfe1 | src/ui/viewport/scene.tsx | EdgeHighlight kind 'hover': the core of the edge under the pointer goes from 2 px to 3 px (HOVER_EDGE_W 3.0), in the theme's hover-edge colour inside its halo (NuoCAD now: black 2 px core in a 5 px halo), so it stands out from the 1.3 px model edges
+- 3c60b5d424 | src/ui/viewport/camera.ts + scene.tsx (Origin) + Viewport.tsx:96 (planeSize) | in perspective, size the origin planes, axes (and their pick size) from the half height at the origin's own depth, not the target: halfHeightAt(p) = max(distance + dot(target - p, back), distance*1e-3) * tan(fov/2); orthographic unchanged; a target at the origin keeps today's 15% of half height
+- a4ccd009b8 | src/ui/viewport/menus.ts + src/ui/viewport/Viewport.tsx + src/ui/shell/AppBar.tsx | on macOS (prefs.ts isMac) menu rows show shortcut keys as Cmd+Z, Cmd+Y, Cmd+N, Cmd+O ... instead of the hard-coded "Ctrl+..."; keys stay Ctrl elsewhere
+- 5d61285c99 | src/ui/viewport/scene.tsx (body edges, Shaded with edges) | a body whose screen-projected bounding box is <= 2 px across (min of rect width/height, or the span normal to any projected box edge; THIN_BODY_PX = 2, the 1.3 px edges would cover it) is drawn without its edges in Shaded with edges so its face colour shows; a box crossing the eye plane keeps its edges
+- 2f76001ebf | src/ui/viewport/scene.tsx (sketch profile fills, lines 465-482) | while Extrude is open, picked profile fills (rgba(26,84,167,0.55)) and the hovered one (rgba(75,129,253,0.19)) are drawn through a body that covers them (depthTest off, an x-ray pass), so a profile on a plane inside a part stays visible; NuoCAD already picks it (profileUnder), it is only hidden by depth testing (the coplanar-face and Select Other parts wait)
+- 81546f1c98 | src/ui/dialogs/extrudeArrow.ts (valueBoxRect, clearOfDialog) | Extrude's value box goes past the arrow tip along the arrow instead of at tip +(14, -12): placed at tip + u*(ARROW_TIP/2 + 12) = 22 px along the arrow's screen direction u, pivot left-centre (pointing right), right-centre (left), centre-top (down) or centre-bottom (up), nudged 4 px along u (up to 16 times) until clear of the arrow's grab area grown by 12 px (ARROW_BOX_GAP); clearing the command window then takes the shortest one-axis slide that clears everything, not the first side tried (#25902)
+- 2b8c22bf60 | src/ui/viewport/scene.tsx + src/ui/sketch/SketchOverlay.tsx | while a sketch is edited, the other sketches draw faded (alpha × 0.35, OUTSIDE_WORK_OPACITY); hovering another sketch's geometry highlights in sketch_projected instead of hover_profile_edge; a drawing snap onto another sketch's point shows a 4 px filled dot and a 6 px ring 2 px wide in sketch_projected, and the cursor ring in sketch_projected
+- d3c1f7d1cf | src/ui/viewport/Viewport.tsx (bodies tint) + viewport/scene.tsx | a body a feature changes that loses volume (an extrude Cut or Intersect, a cut Combine's target) shows the new faces the feature cut in the cut colour (preview_cut token, already generated, unused), opaque and depth-tested, rest of the body as itself; no see-through ghost of the old shape; NuoCAD now tints the whole changed body preview_add
+- 9866ee8c84 | src/ui/viewport/Viewport.tsx | Fillet (and Chamfer) previews never use the cut colour: the round is tinted as new surface (preview_add), the rest of the body as itself
+- e146e91f18 | src/ui/viewport/Viewport.tsx:405 (middle-button drag kind) | Ctrl/Cmd+Shift+middle drag zooms (drag kind "zoom"); Shift+middle still orbits, plain middle pans
+- af534b01cd | src/ui/viewport/scene.tsx | with 2b8c22bf's fading, a faded sketch keeps its conflict colour (and lost-projection colour, once ported) unfaded
+- f9ea809a35 | src/ui/viewport/menus.ts (emptySpaceItems) | right-click on empty space adds "Measure" (icon measure, key I, runs inspect.measure) right after Fillet, before the Undo/Redo separator, as the face menu already has
+- 79ff11337a | src/ui/viewport/Viewport.tsx (sketch menu) | (with 2243b72a) 'Switch to Radius/Diameter' is one row of the view's menu while placing, never the whole menu
+- 68ef4f09b7 | src/ui/viewport/navMenus.ts (Display > Grid) + Viewport.tsx (Grid) + Dialogs.tsx (palette Sketch Grid) | while a sketch is open, Display > Grid reflects and toggles that sketch's own grid (per-sketch Sketch Grid option, upstream sketch.options {grid}) and leaves the global Grid switch unchanged; NuoCAD always draws the open sketch's grid and its palette Sketch Grid box is disabled
+- 78ca0b34ce | src/ui/viewport/scene.tsx (with the 5d61285c thin-body edge mask) | the thin-body mask is recomputed only after the camera has rested 200 ms (REFINE_STILL_MS); while orbiting/zooming the previous mask is kept
+- 25ed4baad2 | src/ui/viewport/camera.ts (anim) + gestures.ts | a pan or zoom during the glide to face a sketch no longer cancels it: the animation carries the pan offset (in the view's frame) and zoom factor and ends exactly on its direction; only an orbit stops the glide where it is (NuoCAD: any user navigation cancels)
+- 2a82faca56 | src/ui/viewport/Viewport.tsx (sketch menu) | (with 9d4d7932) the Arc Length Dimension row shows no shortcut key
+
+### Browser and timeline (src/ui/shell/Browser.tsx, Timeline.tsx) (29)
+
+- 25ad6c7266 | src/ui/shell/Browser.tsx | Features rows built from a profile sketch get a 20 px sketch button (14 px icon) right after the name that opens that sketch for editing (Edit Profile Sketch); upstream's Suppress/Unsuppress, Roll Back Here and faint rows behind the marker wait for timeline.suppress and the history marker
+- 3918f23c3d | src/ui/shell/Browser.tsx | a Features-folder row whose feature made bodies that exist now (an extrude making a new body; not a fillet or a join that only changes bodies) gets an eye like a body row's; clicking it hides or shows all those bodies (rows without such bodies keep the empty eye slot)
+- d0c594d311 | src/ui/shell/Timeline.tsx, src/ui/shell/Browser.tsx | the feature that made the face under the pointer or the face picked in the viewport is lit: its timeline item shows the hover fill, its Features-folder row gets the 3 px lit bar; a face resolves to its own creator feature (the cut, not the body it cut), an edge or vertex to the feature that made its body; a new face/edge pick scrolls the timeline strip to that item once (NuoCAD lights nothing from the view today)
+- 83ac98ac76 | src/ui/shell/Browser.tsx, src/ui/dialogs/Dialogs.tsx, src/ui/dialogs/prefsPages.ts, src/ui/prefs.ts | new preference "Origin plane names" (segmented choice "XY / XZ / YZ" or "Top / Front / Right", default XY / XZ / YZ) on the Appearance page, with the note "Names shown in the browser, dialogs and lists. Top is XY, Front is XZ and Right is YZ, with Z up. Commands, scripts and saved designs keep XY, XZ and YZ."; the Browser's Origin plane rows and dialog selection chips (plane picks) show the chosen names; ids and commands keep XY/XZ/YZ
+- 261d00fbb2 | src/ui/shell/Browser.tsx + src/ui/shell/Timeline.tsx + src/ui/prefs.ts | a sketch's icon takes its solve state's colour: token sketch while under-constrained, sketch_fixed when fully constrained, error on a conflict, default for an empty sketch; tooltip "N degrees of freedom" / "Fully constrained" / "Constraints conflict" / "No geometry yet"; preference sketch_state_icons (on by default, Sketch page)
+- af9772fb3c | src/ui/shell/Browser.tsx | a body row's tooltip names its kind: "Solid body" (the mesh_body icon and "Mesh body"/"Surface body" wait for mesh import and surfaces)
+- 54b07d3e0b | src/ui/shell/Browser.tsx | a Features-folder row whose feature failed shows the error icon at the row's end (a feature built with a warning the warning icon), the message as its tooltip; a closed Features folder carries the worst mark of the features in it (suppressed features none)
+- 1754318df7 | src/ui/shell/Browser.tsx, src/ui/prefs.ts, src/ui/dialogs/prefsPages.ts | the eye moves from beside the fold arrow to a column at each row's right end (19 px wide, kept clear of an overlay scroll bar; the label ellipsis stops 4 px short of it; the eye's Show/Hide tooltip shows at the eye); the slot after the fold arrow shrinks from 18 px to 10 px; new preference "Eye next to the fold arrow" (browser_eye_left, off by default) restores the old place
+- dfdad35d08 | src/ui/shell/Browser.tsx + src/ui/shell/Timeline.tsx | with Extrude open, a plain click on a sketch row (or a sketch chip in the Timeline) fills Profiles with every profile of that sketch (an island inside another profile's hole left out), instead of only changing the selection
+- ffbaf292f0 | src/ui/shell/Browser.tsx | press an eye and drag up or down over other eyes: every eye passed takes the first eye's new state (shown or hidden), the whole drag one undo step; within 24 px of the rows' top or bottom edge the drag scrolls them 6 px a frame; a plain click unchanged; eyes under a popup or tooltip take no part
+- 05f30c1674 | src/ui/shell/Browser.tsx | (with the feature-row sketch button of 25ad6c72) the button starts 8 px after the name, wider than the click slop, so a click just past the name selects the row instead of opening the sketch
+- 4424506633 | src/ui/shell/Browser.tsx | (verify: mostly in; NuoCAD already gives a body row its 3 px lit bar for a selected face or edge) also for a selected vertex, and the rows leading to that body (Bodies folder, root) get the same bar while the body itself is not drawn as selected
+- 709133a27a | src/ui/shell/Browser.tsx + src/ui/shell/Timeline.tsx + src/ui/viewport/hover.ts | hovering a sketch or feature row in the Browser, or a sketch's Timeline item, highlights that feature's geometry in the viewport (hover colour), cleared when the pointer leaves; today only body rows have onHover
+- e9f1b6fb97 | src/ui/shell/Browser.tsx + src/ui/shell/Timeline.tsx (+ Dialogs.tsx ExtrudeDialog) | with Extrude open, a click on a sketch's Browser row or Timeline item fills Profiles with that sketch's outermost drawn profiles (not the projected face border around them; without a drawn profile, the outermost of all profiles); today the click only selects the sketch
+- 43fc161f2b | src/ui/shell/Browser.tsx + src/ui/shell/Timeline.tsx | hovering a Timeline item marks that feature's or sketch's Browser row (the row's lit state), cleared when the pointer leaves
+- 034381c2be | src/ui/shell/Browser.tsx (editFeature profile refill) + src/ui/dialogs/calls.ts | a region is never sent twice: refilling an Edit Extrude keeps each resolved region once when two saved picks now name the same region, and the call sends unique profiles in pick order (NuoCAD's clicks already toggle, so only refill/preselection can duplicate)
+- f55661b3af | src/ui/shell/Timeline.tsx, src/ui/shell/Tooltips.tsx | a feature item's tooltip shows the whole error message in the error colour (not plain text like a warning), every line wrapping; the name line above, intent and edit hint below stay as they are (Copy Error Message still copies plain text)
+- fbf2238698 | src/ui/shell/Browser.tsx, src/ui/viewport/scene.tsx, src/ui/prefs.ts | hovering an Origin row (O, X, Y, Z, XY, XZ, YZ) draws that point, axis or plane in the viewport in its hover look, also while the Origin is hidden (shown only during the hover, eye and visibility unchanged, not pickable); NuoCAD's Origin rows have no hover at all now; new preference browser_hover_shows_origin (Design page, on by default; off: only an already-drawn plane lights)
+- 9873f767b2 | src/ui/shell/Timeline.tsx + src/ui/shell/Browser.tsx | hovering a feature or sketch row in the Browser highlights its Timeline item (same mark as a viewport hover's maker), cleared when the pointer leaves
+- 54125d7989 | src/ui/shell/Timeline.tsx | a right-click on a feature already in the selection keeps the whole selection (NuoCAD now always replaces it); outside the selection it selects that feature alone; with several selected the menu's Delete reads "Delete N Selected Features" and retracts them all in one step
+- 4b074bf69e | src/ui/shell/Timeline.tsx, src/ui/prefs.ts | with several features selected (needs 54125d7989's rule that a right-click inside the selection keeps it), the feature menu's single-feature entries (Edit Feature/Edit Sketch, Redefine Sketch Plane, Export DXF…, Rename, Roll History Marker Here) are greyed with the reason "Select a single feature to use this.", Copy Error Message is not offered, Delete acts on all; new preference "Feature menus act on the whole selection" (feature_menus_act_on_selection, on by default; off: entries act on the right-clicked feature alone)
+- 87472eb9cf | src/ui/shell/Browser.tsx + src/ui/shell/Timeline.tsx | (with 25ad6c72) the feature row's sketch button tooltip reads 'Edit Profile Sketch: <sketch name>', and the menu entries show the same text on hover (their label stays 'Edit Profile Sketch')
+- ce32547ac5 | src/ui/shell/Timeline.tsx | a sketch's timeline item lights (hover/selected style) while its curve, point or profile is under the pointer or picked in the view (upstream does the same already for the feature behind a hovered/picked face or edge, which NuoCAD also lacks) (#25290)
+- 68192bb4fc | src/ui/shell/Timeline.tsx | a point, curve or dimension picked while a sketch is open lights that sketch's timeline item (picks of the open sketch name no sketch: they mean the open one) (#25352)
+- e7c81878a8 | src/ui/shell/Timeline.tsx | picks of the open sketch's curves/points/constraints remember which sketch was open; after Finish Sketch they stay selected but light that sketch's item only while it is the open one, so opening another sketch does not light it (with 68192bb4)
+- 11e0871e98 | src/ui/shell/Timeline.tsx (sketch menu) + src/ui/shell/features.ts | a sketch's right-click menu gets a 'Used by' submenu: one entry per feature built from the sketch (profiles, paths, points) in timeline order; picking one selects that feature (as Find in Timeline); disabled with a reason when no feature uses it; reads feature inputs only, no evaluation (#20405)
+- a4b37024b1 | src/ui/shell/Timeline.tsx (sketch menu) | the 'Used by' submenu sits right after Edit Sketch (with 11e0871e)
+- 782032a0d7 | src/ui/shell/features.ts (ICON) | an Extrude whose operation is cut shows the icon extrude_cut (a pocket sunk into a grey block, Extrude arrow turned down) in the timeline and the browser; New Body, Join and Intersect keep extrude (icon artwork comes in at the pin move)
+- b570714598 | src/ui/shell/Browser.tsx + shell/Timeline.tsx + prefs.ts/dialogs/prefsPages.ts | new Preferences > Sketch check "(-) and (+) before sketch names" (off by default): under-constrained sketch names show "(-) " and conflicting ones "(+) " in the Browser and History; fully constrained and empty sketches keep the bare name; rename and search use the plain name
+
+### Preferences, keys, styles, commands and other shell files (35)
+
+- c50f5364c6 | src/ui/styles.css (.chip) + src/ui/dialogs/Dialogs.tsx Chip | three selection-field looks: active = accent border (active+filled: selected fill, selected ink); filled but inactive = quiet neutral tint (control fill mixed 6% toward ink, border = control border mixed 35% toward ink, text = ink) instead of the solid --chip fill with white text; empty inactive = plain. Today every filled chip (Combine target/tools, Extrude profiles/Target Bodies, Fillet edges) looks the same as the active one
+- f25a8e6abc | src/ui/tooltip.ts + src/ui/shell/Tooltips.tsx | in toolbar drop-down menus each newly hovered row waits the full 500 ms delay (no 200 ms grace carry-over from the previous row's tip), and the tip is placed beside the drop-down (right of the menu, level with the row) instead of under the pointer
+- 2ae13ba9cf | src/ui/actions.ts (start: edit.undo/edit.redo) | Undo and Redo (Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y, app-bar and context-menu Undo) with an Edit Feature dialog open (dialog.editing set) cancel that dialog first, then undo/redo, instead of changing the design under the open editor; while an editor is still opening they wait and the status line says so
+- a985b8ee17 | src/ui/dialogs/prefsPages.ts + src/ui/viewport/viewSettings.ts | new Preferences row "Field of view" (under Perspective view): slider in degrees 15-90, typed or dragged, whole degrees, enabled only while perspective is on, default 0.6 rad (~34 deg); changing it scales the camera distance by tan(old/2)/tan(new/2) so the target keeps its size (perspectiveFov exists in viewSettings, no UI yet)
+- 63923da2ca | src/ui/file.ts (open) + src/ui/viewport/Viewport.tsx fitView | an opened design comes up at the home (isometric) orientation, framed and centred, instead of fitted at the angle the previous design was left at; a fit asked before the viewport has a size waits and retries (up to ~120 frames) instead of being lost
+- aedbf0b1d4 | src/ui/dialogs/prefsPages.ts (Design) + src/ui/viewport/ExtrudeArrow.tsx | new preference "Show values beside their handles in the view" (on by default); off: Extrude's canvas value box is not drawn, the dialog's Distance field takes the keyboard (text selected) when the dialog opens or after a pick; the arrow handle still drags the value
+- 7228e218bf | src/ui/prefs.ts (persist) + src/ui/dialogs/prefsPages.ts (snapshot) | while the Preferences window is open, storage keeps the snapshot values (what Cancel restores), not the live unapplied ones; Apply re-baselines and writes; OK writes; settings the window cannot change keep saving live (today setPrefs persists every change at once, so closing the tab with Preferences open keeps unapplied changes) (verify: may be a deliberate web divergence, cf. onOtherTab)
+- 5281734a22 | src/ui/styles.css (.btn) | button hover/press feedback: accent buttons (.btn.ok) mix their fill 12% toward the ink colour on hover and 24% while pressed (today no change); normal buttons take the hover token on hover and the selected fill/ink while pressed (Space/Enter held counts as pressed); ink switched to the best-contrast option when below 4.5:1
+- db3558d820 | src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts | face stops are in extrudeArrow.ts (#2398); missing is the Tools preference "Extrude arrow stops at faces" (extrude_arrow_face_stops, on by default; note: "Dragging Extrude's distance arrow stops at flat faces parallel to the profile ... Off: the arrow moves in round steps only.") gating the stops in src/ui/dialogs/extrudeArrow.ts
+- 3c4b336080 | src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts + src/ui/sketch/reference.ts (lineTypeParams) | new Sketch preference "Project references as construction geometry" (off by default, user-level): Project, Intersect and Include 3D Geometry make construction curves (still linked) even in Normal drawing mode; sent as construction: true
+- 0c0ac5faca | src/ui/keys.ts | PageUp, + and = zoom in (camera distance / 1.25), PageDown and - zoom out (x 1.25), about the target, once per press (key repeat ignored), not with Ctrl/Cmd and not while a text field has focus
+- e864b3346b | src/ui/dialogs/Preferences.tsx | a setting's help text (now only a row title tooltip) gets an (i) icon that opens it in a popover on click, Enter or Space, closed by an outside click or Esc; hover tooltip stays; the icon is a button labelled with the help text
+- 9e94d47d61 | src/ui/styles.css | the outline around a revealed or current Preferences search result (.prow.revealed/.current, now 2 px at outline-offset -1 px, inside the row) is drawn outside the row, grown 4 px left/right and 2 px top/bottom, so it no longer touches the checkbox or the label's end (the help-icon half does not apply: NuoCAD keeps help in the row tooltip)
+- cee60b2119 | src/ui/keys.ts, src/ui/shell/Browser.tsx, src/ui/prefs.ts | while the Browser has the keyboard (the last click was on one of its rows), Down/Up select the next/previous selectable row (from none: the first/last; Shift extends a range from the anchor) and scroll it into view, Left folds an open row, Right unfolds a closed one, Enter opens it (edit), and the arrows do not orbit the view; new preference browser_arrow_keys ("arrow keys move through the Browser", on by default; off: arrows always turn the view)
+- 48b8ceac0b | src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts (Tools page) + src/ui/actions.ts:207 | new Tools preference "New extrude distance" (extrude_start: Fixed (10) default / Last used / Custom, with a length field "10 mm" enabled only for Custom; help "The distance a new Extrude starts with: 10 in the design's unit, the distance of the last new extrude you applied, or a length you type. Editing an extrude leaves its distance as it is."); Last used remembers the distance of the last new (not edited) extrude applied; an unusable value (none yet, zero, unreadable) falls back to 10 mm
+- f51d6ed642 | src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts + src/ui/sketch/annotate.ts | Sketch preference "Hide design units on sketch dimensions" (dimension_hide_design_unit, off by default; note "Leave the design's length unit out of dimension labels. Input fields still show units and angle labels keep degrees."): canvas length labels drop " mm", also before a driven label's closing ")"
+- 950237b39f | src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts + src/ui/sketch/SketchOverlay.tsx | Sketch preference "Show constraint glyphs only for selected geometry" (constraint_glyphs_selected_only, off by default; note "Hide other constraint badges until you select a sketch point or curve. Constraints with errors stay visible."): on, a glyph shows only for a constraint on a selected curve or point (a selected point also shows those on curves through it), a selected or hovered-picked constraint, or a failing one
+- 0c04e7fcf8 | src/ui/prefs.ts + src/ui/dialogs/prefsPages.ts + src/ui/viewTurns.ts | Sketch > Opening and closing gains "When opening an existing sketch": Current behaviour (default) / Last view, including Cancel / Last view from Finish only; the camera left at Finish (or Cancel) is remembered per sketch for the open design (not saved in the file); new sketches open as before
+- 4c3586d219 | src/ui/viewTurns.ts | with 0c04e7fc: a remembered sketch camera is forgotten when its sketch id is reused (sketch.create), and pruned after undo, redo or delete and when the design is replaced
+- fd88010042 | src/ui/actions.ts:214 (solid.fillet openDialog radius "2 mm") | after a new Fillet is applied, the next new Fillet dialog in the session opens at that radius; the first is still 2 mm; Edit Fillet unchanged; not persisted
+- 8ff9f490bd | src/ui/prefs.ts, src/ui/dialogs/prefsPages.ts, src/ui/store.ts | new Design-page preference Origin: Shown (default) / Automatic / Hidden sets showOrigin for a new or opened design; Automatic shows the Origin until the design has a body; a design whose Origin eye was toggled by hand keeps that (NuoCAD has no Origin preference yet)
+- 1cc54df89c | src/ui/dialogs/prefsPages.ts | (with 8ff9f490 and 95f791f6) the Origin preference is labelled 'Origin visibility'
+- 8bf81ade84 | src/ui/actions.ts | finishSketch/cancelSketch close a sketch-only dialog left open (Offset, Intersect, sketch Pattern) instead of leaving it with a refused OK (verify: NuoCAD does not close it today)
+- 60cbebff6c | src/ui/actions.ts | startsASketch: a SKETCH › MODIFY command's key (Trim, Extend, Break, Fillet, ...) outside a sketch no longer opens Create Sketch; Offset's still does
+- 1ba4f3a0d5 | src/ui/commands.ts + engine | Horizontal and Vertical are added to the SKETCH › CONSTRAINTS drop-down only (the combined Horizontal/Vertical button, gallery and menus stay); Horizontal or Vertical on a line running the other way first turns it to that direction keeping its length (about its middle, or about a fixed end)
+- dfd636d96d | src/ui/keys.ts + src/ui/viewport/ExtrudeArrow.tsx | Ctrl/Cmd+Z while the Extrude dialog is open after arrow drags puts the dialog's distance back to before the last drag (also with the keyboard in its value box) instead of running edit.undo on the design; Ctrl/Cmd+Y re-applies the drag; typing or a click that drags no handle forgets the drag history, and with none left the keys undo/redo the design as before
+- 7965f34d83 | src/ui/commands.ts | S box search (searchCommands/matchScore, upstream shortcut_box.rs command_score): a query longer than 3 characters keeps a label/id/tab/panel match only when matchScore >= 500 (prefix, word prefix or substring); otherwise it scores 450 if some word of the text (split on non-alphanumerics), within 1 character of the query's length, is at Levenshtein distance exactly 1 from the query, else 0; queries over 32 characters score 0. Scattered-letter matches stop showing ("fillet" no longer finds Delete Settings Profile, "mesure" finds Measure, "ppl" still finds Press Pull). The closest() did-you-mean limit (no suggestion under 3 chars, distance <= 1 for 3-4, <= 2 above) has no NuoCAD counterpart
+- 1f0450b621 | src/ui/actions.ts | Extrude started from an open sketch takes that sketch's profile (its only one), not defaultProfileSketch's later unused sketch
+- 98b7adccc3 | src/ui/actions.ts | Extrude started from an open sketch keeps the profiles selected in that sketch as its Profiles after the finish (today defaultProfiles ignores the selection) (verify: whether NuoCAD lets a profile be selected while sketching)
+- 47b9f76a29 | src/ui/actions.ts (edit.undo/edit.redo) + src/ui/dialogs/bodyPicks.ts + Viewport.tsx dialog clicks | while a feature dialog is open (Combine Target/Tool Bodies, Extrude profiles and Target Bodies, Fillet edges), each pick from the view or the browser is recorded: Ctrl+Z puts the picks back as before the last one and Ctrl+Y re-picks it; only with no pick left to take back do the keys undo/redo the design; typing in a field forgets the recorded picks (fixes a dialog left naming an undone body: "unknown body")
+- 08f804f84e | src/ui/keys.ts + src/ui/sketch/ToolOverlay.tsx | Ctrl+Z / Ctrl+Y (Shift+Ctrl+Z) in an unlocked live dimension box of a drawing tool run edit.undo/edit.redo instead of the field's own text undo; after Undo/Redo the Line chain rejoins and the Length box gets the keyboard back (#26206)
+- c3f9b47e2b | src/ui/actions.ts (finishSketch) | Finish Sketch with a spline tool holding 2+ points first adds that spline (as right-click does, finishSpline); if the command refuses it the sketch stays open with its points; fewer than 2 points are dropped; Cancel Sketch still drops it
+- 95f791f69a | src/ui/prefs.ts + dialogs/prefsPages.ts (Design page) + store.ts (showOrigin) + shell/Browser.tsx | new "Origin visibility" preference Automatic / Shown / Hidden: Automatic shows the Origin until the first sketch starts (its feature exists, also while open) or the design has a body, and shows it again on cancel/undo/rollback; a Browser eye toggle in a design wins over the preference; note text "Automatic shows the Origin until the first sketch starts or the design has a body..."
+- 2c5c29b226 | src/ui/prefs.ts (with 95f791f6) | Origin visibility defaults to Automatic (also for unknown saved values; a saved false stays Shown); note: "Automatic (the default) hides the Origin as soon as the first sketch starts or the design has a body, so it is not in the way while you sketch; Shown keeps it visible..."
+- 2beabe2609 | src/ui/keys.ts + src/ui/actions.ts (edit.undo) | Undo (Ctrl/Cmd+Z, any key bound to edit.undo) while a spline is being placed takes back its last point via undoSplinePoint() instead of undoing a design step; NuoCAD does this only for Backspace
+
+## WAITS (4134)
+
+71 features NuoCAD lacks, largest first. Each group lists every commit (sha10) so the list is complete.
+
+### Drawings (2D drawing sheets, views, PMI on sheets): 334
+
+Examples: 919f54a23e, 5a5a98ee80, c482dab4a1, f5bfd6d1f2.
+
+<details><summary>All 334</summary>
+
+919f54a23e 5a5a98ee80 c482dab4a1 f5bfd6d1f2 a09c24e9bf 0952686c1b d5fd14135f 2f483a00c0 ba69e5488c 057ef5f822 08cd8d6442 ef40450c9b c86e62f852 5ae3658d7c 857e05c71c cc4875a293 96bb41c480 b3af8346cf 855ce28fda ed154a1f30 f50edc1ed0 f1153f462d bbac52e3f4 13f2c2aa71 6e4d6d0151 985f99fc54 416458942d c99ab52479 a20b0b8c62 30d31982db 3eff12a562 22b5ce8cb9 bf5283c70e 867a6b98e0 ed8c169202 b0862e371f f5b9cffa78 49899a80d4 0b76d879a0 e069e4e107 e56cb79135 89058dc11e 2d525bfd9f 232efd2051 999a25e14a 7d1176dcaf 735d7a90cb b9576f5f15 37778dfcb7 767889cdca 677e59ce81 2cc7b66641 ade6640492 90e160cc29 10ec86b541 880117e9da 9bb6559c70 646d23a7cf c8b9e38a1c f08ea92c82 9525dd52e9 42fad440a3 6986c6091c af2f9e29da f6c35f8956 a0eec70c02 f4924f07ce 06ed2752c2 f44e3edc93 4711df6a80 ba0cbf7353 707575bd20 803a79a04a dee346b036 d7f06c5c77 53e307dfef b319f214b1 9c29fed478 f95673a53c c9d9fc0bbe 86a955f6df cfae1933d4 8ceb291f19 1a2eef29c7 30f970e49e 7fa25f850e e8e9bf0e3f 895e6b8729 eac0c1e8bb 3a0ab36fd2 fa51433b22 4d10cc95ac 8fea10051a edecb62fb7 46dafacb6f be1d00ab25 359f75154a 95ed35824f 61604aea0d f933ade5c3 4da01bcc47 aa8980645d 0153b73c38 78d06f4681 41d0444eca 906b5e8648 a3dc3571d3 f5aa87b5f4 4c2809d04e 716eaef8bb fa888cf711 71c7982d6a 7184507c57 7b3f3b10ae 4a57d97886 9db03c7211 fd56dd2802 ee673a19bf 3128a35eea a52da3a4d7 bafdf6b89f 2ef4393f36 ca243c75d0 126b6b6df0 7d4b8f7a7a abff3f841c 5021eb4c32 77cc0dcd0b 5b9a0ca4f9 fb8338d114 d754b6835b 2820e5d0ed 57a229ed99 f44f29c486 ad1530cef1 9ed786d4a0 67dec6b85d e370d5eaf4 ee24c11e1c 9a19e966e3 6ce2be57a6 83bb04f5fb b166558fcc 2ed2c1538d bae2d52966 9aa2ce47e7 34f907a10e f3d3076337 a794678b35 f13a529091 e6874ab62d 1e0528818c 5427f053b8 44ecbf4e8f 2b39597c86 a6c42afff1 64570cba2d e4712506be 347eb11d8c b6ad8259d5 c070c2ddeb b3a4d98a6e 066d450a6b fb2b624f35 f53ea32002 d958469d18 0b3cd3d21e bdcfb142ff d391518460 891ec2924a 0af0c3c00e 860aac63b1 3d5c58e832 200b4c82bc bf1f30ca42 1124d4aef9 7dfd3bfdf1 ab610ef892 c93a3333d5 09ab35b7fb 7221059248 91edead06d 9ee254b2d6 8b56be1140 f18e46659a fb02f4fa84 23b7da856b 3534238a16 2f561961c5 b0799add06 898c8e781d deb2b6fefc c7ab6ec1bf e511d23e1f bbb8a4c111 4273332957 55c06436f8 de73e8df21 167b86c673 0fe397b60e 941f2e30b2 c75374befa 9a3ba201ff 201019e422 30996e0880 fe95fda1ae 763752a271 976a2fc288 8949b52f80 b57f067256 d448baa26c fc1f5ee91c 6ba7c3782b 664c812613 59b16bed43 b0bbb02bea efae6c5770 e8228588c1 9d0fd282cc 411245108e 8c5696cba6 c46ee02f76 44162ea54f 2a512d1d50 8b570e81f3 7e22b3e266 21f37b3252 38a79db9fc fb1ac39775 4c411d56a6 5230b8aea6 c7eabc5888 9cd9c87e4a ee9e55eefa b29dbb0335 b28dd41220 fe928a0752 6a3a20d719 48b2abfcec bc536f4b7e abb31718ca 8ebda2548f c7003d6cd9 eea6b03de0 6d195c40cf b942212c82 d0a4ab3a73 528b006c0a 12b4d0f3d7 96fe03812f f48020553c 236c16b9b1 50ddcfdc6f 5e08333759 e196caba5b 62e966474e 5a0760e566 34fd033f7b 36f2176d10 d7875636bb ce6cdb5be9 18abf0bd7c b63e80a0f8 a1961d779d d2e5c7ff65 efec3bb850 af26b534e1 a3b86e8d44 f7fcff78e0 e00fdcceee 21195099e6 75a8990de3 5af9d9dd17 cb629f7042 d2ffd77e0c e79d10c3ac 61ed228c87 3fdf825b82 73241a9249 b249575746 cfe4240843 1c04c66a00 7cd082bc8e 29cd5bca4c 9ad6c57c59 62514e2453 345b45cf40 000c157635 e4b582528c 3177359d52 0301822adf 6b3fe79cf5 722a8a3558 12079d2449 a7cc60e2d3 39d72eda9a ca9b978f34 5dd192f1d7 11f360a870 b43be63b4f 7a6a0c12f8 2799ae36a8 01ce9db1b3 1992eb1368 b942feec8b 83c152d3bb 1111be26aa e8f983d1ef f921e3de35 1b79a45019 925987b79e 6ea9dff97d b234dc624c fd526761c1 88165bd43a 688b219b5d 04715cdb2f 15dd4cbcfd 6ce489c5c9 d20c79a442 e01fb40796 f6cffbed65 4657f9211a c1750bc52e f44feda548 f4cfae8afd e7cfd6327a e70e9c41f4 4994daa408 3d7478a95b fd840d37bf 077e3a5b08 84cf9d39f4 cebc012948
+
+</details>
+
+### Components and assemblies (occurrences, insert part/design, linked designs, parts library, BOM, isolate): 334
+
+Examples: aa8e8cf69c, 9be14db8c0, 87c9a37663, fbe778a1e8.
+
+<details><summary>All 334</summary>
+
+aa8e8cf69c 9be14db8c0 87c9a37663 fbe778a1e8 59cad5f0bb a3890b3bd5 ece2a8693a 262f5c61c0 e8eb7ee11a ebdc0bc07e 303fddb20e 110efa3598 30cb1238f7 dfa9afd39f bf1b09698c 8be7bb0201 a8e5bfca73 aae2c5e417 6fffd745fd 7b3d84fb33 462de5b9d2 da586bc048 3231f049d0 0dd8d9e5ec c1612e9234 89f1234f28 6f9788ccba 93d0298d25 dd6a91533d 5e0e168ae9 5a0abb8710 d6d6c7d9ee 699d730151 d05a114241 57c0121cb3 413c145c56 cdffdcbbef 4b1556d102 3c0d4e120e 0476154973 2e3448f348 e4a67d1e30 5c1aad8a09 6d83f95fba df4f9d3529 4a906699ee 7c89f7445f 13ab728d07 92af38e470 291d01f351 40ca4ce08c ef966d46a1 fe789b2669 42918fe51b 7418d72129 2f61a563ef e4f3656621 e54b379906 0e69276720 5d5e1208f5 c39966aae0 7081f99b1c 7cc64dbb3e 53a76b23f9 487a65d0ab 5f87e8ef82 cda6468a05 08060f4ebb 0f9254ec00 749e557db5 21f5b7a6c4 7c82746340 9f577118c1 9ac3158c71 69157f6be3 aea6295e84 31213045a9 49efdea291 3a0f49b09f 05ca08984b d8acc3d33c bcfb4b98ec c4c9aa1005 2f28645b92 65456619ca 858a8862ca 71bdbf7a07 6cf99fcbf4 7767ba622d 6b00edf329 646ecba48e c92ce785be 2fedba39a9 26d0bbb6b2 9757c0965c 9d0b8991f1 e5b7863681 2c9c01cd3e 7ffdd991ee 66ab91511e 505afd7ab1 cb96496a4e 9937b938f9 f9b81fea62 99d6631d79 8248458058 0cc95b291b 026e4aabc6 2a3f8ece18 73b21efe86 6621453fc8 e3f912ad32 15c08919e0 61139a450a 5b6cf1c876 a814fedace 83fef7d4ad 885e151c97 dfb8089be9 cd8be66c74 11cf48cca4 338427ddae cdfbc979af 9263691d9c db79837569 262dfd79c1 7c54fc1801 5034e5f802 1d13607419 4e80ff4606 84e2f3deb4 a863af44c3 86923bd9bf 3bab99c4a1 204afb7923 592cff913c 46ab96e6c4 7b6588f2c4 16f7ca4609 98ef67903f 05ba7ffa51 51fa7f68b3 e95dd76de8 f4fe6dd60c 8e1b1266cc f22f1668da 886590e7c9 4cd3a1fc30 fe2b00a2ce cb25210af4 a4f2ff10fb 4250898906 df850dd534 6fdc3dfee9 3fec7a48ac 7aad170e2d a555ceb01e 3f42e57dd6 100cbb95c3 2fa9237956 8e1fe6b223 9629c52e9f 55528724e6 18c7dd3342 2c882438c4 28cf54b784 211d6fb294 14465046ae 71fd9c1254 8b7094a7e3 a65547aae9 e82ea1577b 3de380a616 a74a1a772b 2f9823f5c7 52ce2fff0a ed93c5a7f5 d2b8346316 06283e8624 5c1f93bb35 5704893d2e 9e564c623c 6e71e9fa48 cec1a236a1 8a3ce5d56a 9bb99fa80c 1c1e807756 44547dd823 eac60d9b66 7c4b5126ca 3526eea569 17f3c7b18b 2d6c617dd4 238c7daff0 28a5a99a14 6010879227 a8be9d4f79 8a6208dfa3 acdc1460c3 85a6bf9e6e 3d47737832 ea34e79b2b 54d93b55a1 4899e588ec fa5a13e213 a1ecf10fdc 77d9d541a1 584d390055 073b9717bf 427b10b8db 3d1a97c55a 91c1297a6d 479c8cb39c c18b3c6835 01a50c276b 8a9e4dfb96 1117b245d1 d888c0b8b3 eae302c88e 0d84be68ab 6643a8f7ac f7a9214f3e cacf390f9a e8f514b137 c34b051ab6 321561d12f 145537e86f 3b9a340eb0 ccd329d826 2bfa01b3b5 a9ea84acac f6b6784eca a5c89e2d2a 76de9efb61 c52eaf3bc4 5749e089d1 823af591f2 3e4e18a154 811093476e 2df6418063 40ce19ab1a caa6e441fc 3ee9b66d07 19c0e4ffa4 8f91555d3d 5eba1c7b2c e85f0c2113 2d6a91a175 b80295783f defee66ed9 8146cb4966 2410acc549 8d1687b15b 8512547031 f0b6020cb0 994c4687df 393aabeb53 ee08073af0 ead725564f b31bfc7916 4e98e71e2c 5647d58a9e a42b0e5f55 26db4ef8c9 77e60c8cb5 566e898021 d8fc6e9ecc b0eebc1292 e1ee15b0bf 1e08899f61 be8afa68c0 3557275acb f94e833d4b 967f629505 b0a7c4f11f f9df7e39a1 f1a0428629 aeb7542bce 45c7b8d5f5 c26cb0b4f5 6a49dbc088 0beb8d08ed 15b53b5346 6634b6e282 67d897856b d539a9909a fa0d2de86e eadb6b576a af2e6388de 51a6b2bdc4 f60367cb47 ff52d91beb be16e712a8 534a8a8067 5931f4b8be d0f76d8d15 2e3aaeecf2 b4dc3b45f1 288db75da3 30fff5ffb8 3e51f769a2 fffeb71855 85dcfb9195 5c072512b0 9257ca9dc7 cfd9df5da6 84b38ad789 4e1a89baf5 0105794dd6 4cab41c89d 2ce90b4a9e ad77e8797b bae64ac209 3768d66198 2a4c25b92b 43c7021f09 e64119cec9 effff3b3df 00acfaaf89 08ac0cb0cf 7558a52502 1e00bcda91 99a5862734 b5d0768ae5 9307376508 17ff86773b dbe7b0cd0a 56428331f4 cd0b3cc5f9 b9dffc10c0 0ba1a9048f 00993a60e0 313b134bc0 af4013b108
+
+</details>
+
+### Plugins and plugin panels (panel runtime, extensions): 244
+
+Examples: 669e14b3bf, 2167af4d63, ae346a7b24, 6f185d0053.
+
+<details><summary>All 244</summary>
+
+669e14b3bf 2167af4d63 ae346a7b24 6f185d0053 ade56c3b1e 655ac6091f 85a204d1cc 4d42de630b 38ab05eb08 3bb3a8ee51 31893de3f8 fc44207a02 530308020d 71e78a3dff 8fd0bf77a0 a85f0e3015 ecca296f05 f73a17902b 0ce4a77069 2b7b075c9b 40ca629618 296f12e21e 374359bede 8afe928781 f16c14b237 f90a749693 99b9878d8b 52aece6baf ef2a485560 4ef0213f9d f21cf6b3eb 099d04e1e9 cf51e29516 48547228d6 32fe59231e 2b070b47c8 e35bc3930b 5c2eb68dc0 36589483e8 fbe0eaa45c efbb462542 24c698ba10 5401db38a4 c7a3795c0d b31d57d2a0 f523fdf630 0301073f3e 4a0b6960b4 f97df37b83 898a697a28 532d3d7e86 06294ff88e 1ad099ff2f a1c6f550e5 7fa78d9592 cbf1b7a4ce c3f499cbb7 7f6a22e80c 82f65a2158 e692079f5d 87b658a03f 8d131e0155 32fafd96b4 244da88ea7 2fc5d25554 da7b6dc8e5 9431cacd41 75ffcf4e09 27e060c14c 5f5fe246e1 f82639525d 5dbfc7db5e 183290249c d1f51cbf1f 99f8af49ab aab383d180 9cf56d2c1d c291319781 ff8eaddac2 3969de2797 bad4ff6c64 d7e402765e 769bea6b0b 984b1ffcbb a1f8918c96 b7c0bf0a8a 7abd9f8efe c67d016a63 72ad500948 42751ed6ee 10240edafb 50320e69ff 00f1bdbb50 57608d5133 c60be5c7a0 72d71f9240 68fb87a1a1 407a970ea3 1c29574fa6 449c52ad66 750c3a81db 42e9df69e1 7fcc3cd916 61aea5decb 7a05e6bbe4 66744a4ff5 40ccdcdbe8 b5dd95b684 bfe89ab335 852661341c aea353ed37 1f34f0fc79 29887ba06c fe81b36c70 596074c6e6 050e90668e 29238d351d 95059114b2 05a1544945 967cea6cba c63843034a 66b761e011 1742808ef4 9701ea9986 d468d552d6 435a9ecfc6 5c3d6751aa 8d909b4976 f1131cfc5b c87d89c9be bc10e686f7 38f48d7d65 4f5647f385 6052e649c2 a6b9030e21 1833c24ae6 b5b26f0c03 c0ba4cbc61 3a83a9c2bb dfc6b4e26c 250f715a30 dba574f557 afcf85e966 5ac4bcb46c 69ac1e8bdd 6887ecd7a9 3a871b1fff 3360a91a15 5f8cf078e9 538be1051e 2ccd32c65d cdce039aa4 c2164e349f 72f2273f6d d18b4ade37 2c3f6ef685 94b6d3eaa0 de1cebeaf9 9dfaef3d84 aac212c8b8 c4c573bcc9 979d41fcf9 3996fc03e7 30719311a5 daf8c06f39 cab6c387bc 74de07a249 348dcc5643 f6a74ad88b 501654a8db 944c6c5e31 5f4c153f83 744fb788b2 377a4c46bb cbe2e94375 c961fcd50e 5fb5e4acce cc56ce1475 d9751d1f4b 4cc8d922d9 428d18a91f ec8e486a03 001aeec2cd cadda264c8 f08f7d11af c584da6112 2849b366d0 62d9c5f366 95dd0a05f1 e994fd0b9f d9e3edcd71 f09e8340a9 ff595b1246 362bca7e68 7ff963fba5 fa8d9e9f11 5058f43a25 ce6bac6d72 71eeacb42e 62eeff5f07 73960282ed 1bdcca08a6 b8e9c572f0 bb98d6dfdc 2b9cae9b30 951d62bc91 5cc3760b4d e71e348f04 3c5dbb39fe 5b8ca302f5 6623ba703b b52c3f02d6 96d3290582 52055c9e64 05433a9398 f90a29ad1d 32554a5770 e9e59ae6ac 1f7f2690ec 9d50885914 6e7360b6df d1b2223f7f a2bab406e5 b12d142cf3 1781f849bb 7f71354ef2 2a10001838 f817d901a3 ac2810befb a416af80af 8db2cf434b 5d44c90db0 442acd9f34 25e7071884 cf4d56ee3b 7fed6cfb6e 409725d0c1 57a112ac66 f1fbfd39a5 9cc1064882 162f7e5471 3e433dcd21 2d0e101733 b78a3dcbf0
+
+</details>
+
+### Assistant and agent chat (AI panel, ACP, voice to agent): 221
+
+Examples: 128692da0c, 38d7ea4198, dfde1e032d, 093571cfe4.
+
+<details><summary>All 221</summary>
+
+128692da0c 38d7ea4198 dfde1e032d 093571cfe4 92dc6bc987 4355d117ef ffbeb42b5c b01f361edf b55f30959d 97cce94a1c 9a7b657fdc 1dba7f7f04 52f0b52b45 666356dba0 6a7275a5af ad23882080 6e67ae34b0 9fdf153054 063f481ea0 28b7ae007d 70d39bb4f3 15f74b7981 c2ea096abb b1c132bc9a 23587433e2 ffbf9836cc 98bfe1af9c d61ec60480 f1c2fc8804 0067dcab28 9b31d29443 776dfc9c18 3eb76a8b3b cb9b50b11e 6541a4e980 db7d40b5bd bace1a1228 28b47059bb 6b6bd26648 e27d17c421 d39fd6c397 06def2231d 8d6c45f640 3f98d90040 46edd8d749 5ab59e7c1b 541c63c341 4d2691e636 d92923a964 eaf8f27a7f ff6ca84915 47121d5287 b653486d10 fc3c3741ac c6ba960e47 2e0e4815f1 1449d50420 017c47a402 4647e30acf a3dcc9ca55 0e5e689f7c 91c10128e1 722b3bf40e ebf6277d08 2eab74329c f38de36dd9 078ef6eb0c f5ca4b5e53 acdd8d964c 0fea50593b fd7c1868c2 b412b6c871 d06780b306 b97e2cb214 3c5e8fa9a9 efee158b36 19b8cc73f3 7a7e3ee493 ff6a3ccefc 0f93d19fba 9a649e7a82 bd66a6e9fb 04de6cec2f af9619c9af 12429b4ce3 fec216ce09 a979e868bf 608746e88f 9197953906 0a155df543 1723480dce 15c960ffe4 8e110697b2 3b3cfb2385 fa29850061 9716badf17 288777faee 22cde5cbc2 1a8a5d2645 b280612602 d34d449bfb 5d59859f65 4ed5e9954f 9e2c58a3e8 29724fff6b fd05d0906f 0278ec76dc 25e4c4ed65 402cea7e28 e850be9d31 6679242ad2 cd4d04d942 7f16d1cdeb 5ded76dc68 e4946a38c1 64d374e166 ed4e852088 75e4d4a9cd 000d4e5f09 89eb4e6eed d266ffc74c f909c669c4 9ecb473cc8 b92e977c74 b7a925bd2a 75b5dc6c1b 1759d2ca21 46864d7b75 8a86cde4ac 5a8a3d4f1b 5bbf9e59da 368eae37c0 6f5b7cf2c5 ab56cfdcb0 acc44f8f89 aef23fe26f af28eaadc9 b4140b36db 524642ec57 2f0670fd31 81065f58f0 d23a8272e9 564713f661 d0ef277099 534261d84a 75a57397c5 1614853496 ebc2638dca 8ed9bc6adb 6ebe01b88e 5282bff0fb 6c9e71aeb6 422a93c7cc b05d5fe869 7297678c57 953ed44957 12f9b5d928 6009b3be4c 07bab9c639 6f7849f6e3 53cbb3e839 db063576b8 7e40fce35a 55b6b717d1 fba9bdba00 1a8d0f0d92 e38e524c76 aae2d71683 5f45f4f64b 325c0c4b3d f7c3cfd197 218c757c0d 62778edba2 d638a4ecb5 a0d230eff5 037b15111e 93dd039290 4ed7878eea 601d641f7f 55b9bd2905 c294516bf8 bc2ada400b 07fa84d74f f5efb786d6 9637106af1 8f478238d4 46ec63cd0f bd971e814f 631d67c4a9 4ac5013555 26e2492adc 3db37274bf 7fe0989cde c6b28c119d c61bbd5e73 31ecceea6d 3063e07c1d f873f41830 606bf257a2 e78a0344a1 d10747a15f 0ea985d033 1ab4ef56c0 f346ccf23d b6ed0a18b0 1096820615 5b3fff2895 1c469c5dc4 42f7ba7d01 898fdfa504 222731a5e5 0915fc0c87 12a82fe620 27dd7be846 cd1a13e9ad 7e8af503be 7af0d76957 c54570796c c5b92eacfa 0543782472 3e2fe490bd
+
+</details>
+
+### Motion study, joints and contact: 152
+
+Examples: 348bbc1dfa, 06af6e1107, 2151bc0497, bf1886e90a.
+
+<details><summary>All 152</summary>
+
+348bbc1dfa 06af6e1107 2151bc0497 bf1886e90a 4ab612ea67 ddd65cc4bb afe06a1a3d 1885fa739b dadefec702 28e26209f3 3cdfec798f 5304294107 60b9e9d188 73f50d7bb4 61ada52984 a9b219bc9f 71598c0354 b2f5da6ca7 0678ec98c3 5524224222 eaf014eb54 c62e398778 f35dc6e1c5 d7ad752198 a187e8dd58 6a9318bd73 c481b24329 14a78595b2 637aa51746 24cb830e62 2fc2b6eae1 ddf81c7bce b9331082f6 182a59036b 280783a7ed 8af20b5e26 978681257f 0d444437e1 222c93cda3 08159dacc1 af90a90b03 3d45a52caf 32efab6cfc e4d28fd7af b19885b307 28ecf483a5 2e3afc80b9 a89230287e 7d544ed145 0ba6f7c794 fb1280ac4c 068e558926 18a8a4382d 5a10c14631 0717f2d93b 336c421e2d 6d03a38a2c 23c7b1008a 8433c0f604 1d7abf187f 48f95e5c2f d40124a3aa 9eed53f612 e593eff512 652289c16a 82449b8d61 c13815f5ec af94b42831 acf13be14e 7aa226af9d d9c2dd4484 b4b00457bf b1c7c073eb bcaff90b1a b9f65b2b6b dc401db43d 417ad92e00 9d2f5c4a92 c49fce5d5b 4a3d29e1cc 40c3aa6c96 015bb0fd6b 4786db4f0d 0b33ce7029 906d7a60e4 dfc44841e6 466e88892c a0cce8b334 4ba738e3e9 f0ec87ba7c 478025d531 16720d3617 10d5124cb0 4786bbbe84 6b7edb89c9 0a9e26c3ad 6b62e932c6 1eca5b73ae d5b1c6391c 41f5fad04a 37e8e8b016 360c84f8b0 03d31f67c1 1efa228997 62698c88f4 f62791b19b 57b2af869a 1228289518 81952fa6a8 b90c6175f5 082ec8ba51 90233ff12c 14a576d3bf 0b9d081c40 4a0e9b3c82 6546f309ff eb095e4cc5 3fb23382a5 e7c1e0e0a1 18f86a41a2 88742c7e4f a40d95463d 509735dc62 776a87e2d0 5bc6eb7ea4 c94ac4534c a219755fcd 3bd4b48d95 1f5c8b6787 9ec13c8920 4350ebb98b bc6899c093 137e5b1073 49b9a7bb9e a846a679f2 d02298c623 a795914eaf 2ab0ab7307 84abdd8081 36350f6700 73bc5a414f 09e0b40d1b 52847dddfc bb2995ec96 320e3949c4 fd754ba470 c67346343f 52e5a10e06 a0dbbfe182 cb77d959c5 bef14fce0b 7c252ac614
+
+</details>
+
+### Move/Copy, Align, Scale, Split Body, Mirror, Chamfer, Shell, Draft, Dogbone, solid patterns: 138
+
+Examples: abdf9d79cf, 7c31631ea6, 65366ba131, 6c0fca30a7.
+
+<details><summary>All 138</summary>
+
+abdf9d79cf 7c31631ea6 65366ba131 6c0fca30a7 38dedcca3b bcb67cc2ec 95ba99d710 958ab867cd a735620aa8 99664a4d35 4f3ac07aec fd8ddc23b7 8251be9c06 c4538c53e1 7c013333db e64202417f bfb32cd6e1 40b1b70dec ceeff58a7f f0d305a783 7bb016e5e4 a44e3882e3 db361fa06e 7e2c0b35c1 c251fd5a9b 7d271b3252 0230074afb 961db8ac8d 9317b6fac0 b6aeff5c17 e21c78b940 de7b480dd9 3f34702ac8 a9f708f7ad 551bcca7e6 d75f43506a de099048cc 6b76656d00 ada921db0d 7f4587b15d 7ea036096e 1a5a49e936 eaaee49c2f 09a7d54b13 e7ad2366bf 8eeffb4393 f96cce1113 c71a6778f6 dcda6ae4c1 9bed62049d 44121e9468 13f4454903 6a5885b5e8 38f1a9ad9d 761f94cf60 1d66d4944b d294814c0a 270e96a7d8 2be90afe5b e5b5a918e4 c12fb6cd6e 24b6278013 77c8b27c00 8afc650b11 f02c9a2062 29e0f05352 b2b722d526 c1d1614116 a73e9f2fae e7ad15d3b8 af1f20b4eb 447703f8e4 eab2ad8216 5b417cc535 918ad4f9a4 1d8bc4b2e7 2babae3435 98061e41b5 e44818d3f3 9049612cad 71a573bd54 913a1e777c d92e36bd4b d352ea6e90 a41f047f18 974cafef38 ba10647145 365529988d ad3d77a0d1 1fb86ae753 d0fe8dd58e 7bab9cebf5 a91b6335fc 517984b83d cba831ab24 93f91b1be3 ca61c9cb21 8f4fb0f6b9 17b9209bb9 a12fa417ea 5bc0627c43 cfb02a0260 16948e8809 0991f51bb0 48e8773c65 60df04fbd3 18ea049b8a 05863a31f6 aba53117ee ae99bcc17c a0151e0781 1200d288fe 4b94339953 6fdc550707 8993ec7f4b 20454edef9 86f218cd7c f8ed5fb0e1 0669ad8550 9c8b9fe0b1 40b5b187d1 31ee7fd236 4410743387 ef08dc20b1 d779f7d0eb 94cedfc444 3dd466eb8e d74dc558a4 5522cfc410 71276b49db 842c182ef9 9b011df54d e24c1baa89 4c63fa531a 64d10a7d94 2de719f596 7932ced1b9 20b1ad0c1a
+
+</details>
+
+### Holes and threads: 122
+
+Examples: face5e2d31, 52e5bc114e, 47285ccb88, 1d02a5f2d4.
+
+<details><summary>All 122</summary>
+
+face5e2d31 52e5bc114e 47285ccb88 1d02a5f2d4 98abb249c4 0478f7e401 1cbebe21bf ec1f78c6fa f9146cdd58 bf7979d4a7 0414de7b98 c019e2555c c9c063620a 07ef94e102 2396b6be05 92171bd79b 0debd9759f 46edecca67 0bb09d0b13 ada220bb24 005bbe6711 cbb1ab5a42 87400c80ef 32f791000d 12f5bc9252 4eca7c45f3 79452abdd1 c60cb4e7cf ecefe28846 169874efad 6050db12fa 4402b0d912 8c3ee62839 ac167c56bc aaa397f0d8 5cdcec1384 24e90b0236 97066c061b 93a4c4b246 e1dbe7acc7 a550f2e0ef 97201d3eb4 8afeb09d32 ba1999a6c8 4d264a8357 b7b4475d77 31e3bd3ac8 0f21839915 e5f5ec3ae4 a633922e11 0231acce1e 9844dd19e2 c9e0d04b4c 2f9e0886dc d69e14f80d 0e64fdf9ef 889316e95a b0fcf7986d a1f03f21f2 668b99a472 147411a184 2a96423d3c f8b4dd04b4 627f8215dc 4b4447dfd7 a1f9293d36 3da61bd088 cd77dd0ef0 51adabb1d4 4b8bac4edb eef316456d f0ea277ac3 aacdb9e3b4 c4035c2a3f b5b5617978 2f4705da0a f8f6702d77 6087450844 48c1031bf3 e126475fef 5afc887b0d d968957217 b3719cab30 3c272d349f d557489979 6b252d1339 07223cd981 de939fceb2 ce96198b5c 86b384ee6e 65884cd6f4 02484e67df cc085d0044 f2cf8556c5 b53dbe4d45 e47de9bfa0 5ccd194c12 18a932339a 492957e64a a58d2bf33f d8570eb3ad 12e5e8cb53 513eb2998d 33e7a38aff cbd528f591 f1f1061f2c 3c19ca3c22 4d9121cb8b cfc0adcb28 70c1703fb1 8e0fc7cb5e bdaf51bd82 1b7228ce35 e8720cf565 ccbb423f96 2b9248f5f4 17360d9c2e 6b4ad30fe6 338a087bbc 32e63c2e0a febf46583f cf9e87056d
+
+</details>
+
+### Rendering, materials and appearance: 117
+
+Examples: adc568a715, 18ca30a311, 4907429439, 96b3ebba54.
+
+<details><summary>All 117</summary>
+
+adc568a715 18ca30a311 4907429439 96b3ebba54 295d04932f 1781b4d323 18fe82ab26 0b2efd60b9 6f8ee10a86 59faca3850 2897d3b22e c1dee61482 14acdc2a6d 293ed5fab7 85a60c1af6 bdce595fb3 3ddd73728b a545f32113 09bf603588 40ff251e5f c1925bb219 bd8cb4e6d6 c688054db0 d2fcab8432 3cc10acafa 9509348320 884c47496b db0c25522e 295bd0e165 43a549d967 b227924be9 6d16fae4ed 2fdcc5ae49 c4a63a1d43 8691cefbbf edb7882815 068c46cf8b 3a70b43708 a2d42fdaec 39e4100773 ed2bafe7e3 3a4f7a1a1e c3c80adf51 9d468f900f 1c59721006 acb532e16e b532aa94b6 d5a1998776 e1f8775659 9e4e983e68 122f113570 6134f73fa8 3c63f96869 18ee82f772 786ed244fc fa98718820 3a7346429b 8f246b5e97 934fead1d7 a1b9c00222 f38f61cfac 6bed6891cd d87e0e7dbc 25e0bfe56f f9fc847ca5 96a1fff89b e41eb56140 75dde91e8f 16b8c011dd c6905f825c b2376f4757 01c26b65fa e4f563451a 80c7965f32 c2150fb063 b8f5791219 e8c0632766 8ef53136a0 af450a5f4c 80bc024c1a 9ee9d996c8 f34957e1ec 3f9d3d2109 a875dd40dd 4810bce3a1 253ee3f84c 5ad9335ad7 e17810b64d 2bc8a604cd b9939036fb 3932511db7 3d06b28889 c5d012c9d1 585fc12ad9 c0586269f8 ba34a40b41 d6756b22a9 97cad4715d 598c21efb5 67c54544ff be80ba429a e39da8a75c 6b6df05231 f19f393191 a8439c26ba 5878e25c9c 4c0b406282 1cc6338937 54d14d9f42 3d4c1cac74 298b3bf28a 1ff485ff52 89daea32a6 4392ba8eca 2448676d08 04c1e235b7 5357385662
+
+</details>
+
+### Weldments and frames (frame, end plate, gusset, weld): 113
+
+Examples: 56f09f3993, 44b0056d48, 840062c991, e4b3994726.
+
+<details><summary>All 113</summary>
+
+56f09f3993 44b0056d48 840062c991 e4b3994726 00427e0ea1 c204da00c8 11c641f04b 11684d744e f69f94a7cb 61d9f010e7 e0687759ff f269ba5b53 ce393772fe 7c7b87af0a 2b1548c231 de63de88c6 80a5008618 76a2c93a43 f685dca055 604a2f9cdf ea5f58ccf8 7d9439c8d0 7cbc3ba6d1 98e5e67887 9dfe9adf36 a4a3e82d61 d137983e99 aa6c753573 a2cb2a10d9 92ae1d0823 4777b41e21 b47a1297be e3faf91d80 fcbbd7ed87 d9de3ad06c a54b460137 60e72df731 bc3bb3950e 808501fe96 731961b106 10a01c2666 b6c6dd5520 93ec2bdd9d ada56b5ef5 4c09b48ce0 05e4bddd00 092337cac9 9da1af3a6a 0619948b99 f938008187 e57940844e 5c6b2de51b e53a16be78 317c797554 fc93a9c8f0 50e1ae4586 69edf3a6ca 85dfe4c012 0b54d8b18f e6885476ef 02ecfa6fb7 5512aea55e 6397f88247 a97d603516 c7fbc947bf 070eecbd9f 24a22e6673 0a7a32be7f 1f2d6f9d58 d554db15f4 87c95111e8 7fec153e06 62fedc066a 3b4edefe4d 95319beb29 0fb085ad7e e895c986dc bb1f0cb61d 43ef109f80 5d1a5064c7 3c1ed2a471 05de88822f 150cf50d9c d45415e950 cb3c4541e7 8cda6df436 b37f7f988c e9052f7bb3 b9a25d6599 33e24cdc6f 3fb354fe5d bcfa18cfa4 37996bd4f3 24aee2d5f0 210cb30f82 41d52a157a 20cb6cef97 a95196e785 4c803c8615 c9776c6165 032e9ed283 a99ada20a4 6f305d16db 3ee3e41e26 0512ed2fd5 b971cfd06c 41ad131ad5 8ab1a99960 a6887ac936 017301f981 7d0ed0a82e b80f24f720 8771a2b306
+
+</details>
+
+### Construction planes, axes and points (offset plane, plane at angle, midplane): 96
+
+Examples: bbc3aa4301, e4f11c8df6, c8314687fc, 6e63f8bd97.
+
+<details><summary>All 96</summary>
+
+bbc3aa4301 e4f11c8df6 c8314687fc 6e63f8bd97 e063a7778e bd44f6f496 f90b6116d5 ce72abacf9 a33619fd2b a8bc6b2945 708d5a149d 20cac7eeda ffac6fa316 a6a55b2569 68a4399ad9 a0dbd760b4 42b7892fa6 5f46248771 95dec905cd dc911ea384 e68c50a213 f790dc45a3 c4c6a2c623 8ed7517462 682b547d9b 69aeb32136 780dc81361 236c240ab7 7c0a8b0589 a32c809035 69726029a9 7c35f30400 79fac63c55 e62b76836b 56212dcd01 e9578e6bc1 05de2b7289 863540e92b 1fa3cf6721 c57efb5821 d05ce9c366 f3936436b1 05bccf45c4 5bcb89539a 9d83a66ea5 3e2e42345d 795d0d1501 781cea0a93 39e5f7ea59 f8c29e485c c74db8f940 9956565356 5262e0ad6d 5d749271af f6762f38f8 74fb8e420c 5eb5540b4f cbcd7f8829 fdc98a3770 16080c79e8 32f1ebbc68 982b9b700f 7a56e71b46 6ec9ea29dc 907e8a6b5f 86577fa6d4 cd8bf58cb5 a22a1d0d66 873876b7e7 23c4df3f5e 425c38a111 f51142edc0 f15a6b884e 2a94d01144 ff6892a893 4c8e653af6 42647cb8d9 5fa5bbd0a5 796b5e4c2a 17d6555447 872ffdc445 6886948f36 b2f75a0cdb 06fa8169d5 dfb18f1834 789ddf608d a0261625e8 a27fd344d2 ed1feef9c7 55b559effd 542f26135e effe020571 28d66687c9 f1ee38fdf4 15ce31e5cf af801f95d7
+
+</details>
+
+### Loft, sweep, revolve, coil, rib and other sketch-based solids: 91
+
+Examples: 7c2b2f1559, 39951a22ff, 835e261593, 0ad74f2577.
+
+<details><summary>All 91</summary>
+
+7c2b2f1559 39951a22ff 835e261593 0ad74f2577 4faf63e48a 09bb8aaaf5 9f2e117934 7ce3432667 390db99255 0f8112b74d 919d0e43df 927ece228d d5ad7ba9c4 9147e0b71a 7ac1339775 d3bad83da1 2375d6447b 58e2866fba ab8dae2dd8 b5cabb8c3c d9d3ac2870 e12dd931aa 700497e2f1 9973373678 862b0898c3 38b82a2465 27d012c5ac bd71115490 86b8f09285 ceeafb3352 7d2823e799 743c74f0b6 27e60854bd c78caaca10 bbfaa31cf9 3827a8f06d f2e05e2a26 9547c0bc84 3b7e0a1739 b1d8d525df 71f6c17ab7 8f56561ce4 109c42c2fa a14d3560f1 a5f3114946 fd4813d1ff b2a958b114 4728d7cb46 33836d56f9 7b786b7e67 39923a94fc e20ce893bf af888fb204 85a114a29e 57bc32c393 3756030f09 6051fa5fc1 555d5dc9af 6e7da93f40 39db0064d9 ceefac48b2 f3a234d77e ba31205778 66c7794746 d8133197ae 7158b04090 ae31819b06 f83a28ea5e cc7c3b0790 77796087bf 531f717fcd 0998276be1 249eaf3b97 f0dbca62b5 26ca0c9c5d 5ac11b4c38 f7bf13940e 8648da2b99 4599cd962b aa6b397fe9 32d9dc1f63 dd289e4423 9cdd3aafc7 798b91c9f0 ecc0761074 97399506fe 25582892db 8ad1111c53 379dec6841 ef6e30b958 c758b97e74
+
+</details>
+
+### Localization (i18n): 87
+
+Examples: 0e916ee598, b1bbca97ef, af07f4e0e5, 9cba66c14d.
+
+<details><summary>All 87</summary>
+
+0e916ee598 b1bbca97ef af07f4e0e5 9cba66c14d 9030d2ff19 fed9605357 09308fceb1 d3b2c715d3 942f11169c 292177e085 f060702676 c2e69ed724 bcb5efcaa4 d68d86dae9 1fb9dadcd9 ec76068a0b cc047a29c1 730dc5f6c3 21340ba019 aff8106205 a0a52f6657 538d7fcb43 41a450be7c 35bc04847a ad230eb4a4 942e1540db 7e96aabd6d 6c2ac96a09 0f6c13a23f 201de37b96 47ef5cb5b6 14a9cf73f3 a596d12d09 af4e298594 70038f9d1d ed5a336502 6933fa7142 e0cfcbc6c3 ecb17ff510 d9e1e82c36 fbba266409 b1c7ce5d4d 523f101489 915f524286 2edc98d751 af35a862d8 cf9851d13b 75984828db 9a7a26d9e1 450f21ae53 c41880b80c 68a5be5470 efabf4711a 42c03f9bd8 0c7a6245cc ff7f6e9830 6cdbe57675 4295f82962 d3e2deae73 1426212efe d06c4fa160 781e6e15e0 8a1c805581 2a0334ff11 82da52f04c d65437458e cec8e8572f cd006e0ef7 deae1b4bb0 95cb738958 368580afcd 21ce498f52 41c7be1675 dd93cdb099 ddf36ed061 06e7550a57 c3c2b20cb0 d7ce2a19ce 3b69f7e471 52392cde4c 271916a621 11347edaf9 9d3f034df5 fd29cdfe79 68f1ce4b83 e32f06e009 c3e7ebadc6
+
+</details>
+
+### Configurations and parameters (parameter table, design properties): 85
+
+Examples: aeb406188f, ff2ca2d462, 64ba396c05, 74ee047d3f.
+
+<details><summary>All 85</summary>
+
+aeb406188f ff2ca2d462 64ba396c05 74ee047d3f 27951f40c3 ef939b52eb 03cf8f3e90 c6c91e6f43 97550dc37e 180a725c0e 250ed2f266 0096e694dd 6a4b5c90c8 4c3d1484c5 de1db6fb8c a6c0e8a959 0e83a0e494 ca171fe920 28521d6861 ce6ba0399a 9443874587 963c983143 73ce0098a3 05e1bc9025 e4c8c5d0d1 f77206ae43 4b1a170b21 8e38f9afaf 1760ac8031 2044842d31 a6270255b6 7de72f2217 9920ba0ec4 28fbdfd5ec bf22554a3c 3bb9021d21 59c6730f1c 1d79cb91d9 892f45bc4c a99c5ffe78 a269ca3c66 69d98761f8 1fed87b1ce 55767134ed f5e7a8b40b aacc28cf94 f1efe6a281 2cb813dd7e 7b66c1994b 2f8d5cbd15 5cf8f27223 a33a6ba4b2 eaf05163d2 0816c8cbc0 be41b87782 9622a709f1 dfada8a84b e8828dcbc0 f3e4d5c67f 89b2a3605c 4deb205fdd 4f99325365 880f7946a3 0a919cc26a 945ec271d1 ec0634375d 99062b8ae9 421c5d6b95 dae22714a0 21145b9ab6 117d7f35ff aaf109d6de 19f20eabcd 34065a740c 8fcc297e27 571dfa45d7 80716b1bc7 731a05c69c 4c83ee9cf6 316ac9dc14 ddd8db8f7e 05a36e83b5 26350455df 9504f746d8 84fdca34d9
+
+</details>
+
+### Shell redesign stage 4 (cards and layout: floating/compact, blur, panel chrome, shared UI kit crates): 80
+
+Examples: 9d0b509961, e413327821, 192ef78ff3, 5a477b7774.
+
+<details><summary>All 80</summary>
+
+9d0b509961 e413327821 192ef78ff3 5a477b7774 27772ddba1 a1a801fb31 420dff36c8 61195235d8 7366fe0ecc fbd30b0bd0 c5bc849913 9060abc83e e3f99de8af 90d9c6488a d8bf4c9bed ea4513728b 82660d4ee2 419bbcda0e e58a195c0f 14b5da363d 7e902aa473 b34a0ad748 dfa47ab18a 2874e782fe 46bb71b5e1 1f560322b8 bb70f0d901 8d840cb884 2434640f0f 52d80a8f55 4294657467 263a5f0a33 e1754954ef 66333bdbae 18dfe20b00 de62a8d724 b174e0d031 c5f47e5011 edab266696 03c4e0dfc5 8551725f28 4cfde4176c 97f94160a1 2e670c7adc 1cf70318bb e690a90da6 28e6375cde 75e6700de1 2ccf7b139c 5921596eae 35dba47503 b444e4e607 98643e019c 078a482046 8bf0bc4df7 735958c009 76c74081bc 1c5aca883e 4875155908 6235c0fff6 e5e8b2d87f 3cf53e7847 5778f33b7a 93a0056ba0 663c589341 b1d677cbb8 aa2b180201 4980c98154 3cbe43b50b 7ba9231bb6 9479943058 1c1b875f13 d42621f370 25381c3d6c 7a356a5150 faeada6864 dd108394f3 0ae4c0cee8 aa32f5e35c 49c8fac468
+
+</details>
+
+### Forms and subdivision (cell grid, pipe network): 79
+
+Examples: c82b318881, afc7f2a3f5, 42034f5e5e, d4df03a92b.
+
+<details><summary>All 79</summary>
+
+c82b318881 afc7f2a3f5 42034f5e5e d4df03a92b eaffe30951 588f392e68 abb992938a fff3f983fc 70f0a89e74 f5315343f5 20a1e266d5 215fcd8420 3b5cd6a127 0fd0d1f2b1 3c9ca6c30a aa8578254f 272b149913 e2dd60f87b 2c08b7e959 139a6292af 92cdc4480c 2ab5370feb 49110b13d5 c21c6bdb99 2a55e8371d c0c0748550 9c2bcbf53d 94907007cc 788d49270f 9d16fdfb5b 74e00711db 06ba09b42b e304cab920 7f40779156 ea75ad665c f1cf0e5260 7d7315c62d 8016f8db91 8f4acb9f03 865bc596d5 a658ea77a3 4ddf3cc51e 5f5aa6e95d c930c8be56 da903e859e f18a20fb3c dbf48ddeda fffe6a5344 5114fa1985 20e59fc7f1 22ead28014 a914595fd1 4321e1405c f3d12fcaff 448fb7051d 1e9347ad81 e8a89ac398 4647640879 677cabbfd5 c8b3c88406 690d518f49 70de3bc861 1b6b7c8da9 cbd572381d 6d52a6503d cf1b99923a 72bedd3f01 7a139448b6 85df2b1d30 b4b88086ac 1a2a65843a f2d184c78f 1dc042d79c cf979bce6f ca7e052bd6 f6653d4604 3b2acdf32f 6a58956e2f 8160bbdeae
+
+</details>
+
+### Surfaces: 77
+
+Examples: c3dd40405d, b5bab3f663, a67b3bfdf3, 38ae728538.
+
+<details><summary>All 77</summary>
+
+c3dd40405d b5bab3f663 a67b3bfdf3 38ae728538 cffa6e1580 06749ac464 e17eae23ed 3efdfcb87f a833316f8b 61ce8c43b0 2e9a0a63d9 56da182e15 ee09163e33 6d89dd1cfb 49c23ca9b2 bddfb87852 3be845aa8f 9e3bb7a4f2 064f53474b b3c9a911ad c22514b37e 5580b96989 94ac02fbc6 6e65b9c331 50d8a07b2d d81c6f0f0b 11c4305d64 16d03dc1c5 1342803115 a893c8af39 f0546d2eb7 f6593a3847 6b0211e40a ecafb2b578 7aa89c1d28 4ca7fe8b38 bc7d9eb789 49e468ef9c a58808bca6 be7f935e5b bf02bf6cae 33e3d4b4e8 c3cf531ca2 296ba80c86 a929c2a2e0 33cbb4d7ed 22e2a79ad4 77c14faac4 d13e23769d 12c8c5e29c 819905d795 4e01dcdd3d 3035e0723a 2466c7e118 c57354470c d8589caa0b 314d3016a9 fa5c78cd19 8d9e662200 4d773388e5 8f18ddf20c 47523ef737 557fbee2cc 4e752e8eeb 8521e0c81a 42cb5f6584 1c51cdafec d7937be716 63f1a35d78 5c42286d3c 3a4802d0d1 b752fffed1 5e270b28ab fdb8df026f 803f7c5c65 a7a8783a6a 1d778cb37b
+
+</details>
+
+### Mesh, point clouds, 3D printing and slicers: 76
+
+Examples: 699f526429, ceed604498, a0f7529fd6, afd6a5c584.
+
+<details><summary>All 76</summary>
+
+699f526429 ceed604498 a0f7529fd6 afd6a5c584 0e4c5ae577 e6dc105134 3c40edd12a 332f96c26a 7bafc99390 c1760d4857 f1159a5d51 1589e18f2a 3900dc742c 3fb1040164 6ca597b857 fbabfca7a4 4a0ff970df 88e2c88e34 6448c933cc f9a861d374 3ee31220b4 bb9bcc1132 81907dd2cc b5ca635663 2a9e9bf7ab 71c6029885 81e7da6aa0 46639cf00a dbb1386d9b 38a10b26e1 2f2d6d581a b0a4cdbbed 8049fdf1b6 19cef3b31e 2aff64edc5 3b481b9135 fc14f9d7a8 7e25d3978b 6b2a619cfd a79f6af679 1b1338401d 9e7cb8dd6b ed5b1a2b3c d056c0d89f b566491e63 760b81529b 26a894f34a e22c4b3341 36b80b9eae 21c6bd8aa2 73bd75e151 46bf52ba20 ce3d491f65 8bbfb1fa18 c239528b28 bff5cf7ea6 1f09ad069f 54ce0016d9 c97a966370 114619156a f26b80e6d5 dd373c578e 497e86630a 05b80650bc 650f727465 3593ec7fd1 99a28947a2 c214f7026f 3c872f66b4 1089955fb7 81303d5a2b 6b6d40733b 276eebbfbd 7650157875 6e65367550 5475ec7303
+
+</details>
+
+### Sketch tools and options NuoCAD lacks (blocks and groups, construction-line toolkit, line types, transform box, Move/Copy window, Mirror dialog, blend/divide/merge curves, conics, spline extras, pierce, per-sketch colour, crosshairs, snap points, draw-drag, sketch clipboard, offset and pattern drag arrows, Show Dimensions): 72
+
+Examples: 3de2f96b7f, 1720c56840, ec877315c3, d139e415e4.
+
+<details><summary>All 72</summary>
+
+3de2f96b7f 1720c56840 ec877315c3 d139e415e4 2cc6615c2d 9628e60ca0 b557f22f97 2014e60ae6 3fe2b3386f a4274f9b59 a7048f41ab e3c08471b6 81cbcef31c 491687d4c1 a2218e8a8d 94663f8db0 7e0e63504e 0d7a0c621d 3abae284a6 b5f15ab69e ba341ccd7b ef68d2da5c 95817e647a 317f12339f ce12781741 e28791bf3d 6e9e1166cc 2ace53806f 4908019a21 390852a41e 4d54f58146 9545f038f1 a9ffbc3f4f fba06961af 1b3771b89c bcef6c5d98 776a12ecc7 724c266134 d137dd15f6 41a7ab1909 2b9f2fe3bf 03d4d9bcaa 29c0e77505 53234aa4ad c5d58b35b2 e52324709a 69683a6609 1a83c84b7c 49a660b344 bc464accae a12768854b a0f25b47dc f3d869fd47 1b31d58f37 cc30a6a452 a3cf5f2951 64a0478a0a d3a9745d86 a30899ec1f cf36ed3b2c 2ae833a40f f3b461d62e 8e4be579b9 e004a46ba1 37b25272ce 99335554ee f93f533879 d9264764d1 c70c264791 da96de269f 3a9b8b6c56 f84b0881ca
+
+</details>
+
+### Pen and stylus input (pencil): 71
+
+Examples: 757ad32d80, 74098d935f, d4a2a27cac, c3f4dcc85e.
+
+<details><summary>All 71</summary>
+
+757ad32d80 74098d935f d4a2a27cac c3f4dcc85e 836188c11b 3777f02f0a f6389b22db 9859777fbc 056509eccc cad0bc34a9 a895b9c1ef bba3f28779 92b4859aaa 9d1a227313 0dc34a6f13 543413a872 fc6ca283c1 11880d8afa b3c54c3af4 1b07e31ac3 2c4536329c 24ddbf35e6 ee3a8872e1 9d71682d6b 9303d1dd85 32085dde2a 8015b29730 cae36fb556 930ab4fb32 0f6db4afda bca87f4138 a7215fc0c0 468f9dfb71 41a1f4d443 dbafc39ed0 4592488ff8 c75c362c59 def5e843c7 2a41f3eb09 520851fa5e 59bee1ab99 06a60130b2 9f9d841f4b 569549f58a 6c807b5bde 1a8e098aa6 3909474885 16688af71e 0d2c49e0f9 a54959a8fe 240a6efd18 66ff5a8659 4aec175c91 856c96ffaa 33fbf518c0 d329ccd8aa 692c379994 48e031b73c fbc9ba64d0 30a5744931 960dca7a33 2bf7b464f5 179bb31e53 174e982966 dd78964321 ef785c6aae f7b64591a9 1fdcf86f65 5a3dc78702 77f4992d85 5c0d3d7385
+
+</details>
+
+### Kernel preference and kernel coupling (solidcore): 65
+
+Examples: ea772a0438, 28e983e191, dc38349cbf, 381ff99f70.
+
+<details><summary>All 65</summary>
+
+ea772a0438 28e983e191 dc38349cbf 381ff99f70 fabeaa329a 1733c94af4 0deb096dea 5f0b9274d9 b0d0521d80 70cd93d120 d7203d2568 3467351cd1 026df67c1e ea6e5ae5ca 56228d2b7e 3b15f1eb6e cfcd82ea01 0058537afd ed755abe69 c3fc451274 e98f764340 6f42fb290d 32084c1f6f ec53bc45ac 478617da1d f3f718786c a3848f594b 65ed783e1e 59a420c12e c8087014f5 0908520850 e870189eda 0d14b68fef 216a42bb21 a3b2a10c85 4bff2341e0 572174d207 fcf3fe60eb f6f85a9b59 45f81aad8e d8b29be279 af6aedf1ad 3a6a6fd63c 6af74324f8 babc32db15 ea3247ed48 73012acc3c 97e7f328a3 82a7bdc7a6 94581c0657 87f66eb9ea add6f51eb4 377cbdb73f 2daa695147 a7d2e63c43 1fbf82cbac e4a8db7bb1 44090aebd7 e69b08f427 21c5f054ad b5d3dadceb af920eb0b1 dbf9337a16 5022c96c30 90be4dd4e4
+
+</details>
+
+### Navigation preferences and camera options: 60
+
+Examples: 6e12f5954f, 7b03439dda, 8f8df03358, 5f90d06452.
+
+<details><summary>All 60</summary>
+
+6e12f5954f 7b03439dda 8f8df03358 5f90d06452 4fa051c9fc bda5f69c5c a5a561caae 0734616104 e55eff7c5d 375dc01602 2235389344 8a888ff0f3 b8e93270b4 55bea620c7 441d67f9ff 5b8d8416e9 ed9599d1e4 ec31745f0a d16496e057 44fe6a0f24 c18d854ef6 78a68fb0b9 cd20a1fe14 8ad013ff58 ffb7f378b2 0d7e855a39 9c18204fa2 7257d80a13 5289c54ad9 e96961c561 e34d772cb6 717d10528a d8628014ae 93b1936814 612ba21c26 1a6d8d8231 4230ad6e8a 49c7dca9b4 3cde787355 dec7955a06 91ce016a1d 374bea175d db4ec28662 eee934ea85 c4cff4608f 3798317892 4e03bf04fc c2be14a42b a47635300d 4536714b6f 5fc0d4d48a 4694725f6b 44cbadf341 6122565b9d 61ccd68d6f 748fcd9023 fcae66a703 7c860e31f5 ffdfb4ce3e 348b41cc74
+
+</details>
+
+### Extrude options NuoCAD lacks (extents To Object/From Object/All/Through All, Two Sides, start offset, taper, thin, automatic operation, face picks, Keep Removed Material): 60
+
+Examples: ce296a1ad5, c7547eb3a8, 6b24775413, 9cdee588f2.
+
+<details><summary>All 60</summary>
+
+ce296a1ad5 c7547eb3a8 6b24775413 9cdee588f2 3bd7acc3a0 b90bbdae1d d11deea170 9f4b4466c1 ace966f83c 5f785fce82 ad3bc683c1 90af92bc5d a40f6d8c66 41e213f7a1 0d753c0109 44bbe8a418 8759fa353f c78ce8d018 3740aa7bd4 b038c41a01 43a5d40a83 3ec37b48cf 639bdc9942 28d0b7c717 9a4106f880 4edb8599a4 f7d71321c1 16d919a94c 597e148f65 c08c209839 e410d283f2 e109cd3840 fc7a364724 cd1bdcb2e8 93d06483b6 421ff10361 9c0e08c0c6 7967f3a278 e49c0ac8ee 756463d5df eeb8c8dc17 07e9e3e8af 9bc598cc0e f7e201e79a 3edfb0974c 93205ab3b4 89e24f8922 def5fb8393 4a469be3a4 2dcc8b9c4a 56a91568e0 6ef1a42c0d d0efe0323f 6931f55d3b e9cb5547ce 4779d62243 baa68cd739 06db50b624 f4364cfb4a f09e2216dc
+
+</details>
+
+### Browser features NuoCAD's Browser lacks (row context menus, rename, keyboard navigation, search, groups, folder eyes, expand/collapse, follow the view, panel menu, V visibility, sketch visibility, body opacity, reorder by drag): 58
+
+Examples: 05f62b09e0, bb0b9a1d2f, 5bbfa5ea6c, 2ccca96929.
+
+<details><summary>All 58</summary>
+
+05f62b09e0 bb0b9a1d2f 5bbfa5ea6c 2ccca96929 7341b8f6be 4ba6a9744b a476e645b0 60d79e7ea2 d9421bf2ca 91a06a546e 30be21a224 a20d08b753 100a2eb633 821a35a8aa bd69229bfd 03cf28ee48 20ee5c6120 3740d22544 f2f3e16c68 d5126cc447 7a94d0cf35 c95c2bef4c 1dbda23f24 42181b52b2 70fec57057 966ae11082 af89c9a7ff 5a88be2596 ce9e54fdce 9324b63e4b 37a622bc74 9539a9a7ca ec1743b439 36538606aa faec055756 f955389229 a75afc9901 4987a9e886 e9d78eea15 8d2cef2c5c 09893954ae bdddf162fb 56b0402997 07651f83ed f883ef6a07 4f021f1c08 04387a59f9 25639131c1 9e425104f0 964ccbb85e 017f54804e 67282426ed c4d0af1992 26c5bab551 3786e59823 86ab0ae007 d6df825595 1b3c70f8b3
+
+</details>
+
+### Shell redesign stage 2 (ribbon from SECTIONS: tabs, drop-downs, split buttons, ribbon labels, customize toolbar): 56
+
+Examples: f82e517bcb, c0a0da225a, d7111c7326, 67d5051792.
+
+<details><summary>All 56</summary>
+
+f82e517bcb c0a0da225a d7111c7326 67d5051792 f0095a1ae6 b470aebe80 06dfbc4000 b2d727f4b2 d95f40ac88 7e22aed739 f59f6698f1 849bb392d2 160662ffec 9d8ab72da7 9bb216a357 5562d9c6c8 5efdd52854 af5644aee6 b916f9bf33 d485d241e0 8a748c4a2b f8bd99452b f6a30deb7a 3c3730d8d3 213fd5357f b960f3eb42 6de94f06f6 b54eb4183d f01f639678 94b58bcba7 75f0ab303e 9cdba8e028 d34fc8a996 871114f94b b8ca9f96a7 c474f75bb6 fdf6aeba92 6e0369e815 a216aaddb6 2034483317 25785b44ba a99543beff 5df80bd354 8a376ae448 24c1bb89ce 006db15962 d590f0fc9a 819a9a1ffd 61980c23e1 2dd76d1970 2c3fdc1e2e 07cbe1c7d5 de545727c5 86d5b5dde2 b2b024b94e c6fbdb970c
+
+</details>
+
+### Simulation and analysis (section analysis, draft, zebra, curvature, interference, mass): 50
+
+Examples: e1d99ef0ce, a277839236, 5336007c2b, c94d1e9894.
+
+<details><summary>All 50</summary>
+
+e1d99ef0ce a277839236 5336007c2b c94d1e9894 3b8cbc4e22 a19a32ddd7 c1a23f8f97 fa2c8cfa45 34ff474493 f2051e5a3a 2116053b00 872385495d a956e56efd 661947d9cd 814321b31d 39c6dab6e6 e87b9c881b 6e6de98031 8eb1352e25 5774242cdc 7771fb4c81 d2249acfce b1ba36a1a9 608f9d9dd7 9cc95b5c12 3343879915 a94b98dba2 7522090932 df08564b6e a9aba3f6b4 bb84c777a8 8e3dd79a9a 6534e978cc 8fee1e857c 87a6c8ab98 864542f2fa e77bbfe09a fabf39d061 4f1ba51430 c5aee76352 7d2067a102 54b8535428 027a21434c 469ed79758 af2dcc8406 8055ccd31c 3821d2bbdb 2dd5ff876d ad050950e2 b0241297df
+
+</details>
+
+### Bug reports and problem reports: 49
+
+Examples: dbe7dfa4bc, 2873840572, d9ccba0134, 9b84789da0.
+
+<details><summary>All 49</summary>
+
+dbe7dfa4bc 2873840572 d9ccba0134 9b84789da0 05eb283242 ae3d4faf53 95515ed2bf 2346c1ae81 98b57a3588 392f4ed396 427bd730f0 0243afdc0b 8fb452b05e c4f9269409 02f276e296 731029cd87 bb90f16769 7d4445c0c0 b2e8b8f326 3908dd766d b0448fcebc e88ec29af3 7a1192b5ca 12d7d8bd16 0cdcb2a8c7 fd2be9218a e01ee34313 d70c836a17 ecb82326f8 7ce251644e 26677683e8 5083d12e3e 26c6bbf0f6 c27122d2e3 9b98bbb480 67b7f28a0d 81a7e38803 e9d2c83324 c2af1c575a 0266489ecd 278e2937b3 1841e3b34c bf5dd7b3a0 059431b558 7ae8ef6a62 2b48edb247 507babf6cb 01d4ab0ba7 a197b2f608
+
+</details>
+
+### Canvas images and Canvas to Sketch (reference images): 47
+
+Examples: af1d15b5ea, 4b327bab1f, ef628d1c86, 4f687454fc.
+
+<details><summary>All 47</summary>
+
+af1d15b5ea 4b327bab1f ef628d1c86 4f687454fc 556b1aec6a 967b0d4401 3b3f406c6d 3273905cab b0b3069e68 f0d228d37b 4107ae91e2 610ce186bb d040f3d29c 9a3d2eb85c 94f27b4c7d d3bd0ba781 f2cfe2090f 40857700e3 80bdcaa28c 273789d45a 16fe4f68f5 dc06b934f6 367eb6302b ab22e3d21b d06ad3b3f7 f4cc1e9282 d14e6a13e7 7a08be1678 e7a621b5a8 457a5f2027 6117143f04 ae74aab4dd 2badd1a867 54c7b18c03 76540ef3c1 9473d7b7be b8e3ac8b6e 7bf7d87089 3f5b109cbf e384dfdb09 4801a564ec 36b5cdd827 9c72fe8a74 79d1a16249 845fc7c8ea 7c0cb9bd8c 48cfc5fa52
+
+</details>
+
+### Tab and Slot, Snap Fit, Pipe, Dome, Insert PCB and other generated features: 46
+
+Examples: 0f77199449, ab709e6c46, 2e566e2c58, 5bb3b6717f.
+
+<details><summary>All 46</summary>
+
+0f77199449 ab709e6c46 2e566e2c58 5bb3b6717f 7b0ab2f23c a075cd9f49 6747ef2557 ce36bd10fd bc91dc8957 7ac4981b9d ed04fa6b08 02ef8cfc2f 1a073ca8c0 f182ed39b7 ce915dad04 8676f6cee2 7f61cb32f3 d3c9c2e98e 24a82b4dd7 bfb3820eb6 07d057cdc6 af3d73dde7 f7bc0705f1 df1f11cbcd 0d99da4247 2f352bb741 80e1cc0bc5 652ec27f97 5e488deb31 dcfcaee6f4 db57f622a9 7da5f23c20 ca05f28666 49545f732f cce594998e bcd26f3384 631ceb5adc 6ca3610679 ff6064b368 8e3f79c224 850dd9c1ce 46556314e1 99a39d7054 796e279073 c07ab2b644 84c36486c3
+
+</details>
+
+### Control channel (external control socket): 45
+
+Examples: d895fef354, e1ff3fa9c0, e9b08f4af4, 5aa41703f7.
+
+<details><summary>All 45</summary>
+
+d895fef354 e1ff3fa9c0 e9b08f4af4 5aa41703f7 92af4a21c8 66bd64cc5e 8a61069fbb 6578d591ac 970eb715f3 746b43878e e357d9289f 6d80b31ee3 12a9a7f0f9 18928334c7 7df1139854 bf6a481ca8 123f613e38 6a5539b96a 25d4584e6d b99fb06899 367d4d04f8 b6acb620fe d273f53fde 281fe813d3 7b3556ef62 a9cd67a570 cbe5d8ed92 f299375025 41cc18ac94 b72ec3e6ad e137a51930 053466a42d 16fc693a36 1a6cf4a27a 133a055fc6 d36855acf5 804ca28aa5 2290431450 5a596f8d0f 00180b2fd1 3900360d77 bb1fbef234 7d468cec47 da18d9f6a4 b563c08d27
+
+</details>
+
+### Shell redesign stage 5 (history sidebar, history layouts, folders, rollback row): 44
+
+Examples: 1530a8e247, f1cc49bcdb, 5fc23436ca, 04e4e72ea1.
+
+<details><summary>All 44</summary>
+
+1530a8e247 f1cc49bcdb 5fc23436ca 04e4e72ea1 42ec27cfe4 7adbe00377 9b7a6ea04d 32c8b23199 88d87729d4 9e3e403b3f ed30a59795 323defa525 a5395893aa 3cb35fe8c4 30d77e83f9 331eee07fe f910ff8247 7e0c36cf83 90a98e2cfa edadaf6dfc 5b9196089b 8b0a99f789 ee07ef2557 1c56f95292 1ccafcb7ba 362ae5d316 d044e0ac09 2b0131f1c6 9a1e198b22 5a932affef 1a2e8c42b7 e93b21a893 c36cb5f31a 7807b9bcf6 f895884f91 1665173d8f acb01cfeec dbb152df8f 1ba183d157 d404bf4d4b 5d78bae9ff 4eecda457a 9f92234dba c13d2e406c
+
+</details>
+
+### Design tabs (several open designs): 42
+
+Examples: 7556e23fe7, d7ef5280c5, ba52632985, 085853315d.
+
+<details><summary>All 42</summary>
+
+7556e23fe7 d7ef5280c5 ba52632985 085853315d c2f66107cf ef0914ff94 4afd24d29f 48bab1a65a c63d2a136d 936f007e7c f84ef28205 55bbb3028c ab11891a19 bbeb1bbea0 0ed5efa62f 5c10970b57 e1942a196b 080f61373f 63c39e861b d43a6bb65f cbae55982d 0d4032a4bb 29deae5ca5 2395916546 07b1949ffd 18e47e5e08 bb15f079af bb8b3f8a9e 07b2c3db42 62dcbfb497 0052d8ddfc 1d2bfa9484 ddefe5f737 a471d4153a f35685e73f df6e276669 0f5d485d24 d5616fc1bf 2c42a5d148 6d40bf4a90 89a29ff949 057554c06c
+
+</details>
+
+### Shell redesign stage 6 (toast, status pills, new compass/navigator with Home and Turn Around chips, tooltip timing): 40
+
+Examples: dca332201f, 9fa3c85c68, 4c4c768d57, a1e7337d3c.
+
+<details><summary>All 40</summary>
+
+dca332201f 9fa3c85c68 4c4c768d57 a1e7337d3c de5cee9bf1 6fdd58dec6 4cd90e6806 6255a10e80 ae998906ff 5bd5be9543 c111b5f2fb 3e70ad9876 f92e16fa25 020e3bebe3 ffe8867da9 275f20e5e6 22aa09b6cb b9d44ec4bc 67ecd4e354 0733b2fa32 2251ded75a 173641e5ca 611a20b08a 5dd1ddb01a 7f45b1d27e dd3ca02eef 13870b0548 ac151bbe4c fb0359790a 7da43e9233 2b05d05124 0977f481b9 53eca825b8 dc48978d07 43acb8513a beb631838d ca650a5a6d 9c6edd0fac 97b5efb9db 19e55f2462
+
+</details>
+
+### Body tools NuoCAD lacks (Transform Face, Repair Part, Midsurface, Keep Removed Material, Thickness Analysis, Plane Along Path, Show Hidden Body Under Cursor, Select Edge Loop, Freeze, Intersection Curve): 40
+
+Examples: 718d5a4383, 4247b45e41, dfc184342e, 849a6aea56.
+
+<details><summary>All 40</summary>
+
+718d5a4383 4247b45e41 dfc184342e 849a6aea56 e76fc2d34d e6f8a90c51 23017a83b1 8a0b97e4a9 3c89d948d0 7bf7ae2fa5 7ed4f06f55 9c891381d1 e2c560bc8d 74dbcba4aa 016a568e86 6787331991 e0070697e6 12659627ee e1d58192ff 6d6b75fc55 0e19da5dfc 05251e5c0a c7f6974dd4 b52e98cae5 137a14e0b6 68dcd26c29 5c3ee677cf 2210d7b01e 9d39fc3dc0 697461b3d1 ffd8f2fe57 1c005e7ec9 020dfa7935 b0085b0c68 ff189cc601 1bad2195d9 367dd0bf73 40fb4dc49a 9b2fe851cf 750672cc83
+
+</details>
+
+### Sheet metal: 38
+
+Examples: 0f90fb7e8d, 129364be5e, 6af571eb40, 7e968212dc.
+
+<details><summary>All 38</summary>
+
+0f90fb7e8d 129364be5e 6af571eb40 7e968212dc 336bb84b60 adb044b805 238ef9c989 fbedace464 5c8b06ce9d e9a8f8db37 4ce8f63cd3 1bad14ff5b 44c96740e4 ffe655ab07 44772626b7 79be14e010 5107284ac6 3674c2d5d5 dbb1e00c61 fd4f46f9fd deeecf19f3 6a043018e8 483efdccc3 070372f757 d05019660b 8dfe5c300f b02fbdf72d 7f07094f3a 8242c7353a 6f76042c2e 13f6435c9e b7ef4930b7 c5bb612718 28fddd6e4b 62ac895580 1b9581fbe2 e249812532 7d2842938d
+
+</details>
+
+### 3D mouse (SpaceMouse): 38
+
+Examples: 8a28d13161, c13e516cd5, 30f951ecf9, 3cdc68aaf1.
+
+<details><summary>All 38</summary>
+
+8a28d13161 c13e516cd5 30f951ecf9 3cdc68aaf1 4bc5bdc791 56e752c182 a99c57ffc7 64421a2cb9 65d23a78a5 3cd75d5b52 64a994f165 f96507e9b9 7394a1c90b da880ff8a7 8f5c5349b1 bae1c478c1 69ffd58dcf f7ae3247a9 fb3d978669 2e7bf20ea5 9c846f05f1 fe791fe416 b8efaa3fa9 8022c26ed3 fcb2f507ff dcbcfccc7e c04a80e97b 36fbfcc308 45273e9160 80c7fee00e 3d7e56c24b 41cb52edd8 5c9296156a 0b70458d97 9682bf383d d2138c7049 edccf45e59 f5691fc008
+
+</details>
+
+### Import and export formats NuoCAD lacks (STEP/FreeCAD/Rhino import, SDF, cadmpeg): 38
+
+Examples: e2935aff95, 1cc90036fb, 2b936bd7bf, cd5942a1f0.
+
+<details><summary>All 38</summary>
+
+e2935aff95 1cc90036fb 2b936bd7bf cd5942a1f0 9fc8caf837 9365418a8d 679f87c9be 7b3c9ee508 df19539b52 84418862b0 6275665100 a289bed18a 7def658dfb 45bcf08a02 7c0f565e91 afa6394bff 2f632eafb1 5b1dc25542 fab5c4a5ea 28cd464f88 003a895453 ce88badf2a 30bf616583 b698b7103c b1e8517351 cd2ac4bb5e b5b0d80c7e 07fce3f47a 81f971d10a 74a38118f3 ae585f35c9 5c1915fdbd af14c82279 3e9145f2f9 84a6d4eca3 34b74db808 382d1a9942 f286cdc402
+
+</details>
+
+### Model annotations and PMI in 3D (notes, GD&T): 37
+
+Examples: 43d4f6fa7e, 6ea59f66d9, 0b7ec12c21, fdf8963376.
+
+<details><summary>All 37</summary>
+
+43d4f6fa7e 6ea59f66d9 0b7ec12c21 fdf8963376 5f13608b7c 1d1aa90e8f 24a537b483 7679eaaa73 a7fafc5181 983726ce4c 353fbe4c14 3e80f4e413 d4c2642dc5 ff562e5d4b ab0cc4f592 d2270587cb 99d5150111 a7bab14c1a ced9cbeff7 5dd454d1ed 2f59eccf0a 06e80cfb56 69231db60f 44a039133a 9a5ab91a8d 2493f2d656 dba02018cb d4fe9611af 1d68442ad8 2e9ca268a7 9189ae28e4 cd88ee6498 db90d99880 96c655c354 8a2f41f31e 53519fdf7d a9a390ce0c
+
+</details>
+
+### Selection tools NuoCAD lacks (Select Other, selection filters and modes, box and lasso selection, named selections, invert, parallel edges, quick menu): 36
+
+Examples: beb38b44aa, f49cd33db1, 6848c78424, 93066ab60c.
+
+<details><summary>All 36</summary>
+
+beb38b44aa f49cd33db1 6848c78424 93066ab60c 0b90731096 e5ef3bad02 12636b67be 85197c1224 5e4c52a7cb 7b31c0567b f87dd73661 b9bf7c0ddd 4d92af6674 be5e045341 45fe8548f2 cf86cef51e ad31644734 3b10bced0e bc6f00c8d0 ad32d1b3ab 8325270d40 1e77abd834 20af277aa4 e0663ba4c7 285041098e b548a36163 9df4c39ee8 3928e1a9df e946f11212 b6bdb5ea55 fbaac44016 40910adf36 0469000e55 f2031843bf 14bf542baa c1043e0747
+
+</details>
+
+### Custom keyboard shortcuts and keyboard profiles: 36
+
+Examples: 9a7a75788e, 53c84eb3a7, 5bd8387cf7, 07d692ee0d.
+
+<details><summary>All 36</summary>
+
+9a7a75788e 53c84eb3a7 5bd8387cf7 07d692ee0d 5bd85dded6 f08623be3c 213e05da5f f0acea0992 908fe48c0b 22f8da2689 5db0502eb7 170d53fed3 80e3c25e83 6ae5eb27ee f82e98306b 928356d596 a6ece0f76a 7c2e897935 0c705f4d04 cf3e4a6e52 d6c50170bd 2b62de768d ce4335e774 e526709665 10cc1df1f1 70efd7ad94 8a840f5b64 535bda9456 de58076314 659afe267d 91f80063f4 549651d59a 7be866d8fe 065ce8ba65 44ff2fe927 b526423eb7
+
+</details>
+
+### Expressions and units in value fields (expressions, units, parameters): 35
+
+Examples: ab9d9ac50f, 9d45fa6b34, 826244bb28, 878339cac8.
+
+<details><summary>All 35</summary>
+
+ab9d9ac50f 9d45fa6b34 826244bb28 878339cac8 329ef29f24 c8c5c882de f595f38e1c 3ccf04d4b2 c32f6b60eb 5439bfc0b5 306b78ce16 6802e2d86a 7e8f377bd7 9d4e1ef2ff 19e6931b58 140afcdfc5 0a76f128aa 39401daab5 1f3b3f3d1e 39031df467 a895c3a92d 4f281d6596 c889fc6b6d def154b901 ce3c80d61b 441bc8e5c3 6586cc7851 d2b39aed68 5c402e5e0b 458ee90c8f cf871afce4 8df38214ed 5f1656403c bb48c2f1df 9374a0e1b0
+
+</details>
+
+### Touch, trackpad and gesture input (touchscreen, pinch, mouse gestures, Blender input mode): 33
+
+Examples: 22ede1bde3, 27728b10e2, 81039a0e10, dcae86e456.
+
+<details><summary>All 33</summary>
+
+22ede1bde3 27728b10e2 81039a0e10 dcae86e456 46df489abc 8d47fc9f2b c1e1f33988 4ab597290b 258bc30088 9efeb66f9e 8d0df55f6b dee63889c8 1ca562e108 8c84e653a5 5217b481f8 ea9b8c7de5 c0865415e4 7df6cd0bc6 bbe12e1c05 c3ba38fe08 7b70d1cc0e 06d0ca5486 671eb10b60 4b139ad885 8490977b01 631d7f5fa3 9045acd1fa 4a3bb894ae 9bf4f0d825 baae3af643 ba3e429275 a7c40ee8b1 b554165db4
+
+</details>
+
+### Fillet options NuoCAD lacks (tangent chain, corner turns, overflow, face picks, setbacks, per-edge radii, continuity, types, drag arrow, colour edges): 33
+
+Examples: f74c6605c4, fa0063d3ee, e988252c19, 0b287f2548.
+
+<details><summary>All 33</summary>
+
+f74c6605c4 fa0063d3ee e988252c19 0b287f2548 7832de7e75 ebc5578e3e 91069efe1d 35db435372 dcdaf6e633 3bf2ef6b3c 06c54803d4 cd1543bee9 9389d02902 95e69bd40f cd87e27cc9 d4e19a9e42 81312ef6cd 00a81b2840 b61f202dc5 9086bfdf75 7ca3d6262d e195282641 499a99cec9 be36f9dff9 af3fe2ee00 ead403070c bfb88412cd b79982bc6f ddeaa40295 6c765bdbd9 f0ca74bd0c 420668e230 3acda2ab40
+
+</details>
+
+### Docking and panel layout (floating panels, saved layouts): 33
+
+Examples: 8c32875160, 58ed908743, a30b34707c, e9b26deab4.
+
+<details><summary>All 33</summary>
+
+8c32875160 58ed908743 a30b34707c e9b26deab4 12d06d9031 8d193fc2aa c4dbe193cf 688bdc7587 3eca9965c7 8157a59e2a 94ef08ded2 62f1d0b929 3967099a90 938fadaf1b a05292f90d 40168f79f7 a05b47528c 39555bdce4 b563dc5d12 7c699cb9b3 4800dea685 cf8688985b 772fa8bd53 0a9cafa653 e167323815 82fbfe41ce effe1acaba 24184981c8 9071b0dc09 52f50c4615 f76c3809b3 8224d04012 49c74b97ba
+
+</details>
+
+### Named views and saved views (restore named view, reopen views, view windows): 32
+
+Examples: 967d6126d5, 2790650c2c, 949438af41, 4154877a10.
+
+<details><summary>All 32</summary>
+
+967d6126d5 2790650c2c 949438af41 4154877a10 6e3463493a eade4ff761 c220a6451b 3245b37a3c c0f457b96c 0b16f9648f b24edd705c 6484b2e8b0 ea8886b51c be56e02e21 064259492e 59f68c9d8a fe20baabd9 7ce3978ed2 3de31ad1ce fa4eac7ad6 48ca6b53c0 463f08eee7 3777269366 e6edff24b9 aa9aeef322 1b2b6789c5 c49e27068d 26bf16ea64 514b61b990 6e19d98960 00f1f393c1 2044d245de
+
+</details>
+
+### 3D sketch: 31
+
+Examples: 2863b80574, aee57875f5, 35601da3f0, 07b81af7cb.
+
+<details><summary>All 31</summary>
+
+2863b80574 aee57875f5 35601da3f0 07b81af7cb f251961fc2 a0b928db17 0cedae829a dcea4f37b4 b68c31f39d 4bee6a136f 45105817df 2850c7c01a d2ae75c4af d256e1d422 ee792855eb a9c6308fec 35cd5646a0 394666d831 3f5b5283ef 20eec770af 46207b2d51 fbfc56007a e9c82d2958 311309642e 1fdde643e8 c40fe0482c 8c27140571 2c655afaa1 1a6c16d769 c8cee228e0 8413e4f8a9
+
+</details>
+
+### Policies and managed deployment: 30
+
+Examples: efc59bc220, 630ed3d573, d2a3c3156f, e85029c135.
+
+<details><summary>All 30</summary>
+
+efc59bc220 630ed3d573 d2a3c3156f e85029c135 20bacb6ebf c23bc3dd96 56bc8036cc 1ac83e34a4 d94c6c08c7 f15db62870 90ac9c64e9 c1f864ca61 efedeffe64 f812098cf0 bee407d070 2ed256faf5 f77493f550 7247c2df94 c591e6ee94 9c409deb93 5cca193adf 2f3c3a0356 5c9a99abac b8cfb99aa0 38c36ae70e d58b747920 023b23015a 2801bbee34 3590965484 5edd7a8b5e
+
+</details>
+
+### File handling NuoCAD lacks (export formats and names, revert, file locks, signing, encryption, saved model in the file, default folders, reopen last session, view DXF export): 29
+
+Examples: cc1e654690, b47f82d406, dcbedbd805, 1ab3a5b179.
+
+<details><summary>All 29</summary>
+
+cc1e654690 b47f82d406 dcbedbd805 1ab3a5b179 469488fbf3 c6988a3993 27cff25db4 c98f65e217 5a70d9faaa e46d0e7c93 676cde2fc4 d6e5eeac66 cdda69c1da abb3930a53 3195bc4bd4 99143ff253 046f1cd2b3 ed9e91162f d95bd3ee82 1b770c79a1 82c7db4e2b 20a2149a83 398752824a 40c61646ad 807528381e 56ba3f6a36 bf7d3c3ae1 fc50aab84b 170b2ed622
+
+</details>
+
+### Other themes (23 of upstream's 25 theme files; NuoCAD takes light and dark only, shell plan decision 3): 27
+
+Examples: b8c496f37a, 7cea146438, 0870d6474a, ab80a410a1.
+
+<details><summary>All 27</summary>
+
+b8c496f37a 7cea146438 0870d6474a ab80a410a1 c391ef17cb 7895c14e3f 4766aea8d7 8372c476ab 236b5c9ebf d2f0627421 b68d42e5ec 6b523d6839 b596bfc730 d6758273be ca005237a1 d7cba9e96d 623158cc53 4594d81f7a 8068e8f4b8 e1f560480c 73e188df52 f6012a5a8d 65a6787184 782ef9afc9 d708ccdf8a 7a439aea53 6872e8e355
+
+</details>
+
+### Shell redesign stage 7 (file view: start page, recent designs, samples): 26
+
+Examples: ef1a400bb3, 0c0c4db612, df18823d0a, a8d775c12a.
+
+<details><summary>All 26</summary>
+
+ef1a400bb3 0c0c4db612 df18823d0a a8d775c12a 9ac110c907 bcab62a358 d63ebd2ccf 60ca8de43c d43c608ed4 76a86e9a0f 3f886e460e 65905b96f5 bfdb67835e 1296cd48f9 7ea1d3d6ef 11f312736a 2e4f0e9de8 da2c959d90 fc74246dda 68784e9754 613c570eae 1be43ad5ee 99538dc95f dbd0f07443 0f2e937d1c f4bfd78082
+
+</details>
+
+### Projection and external references in sketches (Project dialog, link management, lost projections, constraints and Trim on projected or model geometry): 26
+
+Examples: 162b3cd4ed, 01042ca81e, 52db529e3d, 53db4625e0.
+
+<details><summary>All 26</summary>
+
+162b3cd4ed 01042ca81e 52db529e3d 53db4625e0 e2b4f9859b 8bf1a9f0f2 7ff663f658 66e3539d6c f1dc9aa821 5caffb8865 2ba01ab502 68bb365fe0 d56e5817b1 54608cf193 86d1a2b9d4 ce4e6fe86c 7e1e6ea632 71691c9773 20a87d5820 aa99169817 17d80f37e6 af2fb1f631 f887576df7 3e5589ce6f 099a239edc b0450b5f84
+
+</details>
+
+### App updates, release notes and installers: 24
+
+Examples: a150822d9b, 46f7d4d8dc, c7e53899af, d26de76097.
+
+<details><summary>All 24</summary>
+
+a150822d9b 46f7d4d8dc c7e53899af d26de76097 5d1c33fc82 f03d0a20bd 655e771455 a48a7d955c 8e9a3d6d9f 5e640f2149 200d74493e 7fcbcec16c ba2f4d797a a296c879a5 f8be918388 31886dd252 2c3f337d4e 4d5e1061ec b388f38802 2a518ab51a 68289d7e84 e07a0128d3 3adcbcad8d 2dff88d237
+
+</details>
+
+### MCP and agent commands (upstream's in-app agent surface): 24
+
+Examples: 4ab6d92952, fbcd4852c1, e181015fd1, 733f0b2254.
+
+<details><summary>All 24</summary>
+
+4ab6d92952 fbcd4852c1 e181015fd1 733f0b2254 176ba5464f fc403974be e3d7d1ff9d 738d67680e 0d48d63644 09e049d59d f2aa374577 2df13407ab 7ab3ac53d9 a39fd66c18 50b00c4a7d e0e9a52abf 332aa74419 1fa8d829f1 a39571e794 645f59e8f1 dfc1a5dff2 c54706ea63 318d28a9ab 10d6dc5dfe
+
+</details>
+
+### Section/clipping views and display features NuoCAD lacks: 22
+
+Examples: 4577dffb36, cea07cbc66, 325917f2ae, d907078434.
+
+<details><summary>All 22</summary>
+
+4577dffb36 cea07cbc66 325917f2ae d907078434 3b983dc550 f504c82216 3385d1c570 ef2f485e15 18b698ffa8 c7dcab172f ce38fbd39e 8b4b8af514 e624b35b12 cb8a2e5c47 3612a8e047 27d2f0a66a 1750e794df 801501a34a 1b2ad7df77 658972a1d9 4ecd0ec0fa 0ad55e7337
+
+</details>
+
+### Web app (wasm build, browser storage): 21
+
+Examples: 4cd9a4f4d4, e0809b427c, 9b97e06f71, e0582668bb.
+
+<details><summary>All 21</summary>
+
+4cd9a4f4d4 e0809b427c 9b97e06f71 e0582668bb b7a6967ef2 425417b36a 0690ee5875 3aee35fe01 283ccd0b21 9387a1b93c 9599752771 0477bcbcc9 278000568b 0efc31d7d3 0c5c824e7b 943d8f6f05 f6adb3f183 b2ec6477a3 d5694f1259 3b0a915299 6fb73f3011
+
+</details>
+
+### Measure between items and quick measure readouts: 21
+
+Examples: 8e26fe9388, f1c2f67d63, 3877ef08b9, 69f202f1c8.
+
+<details><summary>All 21</summary>
+
+8e26fe9388 f1c2f67d63 3877ef08b9 69f202f1c8 eeb686f164 7b3ca00054 ea3351400b 5f6bbfac16 68990faecf 24fbbdd248 99cad2de19 3b6ff8598f 0e51c122a1 e0071a64c2 7662b6a8cd b9bf1ab865 deeabc5f15 db1085b65a 81f69e6b7c 590f94a7f7 89177d09ef
+
+</details>
+
+### Insert SVG/DXF, import of 2D files: 19
+
+Examples: 0344a41dc4, 5622963b91, 6ab46b6488, 1aa2136c1b.
+
+<details><summary>All 19</summary>
+
+0344a41dc4 5622963b91 6ab46b6488 1aa2136c1b 2286194760 8acf790517 84a1c99731 d41a052514 fd24be1895 20252fb44a 5fbd610dcf 8026f3eae4 caefb9818a 3b4093fb1d a33b3ac29d 60b18b6c70 8eebbecc49 f26941c69a b1e7d86433
+
+</details>
+
+### History features NuoCAD's strip lacks (marker roll and playback, suppress, dependents, remove history, feature highlighting): 19
+
+Examples: 3c806394b0, 674ef84b53, 6ebfe91661, 82b38f5bae.
+
+<details><summary>All 19</summary>
+
+3c806394b0 674ef84b53 6ebfe91661 82b38f5bae 1b927421f6 24ce89e0fc b410c577e0 606e264f6d df127b45d5 3c81f9ece6 7d0d68fb56 4286945fbe 1009afae1f e0ad775dcf c404f2a4d8 58575e258f e5bc2d9c59 de3c045b6f 0ad4cf90ab
+
+</details>
+
+### Primitives (box, cylinder, sphere, torus, cone dialogs): 18
+
+Examples: 56bcd872cb, 8962ae10e7, e59decda95, 4a7a8f31f8.
+
+<details><summary>All 18</summary>
+
+56bcd872cb 8962ae10e7 e59decda95 4a7a8f31f8 bf625dff05 ad56dd6a93 2998d412b6 abea010d04 cfbd729aa8 eb02f190c0 02afa23329 1df54142f7 dd9b7290b6 5902811454 9c3569435a 33ec01fbd2 552f0589b8 48b4857a84
+
+</details>
+
+### Dialog and tool behaviours NuoCAD lacks (Apply and stay open, draggable dialogs, OK/Cancel in the view corner, Operations panel, tool icon at the cursor, flyout submenus): 17
+
+Examples: a9fd4b1b05, 4a0d519727, 7d9b28e20d, 8e53d5050e.
+
+<details><summary>All 17</summary>
+
+a9fd4b1b05 4a0d519727 7d9b28e20d 8e53d5050e b76fcae341 b8cb6eecd6 20d8b8bd29 9ebf0e996e ce8e80c8f7 5dd8810285 1ae42e45b5 ffc2ebee5f 7257d168bd dbf3db4e5f 4905b4b49f 145161d584 c77ae19728
+
+</details>
+
+### Insert Gear and other generators (part size, fasteners, McMaster): 15
+
+Examples: 197af2ba7f, 70c6e36be6, f8d3733f66, 147c5408a0.
+
+<details><summary>All 15</summary>
+
+197af2ba7f 70c6e36be6 f8d3733f66 147c5408a0 8407fe4ba9 dcc346db00 5ab3e23fcb 39d4f9f62a 44ad261aac 8e736bf9ed 6612c8860f c502b025d0 d66ce6c93b 546b4f485f 5a731d13f6
+
+</details>
+
+### Shell redesign stage 3 (command search replacing the S box and command line): 14
+
+Examples: b43712cdb0, 3af51db557, e61fe70d44, c8d7e0efae.
+
+<details><summary>All 14</summary>
+
+b43712cdb0 3af51db557 e61fe70d44 c8d7e0efae dc1283571a bae2f9976c d828251dc3 6a945b9eb4 2f4b54eb60 6370dcc8e1 0fd53653da 2a2f96db17 e4f5400efc 4814de9b73
+
+</details>
+
+### Sketch text: 12
+
+Examples: 420785b514, 634f0a2308, 2e22ff8035, 4eaa0adb86.
+
+<details><summary>All 12</summary>
+
+420785b514 634f0a2308 2e22ff8035 4eaa0adb86 139b2b3b6d 1e04a5577a 06a6985bcc 42e66cc2e9 f235d4593e 69c6c01796 202b7db713 48aa20741f
+
+</details>
+
+### Libraries and workshop links (part libraries, links to external files, relink source): 10
+
+Examples: cfb3f52aec, 739e442824, c7212d8c82, 3926f8dfce.
+
+<details><summary>All 10</summary>
+
+cfb3f52aec 739e442824 c7212d8c82 3926f8dfce 0eab86e5d8 facf4f48dd d29569bf15 e33f7dc364 2cb2be81af 7b067228ac
+
+</details>
+
+### Recovery and autosave: 10
+
+Examples: 3ac7a196c9, b85d5a665c, 693cf911f1, b8018de7da.
+
+<details><summary>All 10</summary>
+
+3ac7a196c9 b85d5a665c 693cf911f1 b8018de7da 5635842af0 9ade3d7a99 e2e84363a7 9bf3f504ad ef4966658a c9ed3d1a54
+
+</details>
+
+### Combine options NuoCAD lacks (cut clearance offset, placement by constraints): 9
+
+Examples: cb2364b7cd, 92e8cf2012, de76f248b7, 2be05194e1.
+
+<details><summary>All 9</summary>
+
+cb2364b7cd 92e8cf2012 de76f248b7 2be05194e1 42a0e58e4e 3ae8d982b7 cdd14faece 5b926e8550 199466375a
+
+</details>
+
+### Send to App / Send to Slicer (external app hand-off): 9
+
+Examples: 404171e60e, ae3e0ebcae, a80f4b24b6, 72c957ebbf.
+
+<details><summary>All 9</summary>
+
+404171e60e ae3e0ebcae a80f4b24b6 72c957ebbf 55b454c81b 00c72c18bd 906904ff57 db9f0a6e6a 60da3e5fbe
+
+</details>
+
+### Settings profiles (import/export of preferences): 7
+
+Examples: f43198988d, abea79d8ab, cb34eef6aa, ee3cc32525.
+
+<details><summary>All 7</summary>
+
+f43198988d abea79d8ab cb34eef6aa ee3cc32525 e5b22a284e 3263f6048c 104c7165c1
+
+</details>
+
+### Usage statistics and telemetry: 6
+
+Examples: 09c3f18633, 487b838f06, 6e6af55083, a544b57a88.
+
+<details><summary>All 6</summary>
+
+09c3f18633 487b838f06 6e6af55083 a544b57a88 be9085ed69 41f974a50c
+
+</details>
+
+### Review, comments and collaboration: 5
+
+Examples: 6b39a6fde9, abb1be8dc3, aeead7925f, 7377b73392.
+
+<details><summary>All 5</summary>
+
+6b39a6fde9 abb1be8dc3 aeead7925f 7377b73392 ff9f421951
+
+</details>
+
+### Copy and paste (edit clipboard): 2
+
+Examples: ad3b10f928, ce95d35557.
+
+<details><summary>All 2</summary>
+
+ad3b10f928 ce95d35557
+
+</details>
+
+### CAM and manufacturing: 1
+
+Examples: 3720f3d7ab.
+
+<details><summary>All 1</summary>
+
+3720f3d7ab
+
+</details>
+
+## IRRELEVANT (5489)
+
+| Rule | Commits |
+|---|---|
+| R1 merge commit whose change is also its own non-merge commit in the list | 4,108 |
+| R2 subject prefix: test/tests/ci/build/chore/docs/refactor/perf/style/wip/fixup (also scoped, e.g. perf(ui), fix(ci)), or rustfmt/cargo fmt/clippy/Format in the subject | 358 |
+| R3 every file it touches under the UI paths is a test (*_tests.rs, tests.rs, tests/, fixtures, snapshots) | 268 |
+| R4 icon artwork, icon manifests or the icon palette only: taken by scripts/gen-ui-assets.ts at the next pin move (licence-gated) | 13 |
+| R4 icon artwork, generated at the pin move | 2 |
+| R5 light/dark token values only (crates/theme/src/palettes.rs): taken by scripts/gen-theme-tokens.ts at the next pin move | 1 |
+| R6 subject prefix names desktop/platform plumbing (Windows, macOS, Linux, Wayland, Quit, About, GPU, Graphics, Build, window title) | 54 |
+| R7 already in NuoCAD (checked in the named NuoCAD file; mostly ports read at 578451de or 54dafd85) | 193 |
+| R8 superseded or reverted later in the window, or a revert whose original is in the window | 25 |
+| R9 tests, test harness or fixtures (read from the diff) | 79 |
+| R10 refactor, rename, move of code, comments or docs only | 98 |
+| R11 perf internals (caching, threads, scheduling) | 109 |
+| R12 formatting, clippy, CI, build, release plumbing | 26 |
+| R13 egui, desktop or platform internals with no visible effect NuoCAD could copy | 102 |
+| R14 the bug cannot happen in NuoCAD, or NuoCAD solves it differently | 40 |
+| R15 merge commits whose side has no UI commit, and merge fix-ups: conflict resolution only, no new behaviour (read) | 13 |
+| **Total** | **5,489** |
+
+## Notes for the port
+
+- **Possible NuoCAD bug (outside the triage; fixed on the booleans branch the same day):** `src/ui/shell/features.ts` lists only `sketch.create`, `solid.extrude` and `solid.fillet` in `ICON` and `KIND`, and `featureList` skips any other command, so Combine steps do not show in the timeline or the Browser's Features folder (two readers noticed it independently).
+- **Bases before follow-ups:** the 3-Point Arc tangent snap (`7b7d33f435` first), label scrubbing (`08fa0420`), value stepping (`a49698ee`), dialog buttons at the top (`2d629069`), woken centres (`5d17fa97`), the dimension value window (`7bd66b7c`), Switch to Radius/Diameter (`2243b72a`, which also needs the `sketch.toggle_diameter` command, WAITS `d139e415`), Extrude Invert (`853e955f`), sketch state icons (`261d00fb`), the feature-row sketch button (`25ad6c72`), the Origin visibility preference (`8ff9f490`, `95f791f6`, `2c5c29b2`).
+- **Judgement calls:** tooltip timing (`13870b0548`, 300 ms and shown while the pointer moves) is WAITS under stage 6, though it would fit `src/ui/tooltip.ts` now; the Preferences redesign 2–8/11 commits are IRRELEVANT (NuoCAD draws its own Preferences, upstream's window design is brand-licensed); `f3ee34d372` (US spelling) is PORT, it could be read as localization.
