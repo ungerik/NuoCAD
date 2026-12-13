@@ -4,6 +4,50 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to 0d753a90 (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (2026-12-13, Cargo version 0.63.0), the new
+ledger pin, 18,715 commits past `54dafd85`. Nothing is ported in this step; every ported unit was re-read and its
+decision is in its ledger row. The ports that follow from it come in their own commits.
+
+- **Upstream's roadmap:** the solidcore kernel moved into its own crate (`crates/kernel-solidcore`) and upstream
+  can now switch kernels while the app runs (a Preference); NuoCAD builds on OCCT and is unaffected. The G2 fillet
+  wording and sheet-metal mitres moved; both are out of scope. `ROADMAP.md` did not change.
+- **The catalogue:** 1,160 commands (1,017 before), 143 added and none removed; the design format went from 77 to
+  91; five feature kinds were added (106). Eight new namespaces are excluded with a reason in the ledger scope
+  (`annotation.` 3D PMI, `assemble.`, `bend_note.`, `gear.`, `generator.`, `markup.`, `named_selection.`,
+  `route.`); 40 new ids fall under in-scope prefixes and get `not_started` rows (533 in scope, 493 before), among
+  them `sketch.group.*`, `sketch.set_color`, `sketch.dimension_tolerance`, `solid.wedge` and
+  `solid.vertex_chamfer`. No oracle case was added; the one that changed (`83-boundary-loop-thicken`) uses
+  commands NuoCAD lacks. The 12 fixture rows advanced.
+- **Ported units:** all 89 rows were read (77 reconciled with a note, 12 fixtures advanced). Of the 66
+  compatibility events, every one has a decision and was cleared:
+  - 54 are one change: every sketch tool that takes `sketch` now works on that sketch with no sketch open
+    (1ecf02aeb3, #25959). NuoCAD takes `sketch` only as the open sketch; following it is a widening, listed in
+    `TODOS.md`.
+  - New keys NuoCAD refuses, listed in the overlay's `rejectedModes`: extrude `to_next`, `keep_removed`,
+    `all_bodies_touched`, `whole_curves` and the component keys; fillet `faces`, `overflow` and
+    `type: two_distance`; `file.save` `also_export` and `cache_level`; DXF `curves`.
+  - The `54dafd85` owner question on fillet corners settled itself: upstream's `turn: auto` now mitres first and
+    sweeps only where the mitre fails (e195282641, #27140), which is what NuoCAD's OCCT fillet does.
+  - The *adapt* decisions are ports for later, in `TODOS.md` "Upstream changes found at 0d753a90". One event stays
+    in `pending[]` for the owner: point merging on `sketch.constraint.coincident` (#20489), which upstream refined
+    (#24863: a point given an id is never merged; #24862: a merged point is found by its old id).
+- **The UI triage:** 9,890 upstream UI commits since `ui.baseline` `2741cd9a`: 267 PORT, 4,134 WAITS (features
+  NuoCAD lacks, grouped), 5,489 IRRELEVANT. The lists are in `docs/plans/2026-12-13-ui-port-backlog.md`; none is
+  ported yet. `ui.baseline` moved to `0d753a90`.
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons (60 masters from the pin, 375
+  as before upstream's brand licence), the theme tokens (273 of 278; among them a new dimension colour,
+  `#5d4d70` light, and hover and principal-axis colours) and the pin facts in the porting guide, `docs/cad-api.md`
+  (token floor 580,516 bytes for 539 tools) and `ATTRIBUTION.md`.
+- **Icons:** five new in-scope commands use masters upstream first published under its brand licence, so NuoCAD
+  draws its own stand-ins (`src/ui/assets/icons-nuocad`: sketch groups, Overhang, Midsurface, Wedge, Review).
+  `solid.cam` is now registered in `crates/engine-cam`, which `scripts/gen-ui-assets.ts` does not scan, so a
+  command the scan misses takes the icon the registry snapshot reports (`gear`).
+- **Build inputs** read before the head-side build: no toolchain change, no git-sourced crate; the new `build.rs`
+  files (`crates/kernel-solidcore`, `crates/feature-sheet-metal`, `solidcore/crates/solidcore-kernel`) generate
+  code into `OUT_DIR` and touch no network.
+
 ## Unreleased: booleans (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from
