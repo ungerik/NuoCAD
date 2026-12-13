@@ -16,8 +16,8 @@ export interface FeatureItem {
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
-const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet" };
-const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet" };
+const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine" };
+const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine" };
 
 /** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
  *  upstream #3584); the folder is shown only when there are any. */

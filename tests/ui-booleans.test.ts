@@ -8,6 +8,7 @@ import { disabledReason, start } from "../src/ui/actions.js";
 import { combineCall, extrudeCall } from "../src/ui/dialogs/calls.js";
 import { pickBody, pickedBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
+import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { connected, mutated } from "./ui-support.js";
@@ -57,6 +58,10 @@ describe("the Combine dialog", () => {
     expect(r.removed_bodies).toEqual(["B"]);
     expect(names()).toEqual(["A"]);
     expect(volume("A")).toBeCloseTo(2 * 400 * 10 - 100 * 10, 6);
+    // The timeline and the Browser's Features folder list the step (timeline.rs Combine); it was missing until 2026-12-13.
+    const snap = useStore.getState().snapshot!;
+    expect(featureList(snap).map((f) => [f.name, f.icon])).toEqual([["Sketch1", "sketch"], ["Extrude1", "extrude"], ["Sketch2", "sketch"], ["Extrude2", "extrude"], ["Combine1", "combine"]]);
+    expect(featureFolder(snap).map((f) => f.name)).toEqual(["Extrude1", "Extrude2", "Combine1"]);
   });
 
   // Value: protects=Edit Feature on a combine opens its dialog with what the step holds and OK amends it (upstream

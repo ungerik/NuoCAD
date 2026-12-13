@@ -82,7 +82,8 @@ decision is in its ledger row. The ports that follow from it come in their own c
   Keep Tools; New Component is shown disabled. The Extrude dialog's Operation offers New Body, Join, Cut and Intersect,
   and Join and Cut show Target Bodies (none picked: the extrude chooses); clicking the chip makes it the input clicks go
   to. Edit Feature opens both with what the step holds. A body a boolean consumed leaves the browser's Bodies, and pick
-  references come from the last extrude or combine that built a body.
+  references come from the last extrude or combine that built a body. A Combine step is listed in the timeline and the
+  Browser's Features folder (`Combine1`, the combine icon).
 - **Tests.** `tests/replicad-boolean.test.ts` (the seam), `tests/booleans.test.ts` (through `PilotCadOps`: oracle 13's
   values, rename, amend and a fresh replay, a consumed tool, the default scopes, the refusals), the oracle cases 03 and
   13, the recorded session `tests/sessions/booleans`, and `tests/ui-booleans.test.ts` (the dialogs).
