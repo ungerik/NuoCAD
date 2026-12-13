@@ -798,3 +798,7 @@ export const useStore = create<AppState>()((set, get) => {
     },
   };
 });
+
+// The store holds the runtime connection, made once at start: a dev server hot update that runs this module again would
+// leave a fresh store that never hears the runtime is ready ("Starting the CAD runtime…" for good), so it reloads the page.
+if (import.meta.hot) import.meta.hot.dispose(() => location.reload());
