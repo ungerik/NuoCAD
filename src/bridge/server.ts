@@ -1,0 +1,356 @@
+// nuocad-bridge's HTTP server (docs/compute-bridge.md; design.md "Local MCP in browser and Electron"): the local helper a
+// browser tab cannot be, on 127.0.0.1 only. This step gives it the compute role (compute/bridgeProtocol.ts); the MCP relay
+// design.md plans joins the same process later, on the same port, behind the same checks:
+//
+//   - Host must be 127.0.0.1:<port> or localhost:<port> (a page on another name that resolves here, DNS rebinding, is
+//     refused).
+//   - Origin, when a browser sends one, must be an allowed origin (the app's dev and hosted origins, from the config);
+//     a request without Origin comes from a local program, which still needs the token.
+//   - Pairing: the bridge prints a short-lived code; POST /v1/pair trades it once for a bearer token (pairing.ts). Every
+//     job request carries the token.
+//   - Bodies are capped, results kept for a while and then dropped, one queue per adapter (one GPU job at a time).
+//   - Chrome's Local Network Access: a public page calling 127.0.0.1 asks the person's permission; the preflight answer
+//     carries Access-Control-Allow-Private-Network for browsers that still send the older Private Network Access
+//     preflight.
+
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { ComputeError } from "../compute/errors.js";
+import { BRIDGE_NAME, type AdapterHealth, type HealthReply, type JobEvent, type JobReply, type JobStatus, type WireError } from "../compute/bridgeProtocol.js";
+import type { ComputeEnv, Progress } from "../compute/types.js";
+import type { ChildProcess } from "node:child_process";
+import { openAiChatAdapter, stopTree, subprocessAdapter, type Adapter } from "./adapters.js";
+import { takesKind, type BridgeSettings } from "./config.js";
+import { Pairing } from "./pairing.js";
+
+/** The largest body /v1/pair takes. */
+const PAIR_BODY_BYTES = 4096;
+/** Finished jobs kept at most (the oldest go first), whatever their age. */
+const MAX_KEPT_JOBS = 200;
+/** Progress events kept per job for a late reader (the latest ones). */
+const MAX_PROGRESS_EVENTS = 50;
+const HEARTBEAT_MS = 15_000;
+
+interface Job {
+  readonly id: string;
+  readonly kind: string;
+  readonly adapter: Adapter;
+  readonly input: unknown;
+  status: JobStatus;
+  progress: Progress | null;
+  result: unknown;
+  error: WireError | null;
+  readonly events: JobEvent[];
+  readonly listeners: Set<(e: JobEvent) => void>;
+  readonly abort: AbortController;
+  endedAt: number | null;
+}
+
+class AdapterQueue {
+  readonly waiting: Job[] = [];
+  running = 0;
+  constructor(
+    readonly adapter: Adapter,
+    private readonly start: (job: Job) => Promise<void>,
+  ) {}
+
+  push(job: Job): void {
+    this.waiting.push(job);
+    this.pump();
+  }
+
+  remove(job: Job): void {
+    const i = this.waiting.indexOf(job);
+    if (i >= 0) this.waiting.splice(i, 1);
+  }
+
+  pump(): void {
+    while (this.running < this.adapter.concurrency && this.waiting.length) {
+      const job = this.waiting.shift()!;
+      this.running++;
+      void this.start(job).finally(() => {
+        this.running--;
+        this.pump();
+      });
+    }
+    this.waiting.forEach((j, i) => emitTo(j, { event: "status", data: { status: "queued", position: i + 1 } }));
+  }
+}
+
+function emitTo(job: Job, e: JobEvent): void {
+  if (e.event === "progress") {
+    const kept = job.events.filter((x) => x.event === "progress");
+    if (kept.length >= MAX_PROGRESS_EVENTS) job.events.splice(job.events.indexOf(kept[0]!), 1);
+  }
+  job.events.push(e);
+  for (const l of job.listeners) l(e);
+}
+
+export interface BridgeOptions {
+  readonly version: string;
+  /** Lines for the terminal (never a token or a job's input). */
+  readonly log?: (line: string) => void;
+  /** Adapters in place of the config's (tests). */
+  readonly adapters?: readonly Adapter[];
+  readonly env?: ComputeEnv;
+  readonly now?: () => number;
+}
+
+export interface Bridge {
+  /** Starts listening on 127.0.0.1 (`port` 0: any free port); answers the port. */
+  listen(port?: number): Promise<number>;
+  /** Stops: cancels every job, kills the programs it started, closes the server. */
+  close(): Promise<void>;
+  readonly pairing: Pairing;
+  readonly port: number | null;
+}
+
+const json = (res: http.ServerResponse, status: number, body: unknown) => {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Content-Length": Buffer.byteLength(text) });
+  res.end(text);
+};
+const refuse = (res: http.ServerResponse, status: number, code: WireError["code"], message: string) => json(res, status, { error: { code, message } });
+
+/** The body as JSON, refused past `cap` bytes (by Content-Length at once, else as it arrives). */
+function readJson(req: http.IncomingMessage, cap: number): Promise<{ ok: true; value: unknown } | { ok: false; status: number; message: string }> {
+  return new Promise((resolve) => {
+    const declared = Number(req.headers["content-length"] ?? "NaN");
+    if (Number.isFinite(declared) && declared > cap) {
+      req.resume();
+      return resolve({ ok: false, status: 413, message: `the request body is over ${cap} bytes` });
+    }
+    const parts: Buffer[] = [];
+    let n = 0, done = false;
+    req.on("data", (c: Buffer) => {
+      if (done) return;
+      n += c.length;
+      if (n > cap) {
+        done = true;
+        req.resume();
+        return resolve({ ok: false, status: 413, message: `the request body is over ${cap} bytes` });
+      }
+      parts.push(c);
+    });
+    req.on("end", () => {
+      if (done) return;
+      done = true;
+      try {
+        resolve({ ok: true, value: JSON.parse(Buffer.concat(parts).toString("utf8") || "null") });
+      } catch {
+        resolve({ ok: false, status: 400, message: "the request body is not JSON" });
+      }
+    });
+    req.on("error", () => !done && ((done = true), resolve({ ok: false, status: 400, message: "the request broke off" })));
+  });
+}
+
+export function createBridge(settings: BridgeSettings, options: BridgeOptions): Bridge {
+  const log = options.log ?? ((l: string) => process.stderr.write(`${l}\n`));
+  const now = options.now ?? (() => Date.now());
+  const env: ComputeEnv = options.env ?? { fetch: globalThis.fetch.bind(globalThis) };
+  // The programs this bridge's subprocess adapters started: the only ones close() stops.
+  const owned = new Set<ChildProcess>();
+  const adapters: Adapter[] = options.adapters
+    ? [...options.adapters]
+    : Object.entries(settings.adapters).map(([name, a]) => (a.type === "openai-chat" ? openAiChatAdapter(name, a, env) : subprocessAdapter(name, a, owned)));
+  const pairing = new Pairing({
+    ttlMs: settings.pairingCodeMinutes * 60_000,
+    stateFile: settings.stateFile,
+    now,
+    print: (code, minutes) => log(`Pairing code: ${code} (enter it in NuoCAD's Preferences › Compute within ${minutes} minute${minutes === 1 ? "" : "s"})`),
+  });
+  const jobs = new Map<string, Job>();
+  const purgeTimers = new Set<ReturnType<typeof setTimeout>>();
+  let port: number | null = null;
+
+  const end = (job: Job, e: Extract<JobEvent, { event: "result" | "error" }>, status: JobStatus) => {
+    if (job.endedAt !== null) return;
+    job.status = status;
+    job.endedAt = now();
+    if (e.event === "result") job.result = e.data;
+    else job.error = e.data;
+    emitTo(job, e);
+    job.listeners.clear();
+    const t = setTimeout(() => {
+      purgeTimers.delete(t);
+      jobs.delete(job.id);
+    }, settings.resultTtlMinutes * 60_000);
+    t.unref?.();
+    purgeTimers.add(t);
+    const ended = [...jobs.values()].filter((j) => j.endedAt !== null).sort((a, b) => a.endedAt! - b.endedAt!);
+    for (const old of ended.slice(0, Math.max(0, ended.length - MAX_KEPT_JOBS))) jobs.delete(old.id);
+  };
+
+  const queues = new Map<string, AdapterQueue>(
+    adapters.map((a) => [
+      a.name,
+      new AdapterQueue(a, async (job) => {
+        if (job.endedAt !== null) return;
+        job.status = "running";
+        emitTo(job, { event: "status", data: { status: "running" } });
+        log(`job ${job.id} (${job.kind}) running on ${a.name}`);
+        try {
+          const out = await a.run(job.kind, job.input, {
+            signal: job.abort.signal,
+            progress: (p) => {
+              if (job.endedAt !== null) return;
+              job.progress = p;
+              emitTo(job, { event: "progress", data: p });
+            },
+          });
+          end(job, { event: "result", data: out }, "done");
+          log(`job ${job.id} done`);
+        } catch (e) {
+          const err = e instanceof ComputeError ? e : new ComputeError("server", e instanceof Error ? e.message : String(e));
+          end(job, { event: "error", data: { code: err.code, message: err.message } }, err.code === "cancelled" ? "cancelled" : "failed");
+          log(`job ${job.id} ${err.code === "cancelled" ? "cancelled" : `failed: ${err.message.slice(0, 300)}`}`);
+        }
+      }),
+    ]),
+  );
+
+  const reply = (j: Job): JobReply => ({ id: j.id, kind: j.kind, adapter: j.adapter.name, status: j.status, progress: j.progress, ...(j.endedAt !== null ? { result: j.result ?? null, error: j.error } : {}) });
+
+  const cancel = (job: Job) => {
+    if (job.endedAt !== null) return;
+    queues.get(job.adapter.name)?.remove(job);
+    job.abort.abort();
+    // A queued job never started: it ends here. A running one ends when its adapter stops.
+    if (job.status === "queued") end(job, { event: "error", data: { code: "cancelled", message: "Cancelled." } }, "cancelled");
+  };
+
+  const allowedHost = (host: string | undefined) => port !== null && (host === `127.0.0.1:${port}` || host === `localhost:${port}`);
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      // Host first: a name that is not this loopback listener is refused before anything else is read.
+      if (!allowedHost(req.headers.host)) return refuse(res, 403, "auth", `the bridge answers only at 127.0.0.1:${port} or localhost:${port}`);
+      const origin = req.headers.origin;
+      if (origin !== undefined) {
+        if (!settings.allowedOrigins.includes(origin)) return refuse(res, 403, "auth", `the origin ${origin} is not allowed: add it to allowedOrigins in the bridge's config file`);
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Vary", "Origin");
+      }
+      if (req.method === "OPTIONS") {
+        res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept");
+        res.setHeader("Access-Control-Max-Age", "600");
+        if (req.headers["access-control-request-private-network"] === "true") res.setHeader("Access-Control-Allow-Private-Network", "true");
+        res.writeHead(204);
+        return res.end();
+      }
+      const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
+      const auth = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null;
+      const paired = pairing.accepts(auth);
+      const route = `${req.method} ${url.pathname}`;
+
+      if (route === "GET /v1/health") {
+        const body: HealthReply = { ok: true, name: BRIDGE_NAME, version: options.version, paired };
+        if (!paired) return json(res, 200, body);
+        const adapterHealth: AdapterHealth[] = await Promise.all(
+          adapters.map(async (a) => {
+            const q = queues.get(a.name)!;
+            const h = await a.health();
+            return { name: a.name, type: a.type, kinds: a.kinds, ...h, queued: q.waiting.length, running: q.running };
+          }),
+        );
+        return json(res, 200, { ...body, adapters: adapterHealth });
+      }
+      if (route === "POST /v1/pair") {
+        const b = await readJson(req, PAIR_BODY_BYTES);
+        if (!b.ok) return refuse(res, b.status, "malformed", b.message);
+        const code = (b.value as { code?: unknown } | null)?.code;
+        if (typeof code !== "string") return refuse(res, 400, "malformed", "send {\"code\": \"<the code the bridge printed>\"}");
+        const r = pairing.pair(code);
+        if ("token" in r) {
+          log("paired a new client");
+          return json(res, 200, { token: r.token });
+        }
+        const why = { no_code: "No pairing code was in force: the bridge has printed one now in its terminal; enter it.", expired: "That pairing code expired: the bridge has printed a new one in its terminal.", wrong: "That is not the pairing code the bridge printed." }[r.refused];
+        return refuse(res, 401, "auth", why);
+      }
+      if (url.pathname.startsWith("/v1/jobs")) {
+        if (!paired) return refuse(res, 401, "auth", auth ? "The bridge does not know this token (it was unpaired, or its state file was removed)." : "The bridge needs the token pairing gave.");
+        if (route === "POST /v1/jobs") {
+          const b = await readJson(req, settings.maxRequestBytes);
+          if (!b.ok) return refuse(res, b.status, b.status === 413 ? "too_large" : "malformed", b.message);
+          const body = (b.value ?? {}) as { kind?: unknown; input?: unknown };
+          if (typeof body.kind !== "string" || !/^[a-z][\w.]{0,99}$/.test(body.kind)) return refuse(res, 400, "malformed", "send {\"kind\": \"svg.vectorize\", \"input\": {…}}");
+          const adapter = adapters.find((a) => takesKind(a.kinds, body.kind as string));
+          if (!adapter) return refuse(res, 400, "unsupported", `no adapter of this bridge runs ${body.kind}: add one to its config file`);
+          const job: Job = { id: randomUUID(), kind: body.kind, adapter, input: body.input ?? {}, status: "queued", progress: null, result: undefined, error: null, events: [], listeners: new Set(), abort: new AbortController(), endedAt: null };
+          jobs.set(job.id, job);
+          emitTo(job, { event: "status", data: { status: "queued" } });
+          queues.get(adapter.name)!.push(job);
+          return json(res, 202, { id: job.id, adapter: adapter.name, status: job.status });
+        }
+        const m = /^\/v1\/jobs\/([0-9a-f-]{36})(\/events)?$/.exec(url.pathname);
+        const job = m ? jobs.get(m[1]!) : undefined;
+        if (!m || !job) return refuse(res, 404, "server", "no such job (its result may have expired)");
+        if (req.method === "GET" && !m[2]) return json(res, 200, reply(job));
+        if (req.method === "DELETE" && !m[2]) {
+          cancel(job);
+          return json(res, 200, reply(job));
+        }
+        if (req.method === "GET" && m[2]) {
+          res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+          const write = (e: JobEvent) => res.write(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`);
+          for (const e of job.events) write(e);
+          if (job.endedAt !== null) return res.end();
+          const beat = setInterval(() => res.write(": keep-alive\n\n"), HEARTBEAT_MS);
+          const listener = (e: JobEvent) => {
+            write(e);
+            if (e.event === "result" || e.event === "error") stop(), res.end();
+          };
+          const stop = () => {
+            clearInterval(beat);
+            job.listeners.delete(listener);
+          };
+          job.listeners.add(listener);
+          // A reader that goes away leaves the job running: its result stays fetchable (a reload reads it again).
+          res.on("close", stop);
+          return;
+        }
+        return refuse(res, 405, "malformed", `${req.method} is not a method of ${url.pathname}`);
+      }
+      // Where design.md's MCP relay will answer (POST /mcp, and the browser's WebSocket), behind these same checks.
+      if (url.pathname === "/mcp") return refuse(res, 501, "unsupported", "this bridge does not relay MCP yet");
+      return refuse(res, 404, "server", `nothing at ${route}`);
+    } catch (e) {
+      if (!res.headersSent) refuse(res, 500, "server", e instanceof Error ? e.message : String(e));
+      else res.end();
+    }
+  });
+
+  return {
+    pairing,
+    get port() {
+      return port;
+    },
+    listen(p = settings.port) {
+      return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        // Loopback only: never 0.0.0.0, never another interface.
+        server.listen(p, "127.0.0.1", () => {
+          server.off("error", reject);
+          port = (server.address() as AddressInfo).port;
+          resolve(port);
+        });
+      });
+    },
+    async close() {
+      for (const job of jobs.values()) cancel(job);
+      // The programs the adapters started (and only those) are stopped; wait a little for them to go.
+      const mine = [...owned];
+      for (const c of mine) stopTree(c, 2000);
+      await Promise.all(mine.map((c) => (c.exitCode !== null || c.signalCode !== null ? null : new Promise((r) => c.once("exit", r)))));
+      for (const t of purgeTimers) clearTimeout(t);
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    },
+  };
+}

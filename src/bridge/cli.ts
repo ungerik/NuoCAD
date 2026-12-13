@@ -1,0 +1,117 @@
+// `nuocad-bridge`: the local helper of docs/compute-bridge.md, on 127.0.0.1.
+//
+//   nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]
+//
+//   --config <file>     the config (default ~/.config/nuocad/bridge.json; none: one openai-chat adapter to
+//                       http://127.0.0.1:10000/v1, the README's `vllm serve`)
+//   --port <n>          the port (default the config's, else 8765)
+//   --unpair            forgets every paired app, then exits
+//   --example-config    prints an example config, then exits
+//
+// It prints a pairing code; NuoCAD's Preferences › Compute takes it once and keeps the token it gets. Ctrl+C stops the
+// bridge: running jobs are cancelled and the programs it started are killed.
+// Exit 0 stopped · 1 the config is refused or the port is taken · 2 usage.
+
+import fs from "node:fs";
+import { version } from "../../package.json";
+import { defaultConfigPath, defaultSettings, EXAMPLE_CONFIG, parseSettings, type BridgeSettings } from "./config.js";
+import { createBridge } from "./server.js";
+import { Pairing } from "./pairing.js";
+
+export const USAGE = "usage: nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]";
+
+export interface CliArgs {
+  readonly config: string | null;
+  readonly port: number | null;
+  readonly unpair: boolean;
+  readonly example: boolean;
+}
+
+export function parseArgs(argv: readonly string[]): { ok: true; args: CliArgs } | { ok: false; error: string; help?: true } {
+  let config: string | null = null, port: number | null = null, unpair = false, example = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--help" || a === "-h") return { ok: false, error: USAGE, help: true };
+    if (a === "--config") {
+      const v = argv[++i];
+      if (!v) return { ok: false, error: "--config needs a file" };
+      config = v;
+    } else if (a === "--port") {
+      const v = Number(argv[++i]);
+      if (!(Number.isInteger(v) && v >= 0 && v <= 65535)) return { ok: false, error: "--port needs a port number (0 to 65535)" };
+      port = v;
+    } else if (a === "--unpair") unpair = true;
+    else if (a === "--example-config") example = true;
+    else return { ok: false, error: `unknown argument ${a}` };
+  }
+  return { ok: true, args: { config, port, unpair, example } };
+}
+
+/** The settings from the file named (which must exist) or the default file (which may not). */
+export function loadSettings(file: string | null): { ok: true; settings: BridgeSettings; from: string | null } | { ok: false; errors: string[] } {
+  const where = file ?? defaultConfigPath();
+  let text: string;
+  try {
+    text = fs.readFileSync(where, "utf8");
+  } catch (e) {
+    if (file === null && (e as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, settings: defaultSettings(), from: null };
+    return { ok: false, errors: [`cannot read ${where}: ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, errors: [`${where} is not JSON: ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  const parsed = parseSettings(value, where);
+  return parsed.ok ? { ok: true, settings: parsed.settings, from: where } : parsed;
+}
+
+/** Runs the bridge until a signal stops it; answers the exit code of a start that failed (null: running). */
+export async function main(argv: readonly string[]): Promise<number | null> {
+  const parsed = parseArgs(argv);
+  if (!parsed.ok) {
+    process.stderr.write(`${parsed.help ? "" : `${parsed.error}\n`}${USAGE}\n`);
+    return parsed.help ? 0 : 2;
+  }
+  const { config, port, unpair, example } = parsed.args;
+  if (example) {
+    process.stdout.write(`${JSON.stringify(EXAMPLE_CONFIG, null, 2)}\n`);
+    return 0;
+  }
+  const loaded = loadSettings(config);
+  if (!loaded.ok) {
+    for (const e of loaded.errors) process.stderr.write(`${e}\n`);
+    return 1;
+  }
+  const settings = loaded.settings;
+  if (unpair) {
+    new Pairing({ ttlMs: 60_000, stateFile: settings.stateFile, print: () => undefined }).unpairAll();
+    process.stderr.write("nuocad-bridge: every paired app is forgotten; pair again from Preferences › Compute\n");
+    return 0;
+  }
+  const bridge = createBridge(settings, { version });
+  let bound: number;
+  try {
+    bound = await bridge.listen(port ?? settings.port);
+  } catch (e) {
+    const busy = (e as NodeJS.ErrnoException).code === "EADDRINUSE";
+    process.stderr.write(busy ? `port ${port ?? settings.port} is taken (another bridge, or the Electron edition?): choose another with --port\n` : `cannot listen: ${e instanceof Error ? e.message : String(e)}\n`);
+    return 1;
+  }
+  process.stderr.write(`nuocad-bridge ${version} on http://127.0.0.1:${bound} (config: ${loaded.from ?? "built-in defaults"})\n`);
+  for (const [name, a] of Object.entries(settings.adapters)) process.stderr.write(`  adapter ${name}: ${a.type} for ${a.kinds.join(", ")}${a.type === "openai-chat" ? ` → ${a.baseUrl}` : ` → ${a.command.join(" ")}`}\n`);
+  process.stderr.write(`  web origins allowed: ${settings.allowedOrigins.join(", ")}\n`);
+  bridge.pairing.code();
+  let stopping = false;
+  const stop = (signal: string) => {
+    if (stopping) return;
+    stopping = true;
+    process.stderr.write(`nuocad-bridge: ${signal}, stopping (cancelling jobs, stopping the programs it started)\n`);
+    void bridge.close().then(() => process.exit(0));
+  };
+  process.on("SIGINT", () => stop("SIGINT"));
+  process.on("SIGTERM", () => stop("SIGTERM"));
+  process.on("SIGHUP", () => stop("SIGHUP"));
+  return null;
+}
