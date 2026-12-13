@@ -80,6 +80,26 @@ describe("the Combine dialog", () => {
     await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"] } }, "join B in");
     expect(disabledReason("solid.combine")).toBe("combine needs two bodies");
   });
+
+  // Value: protects=Edit Combine shows current body names after a rename so highlighting, the self-tool guard and adding a
+  // tool all work against the renamed target; fails_when=editFeature loads the stale pre-rename param string;
+  // why_new=pre-landing review; seam=cadops foldedSteps bodyNames, Browser editFeature; no_claim=none.
+  it("shows renamed bodies in Edit Combine and amends cleanly", async () => {
+    const { a } = await twoBoxes();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "C's sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 15], p1: [15, 30] } }, "C's outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 10, name: "C" } }, "C");
+    const c = await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "join" } }, "join B");
+    await mutated({ op: "amend", stepId: a, params: { name: "Base" } }, "rename A");
+    await editFeature(c.feature);
+    expect(dialog("combine")).toMatchObject({ target: "Base", tools: ["B"], editing: c.feature });
+    pickBody("Base"); // self-tool guard recognizes the renamed target
+    expect(dialog("combine").tools).toEqual(["B"]);
+    pickBody("C");
+    await mutated(combineCall(dialog("combine")) as OpCall, "add C");
+    expect(names()).toEqual(["Base"]);
+  });
 });
 
 describe("the Extrude dialog's Operation and Target Bodies", () => {

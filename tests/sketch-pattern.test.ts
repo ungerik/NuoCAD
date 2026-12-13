@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
-import { addArc, addConstraint, addLineAt, addPoint, curveRolePoint, emptySketch, MAX_ENTITIES } from "../src/sketch/model.js";
+import { addArc, addConstraint, addLineAt, addPoint, canMergePoints, curveRolePoint, emptySketch, MAX_ENTITIES, pointIsProtected } from "../src/sketch/model.js";
 import { followPatternSeeds, patternImage, placePattern, type SketchPattern } from "../src/sketch/pattern.js";
 import { applyPattern } from "../src/ops/sketchpattern.js";
 import { extendCurve } from "../src/sketch/modify.js";
@@ -1180,6 +1180,21 @@ describe("sketch patterns, /ship run 3 fix-check round", () => {
     must(ops.sketch.patternRectangular({ entities: ["l1"], count: 2, spacing: 999_000 }, meta(ops, "a far copy")));
     expect(refused(ops.sketch.dimension({ entities: ["l1"], value: 5000 }, meta(ops, "a long seed")), "BadParams").what).toContain("out of range");
     expect(view(ops).report.status).toBe("ok");
+  });
+
+  // Value: protects=a circular pattern's centre point stays protected from point merging even at count 1 (when no
+  // pattern_point constraints exist yet), so a later count edit still finds its centre; fails_when=pointIsProtected checks
+  // only entities/instances/pattern_point and merges the centre point away; why_new=pre-landing review of #20489 point
+  // merging; seam=model pointIsProtected; no_claim=count >= 2 (already protected by pattern_point constraints).
+  it("protects a count-1 circular pattern's centre from point merging", () => {
+    const m = emptySketch();
+    const other = addPoint(m, [10, 0]);
+    const center = addPoint(m, [10, 0]);
+    const seed = addPoint(m, [25, 0]);
+    m.patterns = [{ id: "pat1", entities: [seed.id], kind: { type: "circular", center: center.id, count: 1, angle: 360, alignment: "right", reversed: false }, instances: [] }];
+    expect(m.constraints.some((c) => c.kind.kind === "pattern_point")).toBe(false);
+    expect(pointIsProtected(m, center.id)).toBe(true);
+    expect(canMergePoints(m, other.id, center.id)).toBe(false);
   });
 });
 

@@ -1089,11 +1089,30 @@ export class PilotCadOps implements CadOps {
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
    *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
    *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile). */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[] } }[] {
+    const nameOf = (maker: unknown, fallback: unknown): string => {
+      if (typeof maker === "string") {
+        for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
+        const made = this.folded.steps.find((x) => x.stepId === maker && !this.folded.retracted.has(x.stepId));
+        if (made && typeof made.params["name"] === "string") return made.params["name"];
+      }
+      return String(fallback);
+    };
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
       const nested = s.command === "solid.extrude" && s.decided?.["profiles"] === NESTED;
-      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}) };
+      let bodyNames: { target?: string; tools?: string[]; targets?: string[] } | undefined;
+      if (s.command === "solid.combine") {
+        const target = nameOf(s.decided?.["target"], s.params["target"]);
+        const tools = Array.isArray(s.params["tools"])
+          ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
+          : [];
+        bodyNames = { target, tools };
+      } else if (s.command === "solid.extrude" && Array.isArray(s.params["targets"])) {
+        const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
+        bodyNames = { targets };
+      }
+      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
     });
   }
 
@@ -1755,11 +1774,12 @@ export class PilotCadOps implements CadOps {
         const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
-        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") ? this.targetsDecision(merged) : step.decided?.["targets"];
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
       case "solid.combine":
-        return changed("target") || changed("tools") ? this.combineDecision(merged) : step.decided;
+        return changed("target") || changed("tools") ? this.combineDecision(merged, step, params) : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
@@ -1921,7 +1941,7 @@ export class PilotCadOps implements CadOps {
       }
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const refused = this.targetsError("amend", "/targets", merged["targets"]);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], keptMakers(current["targets"], step.decided?.["targets"]));
         if (refused) return refused;
       }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
@@ -1929,7 +1949,8 @@ export class PilotCadOps implements CadOps {
       }
     }
     if (command === "solid.combine" && (("target" in params && params["target"] !== current["target"]) || ("tools" in params && canonical(params["tools"]) !== canonical(current["tools"])))) {
-      const refused = this.combineBodiesError("amend", merged);
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      const refused = this.combineBodiesError("amend", merged, step, params);
       if (refused) return refused;
     }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
@@ -2097,11 +2118,12 @@ export class PilotCadOps implements CadOps {
     return this.state.bodies.has(name) || (id === "amend" && this.bodyMaker(name) !== undefined);
   }
 
-  /** An extrude's targets: bodies of the design, each by its name. */
-  private targetsError(id: string, pointer: string, targets: unknown): ErrorBase | null {
+  /** An extrude's targets: bodies of the design, each by its name (an amend may keep a body the step already held by its
+   *  pre-rename name). */
+  private targetsError(id: string, pointer: string, targets: unknown, kept?: ReadonlyMap<string, string>): ErrorBase | null {
     if (!Array.isArray(targets)) return null;
     for (const [i, t] of targets.entries()) {
-      if (!this.knownBody(id, String(t))) return badParams(id, `${pointer}/${i}`, `a body of the design (${[...this.state.bodies.keys()].join(", ") || "none"})`, t);
+      if (!kept?.has(String(t)) && !this.knownBody(id, String(t))) return badParams(id, `${pointer}/${i}`, `a body of the design (${[...this.state.bodies.keys()].join(", ") || "none"})`, t);
     }
     return null;
   }
@@ -2109,12 +2131,12 @@ export class PilotCadOps implements CadOps {
   /** What an extrude's targets mean, recorded when it lands: the maker of each body it names, or for a join from a sketch on
    *  a body's face that names none, that body's (upstream stores the face's body as the join's targets). Undefined for a
    *  new body, and for a join, cut or intersect whose scope is every body before it. */
-  private targetsDecision(params: Record<string, unknown>): string[] | undefined {
+  private targetsDecision(params: Record<string, unknown>, kept?: ReadonlyMap<string, string>): string[] | undefined {
     const operation = params["operation"] ?? "new";
     if (operation === "new") return undefined;
     const targets = params["targets"];
     if (Array.isArray(targets) && targets.length) {
-      const makers = targets.map((t) => this.bodyMaker(String(t)));
+      const makers = targets.map((t) => kept?.get(String(t)) ?? this.bodyMaker(String(t)));
       return makers.every((m) => m !== undefined) ? (makers as string[]) : undefined;
     }
     // Upstream all_bodies_touched (31ad5114b8): no default of its own, every body the tool touches at each rebuild.
@@ -2130,20 +2152,45 @@ export class PilotCadOps implements CadOps {
     return maker ? [maker] : undefined;
   }
 
-  /** A combine's bodies: its target and each tool a body of the design. */
-  private combineBodiesError(id: string, params: Record<string, unknown>): ErrorBase | null {
+  /** A combine's bodies: its target and each tool a body of the design. On amend, an unchanged target or kept tool may
+   *  still carry its pre-rename name via the step's recorded maker, while checking that target and tools remain distinct
+   *  bodies by maker. */
+  private combineBodiesError(id: string, params: Record<string, unknown>, step?: FoldedStep, sent?: Record<string, unknown>): ErrorBase | null {
     const names = [...this.state.bodies.keys()].join(", ") || "none";
-    if (!this.knownBody(id, String(params["target"]))) return badParams(id, "/target", `a body of the design (${names})`, params["target"]);
+    const targetChanged = !step || (sent !== undefined && "target" in sent && sent["target"] !== step.params["target"]);
+    const toolsChanged = !step || (sent !== undefined && "tools" in sent && canonical(sent["tools"]) !== canonical(step.params["tools"]));
+    if (targetChanged && !this.knownBody(id, String(params["target"]))) return badParams(id, "/target", `a body of the design (${names})`, params["target"]);
+    const keptTools = step ? keptMakers(step.params["tools"], step.decided?.["tools"]) : undefined;
     const tools = params["tools"] as unknown[];
-    for (const [i, t] of tools.entries()) if (!this.knownBody(id, String(t))) return badParams(id, `/tools/${i}`, `a body of the design (${names})`, t);
+    if (toolsChanged) {
+      for (const [i, t] of tools.entries()) {
+        if (!keptTools?.has(String(t)) && !this.knownBody(id, String(t))) return badParams(id, `/tools/${i}`, `a body of the design (${names})`, t);
+      }
+    }
+    if (step) {
+      const targetMaker = targetChanged ? this.bodyMaker(String(params["target"])) : (typeof step.decided?.["target"] === "string" ? step.decided["target"] : this.bodyMaker(String(params["target"])));
+      const toolMakers = toolsChanged
+        ? tools.map((t) => keptTools?.get(String(t)) ?? this.bodyMaker(String(t)))
+        : (Array.isArray(step.decided?.["tools"]) ? step.decided["tools"] : tools.map((t) => this.bodyMaker(String(t))));
+      if (targetMaker !== undefined && toolMakers.includes(targetMaker)) return badParams(id, "/tools", "bodies other than the target: a body cannot be its own tool", tools);
+      const known = toolMakers.filter((m): m is string => typeof m === "string");
+      if (new Set(known).size !== known.length) return badParams(id, "/tools", "each body once", tools);
+    }
     return null;
   }
 
-  /** What a combine's bodies mean, recorded when it lands: the step that made each (a rename does not move them). */
-  private combineDecision(params: Record<string, unknown>): Decided | undefined {
-    const target = this.bodyMaker(String(params["target"]));
-    const tools = (Array.isArray(params["tools"]) ? params["tools"] : []).map((t) => this.bodyMaker(String(t)));
-    return target && tools.every((t) => t !== undefined) ? { target, tools } : undefined;
+  /** What a combine's bodies mean, recorded when it lands: the step that made each (a rename does not move them). On
+   *  amend, an unchanged target or kept tool preserves its recorded maker even if that body has since been renamed. */
+  private combineDecision(params: Record<string, unknown>, step?: FoldedStep, sent?: Record<string, unknown>): Decided | undefined {
+    const targetChanged = !step || (sent !== undefined && "target" in sent && sent["target"] !== step.params["target"]);
+    const toolsChanged = !step || (sent !== undefined && "tools" in sent && canonical(sent["tools"]) !== canonical(step.params["tools"]));
+    const target = targetChanged ? this.bodyMaker(String(params["target"])) : (typeof step.decided?.["target"] === "string" ? step.decided["target"] : this.bodyMaker(String(params["target"])));
+    const keptTools = step ? keptMakers(step.params["tools"], step.decided?.["tools"]) : undefined;
+    const list = Array.isArray(params["tools"]) ? params["tools"] : [];
+    const tools = toolsChanged
+      ? list.map((t) => keptTools?.get(String(t)) ?? this.bodyMaker(String(t)))
+      : (Array.isArray(step.decided?.["tools"]) ? step.decided["tools"] : list.map((t) => this.bodyMaker(String(t))));
+    return target && tools.every((t) => typeof t === "string") ? { target, tools } : undefined;
   }
 
   /** Names a new or renamed extrude may not take: every built body, and every extrude on the path (built or not). */
@@ -2325,6 +2372,17 @@ function positionalRoles(id: string, path: string, producer: { readonly command:
 function composeDecided(profiles: unknown, targets: unknown): Decided | undefined {
   if (profiles === undefined && targets === undefined) return undefined;
   return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };
+}
+
+/** Per body name a step already held, the maker step it recorded for it (so an amend keeps renamed bodies). */
+function keptMakers(names: unknown, makers: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  if (Array.isArray(names) && Array.isArray(makers)) {
+    names.forEach((n, i) => {
+      if (typeof n === "string" && typeof makers[i] === "string") out.set(n, makers[i]!);
+    });
+  }
+  return out;
 }
 
 /** What a command's params must be, independent of the document's state (typed calls and amends share it). */

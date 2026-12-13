@@ -119,4 +119,20 @@ describe("the kernel boolean", () => {
     expect(failure(() => kernel.boolean("join", named("A", box), [])).detail).toContain("no tool body");
     expect(failure(() => kernel.boolean("xor" as never, named("A", box), [named("B", box)])).detail).toContain("join, cut or intersect");
   });
+
+  // Value: protects=splitting an unnumbered face in a second boolean while a `#2` sibling already exists keeps every face,
+  // edge and vertex role unique instead of colliding on `#2`; fails_when=namedTopology numbers duplicates from `#2` without
+  // skipping roles already held; why_new=pre-landing review; seam=ReplicadKernel.boolean, namedTopology; no_claim=none.
+  it("keeps face and edge roles unique when splitting a face whose #2 sibling already exists", () => {
+    const box = kernel.extrude(rect(0, 0, 40, 40), XY, up(20));
+    const n1 = kernel.extrude(rect(35, 15, 10, 10), XY, up(20));
+    const cut1 = kernel.boolean("cut", named("A", box), [named("N1", n1)]);
+    const n2 = kernel.extrude(rect(35, 5, 10, 5), XY, up(20));
+    const cut2 = kernel.boolean("cut", { body: cut1.body!, faceRoles: cut1.topology.faces.map((f) => f.role) }, [named("N2", n2)]);
+    const faceRoles = cut2.topology.faces.map((f) => f.role);
+    const edgeRoles = cut2.topology.edges.map((e) => e.role);
+    expect(new Set(faceRoles).size).toBe(faceRoles.length);
+    expect(new Set(edgeRoles).size).toBe(edgeRoles.length);
+    expect(faceRoles.filter((r) => r.startsWith("A:side:l2")).sort()).toEqual(["A:side:l2", "A:side:l2#2", "A:side:l2#3"]);
+  });
 });

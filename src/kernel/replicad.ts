@@ -830,14 +830,31 @@ function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], rol
     const owners = faceEnds.flatMap((ends, fi) => (ends.some((q) => dist(q, point) < EPS) ? [roleOf(fi)] : [])).sort();
     return { role: owners.join("|"), point };
   });
-  const byRole = new Map<string, typeof raw>();
-  for (const v of raw) byRole.set(v.role, [...(byRole.get(v.role) ?? []), v]);
+  numberDuplicateRoles(raw, (a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
+  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
+}
+
+/** Numbers items sharing a role (`#2`, `#3`…) in `order` order, skipping any `#n` another item already holds (a face
+ *  split in an earlier boolean may already carry `#2` when its unnumbered sibling is split again). */
+function numberDuplicateRoles<T extends { role: string }>(items: readonly T[], order: (a: T, b: T) => number): void {
+  const byRole = new Map<string, T[]>();
+  const used = new Set<string>();
+  for (const item of items) {
+    used.add(item.role);
+    byRole.set(item.role, [...(byRole.get(item.role) ?? []), item]);
+  }
   for (const group of byRole.values()) {
     if (group.length < 2) continue;
-    group.sort((a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1] || a.point[2] - b.point[2]);
-    group.forEach((v, k) => { if (k > 0) v.role = `${v.role}#${k + 1}`; });
+    group.sort(order);
+    let n = 2;
+    for (let k = 1; k < group.length; k++) {
+      const base = group[k]!.role;
+      while (used.has(`${base}#${n}`)) n++;
+      const role = `${base}#${n++}`;
+      group[k]!.role = role;
+      used.add(role);
+    }
   }
-  return raw.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((v, index) => ({ index, role: v.role, point: v.point }));
 }
 
 /** A topology from the roles of `shape`'s faces (`raw`, in face order): a role two faces share is numbered `#2`, `#3`…
@@ -845,13 +862,7 @@ function vertexRoles(shape: Shape3D, faceEnds: readonly (readonly Vec3[])[], rol
  *  `<roleA>|<roleB>` by the two faces that hold them (roles sorted; `edge:<k>` for an edge of one face), sorted by role;
  *  corners by the faces that meet there (vertexRoles). `raw`'s roles are numbered in place. */
 function namedTopology(shape: Shape3D, raw: { index: number; role: string; center: Vec3; normal: Vec3 }[]): Topology {
-  const byRole = new Map<string, typeof raw>();
-  for (const f of raw) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f]);
-  for (const group of byRole.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
-    group.forEach((f, k) => { if (k > 0) f.role = `${f.role}#${k + 1}`; });
-  }
+  numberDuplicateRoles(raw, (a, b) => a.center[0] - b.center[0] || a.center[1] - b.center[1] || a.center[2] - b.center[2]);
   const faces: FaceInfo[] = raw;
   const faceRoles = new Map(faces.map((f) => [f.index, f.role]));
   // Edge roles from the two faces that contain the edge (matched by a point on it).
@@ -865,13 +876,7 @@ function namedTopology(shape: Shape3D, raw: { index: number; role: string; cente
     return { index: k, role: owners.length === 2 ? `${owners[0]}|${owners[1]}` : `edge:${k}`, midpoint };
   });
   // Two edges between the same two faces (a circle a seam cuts in two arcs): numbered in position order, as faces are.
-  const byEdgeRole = new Map<string, typeof edges>();
-  for (const e of edges) byEdgeRole.set(e.role, [...(byEdgeRole.get(e.role) ?? []), e]);
-  for (const group of byEdgeRole.values()) {
-    if (group.length < 2) continue;
-    group.sort((a, b) => a.midpoint[0] - b.midpoint[0] || a.midpoint[1] - b.midpoint[1] || a.midpoint[2] - b.midpoint[2]);
-    group.forEach((e, k) => { if (k > 0) e.role = `${e.role}#${k + 1}`; });
-  }
+  numberDuplicateRoles(edges, (a, b) => a.midpoint[0] - b.midpoint[0] || a.midpoint[1] - b.midpoint[1] || a.midpoint[2] - b.midpoint[2]);
   const sorted: EdgeInfo[] = edges.sort((a, b) => (a.role < b.role ? -1 : a.role > b.role ? 1 : 0)).map((e, index) => ({ ...e, index }));
   const faceEnds = faceEdges.map((es) => es.flatMap((e) => [e.start, e.end]));
   return { faces, edges: sorted, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!) };

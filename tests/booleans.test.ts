@@ -398,4 +398,31 @@ describe("booleans after review", () => {
     expect(j).toMatchObject({ name: "Zed", changed_bodies: ["Zed"] });
     expect(j.warnings).toContain("the joined piece doesn't touch `Zed`, so `Zed` is now in 2 separate pieces (New Body makes it a body of its own)");
   });
+
+  // Value: protects=amending a combine's tools or an extrude's targets after renaming another body it holds succeeds while
+  // keeping the renamed body's maker, and still refuses naming the renamed target as its own tool; fails_when=combineBodiesError
+  // re-validates the unchanged target by its stale pre-rename name or combineDecision drops decided.target;
+  // why_new=pre-landing review; seam=cadops amendError, combineBodiesError, combineDecision, targetsDecision; no_claim=none.
+  it("amends combine tools and extrude targets after a body rename, and refuses a renamed self-tool", () => {
+    const latestOf = (o: PilotCadOps, step: string) => [...o.entries()].reverse().map((e) => e.entry).find((e) => (e.kind === "op" || e.kind === "amend") && e.stepId === step);
+    const { ops, a, b } = twoBodies();
+    const c = box(ops, { p0: [0, 30], p1: [20, 50], distance: 20, name: "C" }).extrude;
+    const comb = must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join B")));
+    must(ops.amend(a.feature, { name: "Base" }, meta(ops, "rename target")));
+    expect(refused(ops.amend(comb.feature, { tools: ["Base"] }, meta(ops, "self via new name")), "BadParams").context["pointer"]).toBe("/tools");
+    const added = must(ops.amend(comb.feature, { tools: ["B", "C"] }, meta(ops, "add C")));
+    expect(added.evaluation.status).toBe("ok");
+    expect(latestOf(ops, comb.feature)).toMatchObject({ decided: { target: a.feature, tools: [b.feature, c.feature] } });
+    expect(Object.keys(volumes(ops))).toEqual(["Base"]);
+    // Also for a targeted extrude when a kept target was renamed.
+    const ops2 = twoBodies().ops;
+    const a2 = ops2.getState().steps.find((s) => s.command === "solid.extrude" && s.bodyName === "A")!.stepId;
+    const c2 = box(ops2, { p0: [0, 30], p1: [20, 50], distance: 20, name: "C" }).extrude;
+    rectOnXY(ops2, [0, 0], [10, 45]);
+    const cut = must(ops2.solid.extrude({ distance: 10, operation: "cut", targets: ["A"] }, meta(ops2, "cut A")));
+    must(ops2.amend(a2, { name: "Base" }, meta(ops2, "rename A")));
+    const cutBoth = must(ops2.amend(cut.feature, { targets: ["A", "C"] }, meta(ops2, "cut A and C")));
+    expect(cutBoth.evaluation.status).toBe("ok");
+    expect(latestOf(ops2, cut.feature)).toMatchObject({ decided: { targets: [a2, c2.feature] } });
+  });
 });

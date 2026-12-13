@@ -646,7 +646,7 @@ export function pointIsProtected(m: SketchModel, id: string): boolean {
   const offsetCurves = new Set((m.offsets ?? []).flatMap((o) => [...o.outputs, ...(o.roles ?? []).map((r) => r.output)]));
   if (m.curves.some((c) => (c.link !== undefined || offsetCurves.has(c.id)) && curvePoints(c).includes(id))) return true;
   if ((m.offsets ?? []).some((o) => (o.roles ?? []).some((r) => r.start === id || r.end === id))) return true;
-  if ((m.patterns ?? []).some((x) => x.entities.includes(id) || x.instances.some((i) => i.points.some(([a, b]) => a === id || b === id)))) return true;
+  if ((m.patterns ?? []).some((x) => x.entities.includes(id) || (x.kind.type === "circular" && x.kind.center === id) || x.instances.some((i) => i.points.some(([a, b]) => a === id || b === id)))) return true;
   return m.constraints.some((c) => (c.kind.kind === "fix" && c.kind.point === id) || (c.kind.kind === "pattern_point" && (c.kind.p === id || c.kind.q === id || c.kind.center === id)));
 }
 
