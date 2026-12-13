@@ -78,6 +78,7 @@ export interface Prefs {
   readonly nav_drag_keeps_mode: boolean;
   readonly upright_orbit_unrolls: boolean;
   readonly sketch_keys_only: boolean;
+  readonly frame_images_in_sketch: boolean;
 }
 
 /** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here). */
@@ -116,8 +117,8 @@ export const DIMENSION_TEXT_SCALE = { min: 0.5, max: 2.5 } as const;
 
 interface Field<T> {
   readonly default: T;
-  /** The page whose Restore page defaults resets it. */
-  readonly page: PageId;
+  /** The page whose Restore page defaults resets it; null: no page shows or resets it (upstream's unpaged fields). */
+  readonly page: PageId | null;
   readonly check: Check<T>;
 }
 
@@ -154,6 +155,9 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   nav_drag_keeps_mode: { default: true, page: "Navigation", check: bool },
   upright_orbit_unrolls: { default: true, page: "Navigation", check: bool },
   sketch_keys_only: { default: false, page: "Shortcuts", check: bool },
+  // Insert Canvas's "Frame the image in the sketch" (prefs/fields/unpaged.rs at 0d753a90): kept for the next image, set
+  // from the card only.
+  frame_images_in_sketch: { default: false, page: null, check: bool },
 };
 
 const KEYS = Object.keys(FIELDS) as (keyof Prefs)[];

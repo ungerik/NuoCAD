@@ -1,34 +1,37 @@
-// INSERT CANVAS, EDIT CANVAS, CALIBRATE, STRAIGHTEN and TRACE REGION (dialogs/canvas.ts; upstream's canvas card, ui-egui
-// browser_canvas.rs at 54dafd856a4c, Trace Region's region rows and shared tolerance slider at 0d753a90). Each draws
-// what OK would land as the canvas's ghost in the viewport (the core's own transition run on a copy, so a locked or
-// anchored canvas's refusal shows before OK), docks as the other dialogs do, and takes Enter and Esc as they do.
-// Calibrate, Straighten and Trace Region take clicks on the image (viewport/canvasPick.ts).
+// INSERT CANVAS, EDIT CANVAS, CALIBRATE, STRAIGHTEN and TRACE REGION (dialogs/canvas.ts; upstream's canvas card and image
+// placement, ui-egui browser_canvas.rs and sketch_tools.rs at 0d753a90, Trace Region's region rows and shared tolerance
+// slider). Insert Canvas waits for the click that places the image (the viewport draws it under the pointer); the Edit
+// card shows each change at once and lands them as one step when it closes (canvasActions.ts); the others draw what OK
+// would land as the canvas's ghost (the core's own transition run on a copy, so a locked or anchored canvas's refusal
+// shows first). Each docks as the other dialogs do and takes Esc as they do. Calibrate, Straighten and Trace Region take
+// clicks on the image (viewport/canvasPick.ts).
 
 import { useEffect, useMemo, type ReactNode } from "react";
-import { canvasImage, shownPixels, type CanvasView } from "../../ops/canvas";
-import { dropLocalImage, localImage, previewStep, useCanvasGhost, type CanvasGhost } from "../canvases";
-import { canvasById, forgetMissingAssets } from "../canvasActions";
+import { canvasImage, shownPixels } from "../../ops/canvas";
+import { DEFAULT_CANVAS_WIDTH } from "../../ops/canvasops";
+import { dropLocalImage, localImage, useCanvasGhost, type CanvasGhost } from "../canvases";
+import { setPref } from "../prefs";
 import { formatBare } from "../sketch/snap";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 import {
   calibrateParams,
-  editCanvasCalls,
-  editCanvasIntent,
-  insertCanvasCall,
-  insertCanvasIntent,
-  insertCanvasParams,
-  insertGhost,
+  editPreview,
+  followCall,
+  newEditCanvasDialog,
+  parseOpacity,
+  placementGhost,
   placementOpen,
+  PLACE_HINT,
   pointsDistance,
   pointsHint,
   pointsPreview,
   resolutionOf,
   straightenParams,
   svgRasterizer,
+  useCanvasPlacement,
   useInsertCanvasSource,
   type CalibrateCanvasState,
-  type CanvasPlaneChoice,
   type EditCanvasState,
   type InsertCanvasState,
   type InsertImage,
@@ -44,12 +47,13 @@ import { DEFAULT_TRACE_TOLERANCE } from "../../ops/canvasTrace";
 import { MAX_SIDE } from "../canvasSvg";
 import { sketchName } from "../shell/features";
 
-// The picked image goes when the dialog closes; so does any ghost a canvas dialog left.
+// The picked image and the place under the pointer go when the card closes.
 useStore.subscribe((s, prev) => {
   if (prev.dialog?.kind === "insertCanvas" && s.dialog?.kind !== "insertCanvas") {
     const img = useInsertCanvasSource.getState().image;
     if (img?.state === "ready") dropLocalImage(img.key);
     useInsertCanvasSource.setState({ file: null, bytes: null, image: null });
+    useCanvasPlacement.setState({ target: null });
   }
 });
 
@@ -109,9 +113,8 @@ export function InsertCanvasDialog({ d }: { d: InsertCanvasState }) {
   const s = useStore.getState();
   const bytes = useInsertCanvasSource((x) => x.bytes);
   const image = useInsertCanvasSource((x) => x.image);
-  const sketchFrame = useStore((x) => x.snapshot?.sketches.find((k) => k.stepId === x.snapshot?.state.activeSketch)?.frame ?? null);
-  const sketchOpen = sketchFrame !== null;
-  const names = useStore((x) => x.snapshot?.state.canvases.map((c) => c.name).join("\n") ?? "");
+  const target = useCanvasPlacement((x) => x.target);
+  const sketchOpen = useStore((x) => x.snapshot?.state.activeSketch != null);
   const side = d.svg ? resolutionOf(d) : null;
 
   // The image drawn: a PNG or JPEG as picked, an SVG drawn into a PNG at the Resolution (again when it changes).
@@ -142,49 +145,26 @@ export function InsertCanvasDialog({ d }: { d: InsertCanvasState }) {
     };
   }, [bytes, d.svg, side]);
 
-  const params = useMemo(() => insertCanvasParams(d, sketchFrame, sketchOpen), [d, sketchFrame, sketchOpen]);
-  useGhost(useMemo(() => insertGhost(d, image, sketchFrame), [d, image, sketchFrame]));
-  useEffect(() => s.setDialogError(null), [JSON.stringify(params)]);
-
-  const apply = async () => {
-    if (typeof params === "string" || image?.state !== "ready" || useStore.getState().busy) return;
-    const gen = useStore.getState().dialogGen;
-    const added = await s.addAsset(image.bytes);
-    if (useStore.getState().dialogGen !== gen) return;
-    if (!added.ok) return s.setDialogError(added.error.what);
-    forgetMissingAssets();
-    const r = await s.mutate(insertCanvasCall(params, added.value.asset), insertCanvasIntent(d, params["width"] as number));
-    if (!r.ok) return useStore.getState().dialogGen === gen ? s.setDialogError(r.error.what) : undefined;
-    if (useStore.getState().dialogGen === gen) s.openDialog(null);
-    if (r.result.canvas) s.select({ kind: "canvas", id: r.result.canvas });
-  };
-  const ok = { enabled: typeof params !== "string" && image?.state === "ready", run: () => void apply() };
+  // The image under the pointer, where a click would place it (NuoCAD's own: upstream lights the plane or face only).
+  useGhost(useMemo(() => placementGhost(target, image), [target, image]));
   const patch = (p: Partial<InsertCanvasState>) => s.patchDialog(p);
-  const planes: [CanvasPlaneChoice, string, (string | undefined)?][] = [["XY", "XY"], ["XZ", "XZ"], ["YZ", "YZ"], ["sketch", "Sketch", sketchOpen ? undefined : "no sketch is open"]];
-  const free = (() => {
-    const taken = new Set(names.split("\n"));
-    for (let n = 1; ; n++) if (!taken.has(`Canvas${n}`)) return `Canvas${n}`;
-  })();
-  const sizeHint = image?.state === "ready" && typeof params !== "string" ? `${image.pixels[0]} × ${image.pixels[1]} px · ${formatBare(params["width"] as number)} × ${formatBare(((params["width"] as number) * image.pixels[1]) / image.pixels[0])} mm` : null;
+  // Upstream keeps the choice for the next image (prefs frame_images_in_sketch, set from the tool's palette).
+  const frame = (on: boolean) => {
+    setPref("frame_images_in_sketch", on);
+    patch({ frame: on });
+  };
+  const where = target === null ? PLACE_HINT : "refused" in target ? target.refused : `Click to place it on ${target.label}`;
+  const sizeHint = image?.state === "ready" ? `${image.pixels[0]} × ${image.pixels[1]} px · ${formatBare(DEFAULT_CANVAS_WIDTH)} × ${formatBare((DEFAULT_CANVAS_WIDTH * image.pixels[1]) / image.pixels[0])} mm` : null;
   return (
-    <Frame title="INSERT CANVAS" className="canvas-dialog" ok={ok}>
+    <Frame title="INSERT CANVAS" className="canvas-dialog">
+      <span className="hint full" role="status">{where}</span>
       <span className="lbl">File</span>
       <span className="file" title={d.file}>{d.file}</span>
       {d.svg && <Field label="Resolution" value={d.resolution} onChange={(v) => patch({ resolution: v })} title={`the drawn picture's longest side, in pixels (1 to ${MAX_SIDE})`} placeholder="1024" />}
-      <Segments label="Plane" value={d.plane} options={planes} onChange={(plane) => patch({ plane })} />
-      <Field label="Center X" value={d.x} onChange={(x) => patch({ x })} title="where the image's middle goes on its plane (mm)" />
-      <Field label="Center Y" value={d.y} onChange={(y) => patch({ y })} title="where the image's middle goes on its plane (mm)" />
-      <Field label="Width" value={d.width} onChange={(width) => patch({ width })} title="the image's width on its plane (mm); its height follows its shape" autoFocus />
-      <Field label="Angle" value={d.angle} onChange={(angle) => patch({ angle })} title="turns the image about its middle (degrees)" />
-      <Field label="Opacity" value={d.opacity} onChange={(opacity) => patch({ opacity })} title="0 is invisible, 1 opaque (or 0% to 100%)" />
-      <Check label="Flip" checked={d.flip} onChange={(flip) => patch({ flip })} title="mirrors the image left to right" />
-      <Field label="Name" value={d.name} onChange={(name) => patch({ name })} title="the canvas's name in the browser" placeholder={free} />
-      <Check label="Frame in sketch" checked={d.frame} onChange={(frame) => patch({ frame })} title={sketchOpen ? "draws a construction rectangle around the image in the open sketch and ties the image to it, when the image lies on the sketch's plane" : "draws a construction rectangle around the image in a new sketch and ties the image to it, so dimensions place and size it"} />
+      <Check label="Frame in sketch" checked={d.frame} onChange={frame} title={sketchOpen ? "Frame the image in the sketch: a construction rectangle around it in the open sketch places and sizes it, when it lies on the sketch's plane" : "Frame the image in the sketch: a construction rectangle around it in a new sketch places and sizes it"} />
       {sizeHint && <span className="hint full">{sizeHint}</span>}
-      {d.frame && sketchOpen && d.plane !== "sketch" && <span className="hint full">Not on the open sketch's plane: it will not be framed.</span>}
       {image?.state === "drawing" && <span className="hint full">drawing the SVG…</span>}
       {image?.state === "error" && <div className="error full" role="alert">{image.error}</div>}
-      {typeof params === "string" && <div className="error full" role="alert">{params}</div>}
     </Frame>
   );
 }
@@ -196,44 +176,63 @@ export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
   const v = useStore((x) => x.snapshot?.state.canvases.find((c) => c.id === d.canvas) ?? null);
   // The sketch as the browser names it (its given name, else SketchN by its place in the Sketches folder).
   const anchorSketch = useStore((x) => (v?.anchor && x.snapshot ? sketchName(x.snapshot, v.anchor.sketch) : null));
-  // The canvas went (an undo took its insert back): the dialog closes.
+  // The canvas went (an undo took its insert back): the card closes.
   useEffect(() => {
     if (!v) s.openDialog(null);
   }, [v === null]);
-  const calls = useMemo(() => (v ? editCanvasCalls(d, v) : "the canvas is gone"), [d, v]);
-  const preview = useMemo(() => {
-    if (!v || typeof calls === "string" || !calls.edit) return null;
-    return previewStep(v, "canvas.edit", calls.edit);
-  }, [v, calls]);
-  useGhost(preview && "state" in preview && v ? { id: v.id, corners: preview.corners, opacity: preview.state.visible ? preview.state.opacity : 0 } : null);
-  const problem = typeof calls === "string" ? calls : preview && "error" in preview ? preview.error : null;
-  const apply = async () => {
-    if (!v || typeof calls === "string" || problem || useStore.getState().busy) return;
-    const gen = useStore.getState().dialogGen;
-    const name = v.name;
-    if (calls.edit) {
-      const r = await s.mutate({ op: "execute", id: "canvas.edit", params: calls.edit }, editCanvasIntent(name, calls.edit, false));
-      if (!r.ok) return useStore.getState().dialogGen === gen ? s.setDialogError(r.error.what) : undefined;
-    }
-    if (calls.frame) {
-      const r = await s.mutate({ op: "execute", id: "canvas.frame_sketch", params: { canvas: v.id } }, editCanvasIntent(name, null, true));
-      if (!r.ok) return useStore.getState().dialogGen === gen ? s.setDialogError(r.error.what) : undefined;
-    }
-    if (useStore.getState().dialogGen === gen) s.openDialog(null);
-  };
-  const ok = { enabled: typeof calls !== "string" && !problem && (calls.edit !== null || calls.frame), run: () => void apply() };
+  const preview = useMemo(() => (v ? editPreview(d, v) : null), [d, v]);
+  // Each change shows at once; the card lands them as one step when it closes (canvasActions.ts).
+  useGhost(preview?.ghost ?? null);
+  const problem = preview?.problem ?? null;
   const patch = (p: Partial<EditCanvasState>) => s.patchDialog(p);
+  // Ticking Follow frames the canvas at once (upstream), with the card's changes so far, as one step; the card then
+  // shows the canvas as framed. Unticking it frees the canvas with the card's other changes when it closes.
+  const follow = async (on: boolean) => {
+    if (!v || useStore.getState().busy) return;
+    if (!on || v.anchor) return patch({ follow: on });
+    const call = followCall(d, v);
+    if (typeof call === "string") return s.setDialogError(call);
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call.call, call.intent);
+    if (useStore.getState().dialogGen !== gen) return;
+    if (!r.ok) return s.setDialogError(r.error.what);
+    const now = useStore.getState().snapshot?.state.canvases.find((c) => c.id === v.id);
+    if (now) patch(newEditCanvasDialog(now));
+  };
+  const editSketch = () => {
+    const sketch = v?.anchor?.sketch;
+    if (!sketch) return;
+    s.openDialog(null);
+    void import("../shell/Browser").then((m) => m.editFeature(sketch));
+  };
+  const opacity = parseOpacity(d.opacity) ?? v?.opacity ?? 0;
+  const anchored = Boolean(d.follow && v?.anchor);
   const moves = placementOpen(d) ? null : d.locked ? "locked: untick Locked to move it" : "its frame in the sketch places it: untick Follow to place it here";
   const anchorName = anchorSketch ?? "its sketch";
   return (
-    <Frame title={`EDIT CANVAS: ${v?.name ?? ""}`} className="canvas-dialog" ok={ok}>
-      <Check label="Follow a frame" checked={d.follow} onChange={(follow) => patch({ follow })} title="ties the image's corners to a construction rectangle in a sketch (Frame Sketch), so its dimensions place and size it" disabled={d.locked && !v?.anchor ? "locked: untick Locked first" : null} />
-      {v?.anchor && d.follow && <span className="hint full">{`Its corners follow points of ${anchorName}: change that sketch to move or size it, or untick Follow.`}</span>}
-      <Field label="Center X" value={d.x} onChange={(x) => patch({ x })} title="where the image's middle is on its plane (mm)" disabled={moves} />
-      <Field label="Center Y" value={d.y} onChange={(y) => patch({ y })} title="where the image's middle is on its plane (mm)" disabled={moves} />
-      <Field label="Width" value={d.width} onChange={(width) => patch({ width })} title="the image's width (mm); its height follows its shape" disabled={moves} />
-      <Field label="Angle" value={d.angle} onChange={(angle) => patch({ angle })} title="turns the image about its middle (degrees)" disabled={moves} />
-      <Field label="Opacity" value={d.opacity} onChange={(opacity) => patch({ opacity })} title="0 is invisible, 1 opaque (or 0% to 100%)" />
+    <Frame title={`EDIT CANVAS: ${v?.name ?? ""}`} className="canvas-dialog" cancelLabel="Close">
+      <Check label="Follow a frame" checked={d.follow} onChange={(on) => void follow(on)} title="ties the image's corners to a construction rectangle in a sketch (Frame Sketch), so its dimensions place and size it" disabled={d.locked && !v?.anchor ? "locked: untick Locked first" : null} />
+      {anchored ? (
+        <>
+          <span className="hint full">{`Its corners follow points of ${anchorName}: change that sketch to move or size it, or untick Follow.`}</span>
+          <span className="lbl" />
+          <button type="button" className="btn" style={{ justifySelf: "start" }} title={`opens ${anchorName} to change the frame that places the image`} onClick={editSketch}>
+            Edit Sketch
+          </button>
+        </>
+      ) : (
+        <>
+          <Field label="Center X" value={d.x} onChange={(x) => patch({ x })} title="where the image's middle is on its plane (mm); a drag in the view moves it too" disabled={moves} />
+          <Field label="Center Y" value={d.y} onChange={(y) => patch({ y })} title="where the image's middle is on its plane (mm); a drag in the view moves it too" disabled={moves} />
+          <Field label="Width" value={d.width} onChange={(width) => patch({ width })} title="the image's width (mm); its height follows its shape" disabled={moves} />
+          <Field label="Angle" value={d.angle} onChange={(angle) => patch({ angle })} title="turns the image about its middle (degrees)" disabled={moves} />
+        </>
+      )}
+      <span className="lbl">Opacity</span>
+      <div className="pair opacity">
+        <input type="range" aria-label="Opacity slider" min={0} max={1} step={0.01} value={opacity} title="0 is invisible, 1 opaque" onChange={(e) => patch({ opacity: formatBare(Number(e.target.value)) })} />
+        <input type="text" aria-label="Opacity" value={d.opacity} title="0 is invisible, 1 opaque (or 0% to 100%)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ opacity: e.target.value })} />
+      </div>
       <Check label="Flip" checked={d.flip} onChange={(flip) => patch({ flip })} title="mirrors the image left to right" disabled={d.locked ? "locked: untick Locked first" : null} />
       <Field label="Name" value={d.name} onChange={(name) => patch({ name })} title="the canvas's name in the browser" />
       <Check label="Visible" checked={d.visible} onChange={(visible) => patch({ visible })} title="shows or hides the image (the browser's eye)" />

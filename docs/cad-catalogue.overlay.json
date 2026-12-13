@@ -335,7 +335,7 @@
         "a, b, distance: scaled about a"
       ],
       "rejectedModes": [
-        "param_warnings"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -446,8 +446,8 @@
         "canvas"
       ],
       "rejectedModes": [
-        "several canvases at once (selection.delete is not ported)",
-        "param_warnings"
+        "several canvases at once (selection.delete with `canvases` does that)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -496,7 +496,7 @@
       "rejectedModes": [
         "a canvas or sketch by number (NuoCAD's ids are step ids; names work too)",
         "an angle or opacity of 1e9 or more (refused, where upstream ignores it)",
-        "param_warnings"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -691,7 +691,7 @@
       ],
       "rejectedModes": [
         "components",
-        "param_warnings"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -747,16 +747,16 @@
       "batchable": true,
       "supportedVariants": [
         "path (an image asset of the design: PNG or JPEG)",
-        "plane (XY, XZ, YZ and their aliases, or {origin?, x_dir, y_dir}), offset",
+        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}} for a flat face of a body, recorded by its role, the canvas following the face, or {origin?, x_dir, y_dir}), offset",
         "center, at, width, angle, flip, name, opacity",
         "frame: true, false or \"auto\""
       ],
       "rejectedModes": [
         "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
         "resolution and SVG images (the app draws an SVG into a PNG first)",
-        "a picked face, a construction plane or an expression as the plane or offset",
+        "a construction plane, a face by a point on it or a fixed copy of it ({face: {body, path, fixed}}), or an expression as the plane or offset",
         "finishing the open sketch on a free insert (the sketch stays open)",
-        "param_warnings"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -777,6 +777,54 @@
               {
                 "type": "string",
                 "description": "XY, XZ or YZ (or Top, Front, Right; any case)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the step that built the body (its stepId)"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the face's role (e.g. top, bottom, side:l1)"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "the face's index in the step's topology; recorded as its role"
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ],
+                    "description": "a flat face of a body (as sketch.create takes it); the canvas moves with the face"
+                  }
+                }
               },
               {
                 "type": "object",
@@ -816,7 +864,7 @@
                 "type": "null"
               }
             ],
-            "description": "the plane the image lies on; default XY. An XZ canvas is saved upright, facing Front view"
+            "description": "the plane the image lies on; default XY. An XZ canvas is saved upright, facing Front view; on a face without `at` or `center` the image is centred on a point inside the face"
           },
           "offset": {
             "type": [
@@ -983,7 +1031,7 @@
         "a, b, angle: turned about a, the shorter way"
       ],
       "rejectedModes": [
-        "param_warnings"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1106,7 +1154,7 @@
         "an anchored canvas, traced where its frame shows it"
       ],
       "rejectedModes": [
-        "param_warnings"
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4419,12 +4467,104 @@
       "namespace": "selection",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "canvases: canvases by canvas.insert step id or name, deleted as one undo step; a locked one is kept and named in `skipped`",
+        "dry_run: report what would go and change nothing",
+        "the empty lists and all_bodies: false that upstream's app sends with them"
+      ],
+      "rejectedModes": [
+        "items, components, occurrences, point_clouds and joints with anything in them, and all_bodies: true (not ported: retract a feature, sketch.delete sketch entities)",
+        "preserve_projection_link has no effect (no projections to keep)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "canvases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 10000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "description": "the canvases to delete: canvas.insert step ids or names"
+          },
+          "items": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "features, bodies or sketch entities: not ported, so only empty"
+          },
+          "components": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "occurrences": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "point_clouds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "joints": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "all_bodies": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "enum": [
+              false,
+              null
+            ],
+            "description": "delete every body: not ported, so only false"
+          },
+          "preserve_projection_link": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "taken and ignored (no projections)"
+          },
+          "dry_run": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "report what would be deleted and skipped, changing nothing"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "selection.get": {
       "canonicalId": "selection.get",

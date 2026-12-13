@@ -126,12 +126,7 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "insertCanvas":
       return [
         ["File", d.file],
-        ["Plane", d.plane === "sketch" ? "the sketch's" : d.plane],
-        ["Centre", `${d.x}, ${d.y}`],
-        ["Width", d.width],
-        ["Angle", d.angle],
-        ["Opacity", d.opacity],
-        ...(d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ...(d.svg ? ([["Resolution", d.resolution]] as [string, string][]) : []),
         ...(d.frame ? ([["Frame", "yes"]] as [string, string][]) : []),
       ];
     case "editCanvas":
@@ -288,8 +283,7 @@ function dialogShapeOk(d: unknown): boolean {
         && obj(f) && flags(f["classes"]) && flags(f["colours"]) && flags(f["layers"]) && flags(f["picks"]) && num(f["tiny"]);
     }
     case "insertCanvas":
-      return ["file", "resolution", "x", "y", "width", "angle", "opacity", "name"].every((k) => str(d[k]) && (d[k] as string).length <= 500)
-        && ["XY", "XZ", "YZ", "sketch"].includes(d["plane"] as string) && ["svg", "flip", "frame"].every((k) => typeof d[k] === "boolean");
+      return ["file", "resolution"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["svg", "frame"].every((k) => typeof d[k] === "boolean");
     case "editCanvas":
       return ["canvas", "name", "x", "y", "width", "angle", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["flip", "visible", "locked", "follow"].every((k) => typeof d[k] === "boolean");
     case "calibrateCanvas":

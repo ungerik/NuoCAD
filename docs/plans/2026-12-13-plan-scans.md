@@ -16,7 +16,7 @@ booleans ported before emboss and engrave, one commit per step.
 | **P1** | `sketch.insert_svg` and `sketch.drawing_bounds` (SVG; DXF refused until `sketch.insert_dxf`), the Insert SVG dialog with its filter set | L | P0 |
 | **P2** | SVG fuzzing: generated and mutated SVG through the parser and `sketch.insert_svg` | M | P1 |
 | **P3** | Canvas core: `canvas.insert`, `.edit`, `.frame_sketch`, `.calibrate`, `.straighten`, `.delete`; the image as a project asset | L | P0 |
-| **P4** | Canvas UI: the image drawn under the sketch, placing it (insert dialog, drag, Calibrate and Straighten tools), a Browser row | L | P3 |
+| **P4** | Canvas UI: the image drawn under the sketch, placing it (click to place, live Edit card, drag, Calibrate and Straighten tools), a Browser row | L | P3 |
 | **P5** | `canvas.to_sketch`: the non-AI tracer, whole picture or picked colour regions | M | P3 |
 | **P6** | The compute bridge and Unlimited-SVG: HF Endpoint, HF Space and local-bridge providers; Vectorize Canvas feeding the P1 dialog | L | P1, P4 |
 | **P7** | Booleans: `solid.combine` and `solid.extrude`'s `operation` (`join`, `cut`, `intersect`) with `targets`. Its own PR from `main` (branch `ungerik/solid-booleans`, owner, 2026-12-13), so other branches can use it first; P8 and P9 build on it once it is merged | L | nothing |
@@ -65,10 +65,13 @@ to sketch points (`canvas.frame_sketch`), so dimensions and constraints place an
   canvas (upstream's `canvas_svg.rs`) is drawn into a PNG by the app before it is stored.
 - **Canvas steps build no geometry**: replay skips them and a geometry fingerprint ignores them, but a replayed
   session still shows the image.
-- **Positioning (P4).** The insert dialog (plane, centre, width, opacity), dragging the image on its plane (a
-  `canvas.edit` of `center` on release), Calibrate (pick two points, type their true distance) and Straighten (pick two
-  points along a line), Frame Sketch for constraint-driven placement, and a Browser row to hide, lock and delete. The
-  image is drawn under the sketch overlay, see-through at its opacity.
+- **Positioning (P4).** Insert Canvas places with one click on a body face (by its step and role, so the canvas
+  follows the face), an origin plane or the open sketch's plane, the image drawn under the pointer first; the Edit
+  card shows each change at once and lands them as one `canvas.edit` when it closes (one undo step per opening);
+  dragging the image on its plane (a `canvas.edit` of `center` on release, or the card's centre while it is open),
+  Calibrate (pick two points, type their true distance) and Straighten (pick two points along a line), Frame Sketch
+  for constraint-driven placement, and a Browser row to hide, lock and delete (Delete sends `selection.delete`, a
+  locked canvas kept). The image is drawn under the sketch overlay, see-through at its opacity.
 
 ## P5: the tracer
 

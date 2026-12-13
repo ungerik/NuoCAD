@@ -35,7 +35,7 @@ import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygon
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
-import { isCanvasCommand, runCanvasStep } from "./canvasops.js";
+import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
@@ -370,6 +370,20 @@ export class Replayer {
         const faceStep = face ? [res && "rebind" in res ? res.rebind.step : face.step] : [];
         return [p["sketch"], ...(finish ? [finish.stepId] : []), ...bodyStepsBefore(step, folded), ...faceStep];
       }
+      case "canvas.insert": {
+        // A canvas on a face waits for the face's step (after its resolution: a rebind may name a later one).
+        const face = parseFacePlane(p["plane"]);
+        if (!face) return [];
+        const res = folded.resolutions.get(conflictKey(step.stepId, face));
+        return [res && "rebind" in res ? res.rebind.step : face.step];
+      }
+      case "canvas.edit":
+      case "canvas.frame_sketch":
+      case "canvas.calibrate":
+      case "canvas.straighten":
+      case "canvas.delete":
+        // The canvas's insert (recorded by its step id): a step of a canvas whose insert waits for its face waits too.
+        return typeof p["canvas"] === "string" ? [p["canvas"]] : [];
       case "solid.fillet":
         return (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
@@ -451,7 +465,22 @@ export class Replayer {
     // A canvas step changes the canvases (canvasops.ts) and builds no geometry: nothing waits for it, and it reads nothing
     // a memo keys. A canvas it names that is gone (deleted, undone, retracted) fails it, as a refusal would have.
     if (isCanvasCommand(step.command)) {
-      const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases);
+      // A canvas on a face lies where the face is at the step's place in the log, as a sketch on a face does: a face gone
+      // is a conflict, a producer that did not build skips the step, a curved face fails it.
+      let face: FaceBase | undefined;
+      const onFace = step.command === "canvas.insert" ? parseFacePlane(p["plane"]) : null;
+      if (onFace) {
+        const located = this.locateFace(step, onFace, folded, ctx);
+        if ("retracted" in located) {
+          ctx.onPath.delete(step.stepId);
+          return { result: { ...base, status: "retracted", memoHit: false } };
+        }
+        if ("result" in located) return located;
+        const { info, geometry, at } = located;
+        if (!geometry.plane) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${located.ref.step} is curved: a canvas goes on a flat face or a plane`, memoHit: false } };
+        face = { frame: faceFrame(geometry.plane.origin, geometry.plane.normal), at };
+      }
+      const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face);
       return { result: "error" in r ? { ...base, status: "failed", error: r.error, memoHit: false } : { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
     }
     switch (step.command) {

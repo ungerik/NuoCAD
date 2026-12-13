@@ -1,5 +1,5 @@
 {
-  "description": "Plan scans to sketches, P3 (canvases, core): a scanned plan inserted as an image asset, calibrated to a known length, straightened, faded and locked (a calibrate refused), unlocked, squared up by hand and framed in a sketch of its own that it then follows (renamed, the anchor kept; a move of the framed image refused); a side elevation on the front plane mirrored and framed as it lands, deleted, the delete undone and redone; the plan's opacity amended; a detail framed into the open sketch.",
+  "description": "Plan scans to sketches, P3 (canvases, core): a scanned plan inserted as an image asset, calibrated to a known length, straightened, faded and locked (a calibrate refused), unlocked, squared up by hand and framed in a sketch of its own that it then follows (renamed, the anchor kept; a move of the framed image refused); a side elevation on the front plane mirrored and framed as it lands, deleted, the delete undone and redone; the plan's opacity amended; a detail framed into the open sketch. Then (P4, the canvas UI port) a model's top face and one of its walls take a canvas each by step and role, the roof image following its face when the model is raised and a face given by a point refused; Delete of both through selection.delete, dry run first, the locked wall image kept, undone, and a Delete of the locked one alone refused.",
   "assets": [
     "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAMklEQVR42u3OMREAMAgEMCS9lEqqRBy1Jpi4DNlTnbxJOX0nlaCgoKCgoKCgoKDg5uAHqzA+y7KfZ3gAAAAASUVORK5CYII="
   ],
@@ -237,6 +237,195 @@
       "call": {
         "op": "sketch.finish",
         "params": {}
+      }
+    },
+    {
+      "intent": "a footprint sketch for a model",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Footprint"
+        }
+      }
+    },
+    {
+      "intent": "its outline",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            0,
+            0
+          ],
+          "p1": [
+            60,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the model, 30 mm high",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "distance": 30,
+          "name": "Model"
+        }
+      }
+    },
+    {
+      "intent": "a roof plan on the model's top face, clicked at its middle",
+      "call": {
+        "op": "execute",
+        "id": "canvas.insert",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "plane": {
+            "face": {
+              "step": "$21",
+              "role": "top"
+            }
+          },
+          "at": [
+            30,
+            20,
+            30
+          ],
+          "width": 50,
+          "name": "Roof"
+        }
+      }
+    },
+    {
+      "intent": "a facade on one wall, 1 mm proud of it",
+      "call": {
+        "op": "execute",
+        "id": "canvas.insert",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "plane": {
+            "face": {
+              "step": "$21",
+              "role": "side:l1"
+            }
+          },
+          "offset": 1,
+          "width": 40,
+          "name": "Facade"
+        }
+      }
+    },
+    {
+      "intent": "the model raised to 35 mm: the roof plan follows its face",
+      "call": {
+        "op": "amend",
+        "stepId": "$21",
+        "params": {
+          "distance": 35
+        }
+      }
+    },
+    {
+      "intent": "a face given by a point on it",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "canvas.insert",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "plane": {
+            "face": [
+              30,
+              20,
+              35
+            ]
+          }
+        }
+      }
+    },
+    {
+      "intent": "the facade locked",
+      "call": {
+        "op": "execute",
+        "id": "canvas.edit",
+        "params": {
+          "canvas": "Facade",
+          "locked": true
+        }
+      }
+    },
+    {
+      "intent": "what Delete would remove with both selected",
+      "call": {
+        "op": "execute",
+        "id": "selection.delete",
+        "params": {
+          "canvases": [
+            "Roof",
+            "Facade"
+          ],
+          "items": [],
+          "all_bodies": false,
+          "dry_run": true
+        }
+      }
+    },
+    {
+      "intent": "Delete with both selected: the roof plan goes, the locked facade stays",
+      "call": {
+        "op": "execute",
+        "id": "selection.delete",
+        "params": {
+          "canvases": [
+            "Roof",
+            "Facade"
+          ],
+          "items": [],
+          "occurrences": [],
+          "joints": [],
+          "all_bodies": false,
+          "preserve_projection_link": true
+        }
+      }
+    },
+    {
+      "intent": "undo the delete",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "Delete with only the locked facade selected",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "selection.delete",
+        "params": {
+          "canvases": [
+            "Facade"
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the facade fainter, so the roof plan's return stays",
+      "call": {
+        "op": "execute",
+        "id": "canvas.edit",
+        "params": {
+          "canvas": "Facade",
+          "opacity": 0.3
+        }
       }
     }
   ]

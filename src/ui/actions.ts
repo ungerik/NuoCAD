@@ -358,6 +358,8 @@ export async function start(id: string): Promise<void> {
       return exportSketchDxf(target, featureList(s.snapshot!).find((f) => f.step === target)?.name ?? "sketch");
     }
     case "edit.undo":
+      // The Edit Canvas card's changes have not landed: Undo drops them first (the card lands them when it closes).
+      if (s.dialog?.kind === "editCanvas" && (await import("./canvasActions")).dropEditCardChanges()) return;
       await s.mutate({ op: "undo" }, "undo");
       if (chain) rejoinLineChain();
       return;

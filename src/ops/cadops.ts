@@ -47,7 +47,8 @@ import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
-import { CANVAS_KEYS, canvasParamsError, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
+import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
+import { CANVAS_KEYS, canvasParamsError, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
@@ -110,7 +111,13 @@ export interface OpResult {
   readonly width?: number;
   readonly angle?: number;
   readonly turned?: number;
-  readonly deleted?: string;
+  /** canvas.delete: the canvas's id; selection.delete (upstream SelectionDeleteResult): the features it deleted, by name
+   *  (none: NuoCAD's deletes canvases only), with `deleted_canvases`, `deleted_joints`, `would_fail` and `skipped`. */
+  readonly deleted?: string | readonly string[];
+  /** selection.delete: the canvases it deleted, by their canvas.insert step ids (NuoCAD's; upstream lists none). */
+  readonly deleted_canvases?: readonly string[];
+  readonly deleted_joints?: readonly string[];
+  readonly would_fail?: readonly string[];
   readonly bottom_left?: string;
   readonly bottom_right?: string;
   readonly top_left?: string;
@@ -505,6 +512,10 @@ export interface CadOps {
     delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     toSketch(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
+  /** Upstream selection.delete, the canvases part (selectionops.ts). */
+  readonly selection: {
+    delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
   read(id: string, params?: unknown): Result<unknown>;
@@ -540,6 +551,7 @@ const KEYS = {
   "edit.undo": [],
   "edit.redo": [],
   ...CANVAS_KEYS,
+  "selection.delete": SELECTION_DELETE_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
@@ -1032,6 +1044,55 @@ export class PilotCadOps implements CadOps {
     toSketch: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.to_sketch", params, meta, () => this.traceCanvas(params, meta)),
   };
 
+  /**
+   * Upstream selection.delete, the part NuoCAD has ported (selectionops.ts): the canvases named, each a canvas.delete, as
+   * one change (Undo takes them back together). A locked canvas stays, its reason in `skipped` (#12310); nothing left to
+   * delete refuses the call with the first reason. `dry_run` says what would happen and changes nothing.
+   */
+  readonly selection = {
+    delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("selection.delete", params, meta, () => this.deleteSelection(params, meta)),
+  };
+
+  private deleteSelection(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "selection.delete";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const keys = (params["canvases"] as string[] | null | undefined) ?? [];
+    const all = [...this.state.canvases.values()];
+    const targets: CanvasState[] = [];
+    const skipped: string[] = [];
+    for (const [i, k] of keys.entries()) {
+      // By step id, then by name, as canvas.delete finds it (upstream find).
+      const c = this.state.canvases.get(k) ?? all.find((x) => x.name === k);
+      if (!c) return fail(badParams(id, `/canvases/${i}`, `a canvas on the path: its canvas.insert step id or its name (no canvas \`${k}\`)`, k));
+      if (targets.includes(c)) continue;
+      if (c.locked) {
+        const why = lockedReason(c);
+        if (!skipped.includes(why)) skipped.push(why);
+        continue;
+      }
+      targets.push(c);
+    }
+    if (!targets.length) return fail(canvasRefused(id, skipped[0] ?? "nothing to delete"));
+    const report = { deleted: [] as string[], deleted_canvases: targets.map((c) => c.id), deleted_joints: [] as string[], would_fail: [] as string[], skipped };
+    if (params["dry_run"] === true) {
+      const s = this.log;
+      return ok({ revision: s.revision, head: s.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...report });
+    }
+    const r = this.inUnit(meta, (next) => {
+      let last: Result<OpResult> = fail(internal("nothing deleted"));
+      for (const c of targets) {
+        last = this.changeCanvas("canvas.delete", { canvas: c.id }, next(`${meta.intent} (${c.name})`));
+        if (!last.ok) return last;
+      }
+      return last;
+    });
+    if (!r.ok) return r;
+    const { canvas: _c, ...rest } = r.value;
+    void _c;
+    return ok({ ...rest, ...report, operationId: meta.operationId });
+  }
+
   /** An image's bytes into the design's assets (assets.ts), checked as a canvas image: the asset's name for
    *  canvas.insert's `path`, its format and size. Not a step: an asset no step names is not saved. */
   addAsset(bytes: Uint8Array): Result<ImageAsset> {
@@ -1095,6 +1156,13 @@ export class PilotCadOps implements CadOps {
       if (v === undefined || v === null) continue;
       p[k] = k === "center" ? point2(v) : k === "plane" && typeof v === "string" ? originPlaneName(v) : v;
     }
+    // A face by its step and role, as sketch.create records it (an index becomes the role it names now).
+    const onFace = parseFacePlane(p["plane"]) !== null;
+    if (onFace) {
+      const placed = this.placedPlane(id, p["plane"], undefined);
+      if (!placed.ok) return placed;
+      p["plane"] = placed.value.plane;
+    }
     // The name is fixed when the step lands, so a later insert or delete never renames this one.
     p["name"] = typeof params["name"] === "string" ? params["name"] : freeCanvasName(new Set([...this.state.canvases.values()].map((c) => c.name)));
     // The orientation is recorded only when it turns the image (upstream skips 1), so older steps read as they did.
@@ -1110,6 +1178,12 @@ export class PilotCadOps implements CadOps {
       return ok({ ...rest, feature: stepId, canvas: stepId, name: p["name"] as string, pixels: shown, ...(frame ? { frame } : {}), operationId: meta.operationId });
     };
     const frame = params["frame"] ?? false;
+    // A canvas on a face is tried first: a face that holds no canvas (curved, gone) is refused, not logged as a failed
+    // step, as a sketch on a face is.
+    if (onFace) {
+      const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
+      if ("error" in tried) return fail(tried.error);
+    }
     if (frame === false) return reply(this.appendOp(id, p, meta, stepId, decided));
     if (this.draft) return fail(disabled(id, "a preview shows one step, and `frame` draws a rectangle as steps of its own", "canvas.insert itself"));
     return this.inUnit(meta, (next) => {
@@ -1256,6 +1330,11 @@ export class PilotCadOps implements CadOps {
     if (command === "canvas.frame_sketch") return fail(badParams("amend", "/stepId", "a step with something to change: Frame Sketch's rectangle is steps of its sketch (undo or retract it, or clear the canvas's anchor with canvas.edit)", stepId));
     const sent: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(params)) sent[k] = v !== null && (k === "a" || k === "b" || k === "center") ? point2(v) : v !== null && k === "plane" && typeof v === "string" ? originPlaneName(v) : v;
+    if (command === "canvas.insert" && parseFacePlane(sent["plane"])) {
+      const placed = this.placedPlane("amend", sent["plane"], undefined);
+      if (!placed.ok) return placed;
+      sent["plane"] = placed.value.plane;
+    }
     let decided = step.decided;
     if (command === "canvas.insert") {
       for (const k of ["frame", "resolution"]) if (params[k] != null) return fail(badParams("amend", `/${k}`, "absent: an amend changes the inserted image's step; frame it with canvas.frame_sketch", params[k]));
@@ -1464,6 +1543,7 @@ export class PilotCadOps implements CadOps {
         if (def?.effects === "external") return fail(badParams(id, "/", "an external command: the host runs it (the MCP external tool); the runtime never does", undefined));
         if (def?.build) return this.extensionStep(def, params, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
+        if (id === "selection.delete") return this.selection.delete(params, meta);
         if (isCanvasCommand(id)) {
           const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
           return this.canvas[m[id]](params, meta);
@@ -3307,6 +3387,8 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "canvas.delete":
     case "canvas.to_sketch":
       return canvasParamsError(id, p);
+    case "selection.delete":
+      return selectionDeleteError(p);
   }
 }
 

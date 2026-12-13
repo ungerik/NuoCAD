@@ -400,6 +400,9 @@ input, select, textarea { font: inherit; }
 .dialog.canvas-dialog .btn[aria-pressed="true"] { background: var(--accent_soft); border-color: var(--accent); }
 .dialog.canvas-dialog .pair { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .dialog.canvas-dialog .pair input[type="text"] { width: 97px; }
+/* The Edit card's opacity: a slider taking the room left by its field. */
+.dialog.canvas-dialog .pair.opacity input[type="range"] { flex: 1; min-width: 0; }
+.dialog.canvas-dialog .pair.opacity input[type="text"] { width: 56px; }
 .dialog.canvas-dialog label { font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
 .dialog.canvas-dialog .lbl.next { color: var(--accent); font-weight: 600; }
 .svg-filter { display: flex; flex-direction: column; gap: 4px; }

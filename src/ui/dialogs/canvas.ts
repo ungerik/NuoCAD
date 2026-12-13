@@ -1,14 +1,19 @@
 // The canvas dialogs' states and the calls they make (docs/plans/2026-12-13-plan-scans.md, P4), after upstream's
-// canvas card (ui-egui browser_canvas.rs at 54dafd856a4c: Edit, Calibrate and Straighten) and its file pick
-// (sketch_tools.rs start_image_placement). NuoCAD's dialogs never change the design until OK, so:
+// canvas card (ui-egui browser_canvas.rs at 0d753a90: Edit, Calibrate and Straighten) and its image placement
+// (sketch_tools.rs start_image_placement and the canvas.insert click, at 0d753a90):
 //
-// - INSERT CANVAS is a dialog where upstream places with one click: the picked image (PNG, JPEG, or an SVG drawn into
-//   a PNG at the Resolution asked, rasterizeSvg), its plane (XY, XZ, YZ, or the open sketch's), centre, width, angle,
-//   opacity, flip, name and Frame (upstream's palette option "Frame the image in the sketch"). Its image is drawn where
-//   OK would put it; OK sends asset.add, then canvas.insert with the asset's name as `path`.
-// - EDIT CANVAS holds every canvas.edit key (upstream's card: Follow a frame, Center, Width, Angle, Opacity, Flip; with
-//   Name, Visible and Locked from the browser's own items) and sends the changed ones as one step on OK; ticking Follow
-//   runs canvas.frame_sketch after it, unticking it clears `anchor`.
+// - INSERT CANVAS places with one click, as upstream's tool does: after the file pick (PNG, JPEG, or an SVG drawn into a
+//   PNG at the Resolution asked, rasterizeSvg) a click on a flat body face (named by its step and role, as Create Sketch
+//   takes it), on an origin plane (not one seen edge-on, #4717) or, while a sketch is open, anywhere on the sketch's
+//   plane sends canvas.insert {path, plane, at}, with `frame` when "Frame the image in the sketch" is ticked (upstream's
+//   palette option, kept as the unpaged preference frame_images_in_sketch). Upstream's defaults place it: 100 mm wide,
+//   half opaque, centred where the click was. NuoCAD's own addition: the image is drawn under the pointer where a click
+//   would place it (upstream lights the plane or face only). A placed image that is not framed opens the Edit card.
+// - EDIT CANVAS is upstream's live card: Center, Width, Angle, Opacity (a slider and a field), Flip, with NuoCAD's Name,
+//   Visible and Locked; each change shows at once, and the card's changes land as one canvas.edit when it closes (Close,
+//   Esc, another dialog or tool): one undo step per opening, as upstream collapses its live edits into one (see
+//   editCardCommit). Ticking Follow frames the canvas at once (canvas.frame_sketch, with the changes so far, in one
+//   step); unticking it frees the canvas with the other changes. Undo while the card holds changes drops them.
 // - CALIBRATE and STRAIGHTEN take two points on the image (typed, or clicked: canvases.ts canvasHit, snapped to a sketch
 //   point) and the true distance or the edge's direction, with upstream's defaults and hints.
 // - TRACE REGION (P5; upstream's card with `trace`, browser_canvas.rs at 0d753a90) takes clicks on the image: a click
@@ -18,7 +23,7 @@
 //   each region and the outlines the trace would make (canvasTracePreview.ts, the core's tracer on the image's bytes).
 //
 // Each previews its result with the core's own transition (canvases.ts previewStep), so a locked or anchored canvas's
-// refusal shows before OK. Pure apart from the stores; tests/ui-canvases.test.ts tests it.
+// refusal shows before anything lands. Pure apart from the stores; tests/ui-canvases.test.ts tests it.
 
 import { create } from "zustand";
 import type { Frame, Vec2, Vec3 } from "../../kernel/types";
@@ -26,15 +31,13 @@ import { canvasFrame, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, toLocal, type CanvasVi
 import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH, MAX_TRACE_REGIONS } from "../../ops/canvasops";
 import { DEFAULT_TRACE_TOLERANCE, type TracePlacement } from "../../ops/canvasTrace";
 import { NAMED_FRAMES } from "../../ops/replay";
+import { faceFrame } from "../../ops/sketchplane";
 import type { OpCall } from "../../runtime/protocol";
 import { MODEL_RANGE_MM } from "../../sketch/model";
 import { DEFAULT_SIDE, MAX_SIDE, rasterizeSvg } from "../canvasSvg";
 import { placedCorners, previewStep, type CanvasGhost } from "../canvases";
 import { isMac } from "../prefs";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap";
-
-/** Where an inserted canvas lies: an origin plane, or the open sketch's plane. */
-export type CanvasPlaneChoice = "XY" | "XZ" | "YZ" | "sketch";
 
 export interface InsertCanvasState {
   readonly kind: "insertCanvas";
@@ -45,21 +48,13 @@ export interface InsertCanvasState {
   readonly svg: boolean;
   /** An SVG's longest side in pixels (upstream `resolution`: 1024 by default, at most 4096), as typed. */
   readonly resolution: string;
-  readonly plane: CanvasPlaneChoice;
-  readonly x: string;
-  readonly y: string;
-  readonly width: string;
-  readonly angle: string;
-  readonly opacity: string;
-  readonly flip: boolean;
-  /** Empty: the core's default name (Canvas<n>). */
-  readonly name: string;
-  /** Frame the image in the sketch (canvas.insert `frame`): "auto" with a sketch open, true otherwise (upstream). */
+  /** Frame the image in the sketch (upstream's palette option; canvas.insert `frame`: "auto" with a sketch open, true
+   *  otherwise). */
   readonly frame: boolean;
 }
 
-/** The image the Insert Canvas dialog shows and inserts: PNG or JPEG bytes (an SVG's drawn at the Resolution), their
- *  format and size, and the key the viewport draws them under; or why there is none yet. */
+/** The image the Insert Canvas card places: PNG or JPEG bytes (an SVG's drawn at the Resolution), their format and
+ *  size, and the key the viewport draws them under; or why there is none yet. */
 export type InsertImage =
   | { readonly state: "ready"; readonly bytes: Uint8Array; readonly format: ImageFormat; readonly pixels: readonly [number, number]; readonly key: string; readonly side: number | null }
   | { readonly state: "drawing" }
@@ -70,24 +65,61 @@ export const useInsertCanvasSource = create<{ file: string | null; bytes: Uint8A
 /** What draws an SVG into a PNG (canvasSvg.ts rasterizeSvg; a test without a browser's image decoder stands in). */
 export const svgRasterizer: { draw: typeof rasterizeSvg } = { draw: rasterizeSvg };
 
-/** The dialog for a picked image (upstream's defaults: 100 mm wide, half opaque, upright, at the plane's origin): on the
- *  open sketch's plane when a sketch is open, else on XY. */
-export function newInsertCanvasDialog(file: string, svg: boolean, sketchOpen: boolean): InsertCanvasState {
-  return {
-    kind: "insertCanvas",
-    file,
-    svg,
-    resolution: String(DEFAULT_SIDE),
-    plane: sketchOpen ? "sketch" : "XY",
-    x: "0",
-    y: "0",
-    width: String(DEFAULT_CANVAS_WIDTH),
-    angle: "0",
-    opacity: String(DEFAULT_CANVAS_OPACITY),
-    flip: false,
-    name: "",
-    frame: false,
-  };
+/** The card for a picked image; `frame` is the kept preference. */
+export function newInsertCanvasDialog(file: string, svg: boolean, frame: boolean): InsertCanvasState {
+  return { kind: "insertCanvas", file, svg, resolution: String(DEFAULT_SIDE), frame };
+}
+
+/** Where a click would place the image: canvas.insert's `plane` and `at`, the frame the image would lie in (for the
+ *  image drawn under the pointer) and how the intent names it; or why the click cannot place it there. */
+export type PlacementTarget = { readonly plane: unknown; readonly frame: Frame; readonly at: Vec3; readonly label: string } | { readonly refused: string };
+
+/** Where a click would place the picked image now (the viewport fills it as the pointer moves), or null. */
+export const useCanvasPlacement = create<{ target: PlacementTarget | null }>(() => ({ target: null }));
+
+/** Upstream's hint while the card waits for the click (file_picker.rs image_placement). */
+export const PLACE_HINT = "Click a plane or face to place the canvas";
+
+/** An origin plane under the pointer: refused when the view shows it edge-on (|n·ray| ≤ 0.2 |ray|, sketch_tools.rs). */
+export function placeOnPlane(name: "XY" | "XZ" | "YZ", at: Vec3, ray: Vec3): PlacementTarget {
+  const n = NAMED_FRAMES[name]!.normal;
+  if (Math.abs(n[0] * ray[0] + n[1] * ray[1] + n[2] * ray[2]) <= 0.2 * Math.hypot(...ray)) return { refused: `the ${name} plane is seen edge-on here: turn the view to place the canvas on it` };
+  return { plane: name, frame: canvasFrame(NAMED_FRAMES[name]!, name, 0), at, label: `the ${name} plane` };
+}
+
+/** A body face under the pointer, by its step and role (null: its step names it by no role) and its normal (null: it is
+ *  curved), the frame the core gives a canvas on it (sketchplane.ts faceFrame). */
+export function placeOnFace(ref: { readonly step: string; readonly role: string } | null, label: string, normal: Vec3 | null, at: Vec3): PlacementTarget {
+  if (!ref) return { refused: "this face has no stable reference yet (its step does not name it by a role)" };
+  if (!normal) return { refused: "this face is curved: a canvas goes on a flat face or a plane" };
+  return { plane: { face: ref }, frame: canvasFrame(faceFrame(at, normal), null, 0), at, label };
+}
+
+/** Empty space while a sketch is open: the sketch's plane, as an explicit plane (upstream). */
+export function placeOnSketch(f: Frame, at: Vec3): PlacementTarget {
+  return { plane: { origin: [...f.origin], x_dir: [...f.xDir], y_dir: [...f.yDir] }, frame: canvasFrame(f, null, 0), at, label: "the sketch's plane" };
+}
+
+/** canvas.insert's params for a click, without `path` (the asset's name, known once asset.add answers). */
+export function insertCanvasParams(target: Extract<PlacementTarget, { plane: unknown }>, frame: boolean, sketchOpen: boolean): Record<string, unknown> {
+  return { plane: target.plane, at: [...target.at], ...(frame ? { frame: sketchOpen ? "auto" : true } : {}) };
+}
+
+/** The call the click sends once the image is an asset. */
+export function insertCanvasCall(params: Record<string, unknown>, asset: string): OpCall {
+  return { op: "execute", id: "canvas.insert", params: { path: asset, ...params } };
+}
+
+/** The intent the insert is logged with. */
+export function insertCanvasIntent(file: string, label: string): string {
+  return `Insert Canvas ${file} on ${label}`;
+}
+
+/** The image under the pointer where a click would place it: upstream's defaults, centred on the point. */
+export function placementGhost(target: PlacementTarget | null, image: InsertImage | null): CanvasGhost | null {
+  if (!target || "refused" in target || image?.state !== "ready") return null;
+  const corners = placedCorners({ frame: target.frame, center: toLocal(target.frame, target.at), width: DEFAULT_CANVAS_WIDTH, angle: 0, flip: false, pixels: image.pixels });
+  return { image: image.key, corners, opacity: DEFAULT_CANVAS_OPACITY };
 }
 
 /** The Resolution field (longest side, px), or null when it is not a whole number from 1 to MAX_SIDE. */
@@ -104,8 +136,8 @@ export function parseOpacity(text: string): number | null {
   return Number.isFinite(v) && v >= 0 && v <= 1 ? v : null;
 }
 
-/** The placement fields shared by Insert and Edit, read; a string says what is wrong. */
-function placement(d: Pick<InsertCanvasState, "x" | "y" | "width" | "angle" | "opacity">): { center: Vec2; width: number; angle: number; opacity: number } | string {
+/** The Edit card's placement fields, read; a string says what is wrong. */
+function placement(d: Pick<EditCanvasState, "x" | "y" | "width" | "angle" | "opacity">): { center: Vec2; width: number; angle: number; opacity: number } | string {
   const x = parseLength(d.x), y = parseLength(d.y);
   if (x === null || y === null || Math.abs(x) > MODEL_RANGE_MM || Math.abs(y) > MODEL_RANGE_MM) return "the centre must be a number of mm";
   const width = parseLength(d.width);
@@ -115,54 +147,6 @@ function placement(d: Pick<InsertCanvasState, "x" | "y" | "width" | "angle" | "o
   const opacity = parseOpacity(d.opacity);
   if (opacity === null) return "the opacity must be from 0 to 1 (or 0% to 100%)";
   return { center: [x, y], width, angle, opacity };
-}
-
-/** The plane an inserted canvas lies on, as canvas.insert's `plane` and as the frame it gets (an origin plane's: XZ is
- *  turned so the image's top is +z, as the core does; the open sketch's, by its frame). Null: "sketch" with none open. */
-export function insertPlane(choice: CanvasPlaneChoice, sketchFrame: Frame | null): { readonly param: unknown; readonly frame: Frame; readonly label: string } | null {
-  if (choice !== "sketch") return { param: choice, frame: canvasFrame(NAMED_FRAMES[choice]!, choice, 0), label: `the ${choice} plane` };
-  if (!sketchFrame) return null;
-  const f = sketchFrame;
-  return { param: { origin: [...f.origin], x_dir: [...f.xDir], y_dir: [...f.yDir] }, frame: canvasFrame(f, null, 0), label: "the sketch's plane" };
-}
-
-/** canvas.insert's params for the fields, without `path` (the asset's name, known once asset.add answers); a string says
- *  what is wrong. Only what differs from the core's defaults is sent, as upstream sends only what its click decided. */
-export function insertCanvasParams(d: InsertCanvasState, sketchFrame: Frame | null, sketchOpen: boolean): Record<string, unknown> | string {
-  const where = insertPlane(d.plane, sketchFrame);
-  if (!where) return "no sketch is open: pick XY, XZ or YZ";
-  const p = placement(d);
-  if (typeof p === "string") return p;
-  const name = d.name.trim();
-  return {
-    plane: where.param,
-    center: p.center,
-    width: p.width,
-    ...(p.angle ? { angle: p.angle } : {}),
-    opacity: p.opacity,
-    ...(d.flip ? { flip: true } : {}),
-    ...(name ? { name } : {}),
-    ...(d.frame ? { frame: sketchOpen ? "auto" : true } : {}),
-  };
-}
-
-/** The call OK sends once the image is an asset. */
-export function insertCanvasCall(params: Record<string, unknown>, asset: string): OpCall {
-  return { op: "execute", id: "canvas.insert", params: { path: asset, ...params } };
-}
-
-/** The intent the insert is logged with. */
-export function insertCanvasIntent(d: Pick<InsertCanvasState, "file" | "plane">, width: number): string {
-  return `Insert Canvas ${d.file} on ${d.plane === "sketch" ? "the sketch's plane" : `the ${d.plane} plane`}, ${formatBare(width)} mm wide`;
-}
-
-/** Where the dialog's image would be drawn: on its plane at its placement. */
-export function insertGhost(d: InsertCanvasState, image: InsertImage | null, sketchFrame: Frame | null): CanvasGhost | null {
-  if (image?.state !== "ready") return null;
-  const where = insertPlane(d.plane, sketchFrame);
-  const p = placement(d);
-  if (!where || typeof p === "string") return null;
-  return { image: image.key, corners: placedCorners({ frame: where.frame, center: p.center, width: p.width, angle: (p.angle * Math.PI) / 180, flip: d.flip, pixels: image.pixels }), opacity: p.opacity };
 }
 
 // ---- EDIT CANVAS ----------------------------------------------------------------------------------------------------
@@ -208,8 +192,8 @@ export function placementOpen(d: Pick<EditCanvasState, "locked" | "follow">): bo
   return !d.locked && !d.follow;
 }
 
-/** What OK sends for the Edit dialog: canvas.edit with the keys that changed (null when none did), and whether Frame
- *  Sketch runs after it (Follow ticked on a free canvas); a string says what is wrong. */
+/** What the Edit card's fields change: canvas.edit with the keys that changed (null when none did), and whether Frame
+ *  Sketch is asked for (Follow ticked on a free canvas); a string says what is wrong. */
 export function editCanvasCalls(d: EditCanvasState, v: CanvasView): { readonly edit: Record<string, unknown> | null; readonly frame: boolean } | string {
   const p: Record<string, unknown> = {};
   const name = d.name.trim();
@@ -241,6 +225,59 @@ export function editCanvasIntent(name: string, edit: Record<string, unknown> | n
   const what = keys.map((k) => (k === "anchor" ? "stop following its frame" : k === "locked" ? (edit![k] ? "lock" : "unlock") : k === "visible" ? (edit![k] ? "show" : "hide") : `set ${k}`));
   if (frame) what.push("frame it in a sketch");
   return `Edit Canvas ${name}: ${what.join(", ") || "no change"}`;
+}
+
+/** What the Edit card shows: the calls its fields make so far, the canvas drawn as they would leave it (null: as it
+ *  is), and what is wrong with them (a field, or the core's refusal by its own transition). */
+export function editPreview(d: EditCanvasState, v: CanvasView): { readonly calls: ReturnType<typeof editCanvasCalls>; readonly ghost: CanvasGhost | null; readonly problem: string | null } {
+  const calls = editCanvasCalls(d, v);
+  if (typeof calls === "string") return { calls, ghost: null, problem: calls };
+  if (!calls.edit) return { calls, ghost: null, problem: null };
+  const r = previewStep(v, "canvas.edit", calls.edit);
+  if ("error" in r) return { calls, ghost: null, problem: r.error };
+  return { calls, ghost: { id: v.id, corners: r.corners, opacity: r.state.visible ? r.state.opacity : 0 }, problem: null };
+}
+
+/** Whether the Edit card holds changes not landed yet (Undo drops them instead of undoing a step). */
+export function editPending(d: EditCanvasState, v: CanvasView): boolean {
+  const calls = editCanvasCalls(d, v);
+  return typeof calls === "string" || calls.edit !== null;
+}
+
+/**
+ * What the Edit card lands when it closes: its changes as one canvas.edit (one undo step per opening, as upstream folds
+ * its live edits into one undo entry), null when there are none, or why they cannot land (a field that is no value, or
+ * the core's refusal: the card was open on it). Upstream sends each change at once and collapses the undo stack to one
+ * entry; NuoCAD's log is append-only with no client-joinable undo unit, so the card previews with the core's own
+ * transition and sends once.
+ */
+export function editCardCommit(d: EditCanvasState, v: CanvasView): { readonly call: OpCall; readonly intent: string } | { readonly error: string } | null {
+  const { calls, problem } = editPreview(d, v);
+  if (problem) return { error: problem };
+  if (typeof calls === "string" || !calls.edit) return null;
+  return { call: { op: "execute", id: "canvas.edit", params: calls.edit }, intent: editCanvasIntent(v.name, calls.edit, false) };
+}
+
+/** Ticking Follow on a free canvas (upstream runs canvas.frame_sketch at once): the card's changes so far and the frame,
+ *  as one step; or why it cannot. */
+export function followCall(d: EditCanvasState, v: CanvasView): { readonly call: OpCall; readonly intent: string } | string {
+  if (d.locked) return "a locked canvas cannot follow a frame: untick Locked";
+  const calls = editCanvasCalls({ ...d, follow: false }, v);
+  if (typeof calls === "string") return calls;
+  const frame = { command: "canvas.frame_sketch", params: { canvas: v.id } };
+  const call: OpCall = calls.edit ? { op: "batch", steps: [{ command: "canvas.edit", params: calls.edit }, frame] } : { op: "execute", id: frame.command, params: frame.params };
+  return { call, intent: editCanvasIntent(v.name, calls.edit, true) };
+}
+
+/** A drag of the card's canvas in the viewport: its Center fields moved there. */
+export function editCardMoved(center: Vec2): Pick<EditCanvasState, "x" | "y"> {
+  return { x: formatBare(center[0]), y: formatBare(center[1]) };
+}
+
+/** The centre the card's fields give (a drag starts from it), or null while they are no numbers. */
+export function editCardCenter(d: Pick<EditCanvasState, "x" | "y">): Vec2 | null {
+  const x = parseLength(d.x), y = parseLength(d.y);
+  return x === null || y === null ? null : [x, y];
 }
 
 // ---- CALIBRATE and STRAIGHTEN ---------------------------------------------------------------------------------------

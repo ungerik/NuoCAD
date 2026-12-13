@@ -9,16 +9,19 @@
 //
 // Where NuoCAD differs from upstream (each also in the port ledger's note): `path` names an image asset of the design
 // (canvas.ts CANVAS_ASSET), never a file; `resolution` is refused, since the app draws an SVG into a PNG before it becomes
-// an asset; `plane` is an origin plane or an explicit one (no picked face or construction plane yet) and `offset` a
-// number; a canvas is named by its canvas.insert step id or its name, and an anchor's sketch by its sketch.create step id
+// an asset; `plane` is an origin plane, a body's flat face named by its step and role as sketch.create takes it
+// (never a point on it; replay.ts finds the face again on every replay, so the canvas follows it) or an explicit plane
+// (no construction plane yet), and `offset` a number; a canvas on a face without `at` or `center` is centred on a point
+// inside the face, since a face reference has no picked point; a canvas is named by its canvas.insert step id or its name, and an anchor's sketch by its sketch.create step id
 // or name (both recorded as step ids, so a rename never breaks them); an out-of-range angle or opacity (1e9 or more) is
 // refused instead of ignored; points are [x, y] or {x, y}, recorded as [x, y].
 
-import type { Vec2, Vec3 } from "../kernel/types.js";
+import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import { MAX_ID_CHARS } from "../log/document.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { badParams, type ErrorBase } from "./errors.js";
 import { NAMED_FRAMES, resolveFrame } from "./replay.js";
+import { parseFacePlane } from "./sketchplane.js";
 import { CANVAS_ASSET, canvasFrame, MAX_CANVAS_NUMBER, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, originPlaneName, straightenTurn, toLocal, wrapAngle, type CanvasAnchor, type CanvasState, type ImageFormat } from "./canvas.js";
 
 export const CANVAS_KEYS = {
@@ -97,10 +100,11 @@ export function canvasParamsError(id: CanvasCommand, p: Record<string, unknown>)
       }
       if (given(p["resolution"])) return badParams(id, "/resolution", "absent: an SVG is drawn into a PNG by the app before it becomes an asset (src/ui/canvasSvg.ts); the core takes PNG and JPEG assets as they are", p["resolution"]);
       const plane = p["plane"];
-      if (given(plane) && !originPlaneName(plane)) {
-        if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right) or {origin?, x_dir, y_dir}: a canvas on a picked face is not ported yet", plane);
+      if (given(plane) && !originPlaneName(plane) && !parseFacePlane(plane)) {
+        if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) return badParams(id, "/plane", "{face: {step, role}} (or {step, index}): a flat face of a body by the step that made it, as sketch.create takes it; a point [x, y, z] is no reference (pick the face, or read its role from get_state)", plane);
+        if (typeof plane === "string") return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}} or {origin?, x_dir, y_dir}: construction planes are not ported yet", plane);
         const bad = plane === null || typeof plane !== "object" || Array.isArray(plane) || Object.keys(plane).some((k) => !["origin", "x_dir", "y_dir"].includes(k)) || (plane as Record<string, unknown>)["origin"] === null || !resolveFrame(plane);
-        if (bad) return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), or {origin?, x_dir, y_dir}: two perpendicular directions [x, y, z] and an origin in mm", plane);
+        if (bad) return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}}, or {origin?, x_dir, y_dir}: two perpendicular directions [x, y, z] and an origin in mm", plane);
       }
       if (given(p["offset"]) && !(finite(p["offset"]) && Math.abs(p["offset"]) <= MODEL_RANGE_MM)) return badParams(id, "/offset", `a distance in mm along the plane's normal, within ±${MODEL_RANGE_MM}`, p["offset"]);
       if (given(p["at"]) && !point3(p["at"])) return badParams(id, "/at", `a point [x, y, z] in mm within ±${MODEL_RANGE_MM}`, p["at"]);
@@ -211,17 +215,27 @@ function anchorOf(v: unknown): CanvasAnchor | null {
   return { sketch: a["sketch"]!, bottom_left: a["bottom_left"]!, bottom_right: a["bottom_right"]!, ...(given(a["top_left"]) ? { top_left: a["top_left"] } : {}) };
 }
 
+/** Where a canvas on a face lies, as replay finds the face at the step's place in the log (replay.ts): the face's frame
+ *  (sketchplane.ts faceFrame, as a sketch on that face gets) and a point inside the face, upstream's "picked point". */
+export interface FaceBase {
+  readonly frame: Frame;
+  readonly at: Vec3;
+}
+
 /** Upstream place (canvas.insert): the canvas a canvas.insert step makes, or why it makes none. `names` are the
- *  canvases' names before it (for a name the step does not record: a hand-written log). */
-export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, decided: unknown, names: ReadonlySet<string>): CanvasState | { readonly error: string } {
+ *  canvases' names before it (for a name the step does not record: a hand-written log). A canvas on a face (`plane:
+ *  {face}`) lies on `face`, which replay located; its centre is `center`, else `at`, else the point inside the face. */
+export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, decided: unknown, names: ReadonlySet<string>, face?: FaceBase): CanvasState | { readonly error: string } {
   const bad = canvasParamsError("canvas.insert", { ...p, frame: null, resolution: null });
   if (bad) return { error: bad.what };
   const image = insertDecision(decided);
   if (!image) return { error: "canvas.insert records the image's format and size in pixels when it lands, and this step has none" };
-  const origin = originPlaneName(p["plane"] ?? "XY");
-  const base = origin ? NAMED_FRAMES[origin]! : resolveFrame(p["plane"])!;
+  const onFace = parseFacePlane(p["plane"]) !== null;
+  if (onFace && !face) return { error: "a canvas on a face is placed where replay finds the face" };
+  const origin = onFace ? null : originPlaneName(p["plane"] ?? "XY");
+  const base = onFace ? face!.frame : origin ? NAMED_FRAMES[origin]! : resolveFrame(p["plane"])!;
   const frame = canvasFrame(base, origin, typeof p["offset"] === "number" ? p["offset"] : 0);
-  const at = point3(p["at"]);
+  const at = point3(p["at"]) ?? (onFace ? face!.at : null);
   const center = point2(p["center"]) ?? (at ? toLocal(frame, at) : [0, 0]);
   let name = typeof p["name"] === "string" ? p["name"] : "";
   if (!name) for (let n = 1; !name; n++) if (!names.has(`Canvas${n}`)) name = `Canvas${n}`;
@@ -318,9 +332,9 @@ export function frameCanvas(c: CanvasState, decided: unknown): string | null {
 
 /** A canvas step run on the canvases (replay): the canvases changed in place, or why the step fails. `turned` is
  *  Straighten's turn (radians). */
-export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonly<Record<string, unknown>>, decided: unknown, canvases: Map<string, CanvasState>): { readonly error: string } | { readonly turned?: number } {
+export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonly<Record<string, unknown>>, decided: unknown, canvases: Map<string, CanvasState>, face?: FaceBase): { readonly error: string } | { readonly turned?: number } {
   if (command === "canvas.insert") {
-    const placed = placeCanvas(stepId, p, decided, new Set([...canvases.values()].map((c) => c.name)));
+    const placed = placeCanvas(stepId, p, decided, new Set([...canvases.values()].map((c) => c.name)), face);
     if ("error" in placed) return placed;
     canvases.set(stepId, placed);
     return {};

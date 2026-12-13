@@ -141,6 +141,22 @@ these units took from it.
   Keys: Delete, F2 to rename, V to show or hide. Differences from upstream: a dialog places the image instead of
   upstream's click-to-place tool; Edit, Calibrate and Straighten are dialogs with OK rather than a card that edits
   live; viewport picking, dragging, snapping and the missing-image placeholder are NuoCAD's.
+- **P4, the canvas UI as upstream's** (solidcraft `0d753a903ace19a2d8c0ddee6f98d845df70b223`, ui-egui
+  `sketch_tools.rs`, `browser_canvas.rs` and `delete.rs`, engine `delete.rs` and `sketch_canvas.rs`). Insert Canvas now
+  places the picked image with one click, as upstream's tool does: on a flat body face, an origin plane (not one seen
+  edge-on) or, with a sketch open, anywhere on its plane. The image is drawn under the pointer first (NuoCAD's own),
+  "Frame in sketch" is kept between images (upstream's unpaged `frame_images_in_sketch`), and an image placed without
+  a frame opens the Edit card. `canvas.insert` takes `plane: {face: {step, role|index}}` as `sketch.create` does: the
+  face is recorded by its role and found again on every replay, so the canvas follows it through amends, undo, redo
+  and reopening; a face given by a point and construction planes are still refused (`construct.*` is not ported). The
+  Edit card is live: each change shows at once and lands as one `canvas.edit` when the card closes (Close, Esc, or
+  another dialog or tool), so an opening is one undo step as upstream's is; Undo while the card holds changes drops
+  them; ticking Follow frames the canvas at once with the changes so far as one step; an opacity slider joins the
+  field, Edit Sketch shows while the canvas follows a frame, and dragging the canvas in the view moves the card's
+  centre. `selection.delete` is ported for canvases (a locked one kept, its reason in `skipped`; nothing left to delete
+  refused; `dry_run`), and Delete sends it as upstream's app does. `param_warnings` stays out: upstream fills it only in
+  its warn parameter-check mode, which is not ported (bad params are refused). `tests/sessions/canvases` gains face
+  canvases and `selection.delete` (recorded again with only those calls added: the earlier entries did not move).
 - **P5, the canvas tracer.** `canvas.to_sketch` is ported from upstream's `crates/engine/src/cmd/canvas_sketch.rs`
   and `schema/canvas.rs` at `54dafd856a4c` (`src/ops/canvasTrace.ts`). It reduces the canvas image to at most 512
   pixels, tells the drawing from the background (Otsu, inverted on a dark border) or floods the regions at up to 64
