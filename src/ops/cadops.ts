@@ -1522,6 +1522,8 @@ export class PilotCadOps implements CadOps {
       if (unstable) return fail(unstable);
       const hit = producer.topology.faces.find((f) => (face.role !== undefined ? f.role === face.role : f.index === face.index));
       if (!hit) return fail(unresolvedReference(face, face.step, producer.topology.faces.map((f) => f.role)));
+      const numbered = numberedRole(id, "/plane/face", hit.role, "face", face.step);
+      if (numbered) return fail(numbered);
       if (sketch !== undefined) {
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.step) > order.indexOf(sketch)) return fail(badParams(id, "/plane/face", `a face of a body built before sketch ${sketch}: a sketch may only sit on geometry before it`, plane));
@@ -1568,6 +1570,8 @@ export class PilotCadOps implements CadOps {
       const items: readonly { index: number; role: string }[] = r.kind === "edge" ? producer.topology.edges : r.kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
       const hit = items.find((x) => (r.ref.role !== undefined ? x.role === r.ref.role : x.index === r.ref.index));
       if (!hit) return fail(unresolvedReference(r.ref, r.ref.step, items.map((x) => x.role)));
+      const numbered = numberedRole(id, `${path}/${r.kind}`, hit.role, r.kind, r.ref.step);
+      if (numbered) return fail(numbered);
       return ok({ kind: r.kind, ref: { step: r.ref.step, role: hit.role } });
     }
     if (r.kind === "sketch") {
@@ -1941,7 +1945,8 @@ export class PilotCadOps implements CadOps {
       }
       if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const refused = this.targetsError("amend", "/targets", merged["targets"], keptMakers(current["targets"], step.decided?.["targets"]));
+        const kept = keptMakers(current["targets"], step.decided?.["targets"]);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
         if (refused) return refused;
       }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
@@ -1950,7 +1955,9 @@ export class PilotCadOps implements CadOps {
     }
     if (command === "solid.combine" && (("target" in params && params["target"] !== current["target"]) || ("tools" in params && canonical(params["tools"]) !== canonical(current["tools"])))) {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-      const refused = this.combineBodiesError("amend", merged, step, params);
+      const refused = this.combineBodiesError("amend", merged, step, params)
+        ?? ("target" in params && params["target"] !== current["target"] ? this.madeAfterError(stepId, "/target", merged["target"]) : null)
+        ?? ("tools" in params ? this.madeAfterError(stepId, "/tools", merged["tools"], keptMakers(current["tools"], step.decided?.["tools"])) : null);
       if (refused) return refused;
     }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
@@ -2051,7 +2058,8 @@ export class PilotCadOps implements CadOps {
     const unstable = positionalRoles("resolve", "/choice/rebind/step", producer, kind, to.step);
     if (unstable) return unstable;
     const items: readonly { index: number; role: string }[] = kind === "edge" ? producer.topology.edges : kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
-    return items.some((x) => (to.role !== undefined ? x.role === to.role : x.index === to.index)) ? null : unresolvedReference(to, to.step, items.map((x) => x.role));
+    const hit = items.find((x) => (to.role !== undefined ? x.role === to.role : x.index === to.index));
+    return hit ? numberedRole("resolve", "/choice/rebind", hit.role, kind, to.step) : unresolvedReference(to, to.step, items.map((x) => x.role));
   }
 
   /** A rebind to a curve or point of a sketch named as a projection may name it (its sketch.create `name`), under that
@@ -2116,6 +2124,20 @@ export class PilotCadOps implements CadOps {
    *  step itself, a combine's tool), which replay reads as it stood before. */
   private knownBody(id: string, name: string): boolean {
     return this.state.bodies.has(name) || (id === "amend" && this.bodyMaker(name) !== undefined);
+  }
+
+  /** A body an amend names for step `stepId` that a later step makes: the step cannot use it (replay reads each body as it
+   *  stands at the step's place in the log). `names`: one name or a list; a name the step already held (`kept`) passes. */
+  private madeAfterError(stepId: string, pointer: string, names: unknown, kept?: ReadonlyMap<string, string>): ErrorBase | null {
+    const at = this.folded.steps.findIndex((s) => s.stepId === stepId);
+    const list = Array.isArray(names) ? names : [names];
+    for (const [i, n] of list.entries()) {
+      if (kept?.has(String(n))) continue;
+      const maker = this.bodyMaker(String(n));
+      const made = maker === undefined ? -1 : this.folded.steps.findIndex((s) => s.stepId === maker);
+      if (made > at) return badParams("amend", Array.isArray(names) ? `${pointer}/${i}` : pointer, `a body made before step ${stepId} (step ${maker} makes ${String(n)} after it)`, n);
+    }
+    return null;
   }
 
   /** An extrude's targets: bodies of the design, each by its name (an amend may keep a body the step already held by its
@@ -2366,6 +2388,14 @@ function positionalRoles(id: string, path: string, producer: { readonly command:
   if (producer.command === "solid.extrude" || producer.command === "solid.combine") return null;
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
+}
+
+/** A boolean's face, edge or corner named after a face a fillet numbered by position (`<maker>:face:<k>`): the number
+ *  moves when the fillet is amended, so a reference to it is refused as one to the fillet's own faces is (positionalRoles). */
+function numberedRole(id: string, path: string, role: string, kind: string, step: string): ErrorBase | null {
+  if (!/(^|[:|])face:\d+(#\d+)?($|\|)/.test(role)) return null;
+  const what = kind === "vertex" ? "corner" : kind;
+  return badParams(id, path, `a ${what} named by a stable role: ${role} on step ${step} comes from a face a fillet numbered by position, which moves when the fillet is amended; name a face, edge or corner an extrude made`, role);
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
