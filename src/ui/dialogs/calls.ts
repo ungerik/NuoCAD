@@ -50,9 +50,22 @@ export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | s
   return { op: "solid.combine", params };
 }
 
+/** Upstream's dialog.no_shown_body_show_one (assets/locales/en.json): a new Emboss with no Target Face while every body is
+ *  hidden. */
+export const NO_SHOWN_BODY = "No shown body to change: show one";
+
+/** The bodies the view shows, in the design's order, when some are hidden; null when every body is shown (upstream
+ *  shown_scope, crates/engine/src/cmd/features.rs). A hidden name no body has any more (renamed, undone) hides nothing. */
+export function shownScope(bodies: readonly { readonly name: string }[], hidden: ReadonlySet<string>): string[] | null {
+  if (bodies.every((b) => !hidden.has(b.name))) return null;
+  return bodies.filter((b) => !hidden.has(b.name)).map((b) => b.name);
+}
+
 /** The Emboss dialog's call (dialogs.rs Kind::Emboss apply): the profiles as Extrude sends them, the depth, the mode, the
- *  face when one is picked, and the offsets and angle when their fields are filled (upstream leaves an empty one out). */
-export function embossCall(d: Extract<Dialog, { kind: "emboss" }>): OpCall | string {
+ *  face when one is picked, and the offsets and angle when their fields are filled (upstream leaves an empty one out).
+ *  `shown` (shownScope): a new Emboss with no Target Face changes only the shown bodies, named as its `targets`, and with
+ *  none shown it has nothing to change (upstream op_auto.rs scope_targets); an edit keeps what it was saved with. */
+export function embossCall(d: Extract<Dialog, { kind: "emboss" }>, shown: readonly string[] | null = null): OpCall | string {
   const depth = parseLength(d.depth);
   if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
   const params: Record<string, unknown> = { depth, mode: d.mode };
@@ -72,6 +85,11 @@ export function embossCall(d: Extract<Dialog, { kind: "emboss" }>): OpCall | str
     return { op: "amend", stepId: d.editing, params: { ...shape, profiles: asDefault ? null : profilePicks(d.profiles) } };
   }
   if (!d.profiles.length) return d.sketch ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
+  // With a Target Face the emboss changes that face's body only, so it is left as it is.
+  if (shown && !d.face) {
+    if (!shown.length) return NO_SHOWN_BODY;
+    params["targets"] = [...shown];
+  }
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   return { op: "execute", id: "solid.emboss", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles: profilePicks(d.profiles) }) } };
 }

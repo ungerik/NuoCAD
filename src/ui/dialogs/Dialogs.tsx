@@ -10,7 +10,7 @@ import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
-import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall } from "./calls";
+import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, shownScope } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
@@ -293,7 +293,10 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
 
 function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
   const s = useStore.getState();
-  const call = embossCall(d);
+  // Hiding or showing a body while the dialog is open changes what a new Emboss with no Target Face changes.
+  const bodies = useStore((x) => x.snapshot?.bodies);
+  const hidden = useStore((x) => x.hiddenBodies);
+  const call = embossCall(d, d.editing ? null : shownScope(bodies ?? [], hidden));
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);

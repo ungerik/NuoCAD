@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
-import { embossCall } from "../src/ui/dialogs/calls.js";
+import { embossCall, NO_SHOWN_BODY, shownScope } from "../src/ui/dialogs/calls.js";
 import { depthDragTo, embossArrow, embossOnto, embossPicked, facePlane, gripAngle, markerPlace, moveTo, pointerRingAngle, ringPoint, ringRadius, turnTo, type EmbossPicked } from "../src/ui/dialogs/embossHandles.js";
 import { extrudeDialogSketch, pressGap, snapStep } from "../src/ui/dialogs/extrudeArrow.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
@@ -85,6 +85,77 @@ describe("the Emboss dialog", () => {
     expect(volume("Block")).toBeCloseTo(12000 + 200, 6);
     const step = useStore.getState().snapshot!.steps.find((x) => x.stepId === r.feature)!;
     expect(step.params).not.toHaveProperty("offset_x");
+  });
+
+  // Value: protects=upstream op_auto.rs scope_targets (op_auto_tests.rs, three boxes with B hidden and a square over A
+  // and over B): a new Emboss or Deboss with no Target Face names the shown A and C as its targets and leaves the hidden B
+  // as it was, an edit keeps the targets it was saved with, every body hidden refuses with upstream's words, and a Target
+  // Face is left as it is; fails_when=a hidden body is embossed through, the edit sends the bodies shown now, or nothing
+  // shown sends a call that changes hidden bodies; why_new=new port; seam=calls embossCall and shownScope, store
+  // hiddenBodies; no_claim=components (NuoCAD has none: every body is in scope), and A's volume after the join (the square
+  // over B joins A as a piece apart, upstream's rule for any Join tool that meets none of its targets).
+  it("changes only the shown bodies when some are hidden", async () => {
+    const boxes = async () => {
+      await connected();
+      useStore.setState({ hiddenBodies: new Set() });
+      const made: Record<string, string> = {};
+      for (const [name, x] of [["A", 0], ["B", 40], ["C", 80]] as const) {
+        await mutated({ op: "sketch.create", params: { plane: "XY" } }, `${name}'s sketch`);
+        await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [x, 0], p1: [x + 20, 20] } }, "its outline");
+        await mutated({ op: "sketch.finish", params: {} }, "done");
+        made[name] = (await mutated({ op: "solid.extrude", params: { distance: 20, name, ...(name === "A" ? {} : { operation: "new" }) } }, name)).feature;
+      }
+      await mutated({ op: "sketch.create", params: { plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } } }, "the lid's sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, 5], p1: [15, 15] } }, "over A");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [45, 5], p1: [55, 15] } }, "over B");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+      return made;
+    };
+    const shown = () => shownScope(useStore.getState().snapshot!.bodies, useStore.getState().hiddenBodies);
+    const bothSquares = () => useStore.getState().patchDialog({ profiles: useStore.getState().snapshot!.sketches.at(-1)!.profiles.map((p) => p.pick) });
+    for (const mode of ["emboss", "deboss"] as const) {
+      await boxes();
+      expect(shown()).toBeNull();
+      useStore.getState().toggleBody("B");
+      expect(shown()).toEqual(["A", "C"]);
+      await start("solid.emboss");
+      useStore.getState().patchDialog({ mode });
+      bothSquares();
+      const call = embossCall(dialog(), shown()) as Extract<OpCall, { op: "execute" }>;
+      expect(call.params["targets"]).toEqual(["A", "C"]);
+      // Every body shown: the call names none, as before.
+      expect((embossCall(dialog(), null) as Extract<OpCall, { op: "execute" }>).params).not.toHaveProperty("targets");
+      const r = await mutated(call, `${mode} the shown boxes`);
+      expect(volume("B")).toBeCloseTo(8000, 6);
+      if (mode === "deboss") expect([volume("A"), volume("C")].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([7900, 8000]);
+      useStore.getState().openDialog(null);
+      // Edit Feature with C hidden as well now: the edit keeps A and C.
+      useStore.getState().toggleBody("C");
+      await editFeature(r.feature);
+      const amend = embossCall(dialog()) as Extract<OpCall, { op: "amend" }>;
+      expect(amend.op).toBe("amend");
+      expect(amend.params).not.toHaveProperty("targets");
+      await mutated(amend, "edit it");
+      const step = useStore.getState().snapshot!.steps.find((x) => x.stepId === r.feature)!;
+      expect(step.params["targets"]).toEqual(["A", "C"]);
+      expect(volume("B")).toBeCloseTo(8000, 6);
+      useStore.getState().openDialog(null);
+    }
+    // Every body hidden: nothing to change, with upstream's words.
+    const made = await boxes();
+    for (const name of ["A", "B", "C"]) useStore.getState().toggleBody(name);
+    await start("solid.emboss");
+    bothSquares();
+    expect(shown()).toEqual([]);
+    expect(embossCall(dialog(), shown())).toBe(NO_SHOWN_BODY);
+    expect(NO_SHOWN_BODY).toBe("No shown body to change: show one");
+    // A Target Face on A with only A and C shown: the face's body is the emboss's one target, and no targets are sent.
+    useStore.getState().toggleBody("A");
+    useStore.getState().toggleBody("C");
+    useStore.getState().patchDialog({ face: { ref: { step: made["A"]!, role: "top" }, label: "top" } });
+    expect((embossCall(dialog(), shown()) as Extract<OpCall, { op: "execute" }>).params).not.toHaveProperty("targets");
+    useStore.getState().openDialog(null);
+    useStore.setState({ hiddenBodies: new Set() });
   });
 
   // Value: protects=Emboss says why it cannot start with no body; fails_when=it opens a dialog that can only fail;
