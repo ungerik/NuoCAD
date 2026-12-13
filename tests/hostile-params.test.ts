@@ -153,6 +153,8 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "canvas.calibrate": () => ({ canvas: "Pic", a: [100, 100], b: [110, 100], distance: 20 }),
   "canvas.straighten": () => ({ canvas: "Pic", a: [100, 100], b: [110, 101], angle: 0 }),
   "canvas.delete": () => ({ canvas: "Pic" }),
+  // Plan scans P4: Delete with the canvas selected, the lists upstream's app sends with it (delete.rs selection_params).
+  "selection.delete": () => ({ canvases: ["Pic"], items: [], occurrences: [], joints: [], all_bodies: false, preserve_projection_link: true }),
 };
 
 /** Implemented sketch commands without an authored schema: NuoCAD's own (no upstream id, so no catalogue entry), or an

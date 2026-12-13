@@ -12,8 +12,9 @@
 // Where NuoCAD differs from upstream: the image is a project asset (`assets/<sha256>.png|jpg`, src/ops/assets.ts) the
 // command names as `path`, never a file the core reads; an SVG is drawn into a PNG by the app before it becomes an asset
 // (src/ui/canvasSvg.ts), so the core takes PNG and JPEG only; an image's declared size is capped (MAX_CANVAS_PIXELS) as
-// well as its bytes; a canvas's plane is an origin plane (with upstream's names and aliases) or an explicit one, moved
-// by a numeric `offset` (no faces, construction planes or expressions yet); there are no components.
+// well as its bytes; a canvas's plane is an origin plane (with upstream's names and aliases), a body's flat face by
+// reference (canvasops.ts) or an explicit one, moved by a numeric `offset` (no construction planes or expressions yet);
+// there are no components.
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import type { SketchModel } from "../sketch/model.js";

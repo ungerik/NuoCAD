@@ -13,7 +13,7 @@ import { compareFingerprints, fingerprint } from "../src/ops/player.js";
 import type { Vec2, Vec3 } from "../src/kernel/types.js";
 import { cleanSvg, DEFAULT_SIDE, MAX_SIDE, prepareSvg, rasterSize, svgSize } from "../src/ui/canvasSvg.js";
 import { agentCall } from "./agent-call.js";
-import { kernel, meta, must, refused, solver } from "./support.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A PNG's header as upstream's tests write it (sketch_canvas.rs png): the signature, IHDR, its size, then a few bytes. */
 function png(w: number, h: number, salt = 0): Uint8Array {
@@ -200,14 +200,18 @@ describe("canvas.insert", () => {
     expect(canvases(ops)[1]!.opacity).toBe(1);
   });
 
-  it("refuses a path that is no asset of the design, `data`, `resolution`, a picked face and a bad width or frame", () => {
+  it("refuses a path that is no asset of the design, `data`, `resolution`, a face by a point, a construction plane and a bad width or frame", () => {
     const ops = fresh();
     const a = asset(ops, 10, 10);
     expect(refused(run(ops, "canvas.insert", { path: "bm9wZQ==" }), "BadParams").what).toContain("asset.add");
     expect(refused(run(ops, "canvas.insert", { path: `assets/${"0".repeat(64)}.png` }), "BadParams").what).toContain("asset this design holds");
     expect(refused(run(ops, "canvas.insert", { data: "bm9wZQ==" }), "BadParams").what).toContain("absent");
     expect(refused(run(ops, "canvas.insert", { path: a, resolution: 300 }), "BadParams").what).toContain("PNG");
-    expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" } } }), "BadParams").what).toContain("not ported");
+    // A point is no reference (guide §4 rule 10), nor is upstream's `fixed` copy of a face; construction planes are not ported.
+    expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: [20, 15, 10] } }), "BadParams").what).toContain("{face: {step, role}}");
+    expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" }, fixed: true } }), "BadParams").what).toContain("{face: {step, role}}");
+    expect(refused(run(ops, "canvas.insert", { path: a, plane: "Reference" }), "BadParams").what).toContain("construction planes are not ported");
+    refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" } } }), "UnresolvedReference");
     for (const width of [0, -1, 1e7, "wide"]) refused(run(ops, "canvas.insert", { path: a, width }), "BadParams");
     expect(refused(run(ops, "canvas.insert", { path: a, frame: "yes" }), "BadParams").what).toContain('true, false or "auto"');
     expect(ops.getState().revision).toBe(0);
@@ -472,6 +476,116 @@ describe("anchored canvases", () => {
     expect(ops.sketches().find((k) => k.stepId === sketch)!.curves.length, "no rectangle of its own").toBe(n);
     const k = canvas(ops, r.feature).corners;
     expect(near(k[0], [0, 0, 0]) && near(k[1], [50, 0, 0]) && near(k[2], [50, 50, 0]) && near(k[3], [0, 50, 0])).toBe(true);
+  });
+});
+
+describe("canvases on faces (upstream canvases_on_faces_follow_geometry_edits_and_reopen)", () => {
+  // Value: protects=a canvas on a body's face lies on the face and follows it when the body is changed under it, through
+  // undo, redo and a fresh replay; fails_when=the face is read once and frozen, the offset moves the wrong way, a curved
+  // or unknown face lands as a failed step, or the face's index is recorded instead of its role; why_new=plan scans P4
+  // (canvas UI port): the Canvas tool places on faces; seam=replay.ts locateFace; no_claim=upstream's `fixed` faces.
+  /** Upstream's Block (40 × 30, 10 high) with Face on its top and Offset 2 mm above it; NuoCAD has no parameters, so
+   *  the height changes by an amend of the extrude. */
+  function block(ops: PilotCadOps) {
+    const made = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
+    const top = { face: { step: made.feature, role: "top" } };
+    const face = insert(ops, { path: asset(ops, 40, 20), plane: top, name: "Face", width: 20 }).feature;
+    const offset = insert(ops, { path: asset(ops, 40, 20, 1), plane: top, offset: 2, name: "Offset", width: 20 }).feature;
+    return { block: made.feature, face, offset };
+  }
+  const zs = (ops: PilotCadOps) => Object.fromEntries(canvases(ops).map((c) => [c.name, c.corners.map((k) => k[2])]));
+
+  it("lies on the face, centred inside it, and follows the face through an amend, undo, redo and a fresh replay", () => {
+    const ops = fresh();
+    const { block: made, face } = block(ops);
+    expect(zs(ops)).toEqual({ Face: [10, 10, 10, 10], Offset: [12, 12, 12, 12] });
+    // Upstream's default centre on a picked face is the point picked; NuoCAD's face reference has none: a point inside
+    // the face (the image covers the top's middle here).
+    const c = canvas(ops, face);
+    expect(c.plane.normal).toEqual([0, 0, 1]);
+    expect(near(c.corners[0], [10, 10, 10]) && near(c.corners[2], [30, 20, 10])).toBe(true);
+    must(ops.amend(made, { distance: 14 }, meta(ops, "taller")));
+    expect(zs(ops)).toEqual({ Face: [14, 14, 14, 14], Offset: [16, 16, 16, 16] });
+    must(ops.undo(meta(ops, "back")));
+    expect(zs(ops)["Face"]).toEqual([10, 10, 10, 10]);
+    must(ops.redo(meta(ops, "again")));
+    expect(zs(ops)["Face"]).toEqual([14, 14, 14, 14]);
+    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((r) => r.entry));
+    expect(canvases(again)).toEqual(canvases(ops));
+  });
+
+  it("an image on a side face reads upright, takes `at` for its centre, and records a face picked by index as its role", () => {
+    const ops = fresh();
+    const made = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
+    const side = made.faces!.find((f) => f.role.startsWith("side"))!;
+    const id = insert(ops, { path: asset(ops, 40, 20), plane: { face: { step: made.feature, index: side.index } }, at: [5, 0, 5], width: 10 }).feature;
+    const logged = ops.entries().map((r) => r.entry).find((e) => e.kind === "op" && e.stepId === id);
+    expect(logged?.kind === "op" && logged.params).toMatchObject({ plane: { face: { step: made.feature, role: side.role } } });
+    const c = canvas(ops, id);
+    // A wall's frame has its y axis up (faceFrame: x horizontal), so the picture's top is up.
+    expect(c.plane.yDir).toEqual([0, 0, 1]);
+    const mid = c.corners.reduce<Vec3>((m, k) => [m[0] + k[0] / 4, m[1] + k[1] / 4, m[2] + k[2] / 4], [0, 0, 0]);
+    expect(near(mid, [5, 0, 5])).toBe(true);
+  });
+
+  it("refuses a curved face and a face its step does not have, and a canvas whose face goes is a conflict", () => {
+    const ops = fresh();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 } as never, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const rod = must(ops.solid.extrude({ distance: 10, name: "Rod" }, meta(ops, "a rod")));
+    const wall = rod.faces!.find((f) => f.role.startsWith("side"))!.role;
+    const a = asset(ops, 40, 20);
+    const revision = ops.getState().revision;
+    expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: rod.feature, role: wall } } }), "BadParams").what).toContain("curved");
+    refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: rod.feature, role: "nope" } } }), "UnresolvedReference");
+    expect(ops.getState().revision).toBe(revision);
+    const on = insert(ops, { path: a, plane: { face: { step: rod.feature, role: "top" } }, width: 4 }).feature;
+    must(ops.retract(rod.feature, meta(ops, "no rod")));
+    const step = ops.getState().steps.find((s) => s.stepId === on)!;
+    expect(step.status).toBe("conflict");
+    expect(canvases(ops)).toEqual([]);
+  });
+});
+
+describe("selection.delete of canvases (upstream delete.rs `canvases`)", () => {
+  // Value: protects=Delete with canvases selected removes them as one undo step and keeps a locked one, saying why, as
+  // upstream's selection.delete does; fails_when=the canvases land as separate undo steps, a locked canvas goes or the
+  // whole call is refused for it, or a key NuoCAD cannot delete yet is dropped silently; why_new=plan scans P4 (canvas UI
+  // port); seam=cadops.ts deleteSelection; no_claim=features, bodies and sketch entities (not ported in selection.delete).
+  it("deletes the canvases named as one step, a locked one kept with its reason; dry_run changes nothing", () => {
+    const ops = fresh();
+    const a = asset(ops, 40, 20);
+    const one = insert(ops, { path: a }).feature, two = insert(ops, { path: a }).feature;
+    const kept = insert(ops, { path: a, name: "Kept" }).feature;
+    must(run(ops, "canvas.edit", { canvas: kept, locked: true }));
+    const revision = ops.getState().revision;
+    // Upstream's app sends the empty lists with it (delete.rs selection_params).
+    const params = { canvases: [one, "Canvas2", "Kept", one], items: [], occurrences: [], joints: [], all_bodies: false };
+    const dry = must(run(ops, "selection.delete", { ...params, dry_run: true }));
+    expect(dry).toMatchObject({ deleted: [], deleted_canvases: [one, two], skipped: ["Kept is locked; unlock it first"], would_fail: [] });
+    expect(ops.getState().revision).toBe(revision);
+    const r = must(run(ops, "selection.delete", params));
+    expect(r).toMatchObject({ deleted_canvases: [one, two], skipped: ["Kept is locked; unlock it first"] });
+    expect(canvases(ops).map((c) => c.name)).toEqual(["Kept"]);
+    expect(ops.getState().steps.filter((s) => s.command === "canvas.delete")).toHaveLength(2);
+    must(ops.undo(meta(ops, "both back")));
+    expect(canvases(ops).map((c) => c.name)).toEqual(["Canvas1", "Canvas2", "Kept"]);
+  });
+
+  it("refuses a locked canvas alone, an unknown one, and anything it cannot delete yet", () => {
+    const ops = fresh();
+    const kept = insert(ops, { path: asset(ops, 40, 20), name: "Kept" }).feature;
+    must(run(ops, "canvas.edit", { canvas: kept, locked: true }));
+    const revision = ops.getState().revision;
+    expect(refused(run(ops, "selection.delete", { canvases: ["Kept"] }), "BadParams").what).toBe("selection.delete: Kept is locked; unlock it first");
+    expect(refused(run(ops, "selection.delete", { canvases: ["Gone"] }), "BadParams").what).toContain("no canvas `Gone`");
+    expect(refused(run(ops, "selection.delete", {}), "BadParams").what).toContain("nothing to delete");
+    expect(refused(run(ops, "selection.delete", { items: [{ type: "feature", id: 1 }] }), "BadParams").what).toContain("retract");
+    expect(refused(run(ops, "selection.delete", { all_bodies: true }), "BadParams").what).toContain("canvases only");
+    refused(run(ops, "selection.delete", { canvases: "Kept" }), "BadParams");
+    refused(run(ops, "selection.delete", { faces: [] }), "BadParams");
+    expect(ops.getState().revision).toBe(revision);
   });
 });
 
