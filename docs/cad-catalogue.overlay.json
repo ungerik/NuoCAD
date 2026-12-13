@@ -3554,7 +3554,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -3711,7 +3711,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -4690,7 +4690,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -4767,7 +4767,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -4853,7 +4853,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -4942,7 +4942,9 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "two points curves are built on merge into the older one once the solve holds (upstream #20489): the reply's merged names it; a redundant Coincident, or one on the origin or a fixed, linked, pattern or offset point, is added"
+      ],
       "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": {
@@ -8399,7 +8401,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -11238,7 +11240,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12115,7 +12117,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12250,7 +12252,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12314,7 +12316,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12421,7 +12423,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12758,7 +12760,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12837,7 +12839,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12900,7 +12902,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -12937,7 +12939,7 @@
         "p0, p1",
         "sketch (defaults to the active sketch)",
         "construction",
-        "connect (default true: a corner landing exactly on an existing point, the origin included, is tied to it)"
+        "connect (default true: a corner landing exactly on an existing point is merged into it; on the origin or a fixed, linked, pattern or offset point it is tied by a Coincident)"
       ],
       "rejectedModes": [],
       "dependencies": [
@@ -13357,7 +13359,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13422,7 +13424,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13487,7 +13489,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13681,7 +13683,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",
@@ -13785,7 +13787,7 @@
           },
           "connect": {
             "type": "boolean",
-            "description": "default true: tie a new point landing exactly on an existing point to it"
+            "description": "default true: a new point landing exactly on an existing point is merged into it (a Coincident ties them when either is the origin, fixed, linked, or held by a pattern or an offset)"
           },
           "sketch": {
             "type": "string",

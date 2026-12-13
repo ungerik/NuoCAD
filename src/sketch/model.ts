@@ -636,16 +636,94 @@ export function projectOnCurve(m: SketchModel, c: SketchCurve, q: Vec2): Vec2 {
   return [ctr[0] + r * Math.cos(t), ctr[1] + r * Math.sin(t)];
 }
 
-/** New points from index `first` on that land on an existing point (the origin included) get a coincident
- *  constraint to it, as when a click snaps there (upstream connect_points; `connect: false` skips it). */
-export function connectPoints(m: SketchModel, first: number): string[] {
+/** A point a merge may not take away or merge into (upstream point_is_protected): the origin, a fixed or linked point,
+ *  a point of linked geometry or of an offset's copy, and a point a fix or a pattern holds. A merge into or away from one
+ *  would lose what holds it: it gets a Coincident instead. */
+export function pointIsProtected(m: SketchModel, id: string): boolean {
+  if (id === ORIGIN) return true;
+  const p = m.points.find((q) => q.id === id);
+  if (!p || p.fixed || p.link !== undefined) return true;
+  const offsetCurves = new Set((m.offsets ?? []).flatMap((o) => [...o.outputs, ...(o.roles ?? []).map((r) => r.output)]));
+  if (m.curves.some((c) => (c.link !== undefined || offsetCurves.has(c.id)) && curvePoints(c).includes(id))) return true;
+  if ((m.offsets ?? []).some((o) => (o.roles ?? []).some((r) => r.start === id || r.end === id))) return true;
+  if ((m.patterns ?? []).some((x) => x.entities.includes(id) || x.instances.some((i) => i.points.some(([a, b]) => a === id || b === id)))) return true;
+  return m.constraints.some((c) => (c.kind.kind === "fix" && c.kind.point === id) || (c.kind.kind === "pattern_point" && (c.kind.p === id || c.kind.q === id || c.kind.center === id)));
+}
+
+/** Whether point `remove` may be merged into point `survive` (upstream can_merge_points): two points, neither protected,
+ *  no curve built on both (it would collapse) and no constraint but a Coincident naming both. */
+export function canMergePoints(m: SketchModel, survive: string, remove: string): boolean {
+  if (survive === remove || !m.points.some((q) => q.id === survive) || !m.points.some((q) => q.id === remove)) return false;
+  if (pointIsProtected(m, survive) || pointIsProtected(m, remove)) return false;
+  if (m.curves.some((c) => curvePoints(c).includes(survive) && curvePoints(c).includes(remove))) return false;
+  return !m.constraints.some((c) => {
+    if (c.kind.kind === "coincident") return false;
+    const { points } = constraintRefs(c.kind);
+    return points.includes(survive) && points.includes(remove);
+  });
+}
+
+/** A merge a drawing made (connectPoints): its new point `point`, drawn at `pos`, became the existing point `into`; the
+ *  curves and constraints that named it now name `into`. A replay takes the merge back and makes it again on the sketch
+ *  as it then stands (sketchops.ts applyDecision). */
+export interface PointMerge {
+  readonly point: string;
+  /** Where among the points the step made it was made: a replay draws it again there, so the sketch's points stand in
+   *  the order they would without the merge. */
+  readonly index: number;
+  readonly into: string;
+  readonly pos: Vec2;
+  readonly curves: readonly string[];
+  readonly constraints: readonly string[];
+}
+
+/** Merges point `remove` into point `survive` (upstream merge_points): the curves and constraints on `remove` move to
+ *  `survive`, a Coincident left between a point and itself goes, so does a second Coincident of one pair, and `remove`
+ *  goes. Returns the curves and constraints it moved, or null when the merge is not allowed (canMergePoints). */
+export function mergePoints(m: SketchModel, survive: string, remove: string): { curves: string[]; constraints: string[] } | null {
+  if (!canMergePoints(m, survive, remove)) return null;
+  const to = (x: string) => (x === remove ? survive : x);
+  const curves: string[] = [], constraints: string[] = [];
+  m.curves = m.curves.map((c) => {
+    if (!curvePoints(c).includes(remove)) return c;
+    curves.push(c.id);
+    return renameCurve(c, c.id, to);
+  });
+  const pairs = new Set<string>();
+  m.constraints = m.constraints.flatMap((c) => {
+    const named = constraintRefs(c.kind).points.includes(remove);
+    const k = named ? { ...c, kind: mapConstraintRefs(c.kind, to, (x) => x) } : c;
+    if (k.kind.kind === "coincident") {
+      if (k.kind.a === k.kind.b) return [];
+      const pair = [k.kind.a, k.kind.b].sort().join("\u0000");
+      if (pairs.has(pair)) return [];
+      pairs.add(pair);
+    }
+    if (named) constraints.push(k.id);
+    return [k];
+  });
+  m.points = m.points.filter((q) => q.id !== remove);
+  return { curves, constraints };
+}
+
+/** New points from index `first` on that land on an existing point (the origin included) are merged into it when both
+ *  are plain points, else tied to it by a Coincident, as when a click snaps there (upstream connect_points_keeping;
+ *  `connect: false` skips it). Each joins the oldest point there; the newest is joined first, as upstream. Returns the
+ *  ties it added and the merges it made, in the order it made them. */
+export function connectPoints(m: SketchModel, first: number): { ties: string[]; merged: PointMerge[] } {
   const old = m.points.slice(0, first);
-  const ties: [string, string][] = [];
-  for (const q of m.points.slice(first)) {
+  const hits: [string, SketchPoint, number][] = [];
+  m.points.slice(first).forEach((q, i) => {
     const hit = old.find((o) => dist(o.pos, q.pos) < CONNECT_TOL);
-    if (hit) ties.push([hit.id, q.id]);
+    if (hit) hits.push([hit.id, q, i]);
+  });
+  const ties: string[] = [], merged: PointMerge[] = [];
+  for (const [o, q, index] of hits.reverse()) {
+    const moved = mergePoints(m, o, q.id);
+    if (moved) merged.push({ point: q.id, index, into: o, pos: [q.pos[0], q.pos[1]], ...moved });
+    else ties.push(addConstraint(m, { kind: "coincident", a: o, b: q.id }).id);
   }
-  return ties.map(([a, b]) => addConstraint(m, { kind: "coincident", a, b }).id);
+  return { ties: ties.reverse(), merged };
 }
 
 /** Upstream drop_implied_axes: a horizontal/vertical a drawing added is dropped when another constraint already
@@ -700,7 +778,7 @@ export function coincidentGroups(m: SketchModel): Map<string, string> {
 /** `sketch.rectangle.two_point`: four points, four lines closing the loop, horizontal/vertical constraints on the
  *  sides, then coincident ties to existing points the corners land on. Shared corner points make the loop closed.
  *  Returns the ids it created, in upstream's `created` shape. */
-export function rectangleTwoPoint(m: SketchModel, p0: Vec2, p1: Vec2, connect = true): Created {
+export function rectangleTwoPoint(m: SketchModel, p0: Vec2, p1: Vec2, connect = true): Created & { merged: PointMerge[] } {
   const [x0, y0] = p0, [x1, y1] = p1;
   if (x0 === x1 || y0 === y1) throw new RangeError("rectangle corners must differ in both x and y");
   const first = m.points.length;
@@ -712,9 +790,11 @@ export function rectangleTwoPoint(m: SketchModel, p0: Vec2, p1: Vec2, connect = 
     addConstraint(m, { kind: "horizontal", curve: l3.id }).id,
     addConstraint(m, { kind: "vertical", curve: l4.id }).id,
   ];
-  if (connect) cs.push(...connectPoints(m, first));
+  const joined = connect ? connectPoints(m, first) : { ties: [], merged: [] };
+  cs.push(...joined.ties);
   cs = dropImpliedAxes(m, cs);
-  return { points: [a.id, b.id, c.id, d.id], curves: [l1.id, l2.id, l3.id, l4.id], constraints: cs, dimensions: [] };
+  const kept = new Set(m.points.map((q) => q.id));
+  return { points: [a.id, b.id, c.id, d.id].filter((id) => kept.has(id)), curves: [l1.id, l2.id, l3.id, l4.id], constraints: cs, dimensions: [], merged: joined.merged };
 }
 
 /** What a step added to a sketch: the ids `after` has and `before` did not, in creation order. */

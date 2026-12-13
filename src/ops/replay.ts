@@ -15,7 +15,7 @@
 // ATTRIBUTION.md): it changes its targets and removes its tools, so a step may build several bodies (buildBodies). A body
 // is known by its maker, the step that made it: a rename keeps every step that names it.
 
-import { dist, emptySketch, isDimension, lineEnds, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
@@ -74,7 +74,7 @@ export interface StepResult {
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
    *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
-  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade };
+  readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string };
   readonly memoHit: boolean;
 }
 
@@ -770,6 +770,18 @@ export class Replayer {
         return failed("that dimension is already determined by other constraints; add it as a driven (reference) dimension with driven: true", "determined");
       }
     }
+    // A Coincident between two curve points merges them once its solve holds, unless it is redundant (upstream
+    // c_coincident keeps a redundant one so the caller sees it): the older point stays where the solve put it.
+    let merged: string | undefined;
+    const pair = edit.mergeAfterSolve;
+    if (pair && report.status === "ok" && !(target.report.status === "ok" && report.dof >= target.report.dof) && mergePoints(target.model, pair.survive, pair.remove)) {
+      merged = pair.survive;
+      const gone = new Set([pair.remove, ...(edit.constraint ? [edit.constraint] : [])]);
+      const keep = (ids: readonly string[]) => ids.filter((id) => !gone.has(id) && (target.model.points.some((q) => q.id === id) || target.model.constraints.some((c) => c.id === id)));
+      edit = { ...edit, created: { ...edit.created, constraints: keep(edit.created.constraints), points: keep(edit.created.points) } };
+      if (made) made = { ...made, coincidentMerge: { survive: pair.survive, remove: pair.remove } };
+      report = { ...report, redundant: report.redundant.filter((id) => !gone.has(id)), conflicting: report.conflicting.filter((id) => !gone.has(id)) };
+    }
     // Geometry that does not solve is kept where it was drawn (the solver leaves positions unchanged on failure).
     const path = edit.trimmedPath;
     const trimmed = path ? trimmedBefore(path, before) : undefined;
@@ -791,7 +803,7 @@ export class Replayer {
     if (path) ctx.removed.set(step.stepId, path.removed);
     target.report = report;
     markUnstable({ ...base, status: "ok", sketch: { curves: [], created: edit.created }, memoHit: false }, decided ?? made);
-    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}) }, memoHit: false }, trim);
+    return settle({ ...base, status: "ok", sketch: { report, curves: edit.created.curves, created: edit.created, ...(edit.scaled !== undefined ? { scaled: edit.scaled } : {}), ...(edit.dragged ? { dragged: edit.dragged } : {}), ...(edit.moved ? { moved: edit.moved } : {}), ...(trimmedPath ? { trimmedPath } : {}), ...(edit.pattern ? { pattern: edit.pattern } : {}), ...(merged ? { merged } : {}) }, memoHit: false }, trim);
   }
 
   /**

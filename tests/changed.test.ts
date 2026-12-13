@@ -47,15 +47,15 @@ describe("the change report of a sketch edit", () => {
     expect(sketchRow(h)).toEqual({ id: h.changed!.sketches![0]!.id, change: "changed", dof: { before: 10, after: 9 } });
   });
 
-  // Value: protects=a constraint the entry made that its params did not ask for (a second circle on the first one's
-  // centre is tied to it) is reported as a row equal to sketch.inspect's (criterion 20, probe 4); fails_when=inferred
+  // Value: protects=a constraint the entry made that its params did not ask for (a circle centred on the origin is tied
+  // to it: a drawing merges into a plain point it lands on, upstream #20489, and is tied to the origin) is reported as a row equal to sketch.inspect's (criterion 20, probe 4); fails_when=inferred
   // lists the edit's own primary constraint, or its rows differ from the read's; why_new=the change report is new;
   // seam=PilotCadOps; no_claim=the edits that record no decision (Trim, Break, Extend, the corners), which report none.
   it("lists the ties an edit made unasked, as sketch.inspect shows them", () => {
     const ops = new PilotCadOps(kernel, solver);
     bracket(ops);
-    const r = must(ops.sketch.circleCenter({ center: [45, 5], radius: 1.5 }, meta(ops, "a counterbore")));
-    const k10 = { id: "k10", name: "Coincident", type: "coincident", a: "c1.center", b: "c2.center", driven: false, redundant: false };
+    const r = must(ops.sketch.circleCenter({ center: [0, 0], radius: 1.5 }, meta(ops, "a relief at the corner")));
+    const k10 = { id: "k10", name: "Coincident", type: "coincident", a: "origin", b: "c2.center", driven: false, redundant: false };
     expect(sketchRow(r).inferred).toEqual([k10]);
     expect(must(ops.sketch.inspect({})).constraints.find((k) => k.id === "k10")).toEqual(k10);
   });

@@ -510,9 +510,11 @@ describe("drawing", () => {
     sketchOn(ops);
     must(ops.sketch.line({ points: [[0, -10], [10, 0]] }, meta(ops, "the chord")));
     const arc = must(ops.sketch.arcCenterPoint({ center: [0, 0], start: "l1.end", sweep: -90 }, meta(ops, "a quarter turn clockwise")));
-    expect(arc.created!.points).toContain("a1.end");
-    expect(arc.created!.points).not.toContain("a1.start"); // the start is l1.end's point
-    expectClose(pos(ops, "a1.end"), [0, -10], 1e-9);
+    // The start is l1.end's point; the end, drawn on l1.start, merged into it (upstream #20489). A reversed arc keeps its
+    // `start` role in its `end` field.
+    expect(arc.created!.points).toEqual(["a1.center"]);
+    expect(view(ops).curves.find((c) => c.id === "a1")).toMatchObject({ reversed: true, start: "l1.start", end: "l1.end" });
+    expectClose(pos(ops, "l1.start"), [0, -10], 1e-9);
     const on = must(ops.sketch.line({ points: ["a1.start", [20, 0]] }, meta(ops, "on from the arc's start")));
     expect(view(ops).curves.find((c) => c.id === on.created!.curves[0])).toMatchObject({ start: "l1.end" });
     must(ops.sketch.finish({}, meta(ops, "done")));
@@ -990,9 +992,19 @@ describe("constraints and dimensions", () => {
       expectClose(Math.hypot(q[0] - c[0], q[1] - c[1]), (view(ops).curves.find((x) => x.id === "c1") as { r: number }).r, 1e-9);
     }
     expect(refused(ops.sketch.constraintCoincident({ a: "l1.end", b: "l1.end" }, meta(ops, "a point to itself")), "BadParams").what).toContain("distinct");
-    must(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "join two ends")));
+    // Two curve ends merge into the older one (upstream #20489): no Coincident is left, and l2.start names l1.end.
+    const joint = must(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "join two ends")));
+    expect(joint.merged).toBe("l1.end");
+    expect(joint.created!.constraints).toEqual([]);
+    expect(view(ops).curves.find((c) => c.id === "l2")).toMatchObject({ start: "l1.end" });
+    expect(refused(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "the joint again")), "BadParams").what).toContain("distinct");
+    // A point on no curve gets the Coincident, and a second one is refused.
+    must(ops.sketch.point({ point: [50, 50] }, meta(ops, "a lone point")));
+    const lone = must(ops.sketch.constraintCoincident({ a: "p2", b: "l1.start" }, meta(ops, "onto the start")));
+    expect(lone.merged).toBeUndefined();
+    expect(kindOf(lone)).toEqual({ kind: "coincident", a: "p2", b: "l1.start" });
     const rev = ops.getState().revision;
-    expect(refused(ops.sketch.constraintCoincident({ a: "l2.start", b: "l1.end" }, meta(ops, "the joint again")), "BadParams").what).toContain("already coincident");
+    expect(refused(ops.sketch.constraintCoincident({ a: "l1.start", b: "p2" }, meta(ops, "the same again")), "BadParams").what).toContain("already coincident");
     expect(refused(ops.sketch.constraintCoincident({ a: "l2", b: "l1" }, meta(ops, "collinear again")), "BadParams").what).toContain("already collinear");
     expect(refused(ops.sketch.constraintCoincident({ a: "l1", b: "c1" }, meta(ops, "a line and a circle")), "BadParams").what).toContain("both be straight lines");
     expect(refused(ops.sketch.constraintCoincident({ a: "p9", b: "p1" }, meta(ops, "a point that is not there")), "BadParams").what).toContain("unknown sketch point p9");
@@ -1983,13 +1995,15 @@ describe("editing", () => {
     const r1 = must(tie.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(tie, "R1")));
     const w = must(tie.sketch.dimension({ entities: ["l1"], value: 20, scale_sketch: true }, meta(tie, "20 wide")));
     const r2 = must(tie.sketch.rectangleTwoPoint({ p0: [20, 20], p1: [30, 30] }, meta(tie, "R2 on R1's corner")));
-    const tied = (ops: PilotCadOps) => view(ops).constraints.some((c) => c.kind.kind === "coincident" && c.kind.a === "p3" && c.kind.b === "p5");
-    expect(tied(tie)).toBe(true);
+    // R2's first corner merged into R1's p3 (upstream #20489): its sides run from p3 and follow it.
+    const startOfR2 = (ops: PilotCadOps) => (view(ops).curves.find((c) => c.id === "l5") as { start: string }).start;
+    expect(startOfR2(tie)).toBe("p3");
     must(tie.amend(w.feature, { value: 30 }, meta(tie, "30 wide")));
     expectClose(pos(tie, "p3"), [30, 20], 1e-6);
-    expectClose(pos(tie, "p5"), pos(tie, "p3"), 1e-9);
+    expect(startOfR2(tie)).toBe("p3");
     must(tie.retract(r1.feature, meta(tie, "no R1")));
-    expect(tied(tie)).toBe(false);
+    expect(startOfR2(tie)).toBe("p5"); // its own point again, where it was drawn
+    expect(view(tie).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
     expect(view(tie).curves.map((c) => c.id)).toEqual(["l5", "l6", "l7", "l8"]);
     expect(tie.getState().steps.find((x) => x.stepId === r2.feature)!.status).toBe("ok");
     expect(tie.getState().steps.find((x) => x.stepId === w.feature)!.status).toBe("failed"); // it dimensions R1's gone base

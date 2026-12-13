@@ -533,10 +533,10 @@ describe("two-curve constraint tools", () => {
 
 describe("a circle or arc centred on an existing point", () => {
   // Value: protects=upstream 75c870072 and fac811565 (#7299): the centre snapped to an existing point is sent as its
-  // place, so the sketch ties them with a Coincident it shows (a glyph); a midpoint snap still goes as itself;
-  // fails_when=the centre is sent as the point's id, which makes the circle share the point with no glyph; why_new=
+  // place, and the sketch merges the new centre into the point (upstream #20489), so the circle and the arc share it and
+  // no Coincident is left; fails_when=the centre is sent elsewhere, or a tie is left beside the shared point; why_new=
   // package 7 (sketch-tool UI triage); seam=the Circle and Centre Point Arc tools.
-  it("ties the centre with a visible Coincident", async () => {
+  it("centres the circle and the arc on the point clicked", async () => {
     await sketchOnXY();
     await mutated({ op: "sketch.edit", command: "sketch.point", params: { point: [5, 5] } }, "a point");
     const mods = { ctrl: false, alt: false, shift: false };
@@ -554,8 +554,8 @@ describe("a circle or arc centred on an existing point", () => {
     await clicks("sketch.arc.center_point", [[5, 5], [5, 15], [-5, 5]]);
     const sk = activeSketch()!;
     const point = sk.points.find((p) => p.pos[0] === 5 && p.pos[1] === 5 && !p.id.includes("."))!.id;
-    const ties = sk.constraints.filter((c) => c.kind.kind === "coincident" && JSON.stringify(c.kind).includes(`"${point}"`));
-    expect(ties).toHaveLength(2);
+    expect(sk.curves.map((c) => (c as { center?: string }).center)).toEqual([point, point]);
+    expect(sk.constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
   });
 });
 

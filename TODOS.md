@@ -66,9 +66,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
     later is additive.
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
-  - Three from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): point merging (#20489), finishing an
-    open sketch implicitly (#19654), and whether to port Pierce (#24515). The fillet corner default (#20464) settled
-    itself at `0d753a90`: upstream's `turn: auto` now mitres first, as NuoCAD does.
+  - Two from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): finishing an open sketch implicitly
+    (#19654), and whether to port Pierce (#24515). Point merging (#20489) was decided 2026-12-13, follow upstream,
+    and is ported (CHANGELOG "ports at 0d753a90"). The fillet corner default (#20464) settled itself at `0d753a90`:
+    upstream's `turn: auto` now mitres first, as NuoCAD does.
 - **Why:** Each sketch package ran in its own workspace and the merges still left combinations nobody owned; naming
   which files each group holds keeps the next parallel round from colliding the same way.
 - **Context:** Several agents edit this file at once; a new workspace should name the entry it takes in its first
@@ -324,10 +325,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   ported unit; each row's `notes` names the upstream commit and PR. These are the *adapt* decisions, grouped by where
   the work lands. None is started.
   - **Owner decisions first** (they shape several bullets below):
-    - Point merging (e0c7fe50d0, #20489): a point drawn exactly onto a plain point is merged into it rather than tied
-      with Coincident, and Coincident on two curve ends merges them. Following it breaks the documented
-      `connect: true` contract and replays of old logs; keeping ties makes NuoCAD drift in every drawing command.
-      `pending[]` holds it on `sketch.constraint.coincident`.
+    - ~~Point merging (e0c7fe50d0, #20489)~~: decided 2026-12-13, follow upstream; ported at `0d753a90` (CHANGELOG
+      "ports at 0d753a90", `docs/cad-api.md` §9). The commands that came with it are in "Upstream changes found at
+      0d753a90".
     - ~~Fillet corners (b6bed2ad52, #20464)~~: settled upstream at `0d753a90`: `turn: auto` now mitres first and
       sweeps a corner only where the mitre does not build (e195282641, #27140), which is what NuoCAD on OCCT does.
     - Finish an open sketch implicitly (c07793a42d, #19654) when another edit begins, or keep refusing with
@@ -380,6 +380,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     construction axis (6634b6e282); Trim of a whole source releases a line-and-arc offset (#26522); the conflict
     refusal names the clashing constraint and its operands (5356b80b75, #18474); Export DXF saves no empty file
     (#29043); `auto_constrain` keeps the measured value (#26188, if NuoCAD rounds).
+  - **With the point merge (S-M each):** `sketch.detach_point` (take one curve's end off a point other curves share,
+    a new point at an offset or distance, optionally tied back by a constraint) and `sketch.unlink_curve_group`
+    (equal or parallel) came with e0c7fe50d0 (#20489); a Coincident on a point already at a line's Midpoint reports
+    that Midpoint (#20489); the Coincident tool's UI says when two points merged (the reply's `merged`).
   - **Medium (M each):** a curve pick matched by its loop order (#30310, with the twin-region item above);
     `sketch.dimension` `far` and x/y circle dimensions (#26202); the conflict probe (75d880c685); Midpoint
     shifts a dimensioned slot whole (#26218); tangent at the touch point on splines, conics and ellipses
@@ -397,7 +401,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     ported; `ui.baseline` moved to `0d753a90` so the next triage starts after them.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** human S / CC S per small item, M / S-M per medium, L / M per large; the UI backlog human XL / CC L.
-  **Priority:** P2. **Depends on:** the point-merge owner decision (still in `pending[]`) for Break and Extend.
+  **Priority:** P2. **Depends on:** nothing (the point-merge decision, 2026-12-13, was to follow upstream).
 
 ## DONE (2026-11-18, package 5) — Name a clockwise three-point arc's own points by role
 

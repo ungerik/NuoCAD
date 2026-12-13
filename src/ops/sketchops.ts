@@ -41,7 +41,9 @@ import {
   centerOf,
   circumcircle,
   coincidentGroups,
+  canMergePoints,
   connectPoints,
+  mergePoints,
   constraintRefs,
   createdBetween,
   curveById,
@@ -74,6 +76,7 @@ import {
   type Created,
   type DimensionKind,
   type PointArg,
+  type PointMerge,
   type SketchArc,
   type SketchCircle,
   type SketchConstraint,
@@ -107,6 +110,11 @@ export interface SketchEdit {
   readonly scaledAbout?: "middle";
   /** The constraints the edit added only because of where it drew: ties to points it landed on, and what a line infers. */
   readonly incidental?: readonly string[];
+  /** The new points the edit merged into existing points it landed on (connectPoints), in the order it merged them. */
+  readonly merged?: readonly PointMerge[];
+  /** sketch.constraint.coincident on two curve points that may merge (upstream c_coincident): once the solve holds and
+   *  the Coincident is not redundant, `remove` is merged into `survive` and the constraint goes (replay.ts). */
+  readonly mergeAfterSolve?: { readonly survive: string; readonly remove: string };
   /** How far a sketch.drag got toward the cursor, and where its grab ended up. */
   readonly dragged?: Dragged;
   /** sketch.extend: the point at the extension's stop (the grown end, or the far end of what it added; the joined end of
@@ -273,6 +281,14 @@ export interface SketchDecision {
    *  any other constraint on an entity that is gone fails the step. A record without the list treats every constraint but
    *  the primary as incidental. */
   readonly incidental?: readonly string[];
+  /** The new points the step merged into existing points it landed on (connectPoints): a replay draws each as its own
+   *  point, then merges it again when the point it joined is still there and a merge still allowed, ties it by a
+   *  Coincident when not, and leaves it free when that point is gone (as a tie to it would go). */
+  readonly merged?: readonly PointMerge[];
+  /** sketch.constraint.coincident: the merge it made once its solve held (SketchEdit.mergeAfterSolve). A replay merges
+   *  again when the merge is still allowed and the Coincident not redundant, and keeps the Coincident when not; a step
+   *  recorded without it keeps its Coincident. */
+  readonly coincidentMerge?: { readonly survive: string; readonly remove: string };
   /** The links a Project, Intersect or Include 3D step made (sketch/link.ts): replayed under their ids, their geometry
    *  read again from the design so it follows its source. */
   readonly links?: readonly SketchLink[];
@@ -344,6 +360,7 @@ export function decisionOf(command: SketchEditCommand, p: Record<string, unknown
     curves: made(after.curves),
     constraints,
     incidental: (edit.incidental ?? []).filter((id) => constraints.some((c) => c.id === id)),
+    ...(edit.merged?.length ? { merged: structuredClone(edit.merged) } : {}),
     counters: { ...after.counters },
     strict: edit.strict,
     ...(edit.constraint ? { primary: edit.constraint } : {}),
@@ -417,7 +434,7 @@ function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
  * it.
  */
 export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs): SketchEdit {
-  const d = withAxisLines(m, recorded);
+  const d = unmerged(withAxisLines(m, recorded));
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
   const aboutOrigin = scalesAboutOrigin(d);
@@ -477,6 +494,7 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
       placeConstraint(m, k);
     }
   }
+  for (const x of d.merged ?? []) mergeAgain(m, x);
   const patterns: unknown = d.patterns;
   if (patterns !== undefined && !Array.isArray(patterns)) throw new RangeError("the recorded sketch patterns must be a list");
   for (const x of (patterns ?? []) as SketchPattern[]) placePattern(m, x);
@@ -484,9 +502,12 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
   if (d.offsets?.length) placeOffsets(m, d.offsets, new Set(d.curves.map((c) => c.id)));
   for (const [prefix, n] of counters) m.counters[prefix] = Math.max(m.counters[prefix] ?? 0, n);
   const primary = d.primary ? m.constraints.find((c) => c.id === d.primary) : undefined;
+  const pair: unknown = d.coincidentMerge;
+  const mergeAfterSolve = pair !== undefined && primary?.kind.kind === "coincident" ? coincidentMergeOf(pair, primary.kind) : undefined;
   return {
     created: createdBetween(before, m),
     strict: d.strict,
+    ...(mergeAfterSolve ? { mergeAfterSolve } : {}),
     ...(primary ? { constraint: primary.id } : {}),
     ...(d.holdFirst ? { holdFirst: d.holdFirst } : {}),
     ...(d.holdSecond ? { holdSecond: d.holdSecond } : {}),
@@ -495,6 +516,50 @@ export function applyDecision(command: SketchEditCommand, p: Record<string, unkn
     ...(big && d.scaledAbout ? { scaledAbout: d.scaledAbout } : {}),
     ...(patterns && (patterns as SketchPattern[]).length ? { pattern: patternMadeOf(m, (patterns as SketchPattern[])[0]!.id) } : {}),
   };
+}
+
+/** A recorded Coincident merge, checked against the Coincident it merges (a log written by hand may carry anything). */
+function coincidentMergeOf(pair: unknown, k: { a: string; b: string }): { survive: string; remove: string } {
+  const x = pair as { survive?: unknown; remove?: unknown } | null;
+  if (x === null || typeof x !== "object" || typeof x.survive !== "string" || typeof x.remove !== "string" || ![k.a, k.b].includes(x.survive) || ![k.a, k.b].includes(x.remove) || x.survive === x.remove) {
+    throw new RangeError("a recorded Coincident merge must name the two points of its Coincident");
+  }
+  return { survive: x.survive, remove: x.remove };
+}
+
+/** A recorded decision with its merges taken back (SketchDecision.merged): each merged point drawn again as its own point,
+ *  under its id where it was drawn, and named again by the curves and constraints that named it. A log written by hand
+ *  with a merge of another shape fails the step. */
+function unmerged(d: SketchDecision): SketchDecision {
+  const merged: unknown = d.merged;
+  if (merged === undefined) return d;
+  const ids = (xs: unknown) => Array.isArray(xs) && xs.every((x) => typeof x === "string");
+  const ok = (x: unknown): x is PointMerge => {
+    const r = x as Partial<Record<keyof PointMerge, unknown>> | null;
+    return r !== null && typeof r === "object" && typeof r.point === "string" && Number.isSafeInteger(r.index) && (r.index as number) >= 0 && typeof r.into === "string" && r.point !== r.into && Array.isArray(r.pos) && r.pos.length === 2 && r.pos.every(Number.isFinite) && ids(r.curves) && ids(r.constraints);
+  };
+  if (!Array.isArray(merged) || !merged.every(ok)) throw new RangeError("a recorded point merge must name its point, the point it joined, where it was drawn, and the curves and constraints on it");
+  let curves = [...d.curves], constraints = [...d.constraints];
+  // The last merge first: a curve a later merge moved holds the point an earlier one left it on.
+  for (const x of [...merged].reverse()) {
+    const back = (q: string) => (q === x.into ? x.point : q);
+    curves = curves.map((c) => (x.curves.includes(c.id) ? renameCurve(c, c.id, back) : c));
+    constraints = constraints.map((c) => (x.constraints.includes(c.id) ? { ...c, kind: mapConstraintRefs(c.kind, back, (q) => q) } : c));
+  }
+  const points: SketchPoint[] = [...d.points];
+  for (const x of [...merged].sort((a, b) => a.index - b.index)) points.splice(Math.min(x.index, points.length), 0, { id: x.point, pos: [x.pos[0], x.pos[1]], fixed: false });
+  return { ...d, points, curves, constraints };
+}
+
+/** A recorded merge made again on the sketch as it now stands: into the point it joined when that is there and a merge
+ *  still allowed, else a Coincident to it (upstream connect_points_keeping), under an id of the point's own so no counter
+ *  moves; the point stays free when the point it joined is gone. */
+function mergeAgain(m: SketchModel, x: PointMerge): void {
+  if (!m.points.some((q) => q.id === x.into)) return;
+  if (mergePoints(m, x.into, x.point)) return;
+  const id = `${x.point}.tie`;
+  if (m.constraints.some((c) => c.id === id)) return;
+  placeConstraint(m, { id, kind: { kind: "coincident", a: x.into, b: x.point }, driven: false });
 }
 
 /** A pattern step's reply, from the pattern it recorded. */
@@ -615,6 +680,15 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
       if (to && (priorPoints.has(to) || /^(major|p\d+)$/.test(o[2]!) || priorReserved.has(curve!))) adopt(id, to);
     } else adopt(id, plain[next++]);
   }
+  // A point the re-run merged away keeps the id the earlier run gave it: a curve's own point by its role, another the id
+  // of the earlier run's merge at its place.
+  const priorMerged: unknown[] = Array.isArray(prior.merged) ? prior.merged : [];
+  (edit.merged ?? []).forEach((x, i) => {
+    const o = own(x.point), was = (priorMerged[i] as { point?: unknown } | undefined)?.point;
+    const curve = o ? map.get(o[1]!) : undefined;
+    adopt(x.point, o ? (curve ? `${curve}.${o[2]}` : undefined) : typeof was === "string" && !own(was) ? was : undefined);
+  });
+  const mergedIds = (edit.merged ?? []).map((x) => x.point);
   const holds = (kind: SketchConstraint["kind"]) => {
     const r = constraintRefs(kind);
     return `${kind.kind}(${[...r.points, ...r.curves].join(",")})`;
@@ -647,7 +721,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   // still finds its link. A new link is one minted past `counters` (link ids are minted like any id of the sketch).
   const linkIds = adoptLinkIds(m, prior, counters);
   if (!map.size) {
-    recount([...made, ...reserved, ...linkIds]);
+    recount([...made, ...mergedIds, ...reserved, ...linkIds]);
     return edit;
   }
   const id = renamed;
@@ -658,7 +732,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
   if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
-  recount([...[...made, ...reserved].map(id), ...linkIds]);
+  recount([...[...made, ...mergedIds, ...reserved].map(id), ...linkIds]);
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
   const holdFirst = hold(edit.holdFirst), holdSecond = hold(edit.holdSecond);
@@ -667,6 +741,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
     created: { points: edit.created.points.map(id), curves: edit.created.curves.map(id), constraints: edit.created.constraints.map(id), dimensions: edit.created.dimensions.map(id) },
     ...(edit.constraint ? { constraint: id(edit.constraint) } : {}),
     ...(edit.incidental ? { incidental: edit.incidental.map(id) } : {}),
+    ...(edit.merged ? { merged: edit.merged.map((x) => ({ ...x, point: id(x.point), curves: x.curves.map(id), constraints: x.constraints.map(id) })) } : {}),
     ...(holdFirst ? { holdFirst } : {}),
     ...(holdSecond ? { holdSecond } : {}),
     ...(edit.moved ? { moved: id(edit.moved) } : {}),
@@ -752,9 +827,9 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
    *  picked. */
   const draw = (curves: string[], inferred: string[] = []): SketchEdit => {
     if (p["construction"] === true) for (const id of curves) curveById(m, id).construction = true;
-    const ties = connect ? connectPoints(m, first) : [];
+    const { ties, merged } = connect ? connectPoints(m, first) : { ties: [], merged: [] };
     dropImpliedAxes(m, inferred);
-    return { created: created(), strict: false, incidental: [...inferred, ...ties] };
+    return { created: created(), strict: false, incidental: [...inferred, ...ties], ...(merged.length ? { merged } : {}) };
   };
   switch (command) {
     case "sketch.rectangle.two_point": {
@@ -762,7 +837,7 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       if (p["construction"] === true) for (const id of r.curves) curveById(m, id).construction = true;
       // Its axis constraints hold its own sides; its ties are where it landed.
       const made = created();
-      return { created: made, strict: false, incidental: made.constraints };
+      return { created: made, strict: false, incidental: made.constraints, ...(r.merged.length ? { merged: r.merged } : {}) };
     }
     case "sketch.line": {
       const list = p["points"];
@@ -1026,7 +1101,10 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         if (pa === pb) throw new RangeError("choose two distinct points");
         const existing = m.constraints.find((c) => c.kind.kind === "coincident" && ((c.kind.a === pa && c.kind.b === pb) || (c.kind.a === pb && c.kind.b === pa)));
         if (existing) throw new RangeError(`${pa} and ${pb} are already coincident (${existing.id})`);
-        return constrain(m, created, { kind: "coincident", a: pa, b: pb }, [{ point: pa }], { point: pb });
+        // Two points curves are built on merge into one once the solve holds (upstream c_coincident, #20489): the older
+        // stays, where the solve put it.
+        const pair = coincidentMergePair(m, pa, pb);
+        return { ...constrain(m, created, { kind: "coincident", a: pa, b: pb }, [{ point: pa }], { point: pb }), ...(pair ? { mergeAfterSolve: pair } : {}) };
       }
       if (!cb) throw new RangeError(`unknown entity ${bRef}`);
       return constrain(m, created, { kind: "point_on_curve", point: pa, curve: cb.id }, [{ point: pa }], { curve: cb.id });
@@ -1113,8 +1191,8 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.dimension":
       return dimension(m, p, created);
     case "sketch.draw.dimensioned": {
-      const incidental = drawDimensioned(m, p, solve);
-      return { created: created(), strict: false, incidental };
+      const { incidental, merged } = drawDimensioned(m, p, solve);
+      return { created: created(), strict: false, incidental, ...(merged?.length ? { merged } : {}) };
     }
     case "sketch.construction": {
       const ids = p["curves"];
@@ -1635,16 +1713,23 @@ function tangentAtEnd(m: SketchModel, p: Record<string, unknown>, created: () =>
   const notAnEnd = (key: string) => new RangeError(`${String(p[key])} is not the end of one curve: pick a curve, or the end point of a line or an arc`);
   const ca = pa === null ? curveOrAxisRef(m, p["a"], "a") : null;
   const cb = pb === null ? curveOrAxisRef(m, p["b"], "b") : null;
-  const a = ca ?? endedBy(m, pa!, cb);
+  // `<curve>.start` / `.end` names its curve (upstream end_owner): at a merged joint two curves end at the one point.
+  const endOwner = (v: unknown) => {
+    const c = typeof v === "string" ? /^(.+)\.(start|end)$/.exec(v)?.[1] : undefined;
+    // A line or an arc, as endedBy takes: a spline's end stays refused.
+    return c !== undefined && m.curves.some((x) => x.id === c && (x.type === "line" || x.type === "arc")) ? c : null;
+  };
+  const a = ca ?? endOwner(p["a"]) ?? endedBy(m, pa!, cb);
   if (!a) throw notAnEnd("a");
-  const b = cb ?? endedBy(m, pb!, a);
+  const b = cb ?? endOwner(p["b"]) ?? endedBy(m, pb!, a);
   if (!b) throw notAnEnd("b");
   if (a === b) throw new RangeError("pick two different curves");
   const touch: ConstraintKind | null =
     pa !== null && pb !== null ? (pa !== pb ? { kind: "coincident", a: pa, b: pb } : null)
     : pa !== null ? { kind: "point_on_curve", point: pa, curve: b }
     : { kind: "point_on_curve", point: pb!, curve: a };
-  const joint = touch !== null && alreadyHeld(m, touch);
+  // A joint: the end already lies on the other curve (it is that curve's end, or joined to it).
+  const joint = touch === null || alreadyHeld(m, touch);
   if (touch && !joint) addConstraint(m, touch);
   const tangent = addConstraint(m, { kind: "tangent", a, b });
   const end = pa !== null && pb === null ? { q: pa, own: a, other: b } : pb !== null && pa === null ? { q: pb, own: b, other: a } : null;
@@ -1951,7 +2036,7 @@ export const DIMENSIONED_ROLES: Readonly<Record<string, readonly string[]>> = {
  * driven instead of refused, and one it determines with another value refuses the step. A typed sweep places the
  * arc's end (the sweep dimension itself is not ported).
  */
-function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Solve): readonly string[] {
+function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Solve): { incidental: readonly string[]; merged?: readonly PointMerge[] } {
   const create = p["command"];
   const roles = typeof create === "string" ? DIMENSIONED_ROLES[create] : undefined;
   if (!roles || !isSketchEdit(create as string)) throw new RangeError(`command must be one of ${Object.keys(DIMENSIONED_ROLES).join(", ")}`);
@@ -2017,7 +2102,7 @@ function drawDimensioned(m: SketchModel, p: Record<string, unknown>, solve?: Sol
       dimension(m, { entities, type, driven: true }, () => ({ points: [], curves: [], constraints: [], dimensions: [] }));
     } else if (r) dof = r.dof;
   }
-  return shape.incidental ?? [];
+  return { incidental: shape.incidental ?? [], ...(shape.merged ? { merged: shape.merged } : {}) };
 }
 
 /** An ellipse's centre and the end of its major axis, measured as a distance: its major radius. */
@@ -2088,6 +2173,16 @@ function ellipseCentreHold(m: SketchModel, k: DimensionKind): Hold | undefined {
     radii: [...alone, ...sized].map((e) => e.id),
     ...(whole.length ? { mover: holdOf(m, whole.map((e) => ({ curve: e.id }))) } : {}),
   };
+}
+
+/** The merge a Coincident between points `a` and `b` makes once its solve holds (upstream c_coincident): both points on
+ *  curves and a merge allowed, the older point survives. */
+function coincidentMergePair(m: SketchModel, a: string, b: string): { survive: string; remove: string } | null {
+  const onCurve = (q: string) => m.curves.some((c) => curvePoints(c).includes(q));
+  if (!onCurve(a) || !onCurve(b)) return null;
+  const ia = m.points.findIndex((q) => q.id === a), ib = m.points.findIndex((q) => q.id === b);
+  const [survive, remove] = ia < ib ? [a, b] : [b, a];
+  return canMergePoints(m, survive, remove) ? { survive, remove } : null;
 }
 
 /** Hold `stay` while `mover` moves (one pick order of upstream apply_in_order). */

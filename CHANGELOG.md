@@ -27,6 +27,24 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   hold. `tests/dxf.test.ts`. The `rejected` lists of the `file.save` and `sketch.export_dxf` definitions name the keys
   the pin move refused (`also_export`, `cache_level`; `curves`): those overlay entries are generated from the
   definitions, so the pin commit's hand edit there did not hold.
+- **Point merging** (e0c7fe50d0, #20489, with #24862; the owner's decision of 2026-12-13, follow upstream; a
+  draft-contract break, `docs/cad-api.md` §9): a new point a drawing lands exactly on a plain existing point is merged
+  into it, so the new curve is built on that point and no Coincident ties them; where either point is the origin,
+  fixed, linked, or held by a pattern or an offset, a Coincident ties them as before (`pointIsProtected`,
+  `canMergePoints`, `mergePoints` and `connectPoints` in `src/sketch/model.ts`). `sketch.constraint.coincident` on two
+  points curves are built on merges them once the solve holds, the older point staying where the solve put it, unless
+  the Coincident is redundant; the reply's `merged` names the point and `created` lists no constraint. Tangent at an
+  end takes the curve `<curve>.start` / `.end` names (upstream end_owner), so it works at a merged joint. A step
+  records its merges (`merged`, `coincidentMerge`): a replay takes a drawing's merge back and makes it again on the
+  sketch as it stands (a Coincident where a merge is no longer allowed, the step's own point where the point it
+  joined is gone), and merges a Coincident step's points again; a step recorded before keeps the Coincident it
+  recorded, so old logs replay as they did. Tests in `tests/replay.test.ts` (an amend and a retract around a merged
+  corner, a Coincident merge replayed), and the tests that built ties by drawing now share points or hold a point
+  with Fix to get a tie. The recorded sessions `sketch-constrain`, `sketch-corners`, `sketch-faults` and `splines`
+  were recorded again: their first moved entries are the merges themselves ("join the two ends", "a half arc
+  starting where the line ends", "an arc from its end", "a line across the hump"); no step changed status. Not ported
+  with it: `sketch.detach_point`, `sketch.unlink_curve_group`, and a Coincident on a point already at a line's
+  Midpoint reporting that Midpoint (TODOS "Upstream changes found at 0d753a90").
 
 ## Unreleased: pin moved to 0d753a90 (2026-12-13)
 
