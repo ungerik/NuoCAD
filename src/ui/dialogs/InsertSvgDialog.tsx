@@ -27,6 +27,8 @@ import {
   LIMIT_FIX,
   measured,
   dpiOf,
+  explicitFrame,
+  isExplicitPlane,
   naturalSize,
   pathData,
   plannedPolyline,
@@ -315,16 +317,18 @@ function Preview({ d, c }: { d: InsertSvgState; c: SvgClassified }) {
  *  plane's, or a picked face's (asked of the runtime with a dry run of sketch.create); cleared when the dialog closes. */
 function useInsertGhostOf(plane: InsertPlane | null, open: PlaneFrame | null, plan: SvgInsertPlan | null) {
   const [faceFrame, setFaceFrame] = useState<{ key: string; frame: PlaneFrame | null } | null>(null);
-  const faceKey = plane && typeof plane === "object" ? JSON.stringify(plane.face) : null;
+  const faceKey = plane && typeof plane === "object" && "face" in plane ? JSON.stringify(plane.face) : null;
   useEffect(() => {
-    if (open || !faceKey || !plane || typeof plane !== "object") return;
+    if (open || !faceKey || !plane || typeof plane !== "object" || !("face" in plane)) return;
     const before = new Set(useStore.getState().snapshot?.sketches.map((k) => k.stepId));
     void useStore.getState().dryRun(createCall(plane)).then((r) => {
       const made = r?.kind === "preview" && r.ok ? r.preview.sketches.find((k) => !before.has(k.stepId)) : undefined;
       setFaceFrame({ key: faceKey, frame: made?.frame ?? null });
     });
   }, [faceKey, open !== null]);
-  const frame = open ?? (typeof plane === "string" ? NAMED_FRAMES[plane]! : faceFrame && faceFrame.key === faceKey ? faceFrame.frame : null);
+  const explicit = isExplicitPlane(plane) ? JSON.stringify(plane) : null;
+  const planeFrame = useMemo(() => (isExplicitPlane(plane) ? explicitFrame(plane) : null), [explicit]);
+  const frame = open ?? (typeof plane === "string" ? NAMED_FRAMES[plane]! : planeFrame ?? (faceFrame && faceFrame.key === faceKey ? faceFrame.frame : null));
   useEffect(() => {
     if (!frame || !plan) {
       useInsertGhost.setState({ ghost: null });

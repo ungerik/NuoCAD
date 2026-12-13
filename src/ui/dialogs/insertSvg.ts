@@ -27,8 +27,25 @@ import { useStore } from "../store";
 /** Largest scale the window takes (upstream MAX_SCALE). */
 export const MAX_SCALE = 1e5;
 
-/** The plane a new sketch is made on when none is open: an origin plane or a flat face, as Create Sketch takes them. */
-export type InsertPlane = "XY" | "XZ" | "YZ" | { readonly face: EntityRef };
+/** The plane a new sketch is made on when none is open: an origin plane or a flat face, as Create Sketch takes them, or
+ *  an explicit plane (a canvas's, for a drawing Unlimited-SVG made of it: src/ui/vectorize.ts). */
+export type InsertPlane = "XY" | "XZ" | "YZ" | { readonly face: EntityRef } | ExplicitPlane;
+
+/** A plane by its origin and axes, as sketch.create takes it. */
+export interface ExplicitPlane {
+  readonly origin: readonly number[];
+  readonly x_dir: readonly number[];
+  readonly y_dir: readonly number[];
+}
+
+export const isExplicitPlane = (p: InsertPlane | null): p is ExplicitPlane => typeof p === "object" && p !== null && "origin" in p;
+
+/** An explicit plane's frame (its normal x × y). */
+export function explicitFrame(p: ExplicitPlane): Frame {
+  const [x, y] = [p.x_dir, p.y_dir].map((v) => [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0] as const) as [readonly [number, number, number], readonly [number, number, number]];
+  const n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]] as const;
+  return { origin: [p.origin[0] ?? 0, p.origin[1] ?? 0, p.origin[2] ?? 0], xDir: x, yDir: y, normal: n };
+}
 
 export interface InsertSvgState {
   readonly kind: "insertSvg";
@@ -228,7 +245,7 @@ export function createCall(plane: InsertPlane): OpCall {
 
 /** The intent the new sketch is logged with (actions.ts createSketchOn's words). */
 export function createIntent(plane: InsertPlane, label: string | null): string {
-  return typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${label ?? "a face"}`;
+  return typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${label ?? (isExplicitPlane(plane) ? "a plane" : "a face")}`;
 }
 
 /** What the insert would do, worked out here before anything is sent: the plan with its warnings (planSvgInsert), or

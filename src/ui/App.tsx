@@ -15,6 +15,7 @@ import { Tooltips } from "./shell/Tooltips";
 import { Viewport } from "./viewport/Viewport";
 import { VoicePanel } from "./shell/VoicePanel";
 import { PreferencesWindow } from "./dialogs/Preferences";
+import { VectorizeDialog } from "./dialogs/VectorizeDialog";
 import "./styles.css";
 import { ChoiceMenu } from "./shell/ChoiceMenu";
 import { installVoice } from "./voice";
@@ -37,6 +38,7 @@ export function App() {
       <VoicePanel />
       <ChoiceMenu />
       <Tooltips />
+      <VectorizeDialog />
       <PreferencesWindow />
     </div>
   );

@@ -7,6 +7,7 @@
 // Upstream read at solidcraft 578451de (ATTRIBUTION.md).
 
 import { create } from "zustand";
+import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
 import { useVoice } from "../voice";
 import { chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
@@ -20,7 +21,9 @@ export type Row =
   | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
   | { readonly kind: "scale"; readonly setting: "dimension_text_scale"; readonly label: string; readonly help?: string; readonly min: number; readonly max: number; readonly step: number }
   | { readonly kind: "colour"; readonly setting: "dimension_colour"; readonly label: string; readonly help?: string }
-  | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void };
+  | { readonly kind: "action"; readonly label: string; readonly button: string; readonly help?: string; readonly run: () => void }
+  /** NuoCAD's Compute page (ComputePage.tsx), drawn whole; `keywords` are what a search finds it by. */
+  | { readonly kind: "compute"; readonly label: string; readonly keywords: readonly string[] };
 
 export interface Section {
   readonly title: string;
@@ -165,6 +168,14 @@ export const PAGES: readonly Page[] = [
       },
     ],
   },
+  // NuoCAD's own page (docs/compute-bridge.md): where heavy work runs.
+  {
+    id: "Compute",
+    label: "Compute",
+    group: "Services",
+    subtitle: "Where heavy work runs: Unlimited-SVG for plan scans.",
+    sections: [{ title: "Provider", rows: [{ kind: "compute", label: "Compute provider", keywords: ["Unlimited-SVG", "Hugging Face", "HF Endpoint", "HF Space", "token", "Local bridge", "pairing", "Test connection"] }] }],
+  },
 ];
 
 /** A page's place in the list as search results name it: "Group > Page" (prefs_window.rs page_path). */
@@ -182,6 +193,8 @@ function rowTexts(row: Row): string[] {
       return [row.label, ...row.options.map((o) => o.label)];
     case "combo":
       return [row.label, ...row.options.map((o) => comboLabel(o))];
+    case "compute":
+      return [row.label, ...row.keywords];
     default:
       return [row.label];
   }
@@ -229,9 +242,11 @@ export interface PrefsWindowState {
   readonly snapshot: Prefs | null;
   /** Which settings the user had chosen at the snapshot: Cancel puts the others back to following the defaults. */
   readonly chosen: ReadonlySet<keyof Prefs>;
+  /** The Compute page's settings at the snapshot (compute.ts), which Cancel puts back too. */
+  readonly compute: ComputeSettings | null;
 }
 
-export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set() }));
+export const usePrefsWindow = create<PrefsWindowState>()(() => ({ open: false, page: 0, filter: "", cursor: 0, reveal: null, snapshot: null, chosen: new Set(), compute: null }));
 
 /** Opens Preferences at `page` (prefs.rs open_at), taking the snapshot Cancel puts back. Open already, it shows the page. */
 export function openPreferences(page: PageId | number = 0): void {
@@ -239,7 +254,7 @@ export function openPreferences(page: PageId | number = 0): void {
   const at = Math.max(0, Math.min(PAGES.length - 1, index < 0 ? 0 : index));
   const s = usePrefsWindow.getState();
   const keep = s.open && s.snapshot;
-  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs() });
+  usePrefsWindow.setState({ open: true, page: at, filter: "", cursor: 0, reveal: null, snapshot: keep ? s.snapshot : prefs(), chosen: keep ? s.chosen : chosenPrefs(), compute: keep ? s.compute : computeSettings() });
 }
 
 // Another tab's settings taken up while the window is open become part of its snapshot, so Cancel puts back only what
@@ -267,7 +282,7 @@ const samePrefs = (a: Prefs, b: Prefs): boolean =>
 
 /** Whether Apply has anything to do: a setting changed since the window opened or the last Apply. */
 export function applyPending(s: PrefsWindowState = usePrefsWindow.getState()): boolean {
-  return s.open && s.snapshot !== null && !samePrefs(s.snapshot, prefs());
+  return s.open && s.snapshot !== null && (!samePrefs(s.snapshot, prefs()) || (s.compute !== null && JSON.stringify(s.compute) !== JSON.stringify(computeSettings())));
 }
 
 export type WindowButton = "ok" | "cancel" | "apply" | "defaults";
@@ -279,15 +294,17 @@ export function pressPrefsButton(button: WindowButton): void {
   if (!s.open) return;
   switch (button) {
     case "ok":
-      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null });
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null });
     case "cancel":
       if (s.snapshot) restorePrefs(s.snapshot, s.chosen);
-      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null });
+      if (s.compute) restoreComputeSettings(s.compute);
+      return usePrefsWindow.setState({ open: false, filter: "", reveal: null, snapshot: null, compute: null });
     case "apply":
-      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs() });
+      return usePrefsWindow.setState({ snapshot: prefs(), chosen: chosenPrefs(), compute: computeSettings() });
     case "defaults": {
       const page = PAGES[s.page];
-      if (page) resetPage(page.id);
+      if (page?.id === "Compute") resetComputeSettings();
+      else if (page) resetPage(page.id);
       return;
     }
   }

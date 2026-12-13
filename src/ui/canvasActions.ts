@@ -1,7 +1,7 @@
 // What the canvas commands do in the app (docs/plans/2026-12-13-plan-scans.md, P4 and P5): Insert Canvas's file pick, the
 // canvas a command acts on, the dialogs each opens, and the steps that need none (Show/Hide, Lock/Unlock, Rename, Frame
 // Sketch, Canvas to Sketch, Delete), with the items of a canvas's context menu (ui-egui browser.rs:3587-3600 at 54dafd856a4c, in its order
-// and with its disabled reasons). Every change is a canvas step through the store, so Undo takes it back.
+// and with its disabled reasons, plus NuoCAD's Vectorize with Unlimited-SVG). Every change is a canvas step through the store, so Undo takes it back.
 
 import { create } from "zustand";
 import type { CanvasView } from "../ops/canvas";
@@ -175,6 +175,8 @@ export function canvasMenuItems(v: CanvasView): MenuItem[] {
     // Never greyed, as upstream's: while a sketch is open they say why they do not run.
     { label: "Canvas to Sketch", icon: "canvas", run: () => void traceCanvas(v.id) },
     { label: "Trace Region...", icon: "canvas", run: () => traceRegion(v.id) },
+    // NuoCAD's own (plan P6): the picture redrawn by Unlimited-SVG, through Preferences › Compute's provider, into Insert SVG.
+    { label: "Vectorize with Unlimited-SVG...", icon: "canvas", run: () => void import("./vectorize").then((m) => m.vectorizeCanvas(v.id)) },
     "sep",
     { label: "Delete", icon: "delete", key: "Del", disabled: deletable.length ? null : LOCKED_TIP, run: () => void deleteCanvases(deletable.map((c) => c.id)) },
     { label: "Rename", icon: "rename", key: "F2", run: () => useCanvasRename.setState({ id: v.id }) },

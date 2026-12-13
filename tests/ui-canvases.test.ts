@@ -513,8 +513,9 @@ describe("the steps with no dialog, and the browser's canvas rows", () => {
     act(() => row().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
     const rows = [...document.querySelectorAll(".menu .row")] as HTMLElement[];
     const label = (r: HTMLElement) => r.textContent!.replace(/(Del|F2|V)$/, "").trim();
-    expect(rows.map(label)).toEqual(["Edit Canvas", "Calibrate", "Straighten", "Frame Sketch", "Canvas to Sketch", "Trace Region...", "Delete", "Rename", "Unlock", "Show"]);
-    // Locked: everything that moves or removes it is greyed; tracing it is not (upstream's canvas_items).
+    expect(rows.map(label)).toEqual(["Edit Canvas", "Calibrate", "Straighten", "Frame Sketch", "Canvas to Sketch", "Trace Region...", "Vectorize with Unlimited-SVG...", "Delete", "Rename", "Unlock", "Show"]);
+    // Locked: everything that moves or removes it is greyed; tracing or vectorizing it is not (upstream's
+    // canvas_items; NuoCAD adds Vectorize, P6).
     expect(rows.filter((r) => r.classList.contains("disabled")).map(label)).toEqual(["Edit Canvas", "Calibrate", "Straighten", "Frame Sketch", "Delete"]);
     expect(store().selection).toEqual([{ kind: "canvas", id: v.id }]);
     act(() => rows.find((r) => label(r) === "Rename")!.click());

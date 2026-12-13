@@ -73,7 +73,8 @@ export interface Prefs {
   readonly sketch_keys_only: boolean;
 }
 
-export type PageId = "Appearance" | "Design" | "Sketch" | "Tools" | "Shortcuts";
+/** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here). */
+export type PageId = "Appearance" | "Design" | "Sketch" | "Tools" | "Shortcuts" | "Compute";
 
 /** What a stored value must be to be taken (anything else falls back to the field's default). */
 type Check<T> = (v: unknown) => v is T;

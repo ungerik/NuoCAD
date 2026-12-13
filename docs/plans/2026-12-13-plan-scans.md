@@ -127,6 +127,33 @@ long side 2048, centred.
 - **Detail.** A plan's long side becomes 2048 px: an A1 sheet is about 0.4 mm of paper a pixel, enough for walls, not
   for small lettering.
 
+### As built (2026-12-13)
+
+[docs/compute-bridge.md](../compute-bridge.md) describes the providers, the bridge (security model, API, config, a local vLLM, subprocess
+adapters) and the Electron path. Where the build differs from the above:
+
+- **The model's square.** The model writes its drawing in a `viewBox="0 0 1024 1024"` square for the 2048 px one, with
+  a white background path over all of it. The pipeline reads the size from the answer's root and maps that square
+  back; it does not assume 2048.
+- **Placement.** Not `width` but `scale` with `size_from: "viewbox"` and `align: center`, from the canvas's quad
+  (its world corners, so an anchored canvas follows its anchor sketch); a flipped canvas's mirror is written into the
+  SVG, and a sheared frame writes its whole map there (`align: origin`). The new sketch is made on the canvas's own
+  plane (an explicit origin and axes, which the Insert SVG dialog now takes as a plane); an open sketch on another
+  plane is refused.
+- **Cropping the padding** is done by the filter: what lies wholly on the padding and the model's background start
+  switched off (picks), so the person can switch them back, rather than being cut out of the text.
+- **The HF Space** is `akhaliq/Unlimited-SVG-ZeroGPU`, through its own Gradio endpoint `/generate`, not the generic
+  predict API: upload, then a call whose server-sent events stream the drawing. One call gets about 120 s of GPU; a
+  longer drawing is continued across calls by sending the text so far.
+- **CORS** does not block the browser: the Endpoints proxy and `*.hf.space` both allow any origin with
+  `Authorization`. A host that does not is reported as a network error that suggests the bridge.
+- **The bridge** listens on design.md's port 8765 (`/mcp` answers 501 until the relay is built), allows the dev and
+  preview origins by default (the hosted origin is added in its config: there is none yet), and keeps paired tokens
+  as SHA-256 hashes in `~/.config/nuocad/bridge-tokens.json`. `aero.*` runs only through the bridge's subprocess
+  adapters; the cloud providers refuse it.
+- **No new log command.** The log records the `sketch.create` and `sketch.insert_svg` that Insert SVG's OK makes,
+  with the SVG text; the vectorize call is not a step.
+
 ## P7 to P9: booleans, emboss, engrave
 
 - **P7.** Upstream's `solid.combine` (`target`, `tools`, `operation: join | cut | intersect`, `keep_tools`) and

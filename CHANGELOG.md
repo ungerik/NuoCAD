@@ -103,6 +103,18 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   dialog where a click on the canvas picks a region, Ctrl or Cmd+click adds one, with a Tolerance field and a live
   preview of the outlines. Differences from upstream: the image is the canvas's asset; a JPEG cut off mid-scan can
   differ from upstream's in its last blocks; NuoCAD's sketch and solver limits apply, as for an SVG insert.
+- **P6, the compute bridge and Unlimited-SVG.** A canvas's context menu has Vectorize with Unlimited-SVG...: the
+  picture, padded as the model card pads it, goes to `baidu/Unlimited-SVG` through the provider chosen on the new
+  Preferences › Compute page (an HF Inference Endpoint, the HF Space `akhaliq/Unlimited-SVG-ZeroGPU`, or the local
+  bridge), with progress, elapsed time and Cancel; the answer opens the Insert SVG dialog with the drawing placed on
+  the picture (the canvas's plane, centre, scale, angle and flip; an anchored canvas by its anchor) and the padding
+  and background switched off in its filter. The log records the SVG inserted, never the model call. `src/compute/`
+  is the `ComputeHost`, with `fetch` injected and no DOM, so it can move into an Electron main process; its errors
+  say what to do (auth, quota, a cold endpoint, timeout, a cut-off answer, a blocked request). `nuocad-bridge` (a
+  new bin) is a Node server on 127.0.0.1 with Host and Origin checks, pairing by a printed code for a bearer token, a
+  job API with server-sent events, `openai-chat` and `subprocess` adapters (for a local `vllm serve` and, later,
+  Wingwright's AeroSandbox runner) and a queue per adapter. Tokens stay in the browser's storage, never in a design,
+  the log or a session track. `docs/compute-bridge.md` documents it all.
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 

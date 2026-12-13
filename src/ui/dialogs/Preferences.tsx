@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
+import { ComputePage } from "./ComputePage";
 import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
 
 const hex = (c: Rgb): string => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
@@ -95,6 +96,12 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
         </div>
       );
     }
+    case "compute":
+      return (
+        <div ref={ref} className={cls}>
+          <ComputePage />
+        </div>
+      );
     case "action":
       return (
         <div ref={ref} className={cls} title={row.help}>
