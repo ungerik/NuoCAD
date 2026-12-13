@@ -1,5 +1,5 @@
 {
-  "description": "Booleans: oracle 13's box A and cylinder B combined (join); a pocket cut into the result from a sketch on its top face, every body before it in scope; a boss joined from a sketch on the face, its body the face's; the box renamed and the pocket deepened, the combine and the joins following the renamed body; a body combined with itself refused; undo, redo.",
+  "description": "Booleans: oracle 13's box A and cylinder B combined (join); a pocket cut into the result from a sketch on its top face, every body before it in scope; a boss joined from a sketch on the face, its body the face's; the box renamed and the pocket deepened, the combine and the joins following the renamed body; a body combined with itself refused; undo, redo. Then a post apart from Base, joined to it by a bridge sketched on Base's top with all_bodies_touched (every body the bridge touches, not the face's body alone); and a cut clear of every body, which lands with upstream's warning that it removes no material.",
   "calls": [
     { "intent": "the box's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the box outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 40] } } },
@@ -22,6 +22,18 @@
     { "intent": "a deeper pocket", "call": { "op": "amend", "stepId": "$12", "params": { "distance": 10 } } },
     { "intent": "a body cannot be its own tool", "call": { "op": "solid.combine", "params": { "target": "Base", "tools": ["Base"] } }, "refused": "BadParams" },
     { "intent": "undo the deeper pocket", "call": { "op": "undo" } },
-    { "intent": "redo it", "call": { "op": "redo" } }
+    { "intent": "redo it", "call": { "op": "redo" } },
+    { "intent": "a post's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the post outline", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [70, 20], "radius": 4 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "post apart from Base", "call": { "op": "solid.extrude", "params": { "distance": 30, "name": "Post" } } },
+    { "intent": "a sketch on Base's top for a bridge", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } } } } },
+    { "intent": "the bridge outline, over to the post", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [30, 15], "p1": [75, 25] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "join every body the bridge touches", "call": { "op": "solid.extrude", "params": { "distance": 5, "operation": "join", "all_bodies_touched": true } } },
+    { "intent": "a sketch clear of every body", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "an outline far away", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [100, 100], "p1": [110, 110] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a cut that removes nothing", "call": { "op": "solid.extrude", "params": { "distance": 5, "operation": "cut" } } }
   ]
 }

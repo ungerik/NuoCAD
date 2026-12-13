@@ -14457,7 +14457,8 @@
         "name",
         "operation: new|join|cut|intersect (upstream extrude_from)",
         "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
-        "touching: one_body"
+        "touching: one_body",
+        "all_bodies_touched (with no targets: every body the tool touches, no face default)"
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
@@ -14479,7 +14480,6 @@
         "a cut that splits a body into pieces: upstream makes each piece a body (`Bar (1)`); NuoCAD keeps them in one body and warns",
         "to_next (each part of the profile runs until it first meets a body, upstream fe73c5204e)",
         "keep_removed (a cut also keeps the material it took as bodies, upstream #29536)",
-        "all_bodies_touched (a join, cut or intersect with no targets takes every body it touches, upstream 31ad5114b8)",
         "operation: new_component / new_component / component_name (components)",
         "whole_curves (thin: keep the picked curves whole, upstream #28306)"
       ],
@@ -14606,6 +14606,10 @@
           "touching": {
             "const": "one_body",
             "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
+          },
+          "all_bodies_touched": {
+            "type": "boolean",
+            "description": "with no targets: no default of its own (not the face's body for a join from a face sketch); a join, cut or intersect takes every body it touches, at each rebuild (upstream's Extrude window All, 31ad5114b8)"
           }
         },
         "allOf": [
