@@ -1,6 +1,7 @@
-// INSERT SVG's state and the calls it makes, ported from ui-egui dialogs_insert_drawing.rs (Place, rows, commands) at
-// 54dafd856a4ca349dfce7ece7446447405a3a761, with NuoCAD's filter set (src/sketch/svgFilter.ts) and the plane of a new
-// sketch. The fields are upstream's: File, Place by (the drawing's middle or the file's origin), X and Y, Resolution
+// INSERT SVG's and INSERT DXF's state and the calls they make, ported from ui-egui dialogs_insert_drawing.rs (Place,
+// rows, commands) at 54dafd856a4ca349dfce7ece7446447405a3a761 (and its DXF half at 0d753a90), with NuoCAD's filter set
+// (src/sketch/svgFilter.ts, src/sketch/dxfFilter.ts) and the plane of a new sketch. One dialog serves both, as upstream's
+// Place does: `format` says which file it holds, and a DXF has no Resolution or Size from row. The fields are upstream's: File, Place by (the drawing's middle or the file's origin), X and Y, Resolution
 // (dpi), Width and Height (natural size × Scale, typing one sets Scale), Scale, Angle and Simplify with Auto (the
 // smallest distance at which the drawing fits, from sketch.drawing_bounds' `fit`). NuoCAD adds the command's other
 // placement params: Size from, Tolerance and Fixed. The dialog never changes the design until OK, which sends the file's
@@ -15,11 +16,12 @@ import type { EntityRef } from "../../log/document";
 import type { SketchView } from "../../ops/cadops";
 import type { DrawingBounds } from "../../ops/commands/sketch.drawing_bounds";
 import type { OpCall } from "../../runtime/protocol";
-import { conicCubic, drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planSvgInsert, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
+import { conicCubic, drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planDrawingInsert, type DrawingFormat, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
 import { splinePolyline } from "../../sketch/curves";
 import { emptySketch, MODEL_RANGE_MM, radiusInRange } from "../../sketch/model";
 import { DrawingError, SVG_DEFAULT_DPI, type DrawingGeom } from "../../sketch/svg";
-import { classifySvg, DEFAULT_FILTER, type FilterSettings, type SvgClassified } from "../../sketch/svgFilter";
+import { classifyDxf, filteredDxf, type DxfClassified } from "../../sketch/dxfFilter";
+import { classifySvg, DEFAULT_FILTER, filteredSvg, type FilterSettings, type SvgClassified } from "../../sketch/svgFilter";
 import { asModel } from "../sketch/geom";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap";
 import { useStore } from "../store";
@@ -49,6 +51,8 @@ export function explicitFrame(p: ExplicitPlane): Frame {
 
 export interface InsertSvgState {
   readonly kind: "insertSvg";
+  /** The file's format: Insert SVG's or Insert DXF's dialog (missing in a track recorded before DXF: an SVG). */
+  readonly format?: DrawingFormat;
   /** The file's name, for the File row and the intent. Its text is in useInsertSvgSource, not here: a session track
    *  records every state of the dialog, and a drawing can be megabytes. */
   readonly file: string;
@@ -74,12 +78,19 @@ export interface InsertSvgState {
   readonly filter: FilterSettings;
 }
 
-/** The file the dialog inserts: its name, its text and what the filter knows of it (classifySvg, read once). */
+/** The file the dialog inserts: its name, its text and what the filter knows of it (classifySvg or classifyDxf, read
+ *  once). */
 export interface InsertSvgSource {
   readonly file: string;
   readonly text: string;
-  readonly classified: SvgClassified;
+  readonly classified: SvgClassified | DxfClassified;
 }
+
+/** The dialog's format. */
+export const formatOfDialog = (d: Pick<InsertSvgState, "format">): DrawingFormat => d.format ?? "svg";
+
+/** The text OK sends: the file without what the filter leaves out. */
+export const filteredText = (c: SvgClassified | DxfClassified, f: FilterSettings): string => (c.format === "dxf" ? filteredDxf(c, f) : filteredSvg(c, f));
 
 export const useInsertSvgSource = create<{ source: InsertSvgSource | null }>(() => ({ source: null }));
 
@@ -93,6 +104,17 @@ useStore.subscribe((s, prev) => {
  *  source the dialog reads. */
 export function newInsertSvgDialog(file: string, text: string): InsertSvgState {
   useInsertSvgSource.setState({ source: { file, text, classified: classifySvg(text) } });
+  return { ...opening(file), format: "svg" };
+}
+
+/** Insert DXF's dialog for a picked file (an ASCII DXF's text: a binary one's bytes go through dxfTextFromBytes first),
+ *  as Insert SVG's opens. */
+export function newInsertDxfDialog(file: string, text: string): InsertSvgState {
+  useInsertSvgSource.setState({ source: { file, text, classified: classifyDxf(text) } });
+  return { ...opening(file), format: "dxf" };
+}
+
+function opening(file: string): InsertSvgState {
   return {
     kind: "insertSvg",
     file,
@@ -141,8 +163,10 @@ export interface Measure {
   readonly error: string | null;
 }
 
-/** The Resolution field, or null when it is not 1 to 10000 dpi. */
+/** The Resolution field, or null when it is not 1 to 10000 dpi; a DXF, which has no Resolution row, reads at 96 (and
+ *  sends none). */
 export function dpiOf(d: InsertSvgState): number | null {
+  if (formatOfDialog(d) === "dxf") return SVG_DEFAULT_DPI;
   const v = Number(d.dpi.trim());
   return d.dpi.trim() && Number.isFinite(v) && v >= MIN_DPI && v <= MAX_DPI ? v : null;
 }
@@ -162,7 +186,7 @@ export function measured(m: Measure | null, text: string, dpi: number | null): m
 export function naturalSize(d: InsertSvgState, m: Measure | null): readonly [number, number] | null {
   const b = m?.bounds;
   if (!b) return null;
-  const box = d.sizeFrom === "viewbox" ? b.sheet : b;
+  const box = d.sizeFrom === "viewbox" && formatOfDialog(d) === "svg" ? b.sheet : b;
   return box && box.width > 1e-9 && box.height > 1e-9 ? [box.width, box.height] : null;
 }
 
@@ -197,9 +221,9 @@ export function simplifyOf(d: InsertSvgState, m: Measure | null, text: string): 
   return v !== null && v >= 0 && v <= MAX_SIMPLIFY_MM ? v : `Simplify must be from 0 to ${MAX_SIMPLIFY_MM} mm`;
 }
 
-/** sketch.insert_svg's params for the fields and `text` (the filtered file), or what is wrong (upstream commands):
- *  `at`, `scale`, `angle`, `align` and `simplify` always, `dpi` when it is not 96, and NuoCAD's `size_from`, `tolerance`
- *  and `fixed` when they are not the command's defaults. */
+/** sketch.insert_svg's or sketch.insert_dxf's params for the fields and `text` (the filtered file), or what is wrong
+ *  (upstream commands): `at`, `scale`, `angle`, `align` and `simplify` always, `dpi` when it is not 96 (an SVG's only),
+ *  and NuoCAD's `size_from` (an SVG's only), `tolerance` and `fixed` when they are not the command's defaults. */
 export function insertParams(d: InsertSvgState, text: string, m: Measure | null): SvgInsertParams | string {
   const x = parseLength(d.x), y = parseLength(d.y);
   if (x === null || y === null || Math.abs(x) > MODEL_RANGE_MM || Math.abs(y) > MODEL_RANGE_MM) return "the position must be a number of mm";
@@ -224,7 +248,7 @@ export function insertParams(d: InsertSvgState, text: string, m: Measure | null)
     align: d.align,
     simplify,
     ...(dpi !== SVG_DEFAULT_DPI ? { dpi } : {}),
-    ...(d.sizeFrom === "viewbox" ? { size_from: "viewbox" as const } : {}),
+    ...(d.sizeFrom === "viewbox" && formatOfDialog(d) === "svg" ? { size_from: "viewbox" as const } : {}),
     ...(tolerance !== null ? { tolerance } : {}),
     ...(d.fixed ? { fixed: true } : {}),
   };
@@ -232,27 +256,30 @@ export function insertParams(d: InsertSvgState, text: string, m: Measure | null)
 
 /** The call OK sends: into the open sketch, or with `plane` (no sketch open) into a new sketch the insert makes there,
  *  in the same undo step (upstream's `plane`). */
-export function insertCall(p: SvgInsertParams, plane: InsertPlane | null = null): OpCall {
-  return { op: "sketch.edit", command: "sketch.insert_svg", params: { ...p, at: p.at ? [p.at[0], p.at[1]] : undefined, ...(plane ? { plane } : {}) } as never };
+export function insertCall(p: SvgInsertParams, plane: InsertPlane | null = null, format: DrawingFormat = "svg"): OpCall {
+  return { op: "sketch.edit", command: format === "dxf" ? "sketch.insert_dxf" : "sketch.insert_svg", params: { ...p, at: p.at ? [p.at[0], p.at[1]] : undefined, ...(plane ? { plane } : {}) } as never };
 }
 
 /** The intent the insert is logged with. */
-export const insertIntent = (d: Pick<InsertSvgState, "file">) => `Insert SVG ${d.file}`;
+export const insertIntent = (d: Pick<InsertSvgState, "file" | "format">) => `Insert ${formatOfDialog(d).toUpperCase()} ${d.file}`;
+
+/** The dialog's title and the name its messages go by. */
+export const dialogName = (d: Pick<InsertSvgState, "format">) => `Insert ${formatOfDialog(d).toUpperCase()}`;
 
 /** A dry run of the sketch a face plane would give, for the ghost's frame (the dialog asks the runtime where it is). */
 export function createCall(plane: InsertPlane): OpCall {
   return { op: "sketch.create", params: { plane } };
 }
 
-/** What the insert would do, worked out here before anything is sent: the plan with its warnings (planSvgInsert), or
+/** What the insert would do, worked out here before anything is sent: the plan with its warnings (planDrawingInsert), or
  *  why it is refused, including the sketch's and the solver's size limits against the open sketch or an empty new one
  *  (drawingRefusal). `limit`: a size refusal, which simplifying, filtering or splitting fixes. */
 export type InsertCheck = { readonly plan: SvgInsertPlan } | { readonly error: string; readonly limit: boolean };
 
-export function checkInsert(p: SvgInsertParams, sketch: SketchView | null): InsertCheck {
+export function checkInsert(p: SvgInsertParams, sketch: SketchView | null, format: DrawingFormat = "svg"): InsertCheck {
   let plan: SvgInsertPlan;
   try {
-    plan = planSvgInsert(p);
+    plan = planDrawingInsert(p, format);
   } catch (e) {
     if (!(e instanceof DrawingError)) throw e;
     return { error: e.message, limit: /takes at most|more than the/.test(e.message) };
@@ -271,9 +298,9 @@ export function unplacedParams(p: SvgInsertParams): SvgInsertParams {
  *  from, Place by, Simplify, Tolerance), at the origin, scale 1 and angle 0 (upstream preview_placement): placeCheck then
  *  moves it for X, Y, Scale and Angle instead of reading and planning the file again on every keystroke. The modelling
  *  range is checked where the plan is placed. */
-export function planUnplaced(p: SvgInsertParams): InsertCheck {
+export function planUnplaced(p: SvgInsertParams, format: DrawingFormat = "svg"): InsertCheck {
   try {
-    return { plan: planSvgInsert(unplacedParams(p), false) };
+    return { plan: planDrawingInsert(unplacedParams(p), format, false) };
   } catch (e) {
     if (!(e instanceof DrawingError)) throw e;
     return { error: e.message, limit: /takes at most|more than the/.test(e.message) };

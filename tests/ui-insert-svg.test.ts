@@ -2,7 +2,8 @@
 // The Insert SVG dialog (src/ui/dialogs/insertSvg.ts and InsertSvgDialog.tsx; upstream ui-egui
 // dialogs_insert_drawing.rs at 54dafd856a4c): its state, the params it sends and the checks it makes before OK, then the
 // dialog rendered over an in-process runtime: opened from SKETCH › INSERT › Insert SVG with a stand-in file picker,
-// filtered, previewed, and applied as one undo step (with no sketch open the insert makes its own), or cancelled.
+// filtered, previewed, and applied as one undo step (with no sketch open the insert makes its own), or cancelled; and the
+// same dialog for a DXF (SKETCH › INSERT › Insert DXF): no Resolution or Size from row, the DXF filter, insert_dxf.
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -14,10 +15,12 @@ import {
   afterMeasure,
   checkInsert,
   decodeSvgBytes,
+  dialogName,
   insertCall,
   insertIntent,
   insertParams,
   LIMIT_FIX,
+  newInsertDxfDialog,
   newInsertSvgDialog,
   placeCheck,
   planUnplaced,
@@ -30,7 +33,9 @@ import {
 } from "../src/ui/dialogs/insertSvg";
 import { setFileIO, type FileIO } from "../src/ui/file";
 import { useStore } from "../src/ui/store";
-import { eventShapeOk, dialogFields } from "../src/ui/track";
+import { eventShapeOk, dialogFields, dialogTitle } from "../src/ui/track";
+import { readDxfDrawing } from "../src/sketch/dxfRead";
+import { dxf, PLAN_DXF } from "./dxf-fixtures";
 import { readSvgDrawing } from "../src/sketch/svg";
 import { connected, sketchOnXY } from "./ui-support";
 
@@ -158,6 +163,37 @@ describe("the Insert SVG dialog's state", () => {
   });
 });
 
+describe("the Insert DXF dialog's state", () => {
+  // Value: protects=Insert DXF opens the same dialog for a DXF, which sends sketch.insert_dxf with neither dpi nor
+  // size_from (upstream #20240: no Resolution row for a DXF), and plans once and moves as Insert SVG does;
+  // fails_when=a DXF's dialog sends dpi or size_from viewbox (the core refuses them), the SVG command or intent, or its
+  // moved plan differs from planning it placed; why_new=port of upstream's Insert DXF window (dialogs_insert_drawing.rs).
+  it("sends sketch.insert_dxf without dpi or size_from, and plans once as Insert SVG does", () => {
+    const d = { ...newInsertDxfDialog("plan.dxf", PLAN_DXF), auto: false };
+    expect(d).toMatchObject({ kind: "insertSvg", format: "dxf", file: "plan.dxf", plane: "XY" });
+    expect(useInsertSvgSource.getState().source?.classified.format).toBe("dxf");
+    expect(eventShapeOk({ kind: "dialog", dialog: d, rev: 0, t: 0 })).toBe(true);
+    expect(eventShapeOk({ kind: "dialog", dialog: { ...d, format: "dwg" }, rev: 0, t: 0 } as never)).toBe(false);
+    expect([dialogName(d), dialogTitle(d), insertIntent(d)]).toEqual(["Insert DXF", "Insert DXF", "Insert DXF plan.dxf"]);
+    // A Resolution or Size from left in the state (they have no row) is not sent.
+    const p = insertParams({ ...d, dpi: "72", sizeFrom: "viewbox", fixed: true }, PLAN_DXF, null);
+    expect(p).toEqual({ text: PLAN_DXF, at: [0, 0], scale: 1, angle: 0, align: "center", simplify: 0, fixed: true });
+    expect(insertCall(p as never, "XZ", "dxf")).toMatchObject({ op: "sketch.edit", command: "sketch.insert_dxf", params: { plane: "XZ" } });
+    // A bulge and an elliptical arc, moved: the same points as planning it placed.
+    const curved = dxf(0, "SECTION", 2, "ENTITIES", 0, "LWPOLYLINE", 8, "0", 90, 2, 70, 1, 10, 0, 20, 0, 42, 1, 10, 20, 20, 0, 42, 0.5,
+      0, "ELLIPSE", 8, "0", 10, 40, 20, 0, 11, 8, 21, 0, 40, 0.5, 41, 0, 42, 2, 0, "ENDSEC", 0, "EOF");
+    const unplaced = planUnplaced({ text: curved, simplify: 0 }, "dxf");
+    const place = { text: curved, simplify: 0, at: [5, -3] as const, scale: 1.5, angle: 20 };
+    const moved = placeCheck(unplaced, place, null), direct = checkInsert(place, null, "dxf");
+    if (!("plan" in moved) || !("plan" in direct)) throw new Error("both plan");
+    expect(moved.plan.points.length).toBe(direct.plan.points.length);
+    moved.plan.points.forEach((q, i) => expect([q[0], q[1]]).toEqual([expect.closeTo(direct.plan.points[i]![0], 9), expect.closeTo(direct.plan.points[i]![1], 9)]));
+    expect(moved.plan.curves.map((c) => c.kind)).toEqual(direct.plan.curves.map((c) => c.kind));
+    // The SVG reader is not asked to read a DXF.
+    expect("error" in planUnplaced({ text: curved })).toBe(true);
+  });
+});
+
 // ---- rendered -------------------------------------------------------------------------------------------------------
 
 let root: Root | null = null;
@@ -282,5 +318,57 @@ describe("the Insert SVG dialog", () => {
     setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
     await start("sketch.insert_svg");
     expect(dialog()).toBeNull();
+  });
+});
+
+describe("the Insert DXF dialog", () => {
+  // Value: protects=SKETCH › INSERT › Insert DXF opens the dialog for a picked DXF (a binary one turned into its groups),
+  // without Resolution and Size from, with the DXF filter's rows, and OK sends one sketch.insert_dxf of the filtered
+  // text that makes its sketch; fails_when=the command is not wired, the dialog asks the SVG reader, a row is missing, or
+  // OK sends what the filter left out; why_new=port of upstream's Insert DXF (toolbar, window); seam=the in-process
+  // runtime; no_claim=the browser's file picker (a stand-in).
+  it("opens from the picked file, filters it by layer and colour, and sends one insert_dxf", async () => {
+    const rt = await connected();
+    standInPicker("plan.dxf", PLAN_DXF);
+    await start("sketch.insert_dxf");
+    await until(() => dialog()?.kind === "insertSvg", "the dialog");
+    const el = render();
+    await until(() => dialog()?.auto !== null, "the first measure");
+    expect(el.querySelector('[role="dialog"]')!.textContent).toContain("INSERT DXF");
+    expect(el.querySelector('input[aria-label="Resolution"]')).toBeNull();
+    expect(el.textContent).not.toContain("Size from");
+    const row = (label: string) => [...el.querySelectorAll(".svg-filter .row")].find((r) => r.querySelector(".name")?.textContent === label) as HTMLElement;
+    expect(row("Text").querySelector("input")!.checked).toBe(false);
+    expect(row("Dimensions, arrowheads and ticks").querySelector(".count")!.textContent).toBe("1");
+    expect(row("WALLS").querySelector(".count")!.textContent).toBe("5");
+    expect(el.querySelector(".svg-filter")!.textContent).toContain("Colours");
+    // The red colour row off: the red line (and the NOTES text and dimension, already off) are left out.
+    act(() => row("ACI 1 red").querySelector("input")!.click());
+    expect(el.querySelector(".svg-preview .caption")!.textContent).toContain("4 of 9 kept");
+    await until(() => useInsertGhost.getState().ghost !== null && !button(el, "OK").disabled, "the ghost and OK");
+    act(() => button(el, "OK").click());
+    await until(() => dialog() === null, "OK");
+    const steps = rt.ops.foldedSteps();
+    expect(steps.map((s) => s.command)).toEqual(["sketch.create", "sketch.insert_dxf"]);
+    expect(steps.map((s) => s.intent)).toEqual(["Insert DXF plan.dxf", "Insert DXF plan.dxf"]);
+    const sent = String(steps[1]!.params["text"]);
+    expect(sent).not.toContain("DIMENSION");
+    expect(readDxfDrawing(sent).geometry.map((g) => g.kind)).toEqual(["line", "line", "line", "line", "circle", "line", "line"]);
+    expect(rt.ops.sketches()[0]!.curves.length).toBe(7);
+  });
+
+  it("reads a binary DXF the picker gives", async () => {
+    await connected();
+    // A binary DXF of one line (R12 one-byte codes).
+    const enc = new TextEncoder();
+    const bytes: number[] = [...enc.encode("AutoCAD Binary DXF\r\n\x1a\0")];
+    const s = (c: number, v: string) => bytes.push(c, ...enc.encode(v), 0);
+    const d = (c: number, v: number) => bytes.push(c, ...new Uint8Array(new Float64Array([v]).buffer));
+    s(0, "SECTION"); s(2, "ENTITIES"); s(0, "LINE"); s(8, "0"); d(10, 0); d(20, 0); d(11, 30); d(21, 0); s(0, "ENDSEC"); s(0, "EOF");
+    setFileIO({ pick: async () => ({ name: "line.dxf", bytes: Uint8Array.from(bytes) }), save: async () => null, confirm: () => true });
+    await start("sketch.insert_dxf");
+    await until(() => dialog()?.kind === "insertSvg", "the dialog");
+    expect(useInsertSvgSource.getState().source?.text).toMatch(/^0\nSECTION\n/);
+    expect(useInsertSvgSource.getState().source?.classified.geometry).toEqual([{ kind: "line", a: [0, 0], b: [30, 0], source: 0 }]);
   });
 });

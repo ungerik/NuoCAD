@@ -20,7 +20,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "canvas.insert"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -326,6 +326,8 @@ export async function start(id: string): Promise<void> {
     }
     case "sketch.insert_svg":
       return openInsertSvg();
+    case "sketch.insert_dxf":
+      return openInsertDxf();
     case "canvas.insert": {
       const { openInsertCanvas } = await import("./canvasActions");
       return openInsertCanvas();
@@ -501,4 +503,21 @@ async function openInsertSvg(): Promise<void> {
     return useStore.getState().say(`Insert SVG: ${picked.name} is not a readable SVG file (a damaged .svgz?)`, true);
   }
   useStore.getState().openDialog(newInsertSvgDialog(picked.name, text));
+}
+
+/** Insert DXF (upstream's file picker for "dxf", then the same window): an ASCII DXF's text, or a binary DXF's bytes
+ *  turned into the ASCII groups they hold, so the filter can cut entities out and OK sends text. */
+async function openInsertDxf(): Promise<void> {
+  const { pickFile } = await import("./file");
+  const picked = await pickFile({ description: "DXF drawing", mime: "image/vnd.dxf", extensions: [".dxf"] });
+  if (!picked) return;
+  const [{ newInsertDxfDialog }, { dxfTextFromBytes }, { DrawingError }] = await Promise.all([import("./dialogs/insertSvg"), import("../sketch/dxfRead"), import("../sketch/svg")]);
+  let text: string;
+  try {
+    text = dxfTextFromBytes(picked.bytes);
+  } catch (e) {
+    if (!(e instanceof DrawingError)) throw e;
+    return useStore.getState().say(`Insert DXF: ${picked.name}: ${e.message}`, true);
+  }
+  useStore.getState().openDialog(newInsertDxfDialog(picked.name, text));
 }

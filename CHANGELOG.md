@@ -208,6 +208,13 @@ these units took from it.
   Bézier pieces where upstream keeps a NURBS; elliptical arcs and conics are planned as cubic control splines; TEXT and
   MTEXT are left out with a warning, as SVG text is. Upstream's reader and command tests are ported
   (`tests/dxf-import.test.ts`); `tests/sessions/dxf-insert` records an ASCII and a base64 binary insert.
+- **SKETCH › INSERT › Insert DXF** (upstream's place and `sketch_dxf` icon; its window is `dialogs_insert_drawing.rs`'s
+  Place at `0d753a90`). The Insert SVG dialog opens for a picked `.dxf` (a binary one turned into its ASCII groups)
+  without the Resolution and Size from rows, as upstream's, and OK sends one `sketch.insert_dxf`. It keeps NuoCAD's
+  filter set where it applies (`src/sketch/dxfFilter.ts`): TEXT and MTEXT are Text, a layer that is off or frozen is
+  Hidden, a HATCH is Hatching (a solid one Fill only), DIMENSION and LEADER go with Arrowheads and ticks, and there is a
+  row per colour (ACI, BYLAYER from the LAYER table, or a true colour) and per layer. OK cuts the entities that are off
+  out of the text with the records they own.
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

@@ -7,7 +7,7 @@
 import { useStore } from "../store";
 import { pause, play, seek, setFollow, setHistory, setPace, shownRevision, step, stopReplay, usePace } from "../replay";
 import { label } from "../commands";
-import { DIALOG_TITLES, stateAt } from "../track";
+import { dialogTitle, stateAt } from "../track";
 import { exportReplayVideo, useExporting } from "../video";
 import type { PaceMode } from "../pacing";
 import { useNarration } from "../narration";
@@ -41,7 +41,7 @@ export function entryCaption(e: { kind: string; intent: string; command?: string
  *  replay's card names it), else the tool by its label; null for neither. */
 export function outLabel(was: ReturnType<typeof stateAt>): string | null {
   const d = was.dialog?.dialog;
-  if (d) return `the ${DIALOG_TITLES[d.kind] ?? d.kind} dialog`;
+  if (d) return `the ${dialogTitle(d)} dialog`;
   return was.tool?.tool ? label(was.tool.tool) : null;
 }
 

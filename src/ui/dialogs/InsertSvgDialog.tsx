@@ -1,4 +1,5 @@
-// INSERT SVG (ui-egui dialogs_insert_drawing.rs at 54dafd856a4c, with NuoCAD's filter set): the picked file's placement
+// INSERT SVG and INSERT DXF (ui-egui dialogs_insert_drawing.rs at 54dafd856a4c, its DXF half at 0d753a90, with NuoCAD's
+// filter set; a DXF has no Resolution or Size from row, upstream #20240): the picked file's placement
 // rows, the plane of a new sketch when none is open, the filter (classes, stroke colours, layers, picks) with a preview
 // of the file in which what the filter leaves out is ghosted, and a ghost of the placed result on the sketch plane. The
 // insert is worked out here (planUnplaced once per file, filter and the fields that change what is inserted, then
@@ -10,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { NAMED_FRAMES } from "../../ops/replay";
 import type { Frame as PlaneFrame, Vec2 } from "../../kernel/types";
 import type { SvgInsertPlan } from "../../sketch/drawing";
-import { filteredSvg, filterRows, removedElements, setRow, togglePick, unitKept, type FilterRow, type SvgClassified } from "../../sketch/svgFilter";
+import { filterRows, removedElements, setRow, togglePick, unitKept, type DrawingClassified, type FilterRow } from "../../sketch/svgFilter";
 import { activeSketch } from "../sketch/tools";
 import { formatBare, parseLength } from "../sketch/snap";
 import { useStore, type Dialog } from "../store";
@@ -19,6 +20,9 @@ import { Frame } from "./Dialogs";
 import {
   afterMeasure,
   createCall,
+  dialogName,
+  filteredText,
+  formatOfDialog,
   geomPolyline,
   insertCall,
   insertIntent,
@@ -55,7 +59,9 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
   const sketchId = useStore((x) => x.snapshot?.state.activeSketch ?? null);
   const sketch = useStore((x) => (sketchId ? (x.snapshot?.sketches.find((k) => k.stepId === sketchId) ?? null) : null));
   const c = source?.classified ?? null;
-  const filtered = useMemo(() => (c ? filteredSvg(c, d.filter) : ""), [c, d.filter]);
+  const filtered = useMemo(() => (c ? filteredText(c, d.filter) : ""), [c, d.filter]);
+  const format = formatOfDialog(d);
+  const dxf = format === "dxf";
   const dpi = dpiOf(d);
 
   // The drawing measured (sketch.drawing_bounds with `fit`) for the text and dpi sent: the size rows and Auto read it.
@@ -64,7 +70,7 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
   useEffect(() => {
     if (dpi === null || !c) return;
     const n = ++asked.current;
-    void s.read("sketch.drawing_bounds", { text: filtered, dpi, fit: true }).then((r) => {
+    void s.read("sketch.drawing_bounds", dxf ? { text: filtered, format: "dxf", fit: true } : { text: filtered, dpi, fit: true }).then((r) => {
       if (n !== asked.current) return; // a later change asked again
       const m: Measure = { text: filtered, dpi, bounds: r.ok ? (r.value as Measure["bounds"]) : null, error: r.ok ? null : r.error.what };
       setMeasure(m);
@@ -81,8 +87,8 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
   // (upstream preview_placement), so typing them does not read and plan the file again.
   const ready = typeof params === "string" ? null : params;
   const unplaced = useMemo(
-    () => (ready ? planUnplaced(ready) : null),
-    [ready === null, filtered, ready?.dpi, ready?.size_from, ready?.align, ready?.simplify, ready?.tolerance],
+    () => (ready ? planUnplaced(ready, format) : null),
+    [ready === null, filtered, format, ready?.dpi, ready?.size_from, ready?.align, ready?.simplify, ready?.tolerance],
   );
   const check = useMemo(() => (ready && unplaced ? placeCheck(unplaced, ready, sketch) : null), [unplaced, ready?.at?.[0], ready?.at?.[1], ready?.scale, ready?.angle, ready?.fixed, sketch]);
   const problem = c?.error ? `the file cannot be read: ${c.error}` : current?.error ? current.error : typeof params === "string" ? params : check && "error" in check ? check.error : null;
@@ -98,12 +104,12 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
     // With no sketch open the insert makes one on the plane picked (upstream's `plane`): one call, one undo step.
     const open = !!useStore.getState().snapshot?.state.activeSketch;
     if (!open && !d.plane) return s.setDialogError("pick an origin plane or a flat face for the new sketch");
-    const r = await s.mutate(insertCall(params, open ? null : d.plane), insertIntent(d));
+    const r = await s.mutate(insertCall(params, open ? null : d.plane, format), insertIntent(d));
     if (!r.ok || !still()) return;
     if (r.result.created_sketch) lookAtOpenedSketch(r.result.created_sketch);
     s.openDialog(null);
     const w = r.result.warnings;
-    if (w.length) s.say(`Insert SVG: imported with ${w.length} warning${w.length === 1 ? "" : "s"}: ${w[0]}`);
+    if (w.length) s.say(`${dialogName(d)}: imported with ${w.length} warning${w.length === 1 ? "" : "s"}: ${w[0]}`);
   };
   const okEnabled = !!c && !c.error && typeof params !== "string" && !!check && "plan" in check && (sketchId !== null || d.plane !== null);
 
@@ -113,7 +119,7 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
   const warnings = check && "plan" in check ? check.plan.warnings : [];
 
   return (
-    <Frame title="INSERT SVG" className="insert-svg" ok={{ enabled: okEnabled, run: () => void apply() }}>
+    <Frame title={dialogName(d).toUpperCase()} className="insert-svg" ok={{ enabled: okEnabled, run: () => void apply() }}>
       <span className="lbl">File</span>
       <span className="file" title={d.file}>{d.file}</span>
       {sketchId === null && <PlaneRow d={d} />}
@@ -127,7 +133,7 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
       </div>
       <Field label="X" value={d.x} onChange={(x) => patch({ x })} title="where the drawing goes on the sketch (mm)" />
       <Field label="Y" value={d.y} onChange={(y) => patch({ y })} title="where the drawing goes on the sketch (mm)" />
-      <Field label="Resolution" value={d.dpi} onChange={(v) => patch({ dpi: v })} title="dots per inch the file's pixel units are read at (96 is the CSS pixel)" />
+      {!dxf && <Field label="Resolution" value={d.dpi} onChange={(v) => patch({ dpi: v })} title="dots per inch the file's pixel units are read at (96 is the CSS pixel)" />}
       <SizeField label="Width" natural={natural?.[0] ?? null} scale={scale} onScale={(v) => patch({ scale: v })} />
       <SizeField label="Height" natural={natural?.[1] ?? null} scale={scale} onScale={(v) => patch({ scale: v })} />
       <Field label="Scale" value={d.scale} onChange={(v) => patch({ scale: v })} title="sketch millimetres per millimetre of the drawing" />
@@ -139,11 +145,15 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
         </label>
         <input type="text" aria-label="Simplify" value={d.auto === true && current?.bounds?.auto_simplify !== undefined ? formatBare(current.bounds.auto_simplify) : d.simplify} title="straight runs within this distance (mm) become one line; 0 keeps every point" onChange={(e) => patch({ simplify: e.target.value, auto: false })} />
       </div>
-      <span className="lbl">Size from</span>
-      <select value={d.sizeFrom} title="what Width and Height measure: the drawn geometry or the file's sheet (viewBox)" onChange={(e) => patch({ sizeFrom: e.target.value as "geometry" | "viewbox" })}>
-        <option value="geometry">Geometry</option>
-        <option value="viewbox">Sheet</option>
-      </select>
+      {!dxf && (
+        <>
+          <span className="lbl">Size from</span>
+          <select value={d.sizeFrom} title="what Width and Height measure: the drawn geometry or the file's sheet (viewBox)" onChange={(e) => patch({ sizeFrom: e.target.value as "geometry" | "viewbox" })}>
+            <option value="geometry">Geometry</option>
+            <option value="viewbox">Sheet</option>
+          </select>
+        </>
+      )}
       <Field label="Tolerance" value={d.tolerance} placeholder="0.0001 mm" onChange={(v) => patch({ tolerance: v })} title="ends closer than this (mm) become one point; empty: the default" />
       <span className="lbl">Fixed</span>
       <label title="fixes every point the drawing adds, so the solver leaves the traced geometry where it is">
@@ -216,10 +226,10 @@ function PlaneRow({ d }: { d: InsertSvgState }) {
   );
 }
 
-function FilterPanel({ d, c }: { d: InsertSvgState; c: SvgClassified }) {
+function FilterPanel({ d, c }: { d: InsertSvgState; c: DrawingClassified }) {
   const s = useStore.getState();
   const rows = useMemo(() => filterRows(c, d.filter), [c, d.filter]);
-  const groups: [FilterRow["group"], string][] = [["class", "Leave out"], ["colour", "Stroke colours"], ["layer", "Layers"]];
+  const groups: [FilterRow["group"], string][] = [["class", "Leave out"], ["colour", c.format === "dxf" ? "Colours" : "Stroke colours"], ["layer", "Layers"]];
   const set = (key: string, on: boolean) => s.patchDialog({ filter: setRow(d.filter, key, on) });
   return (
     <div className="full svg-filter" role="group" aria-label="Filter">
@@ -270,7 +280,7 @@ function TinyField({ d }: { d: InsertSvgState }) {
 
 /** The file as read, what the filter keeps drawn in the text colour and what it leaves out ghosted; a click on an
  *  element keeps or removes it (a pick, which wins over the rows). */
-function Preview({ d, c }: { d: InsertSvgState; c: SvgClassified }) {
+function Preview({ d, c }: { d: InsertSvgState; c: DrawingClassified }) {
   const s = useStore.getState();
   const polys = useMemo(() => c.units.map((u) => u.pieces.map((i) => geomPolyline(c.geometry[i]!))), [c]);
   const kept = useMemo(() => c.units.map((u) => unitKept(c, u, d.filter)), [c, d.filter]);
@@ -296,7 +306,7 @@ function Preview({ d, c }: { d: InsertSvgState; c: SvgClassified }) {
               const data = pathData(polys[i]!);
               return (
                 <g key={u.el} className={kept[i] ? "kept" : "gone"} onClick={() => s.patchDialog({ filter: togglePick(c, d.filter, u.el) })}>
-                  <title>{`${u.kind === "shape" ? (c.elements[u.el]?.name ?? "shape") : u.kind}${u.classes.length ? ` (${u.classes.join(", ")})` : ""}: click to ${kept[i] ? "leave it out" : "keep it"}`}</title>
+                  <title>{`${u.kind === "shape" || c.format === "dxf" ? (c.elements[u.el]?.name ?? "shape") : u.kind}${u.classes.length ? ` (${u.classes.join(", ")})` : ""}: click to ${kept[i] ? "leave it out" : "keep it"}`}</title>
                   <path className="hit" d={data} />
                   <path d={data} />
                 </g>

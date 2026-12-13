@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
-import { DIALOG_TITLES, dialogFields, picksFor, stateAt, type TrackEvent } from "../track";
+import { dialogFields, dialogTitle, picksFor, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
 
@@ -97,7 +97,7 @@ export function ReplayOverlay() {
   }, [track, rev, pace.mode, pace.speed]);
 
   const made = track?.length ? stateAt(track, rev - 1).dialog?.dialog : null;
-  overlayFrame.card = made && rev > 0 ? { title: DIALOG_TITLES[made.kind], fields: dialogFields(made) } : null;
+  overlayFrame.card = made && rev > 0 ? { title: dialogTitle(made), fields: dialogFields(made) } : null;
   if (!rp) return null;
   return (
     <>

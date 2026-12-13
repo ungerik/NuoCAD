@@ -13,7 +13,7 @@ booleans ported before emboss and engrave, one commit per step.
 | Step | What | Size | Waits for |
 |---|---|---|---|
 | **P0** | `canvas.*` into the ledger's scope (`canvas.decal` stays out until appearances); this plan; TODOS | S | nothing |
-| **P1** | `sketch.insert_svg` and `sketch.drawing_bounds` (SVG; DXF refused until `sketch.insert_dxf`), the Insert SVG dialog with its filter set | L | P0 |
+| **P1** | `sketch.insert_svg` and `sketch.drawing_bounds` (SVG, then DXF with `sketch.insert_dxf`), the Insert SVG and Insert DXF dialog with its filter set | L | P0 |
 | **P2** | SVG fuzzing: generated and mutated SVG through the parser and `sketch.insert_svg` | M | P1 |
 | **P3** | Canvas core: `canvas.insert`, `.edit`, `.frame_sketch`, `.calibrate`, `.straighten`, `.delete`; the image as a project asset | L | P0 |
 | **P4** | Canvas UI: the image drawn under the sketch, placing it (insert dialog, drag, Calibrate and Straighten tools), a Browser row | L | P3 |
@@ -52,6 +52,15 @@ Clicking an element in the preview toggles it alone. The dialog then removes wha
 SVG as `text`, so the log records exactly the geometry that was inserted and `sketch.insert_svg` stays upstream's
 command. An agent filters the text itself before it calls the command; a read command that reports the classes can
 follow if agents need one.
+
+**DXF (`sketch.insert_dxf`, upstream `crates/io/src/dxf.rs` at `0d753a90`).** The same command shape without `dpi` and
+`size_from: viewbox`; a binary DXF comes as base64 in `text`. The same dialog opens for a `.dxf` (no Resolution or Size
+from row) with the same classes where they apply (`src/sketch/dxfFilter.ts`): TEXT, MTEXT, ATTRIB and ATTDEF are Text;
+IMAGE and WIPEOUT Images; a layer that is off or frozen, an invisible entity or paper space Hidden; SOLID, TRACE and a
+solid HATCH Fill only; a patterned HATCH Hatching; DIMENSION, LEADER, MULTILEADER and TOLERANCE go with Arrowheads and
+ticks. The colour rows are the ACI number (BYLAYER read from the LAYER table) or the true colour, and the layer rows the
+DXF's layers. OK cuts the entities that are off out of the text with the records they own (a POLYLINE's VERTEXes, an
+INSERT's ATTRIBs).
 
 ## P3 and P4: canvases
 
