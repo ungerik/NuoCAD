@@ -14,6 +14,7 @@ import { extrudeCall, filletCall, offsetCall } from "./calls";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
+import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus } from "../shell/focus";
@@ -54,7 +55,7 @@ export function missingPick(error: string): boolean {
   return /^(select|pick) /i.test(e);
 }
 
-export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string; className?: string }) {
+export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; okLabel?: string; cancelLabel?: string; className?: string }) {
   const [collapsed, setCollapsed] = useState(false);
   // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
   const left = useStore((s) => s.snapshot?.state.activeSketch != null);
@@ -95,7 +96,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
             <span className="spacer" />
             {props.ok && (
               <button className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
-                OK
+                {props.okLabel ?? "OK"}
               </button>
             )}
             <button className="btn" disabled={busy} onClick={cancel}>
@@ -557,5 +558,9 @@ export function DialogDock() {
     case "sketchPattern": return <PatternDialog key={gen} d={d} />;
     case "offset": return <OffsetDialog key={gen} d={d} />;
     case "insertSvg": return <InsertSvgDialog key={gen} d={d} />;
+    case "insertCanvas": return <InsertCanvasDialog key={gen} d={d} />;
+    case "editCanvas": return <EditCanvasDialog key={gen} d={d} />;
+    case "calibrateCanvas":
+    case "straightenCanvas": return <CanvasPointsDialog key={gen} d={d} />;
   }
 }

@@ -20,7 +20,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "canvas.insert"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -115,6 +115,12 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
     case "sketch.intersect":
       return sketching ? null : "no sketch is being edited";
+    case "canvas.edit":
+    case "canvas.frame_sketch":
+    case "canvas.calibrate":
+    case "canvas.straighten":
+    case "canvas.delete":
+      return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
     default:
       return null;
   }
@@ -287,6 +293,24 @@ export async function start(id: string): Promise<void> {
     }
     case "sketch.insert_svg":
       return openInsertSvg();
+    case "canvas.insert": {
+      const { openInsertCanvas } = await import("./canvasActions");
+      return openInsertCanvas();
+    }
+    // The canvas the last pick names, else the first (sketch_tools.rs:451-459); Delete takes every canvas picked.
+    case "canvas.edit":
+    case "canvas.calibrate":
+    case "canvas.straighten":
+    case "canvas.frame_sketch":
+    case "canvas.delete": {
+      const c = await import("./canvasActions");
+      const v = c.targetCanvas();
+      if (!v) return s.say(`${label(id)}: there is no canvas yet (Insert Canvas places one)`, true);
+      if (id === "canvas.edit") return c.editCanvas(v.id);
+      if (id === "canvas.frame_sketch") return c.frameCanvas(v.id);
+      if (id === "canvas.delete") return c.deleteCanvases(c.selectedCanvases().length ? c.selectedCanvases().map((x) => x.id) : [v.id]);
+      return c.pickCanvasPoints(id, v.id);
+    }
     case "sketch.export_dxf": {
       // The selected sketch (its browser row or timeline item), else the open one, else the only one (the timeline's
       // Export DXF…, context_menu.rs ui.exportDxf).

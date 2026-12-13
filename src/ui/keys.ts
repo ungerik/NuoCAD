@@ -15,6 +15,8 @@ import { endRunningCommand } from "./shell/Toolbar";
 import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
+import { canvasDragCancel } from "./viewport/canvasPick";
+import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
@@ -137,6 +139,7 @@ export function installKeys(): () => void {
         if (useNavMode.getState().mode) return useNavMode.setState({ mode: null });
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();
         if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
+        if (canvasDragCancel()) return; // a canvas being dragged stays where it was
         if (s.sbox) return s.openSBox(null);
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
@@ -171,8 +174,27 @@ export function installKeys(): () => void {
         if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return resetToolPending(), void deleteSketchSelection();
         // A line's midpoint alone is no entity to delete: says so rather than nothing (upstream delete.rs skips it).
         if (s.selection.some((x) => x.kind === "skmid")) return s.say("A midpoint belongs to its line: select the line itself to delete it");
+        // Canvases picked: canvas.delete, the locked ones left out (upstream delete.rs `canvases`).
+        const canvases = selectedCanvases();
+        if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
         const f = s.selection.find((x) => x.kind === "feature");
         if (f && f.kind === "feature") resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
+        return;
+      }
+      case "F2": {
+        // Rename the canvas picked (upstream's F2), in its browser row.
+        const c = selectedCanvases().at(-1);
+        if (!c || e.repeat || s.dialog) return;
+        e.preventDefault();
+        return useCanvasRename.setState({ id: c.id });
+      }
+      case "v":
+      case "V": {
+        // Show/Hide the canvases picked (upstream's V); with none picked V is no key of NuoCAD's.
+        const picked = selectedCanvases();
+        if (!picked.length || e.shiftKey) break;
+        e.preventDefault();
+        if (!e.repeat && !s.dialog) for (const c of picked) void setCanvasVisible(c.id, !c.visible);
         return;
       }
       case "Enter": {

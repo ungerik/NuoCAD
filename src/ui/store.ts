@@ -20,6 +20,7 @@ import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { InsertSvgState } from "./dialogs/insertSvg";
+import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState } from "./dialogs/canvas";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -42,7 +43,9 @@ export type Sel =
   | { readonly kind: "skcurve"; readonly id: string }
   | { readonly kind: "skcons"; readonly id: string }
   /** The middle of a line of the sketch being edited, `id` the line's (upstream Sel::SketchMidpoint, #5159). */
-  | { readonly kind: "skmid"; readonly id: string };
+  | { readonly kind: "skmid"; readonly id: string }
+  /** A canvas (a reference image: its canvas.insert step id), picked in the browser or the viewport. */
+  | { readonly kind: "canvas"; readonly id: string };
 
 export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -112,7 +115,12 @@ export type Dialog =
   | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean }
   /** Insert SVG (dialogs_insert_drawing.rs, with NuoCAD's filter set): the file, its placement and the filter's settings
    *  (dialogs/insertSvg.ts). */
-  | InsertSvgState;
+  | InsertSvgState
+  /** The canvas dialogs (dialogs/canvas.ts): Insert Canvas, Edit Canvas, Calibrate and Straighten. */
+  | InsertCanvasState
+  | EditCanvasState
+  | CalibrateCanvasState
+  | StraightenCanvasState;
 
 export interface Status {
   readonly text: string;
@@ -242,6 +250,9 @@ export interface AppState {
   /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
    *  behind the mutations: what it reads does not depend on the design. */
   read(id: string, params: Record<string, unknown>): Promise<Result<unknown>>;
+  /** An asset's bytes by name (a canvas's image, for the viewport to draw), answered by the runtime, not queued behind
+   *  the mutations: an asset never changes once added. */
+  asset(name: string): Promise<Result<Uint8Array>>;
   /** sketch.inspect of a sketch, after the mutations queued so far (the Sketch Report window). */
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
@@ -303,6 +314,7 @@ export const useStore = create<AppState>()((set, get) => {
     const steps = new Set(snap.state.steps.flatMap((s) => (s.status === "retracted" ? [] : [s.stepId])));
     const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
     const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
+    const canvases = new Set((snap.state.canvases ?? []).map((c) => c.id));
     // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
     // anew, so the old index would light, and preselect for Fillet, another one.
     const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
@@ -317,6 +329,7 @@ export const useStore = create<AppState>()((set, get) => {
         : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
+        : x.kind === "canvas" ? canvases.has(x.id)
         : true,
       ),
       ...also?.(s),
@@ -615,6 +628,14 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
       const r = await c.request({ kind: "read", id, params });
       if (r.kind === "read") return r.ok ? { ok: true as const, value: r.value } : { ok: false as const, error: r.error };
+      return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+    },
+
+    async asset(name) {
+      const c = client;
+      if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
+      const r = await c.request({ kind: "asset", name });
+      if (r.kind === "asset") return r.ok ? { ok: true as const, value: r.bytes } : { ok: false as const, error: r.error };
       return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
     },
 

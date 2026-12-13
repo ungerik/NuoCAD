@@ -891,6 +891,62 @@
       "icon": "c_coincident"
     },
     {
+      "id": "canvas.insert",
+      "label": "Canvas",
+      "tab": "SKETCH",
+      "panel": "INSERT",
+      "shortcut": null,
+      "icon": "canvas"
+    },
+    {
+      "id": "canvas.edit",
+      "label": "Edit Canvas",
+      "tab": "SKETCH",
+      "panel": "INSERT",
+      "shortcut": null,
+      "icon": "canvas"
+    },
+    {
+      "id": "canvas.frame_sketch",
+      "label": "Frame Sketch",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "canvas"
+    },
+    {
+      "id": "canvas.calibrate",
+      "label": "Calibrate Canvas",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "measure"
+    },
+    {
+      "id": "canvas.straighten",
+      "label": "Straighten Canvas",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "canvas"
+    },
+    {
+      "id": "canvas.delete",
+      "label": "Delete Canvas",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "delete"
+    },
+    {
+      "id": "canvas.to_sketch",
+      "label": "Canvas to Sketch",
+      "tab": "",
+      "panel": "",
+      "shortcut": null,
+      "icon": "canvas"
+    },
+    {
       "id": "sketch.create3d",
       "label": "3D Sketch",
       "tab": "",

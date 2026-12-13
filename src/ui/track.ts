@@ -104,6 +104,23 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Angle", d.angle],
         ["Simplify", d.auto ? "Auto" : d.simplify],
       ];
+    case "insertCanvas":
+      return [
+        ["File", d.file],
+        ["Plane", d.plane === "sketch" ? "the sketch's" : d.plane],
+        ["Centre", `${d.x}, ${d.y}`],
+        ["Width", d.width],
+        ["Angle", d.angle],
+        ["Opacity", d.opacity],
+        ...(d.flip ? ([["Flip", "yes"]] as [string, string][]) : []),
+        ...(d.frame ? ([["Frame", "yes"]] as [string, string][]) : []),
+      ];
+    case "editCanvas":
+      return [["Name", d.name], ["Centre", `${d.x}, ${d.y}`], ["Width", d.width], ["Angle", d.angle], ["Opacity", d.opacity]];
+    case "calibrateCanvas":
+      return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Distance", d.distance]];
+    case "straightenCanvas":
+      return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Edge direction", d.direction === "angle" ? `${d.angle}°` : d.direction === "vertical" ? "Vertical" : "Horizontal"]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
@@ -112,7 +129,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -182,7 +199,7 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -238,6 +255,17 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["auto"] === null || typeof d["auto"] === "boolean") && typeof d["fixed"] === "boolean"
         && (d["planeLabel"] === null || str(d["planeLabel"]))
         && obj(f) && flags(f["classes"]) && flags(f["colours"]) && flags(f["layers"]) && flags(f["picks"]) && num(f["tiny"]);
+    }
+    case "insertCanvas":
+      return ["file", "resolution", "x", "y", "width", "angle", "opacity", "name"].every((k) => str(d[k]) && (d[k] as string).length <= 500)
+        && ["XY", "XZ", "YZ", "sketch"].includes(d["plane"] as string) && ["svg", "flip", "frame"].every((k) => typeof d[k] === "boolean");
+    case "editCanvas":
+      return ["canvas", "name", "x", "y", "width", "angle", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["flip", "visible", "locked", "follow"].every((k) => typeof d[k] === "boolean");
+    case "calibrateCanvas":
+    case "straightenCanvas": {
+      const pt = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) => str(x) && (x as string).length <= 200);
+      return str(d["canvas"]) && pt(d["a"]) && pt(d["b"]) && (d["next"] === "a" || d["next"] === "b") && num(d["picked"])
+        && (d["kind"] === "calibrateCanvas" ? str(d["distance"]) && (d["distance"] as string).length <= 200 : ["horizontal", "vertical", "angle"].includes(d["direction"] as string) && str(d["angle"]) && (d["angle"] as string).length <= 200);
     }
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);

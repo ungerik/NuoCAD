@@ -1,9 +1,14 @@
 // The browser: the design as a tree (ui-egui browser.rs:277-1966, browser_model.rs). Root, Document Settings, Named
 // Views, Origin (with its eye and planes), Bodies, Sketches and the closed Features folder (features other than sketches,
 // shown when there are any); 22 px rows indented 14 px, fold arrow, eye column, icon and label (a long one ends in an
-// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
+// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it. The
+// Canvases folder (browser.rs:3465-3600) lists the reference images: an eye that shows or hides each (a canvas.edit
+// step, as upstream's), a lock badge, a warning when its image or its frame's sketch is gone, double-click to edit, F2
+// or Rename to rename in place, and upstream's context menu.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
+import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
@@ -51,6 +56,11 @@ interface RowProps {
   onClick?: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onHover?: (on: boolean) => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  /** Small marks after the label (a canvas's lock, a warning). */
+  badges?: ReactNode;
+  /** Shown in place of the label (a rename field). */
+  editor?: ReactNode;
 }
 
 function Row(p: RowProps) {
@@ -63,6 +73,7 @@ function Row(p: RowProps) {
       onDoubleClick={p.onDoubleClick}
       onPointerEnter={() => p.onHover?.(true)}
       onPointerLeave={() => p.onHover?.(false)}
+      onContextMenu={p.onContextMenu}
     >
       <span
         className="arrow"
@@ -87,18 +98,21 @@ function Row(p: RowProps) {
       <span className="bicon">
         <Icon id={p.icon} size={16} />
       </span>
-      <span
-        className="label"
-        onPointerEnter={(e) => {
-          // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
-          const el = e.currentTarget;
-          // A label that fits keeps no title of its own, so the row's hint shows through.
-          if (el.scrollWidth > el.clientWidth) el.title = p.title ? `${p.label}\n${p.title}` : p.label;
-          else el.removeAttribute("title");
-        }}
-      >
-        {p.label}
-      </span>
+      {p.editor ?? (
+        <span
+          className="label"
+          onPointerEnter={(e) => {
+            // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
+            const el = e.currentTarget;
+            // A label that fits keeps no title of its own, so the row's hint shows through.
+            if (el.scrollWidth > el.clientWidth) el.title = p.title ? `${p.label}\n${p.title}` : p.label;
+            else el.removeAttribute("title");
+          }}
+        >
+          {p.label}
+        </span>
+      )}
+      {p.badges}
     </div>
   );
 }
@@ -109,7 +123,10 @@ export function Browser() {
   const hidden = useStore((s) => s.hiddenBodies);
   const showOrigin = useStore((s) => s.showOrigin);
   const docName = useStore((s) => s.doc.name);
-  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true });
+  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true, canvases: true });
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const renaming = useCanvasRename((r) => r.id);
+  const missing = useMissingAssets((m) => m.names);
   const fold = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const s = useStore.getState();
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
@@ -205,6 +222,42 @@ export function Browser() {
         });
       }
     }
+    const canvases = snap?.state.canvases ?? [];
+    if (canvases.length) {
+      rows.push(<Row key="canvases" depth={1} icon="folder" label="Canvases" open={open["canvases"]} onFold={() => fold("canvases")} />);
+      if (open["canvases"]) {
+        for (const c of canvases) {
+          const sel: Sel = { kind: "canvas", id: c.id };
+          const gone = missing.has(c.asset) ? "its image is not in the file: open the design with its image, or insert it again" : c.anchor && !c.anchored ? "the sketch points its frame follows are gone: it stays where its own placement puts it" : null;
+          rows.push(
+            <Row key={`cv-${c.id}`}
+              depth={2}
+              icon="canvas"
+              label={c.name}
+              title={gone ?? (c.locked ? "locked" : c.anchor ? "follows a frame in a sketch" : "double-click to edit")}
+              eye={{ on: c.visible, toggle: () => void setCanvasVisible(c.id, !c.visible) }}
+              dim={!c.visible}
+              selected={isSel(sel)}
+              onClick={click(sel)}
+              onDoubleClick={() => editCanvas(c.id)}
+              onHover={(on) => s.setHover(on ? sel : null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (!isSel(sel)) s.select(sel);
+                setMenu({ x: e.clientX, y: e.clientY, items: canvasMenuItems(c) });
+              }}
+              badges={
+                <>
+                  {c.locked && <span className="badge" title="locked" aria-label="locked"><Padlock /></span>}
+                  {gone && <span className="badge warn" title={gone} aria-label={gone}>!</span>}
+                </>
+              }
+              {...(renaming === c.id ? { editor: <RenameField name={c.name} done={(name) => { useCanvasRename.setState({ id: null }); if (name !== null) void renameCanvas(c.id, name); }} /> } : {})}
+            />,
+          );
+        }
+      }
+    }
     const features = snap ? featureFolder(snap) : [];
     if (features.length) rows.push(<Row key="features" depth={1} icon="folder" label="Features" open={open["features"]} onFold={() => fold("features")} />);
     if (features.length && open["features"]) {
@@ -218,7 +271,48 @@ export function Browser() {
     <div className="browser">
       <div className="head">BROWSER</div>
       <div className="rows">{rows}</div>
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
+  );
+}
+
+function Padlock() {
+  return (
+    <svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true">
+      <rect x="1.5" y="5.5" width="8" height="6" rx="1" fill="var(--text_dim)" />
+      <path d="M3 5.5 V3.8 a2.5 2.5 0 0 1 5 0 V5.5" fill="none" stroke="var(--text_dim)" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+/** A canvas row's name being renamed (F2, Rename): Enter or leaving the field renames, Esc keeps the name. */
+function RenameField({ name, done }: { name: string; done: (name: string | null) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  const end = (v: string | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    done(v);
+  };
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  return (
+    <input
+      ref={ref}
+      className="rename"
+      aria-label="Canvas name"
+      defaultValue={name}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") end(e.currentTarget.value);
+        else if (e.key === "Escape") end(null);
+      }}
+      onBlur={(e) => end(e.currentTarget.value)}
+    />
   );
 }
 

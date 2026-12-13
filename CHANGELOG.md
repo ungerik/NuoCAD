@@ -70,6 +70,24 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   refused; planes are origin or explicit ones with a numeric offset (no faces or construction planes); no
   components or decals; references are step ids or names. A recorded session (`tests/sessions/canvases`) uses every
   command; calls files can carry assets.
+- **P4, canvases in the UI.** Ported from ui-egui `browser.rs`, `browser_canvas.rs` and `sketch_tools.rs` at
+  `54dafd856a4c`, with the registry regenerated so its seven `canvas.*` commands are listed (500 ids). Each visible
+  canvas is drawn as a textured quad on its corners, at its opacity and flip, under the sketch's lines and
+  see-through to picks (`src/ui/viewport/CanvasImages.tsx`). Its bytes are fetched once per asset, and a texture is
+  freed when nothing draws it. A missing asset is drawn as a hatched placeholder, and its browser row warns. An
+  anchored canvas follows its sketch while a sketch drag previews. Insert Canvas (SKETCH › INSERT, upstream's
+  `canvas` icon) picks a PNG, JPEG or SVG. An SVG is drawn into a PNG at the Resolution field. The dialog sets the
+  plane (XY, XZ, YZ or the open sketch's, which is the default), centre, width, angle, opacity, flip, name and frame
+  in the sketch, with a live preview. OK sends `asset.add`, then `canvas.insert`, and selects the new canvas. Edit
+  Canvas covers every `canvas.edit` key, plus Follow a frame (which runs Frame Sketch, or clears `anchor`). Calibrate
+  and Straighten take two clicks on the image, which snap to sketch points on its plane within 8 px, or typed points,
+  and show A/B markers and the result before OK. A selected canvas can be dragged on its plane, landing one
+  `canvas.edit` `center` step. A locked or anchored canvas refuses moves with upstream's reasons, and its fields and
+  menu items are greyed. The browser has a Canvases folder: an eye per row, a lock badge, double-click to edit,
+  rename in place, and upstream's context menu in its order (Canvas to Sketch and Trace Region wait for P5).
+  Keys: Delete, F2 to rename, V to show or hide. Differences from upstream: a dialog places the image instead of
+  upstream's click-to-place tool; Edit, Calibrate and Straighten are dialogs with OK rather than a card that edits
+  live; viewport picking, dragging, snapping and the missing-image placeholder are NuoCAD's.
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 
