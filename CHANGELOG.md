@@ -110,6 +110,25 @@ of the booleans port; tests in `tests/booleans.test.ts` ("booleans after review"
   New Body mints a name, switching away drops it, and only body-making extrudes hold names.
 - **Kernel**: `boolean` frees the fused tool union of a several-tool intersect and an empty or invalid result.
 
+Then a port review (`30a04dcc`):
+
+- **Renamed bodies stay bound through an edit**: an amend of a combine's tools or an extrude's targets keeps the makers
+  of bodies renamed since, and the Edit Combine and Edit Extrude dialogs show the bodies' current names
+  (`StepParams.bodyNames`). A recorded Combine dialog, and an Extrude's operation and targets, replay from a track.
+- **Duplicate roles** skip a `#n` suffix already in use (faces, edges, corners).
+- **A circular pattern's centre** is protected from point merging.
+
+Then the pre-landing review (`28cae47a`):
+
+- **A consumed body's faces are a conflict**: a sketch on, or a projection or link of, a face, edge or corner of a body
+  a later step removed names that step (`… is on B, which step S removed: name a face of that step's result`) instead
+  of reading the shape the body had before. As upstream; a saved design that did this now replays with a conflict to
+  resolve.
+- **Positional roles are refused**: a sketch plane, a projection or a rebind naming a boolean face whose role comes
+  from a filleted operand's position-numbered `face:<k>` is refused, as one on the fillet's own faces is.
+- **An amend may not name a body made after the step** (a combine's target or tools, an extrude's targets).
+- **A replayed join that mints a name** skips the names later extrudes on the path hold.
+
 ## Unreleased: booleans (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from
