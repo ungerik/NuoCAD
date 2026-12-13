@@ -3,6 +3,10 @@
 // into KernelFailure with the OCCT message; the instance stays usable afterwards (measured in the
 // pilot: a 50 mm fillet on a 10 mm box throws StdFail_NotDone and the next build succeeds). A
 // WebAssembly trap is different: it latches the adapter, and every later build is refused.
+//
+// The boolean names each result face after the operand face it came from, as solidcraft crates/doc/src/eval.rs
+// (apply_traced_with) at 54dafd856a4ca349dfce7ece7446447405a3a761 names faces F<feature>:<role> (MIT OR Apache-2.0, taken
+// under MIT; see NOTICE and ATTRIBUTION.md): the rule, not the Rust, over OCCT's own face history.
 
 import opencascade from "replicad-opencascadejs";
 import {

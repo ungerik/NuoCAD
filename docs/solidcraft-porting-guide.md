@@ -350,6 +350,17 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   recorded by its role, `flip` is refused (by the call and on replay), and an amend of the sketch's `plane` or `flip` is
   checked and tried as `sketch.redefine` is (the face on a body built before the sketch, every step of the sketch that
   built still building there).
+- **Roles a boolean exposes** (2026-12-13; `solid.combine` and an extrude's join, cut or intersect;
+  `GeometryKernel.boolean`): each result face keeps the role of the operand face it came from (OCCT's face history after
+  `SimplifyResult`), as upstream's `F<feature>:<role>` keeps a face's first name through later booleans. Replay
+  qualifies an operand's roles with its body's maker step, `<makerStep>:<role>` (a role already qualified stays), and
+  leaves an extrude's own tool faces bare: a boss joined onto a plate has `top` and `side:c1` of its own and
+  `<plate's extrude>:top` for the plate's face around it. Duplicate roles are numbered `#2`, `#3` by position, edges and
+  corners named from the face roles as an extrude's are. A body is known by its maker (the step that made it): a
+  combine's `target` and `tools` and an extrude's `targets` are recorded by maker (`decided`), so renaming the body keeps
+  them. A body a boolean consumed is gone: a fillet of its edges by its own steps fails naming the step that removed
+  it; name the edges of the boolean's step instead. Faces, edges and corners of a `solid.combine` step are references
+  as an extrude's are.
 - **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
   `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`
   roles are the next unit to port.

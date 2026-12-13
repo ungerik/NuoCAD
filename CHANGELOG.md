@@ -4,6 +4,39 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: booleans (2026-12-13)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from
+`crates/engine/src/cmd/features.rs` (combine, extrude_from) and `crates/doc/src/eval.rs` (Combine, apply_traced_with).
+
+- **Kernel seam.** `GeometryKernel.boolean(operation, target, tools)` applies a join, cut or intersect (OCCT
+  `BRepAlgoAPI_Fuse`, `_Cut`, `_Common`, then `SimplifyResult`) and names each result face after the operand face it
+  came from (`RoledBody.faceRoles`); several intersect tools are fused first. It returns `{body, topology, pieces}`:
+  `body` null when nothing is left. `meets(a, b)` says whether two bodies touch or overlap. Typed `KernelFailure`s for
+  an unknown operation, no tools, an operand that is not a closed solid and an invalid result.
+- **`solid.combine`** (SOLID › MODIFY): `target`, `tools`, `operation` join (the default), cut or intersect, and
+  `keep_tools`. The tools are removed unless kept; a cut that leaves nothing removes the target; an empty intersection
+  fails the step. Oracle case 13 (combine join) passes at 1e-6.
+- **`solid.extrude` `operation` and `targets`.** join, cut and intersect, as upstream's `extrude_from`: with no
+  targets, a join from a sketch on a body's face joins that body (recorded when the step lands), and otherwise every
+  body before the step is in scope. A join joins the targets the tool meets into the first and removes the others; a cut
+  cuts each target it meets and removes one it cuts away whole; an intersect removes a default-scope body it misses and
+  fails on a named target it misses. A join with no body to join makes a new body. They left the overlay's
+  `rejectedModes`. Oracle case 03 (box through hole) passes, its `through_all` sent as a long distance (the
+  translator's DIALECT).
+- **Bodies by maker.** A step that names a body records the step that made it (`decided.target`, `decided.tools`,
+  `decided.targets`), so renaming the body keeps every combine and join on it (owner rule: references survive renames).
+  Replay builds a step that changes several bodies in one memo entry; a consumed body leaves `get_state`, is reported in
+  `removed_bodies`, and a fillet of it fails naming the step that removed it.
+- **Deviations from upstream.** Bodies bound by maker step, not by name. A result in several pieces stays one body,
+  with a warning (upstream splits a cut's pieces into bodies, and a join's under `touching: separate`, its default);
+  `touching` takes `one_body` only. Refused: `operation: auto`; combine's `offset`, `offset_edges`, `offset_faces`,
+  `offset_radius`, `placement`, `new_component`; the extrude's `participants` and `to_body_apart`. Upstream skips hidden
+  bodies in the default scope; NuoCAD's hiding is the UI's alone, so every body is in it.
+- **Tests.** `tests/replicad-boolean.test.ts` (the seam), `tests/booleans.test.ts` (through `PilotCadOps`: oracle 13's
+  values, rename, amend and a fresh replay, a consumed tool, the default scopes, the refusals), the oracle cases 03 and
+  13, and the recorded session `tests/sessions/booleans`.
+
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Stage 1 of

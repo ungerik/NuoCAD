@@ -13823,12 +13823,77 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "target (a body's name)",
+        "tools (body names, at least one, not the target)",
+        "operation: join|cut|intersect (default join)",
+        "keep_tools (default false: the tools are removed)"
+      ],
+      "rejectedModes": [
+        "offset / offset_edges / offset_faces / offset_radius (a cut's clearance round the tools, #3774)",
+        "placement (assembly constraints placing the tool, #23542)",
+        "new_component / component_name (components are not ported)",
+        "name (a feature name: NuoCAD steps carry none)",
+        "operation: new",
+        "a cut that splits the target into pieces: upstream makes each piece a body; NuoCAD keeps them in one body and warns"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "tools"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the body that keeps the result, by name (recorded by the step that made it, so a rename keeps it)"
+          },
+          "tools": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies combined with the target, by name; never the target itself"
+          },
+          "operation": {
+            "enum": [
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "join",
+            "description": "join: fused (several tools at once); cut: subtracted (a target cut away whole is removed); intersect: what lies in every tool at once (the tools are fused first; an empty intersection fails the step)"
+          },
+          "keep_tools": {
+            "type": "boolean",
+            "default": false,
+            "description": "keep the tool bodies; by default the combine removes them"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "removed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true
     },
     "solid.cone": {
       "canonicalId": "solid.cone",
@@ -13927,7 +13992,10 @@
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
         "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
-        "name"
+        "name",
+        "operation: new|join|cut|intersect (upstream extrude_from)",
+        "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
+        "touching: one_body"
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
@@ -13938,14 +14006,15 @@
         "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
         "to / to_offset / from (To Object, From Object)",
-        "operation: join|cut|intersect|auto",
-        "targets",
         "body_name",
         "thin / curves / thickness / side / thickness2",
         "corner: preserve_curvature|tangent|round (how a taper closes corners; taper is not ported)",
         "exact_regions (each index or point pick is exactly one region)",
         "fixed (a face start that does not follow the face; face is not ported)",
-        "touching: separate|one_body (what a join makes of pieces touching along an edge; join is not ported)"
+        "operation: auto (picks new, join or cut from what the profile touches)",
+        "touching: separate (upstream's default: each piece that shares no face with the rest a body of its own; NuoCAD keeps them in one body and warns)",
+        "participants / to_body_apart (assembly scopes)",
+        "a cut that splits a body into pieces: upstream makes each piece a body (`Bar (1)`); NuoCAD keeps them in one body and warns"
       ],
       "dependencies": [
         "sketch.finish"
@@ -14042,32 +14111,83 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "the new body's name (a new extrude, or a join with no body to join); minted BodyN when omitted"
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: a body of its own (named `name`); join: fused into the bodies it targets (the first it meets keeps its name, the others it meets are removed into it; a join that meets none adds a piece apart to the first target, kept in that body: NuoCAD keeps a join's pieces in one body); cut: subtracted from each target it meets (a body cut away whole is removed); intersect: each target keeps what lies inside the extrusion (a body of the default scope it misses is removed, a named target it misses fails the step)"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: a join from a sketch on a body's face joins that body; otherwise every body before the step in the log"
+          },
+          "touching": {
+            "const": "one_body",
+            "description": "what a join makes of pieces that share no face: one body (NuoCAD's only reading; upstream's default, separate, is not ported)"
           }
         },
-        "if": {
-          "properties": {
-            "extent": {
-              "const": "symmetric"
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "extent": {
+                  "const": "symmetric"
+                }
+              },
+              "required": [
+                "extent"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "direction"
+                ]
+              }
             }
           },
-          "required": [
-            "extent"
-          ]
-        },
-        "then": {
-          "not": {
-            "required": [
-              "direction"
-            ]
+          {
+            "if": {
+              "required": [
+                "targets"
+              ]
+            },
+            "then": {
+              "required": [
+                "operation"
+              ],
+              "properties": {
+                "operation": {
+                  "enum": [
+                    "join",
+                    "cut",
+                    "intersect"
+                  ]
+                }
+              }
+            }
           }
-        }
+        ]
       },
       "resultSchema": {
         "type": "object",
         "required": [
           "feature",
-          "name",
           "created_bodies",
           "faces",
           "edges"
