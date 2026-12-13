@@ -240,15 +240,21 @@ describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5
     return ops;
   };
   const seed = { canvas: "Pic", at: [[-2.5, 5], [40, 5]], tolerance: 10, name: "Traced" };
-  it("the seed lands", () => {
+  it("the seeds land", () => {
     const r = call(traced(), "canvas.to_sketch", seed);
     expect(r.ok ? null : r.error.what).toBeNull();
+    const regions = call(traced(), "canvas.to_sketch", { canvas: "Pic", regions: [{ at: [-2.5, 5], tolerance: 0 }, { at: [40, 5], tolerance: 20 }], keep_small_contours: true, resolution: 256 });
+    expect(regions.ok ? null : regions.error.what).toBeNull();
   });
   it("canvas.to_sketch: a landing call with one key hostile at a time: a typed result", () => {
     const keys = Object.keys(OVERLAY.entries["canvas.to_sketch"]!.paramsSchema!.properties ?? {});
-    expect(keys.sort()).toEqual(["at", "canvas", "name", "tolerance"]);
+    expect(keys.sort()).toEqual(["at", "canvas", "keep_small_contours", "name", "regions", "resolution", "tolerance"]);
+    // `regions` (0d753a90) with its own seed, since it refuses `at` and `tolerance` beside it.
+    const regionSeed = { canvas: "Pic", regions: [{ at: [-2.5, 5], tolerance: 0 }, { at: [40, 5], tolerance: 20 }], keep_small_contours: true, resolution: 256, name: "Traced" };
     const problems = sendAll("canvas.to_sketch", traced, (send) => {
       for (const v of HOSTILE) for (const k of keys) send({ ...seed, [k]: v });
+      for (const v of HOSTILE) for (const k of ["canvas", "regions", "keep_small_contours", "resolution", "name"]) send({ ...regionSeed, [k]: v });
+      for (const v of HOSTILE) for (const k of ["at", "tolerance"]) send({ ...regionSeed, regions: [{ at: [-2.5, 5], tolerance: 0, [k]: v }] });
       // Points at the image's edges and corners, and the regions upstream's test feeds (hostile_region_params_never_panic).
       for (const at of [[-40, -20], [60, 30], [60, -20], [-40, 30], [-40.000001, 0], [1e-320, -1e-320], [-40, 30.5]]) send({ at, tolerance: 0 });
       for (const tolerance of [0, 1e-300, 99.999, 100]) send({ at: [-2.5, 5], tolerance });

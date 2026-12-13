@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { loadTraceImage, tracePicture, traceRefusal } from "../src/ops/canvasTrace.js";
+import { loadTraceImage, sharedTolerance, tracePicture, traceRefusal } from "../src/ops/canvasTrace.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { agentCall } from "./agent-call.js";
 import { encodePng, paint, picture, shapes } from "./image-fixtures.js";
@@ -185,6 +185,107 @@ describe("canvas.to_sketch (upstream canvas_sketch.rs tests)", () => {
   });
 });
 
+describe("canvas.to_sketch's regions, resolution and keep_small_contours (upstream canvas_sketch.rs tests at 0d753a90)", () => {
+  // Value: protects=each picked region floods with its own tolerance, into one sketch; fails_when=regions share one
+  // tolerance or trace into several sketches; why_new=upstream's new `regions` (0d753a90); seam=canvasTrace.ts traceInk.
+  it("regions_keep_independent_tolerances_and_share_one_sketch", () => {
+    const ops = placed();
+    const before = ops.sketches().length;
+    const r1 = trace(ops, { regions: [{ at: at(75, 50), tolerance: 0 }, { at: at(150, 50), tolerance: 20 }] });
+    expect(counts(r1)).toEqual([2, 1]);
+    expect(ops.sketches()).toHaveLength(before + 1);
+    const r2 = trace(ops, { regions: [{ at: at(75, 50), tolerance: 20 }, { at: at(150, 50), tolerance: 0 }] });
+    expect(counts(r2)).toEqual([2, 0]);
+    const legacy = trace(ops, { at: [at(75, 50), at(150, 50)], tolerance: 20 });
+    expect(areas(ops, r2)).toEqual(areas(ops, legacy));
+  });
+
+  it("equal_region_tolerances_keep_legacy_geometry_and_saved_sketches", () => {
+    const ops = placed();
+    const legacy = trace(ops, { at: [at(75, 50), at(150, 50)], tolerance: 20 });
+    const oldAreas = areas(ops, legacy);
+    const independent = trace(ops, { regions: [{ at: at(75, 50), tolerance: 20 }, { at: at(150, 50), tolerance: 20 }] });
+    expect([independent.curves, independent.outlines, independent.holes]).toEqual([legacy.curves, legacy.outlines, legacy.holes]);
+    expect(areas(ops, independent)).toEqual(oldAreas);
+    // A fresh replay of the log, without the picture, builds both sketches as they were; the step records `regions`.
+    const entries = ops.entries().map((x) => x.entry);
+    const step = entries.filter((e) => e.kind === "op" && e.command === "canvas.to_sketch").at(-1);
+    expect(step && step.kind === "op" && step.params["regions"]).toEqual([{ at: at(75, 50), tolerance: 20 }, { at: at(150, 50), tolerance: 20 }]);
+    const again = PilotCadOps.fromEntries(kernel, solver, entries);
+    expect(areas(again, legacy)).toEqual(oldAreas);
+    expect(areas(again, independent)).toEqual(areas(ops, independent));
+  });
+
+  it("small_contour_retention_is_opt_in_for_explicit_regions", () => {
+    // A 100 px square with a 5 px hole, and a 5 px square apart: below upstream's minimum area (0.0004 of the picture).
+    const png = encodePng(512, 256, paint(512, 256, (x, y) => ((x >= 50 && x < 150 && y >= 50 && y < 150 && !(x >= 90 && x < 95 && y >= 90 && y < 95)) || (x >= 300 && x < 305 && y >= 50 && y < 55) ? [0, 0, 0, 255] : [255, 255, 255, 255])));
+    const regions = [{ at: [-176, 48], tolerance: 0 }, { at: [46, 76], tolerance: 0 }];
+    const runOn = (params: Record<string, unknown>) => {
+      const ops = fresh();
+      const path = must(ops.addAsset(png)).asset;
+      must(run(ops, "canvas.insert", { path, plane: "XY", width: 512 }));
+      const r = trace(ops, params);
+      return { counts: counts(r), curves: r.curves, areas: areas(ops, r) };
+    };
+    const legacy = runOn({ at: [[-176, 48], [46, 76]], tolerance: 0 });
+    const omitted = runOn({ regions });
+    const disabled = runOn({ regions, keep_small_contours: false });
+    const enabled = runOn({ regions, keep_small_contours: true });
+    expect(legacy.counts).toEqual([1, 0]);
+    expect(omitted).toEqual(legacy);
+    expect(disabled).toEqual(omitted);
+    expect(enabled.counts).toEqual([2, 1]);
+  });
+
+  // Upstream requested_resolution_preserves_source_pixels_without_upscaling, through loadTraceImage (upstream's
+  // PreparedTrace::with_resolution reads the picture as load does) and the params check.
+  it("requested_resolution_preserves_source_pixels_without_upscaling", () => {
+    const png = encodePng(1280, 640, paint(1280, 640, () => [20, 40, 60, 255]));
+    for (const [resolution, dims] of [[512, [512, 256]], [1024, [1024, 512]], [2048, [1280, 640]], [40_000_000, [1280, 640]]] as const) {
+      const img = loadTraceImage(png, resolution)!;
+      expect([img.w, img.h]).toEqual(dims);
+    }
+    // The default is 512 (upstream prepared_preview_keeps_the_512_pixel_limit).
+    const wide = loadTraceImage(encodePng(1024, 256, paint(1024, 256, () => [20, 40, 60, 255])))!;
+    expect([wide.w, wide.h]).toEqual([512, 128]);
+    const ops = placed();
+    for (const value of [0, -1, 1.5, 40_000_001, "1024"]) refused(run(ops, "canvas.to_sketch", { resolution: value }), "BadParams");
+    expect(counts(trace(ops, { resolution: null }))).toEqual(counts(trace(ops, {})));
+    // A finer working picture traces the same shapes.
+    const fine = trace(ops, { at: at(150, 50), resolution: 1024 });
+    expect(areas(ops, fine).every((a) => within(a, 900, 0.05)), `${areas(ops, fine)}`).toBe(true);
+  });
+
+  it("independent_regions_keep_legacy_defaults_and_refuse_mixed_forms", () => {
+    const ops = placed();
+    const legacy = trace(ops, { at: [at(75, 50), at(150, 50)] });
+    const independent = trace(ops, { regions: [{ at: at(75, 50), tolerance: 20 }, { at: at(150, 50), tolerance: 20 }] });
+    expect(areas(ops, independent)).toEqual(areas(ops, legacy));
+    expect(counts(trace(ops, { regions: null }))).toEqual(counts(trace(ops, {})));
+    const one = { at: [1, 2], tolerance: 20 };
+    for (const p of [
+      { regions: [] },
+      { regions: Array.from({ length: 65 }, () => one) },
+      { regions: [{ at: [1, 2] }] },
+      { regions: [{ at: [1], tolerance: 20 }] },
+      { regions: [{ at: [1, 2], tolerance: -1 }] },
+      { regions: [{ at: [1, 2], tolerance: 101 }] },
+      { regions: [{ at: [1, 2], tolerance: "high" }] },
+      { regions: [one], at: [1, 2] },
+      { regions: [one], tolerance: 20 },
+      { regions: [{ ...one, extra: 1 }] },
+      { regions: "here" },
+      { keep_small_contours: true },
+      { at: [1, 2], keep_small_contours: true },
+      { regions: [one], keep_small_contours: "yes" },
+    ]) {
+      refused(run(ops, "canvas.to_sketch", p), "BadParams");
+    }
+    // A region off the picture is refused as an `at` off it is.
+    expect(refused(run(ops, "canvas.to_sketch", { regions: [{ at: [1000, 1000], tolerance: 0 }] }), "BadParams").what).toContain("outside the canvas image");
+  });
+});
+
 describe("canvas.to_sketch in NuoCAD's log", () => {
   // Value: protects=a traced sketch replays from its record, never from the picture; fails_when=the decision is not
   // recorded, the trial's record leaks into the log, or replay re-traces; why_new=NuoCAD's append-only log; seam=replay.ts
@@ -287,7 +388,7 @@ describe("the tracer against upstream's run (oracle: canvas_sketch.rs with the i
     expect(close(t.curves.at(-1)!, [-11.75, 11.666666666666668, -17.25, 11.833333333333332]), `${t.curves.at(-1)}`).toBe(true);
     expect(Math.abs(sum(t.curves) - -382.2936923321615)).toBeLessThan(1e-9);
     // A picked region of upstream's shapes(): the bright ring at tolerance 0, with the darker centre a hole.
-    const r = tracePicture(loadTraceImage(shapes())!, own, { points: [at(75, 50)], tolerance: 0 });
+    const r = tracePicture(loadTraceImage(shapes())!, own, sharedTolerance([at(75, 50)], 0));
     if ("error" in r) throw new Error(r.error);
     expect([r.curves.length, r.outlines, r.holes]).toEqual([27, 1, 1]);
     expect(close(r.curves[0]!, [-18.25, 19.333333333333336, -20.684156282035534, 19.270919069691395, -23.28357546813949, 17.94386507711742, -24.75, 16])).toBe(true);
@@ -298,6 +399,6 @@ describe("the tracer against upstream's run (oracle: canvas_sketch.rs with the i
     const blank = loadTraceImage(encodePng(40, 20, paint(40, 20, () => [255, 255, 255, 255])))!;
     expect(tracePicture(blank, { kind: "own", center: [0, 0], width: 40, angle: 0, flip: false }, null)).toEqual({ error: expect.stringContaining("no outline found in the image") });
     const dot = loadTraceImage(encodePng(40, 20, paint(40, 20, (x, y) => (x === 20 && y === 10 ? [0, 0, 0, 255] : [255, 255, 255, 255]))))!;
-    expect(tracePicture(dot, { kind: "own", center: [0, 0], width: 40, angle: 0, flip: false }, { points: [[0.5, -0.5]], tolerance: 0 })).toEqual({ error: expect.stringContaining("no outline found for that region") });
+    expect(tracePicture(dot, { kind: "own", center: [0, 0], width: 40, angle: 0, flip: false }, sharedTolerance([[0.5, -0.5]], 0))).toEqual({ error: expect.stringContaining("no outline found for that region") });
   });
 });

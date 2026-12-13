@@ -48,7 +48,7 @@ import { validate } from "./schema.js";
 import { CANVAS_KEYS, canvasParamsError, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
-import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, tracePicture, traceRefusal, type TracePlacement } from "./canvasTrace.js";
+import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -1178,7 +1178,12 @@ export class PilotCadOps implements CadOps {
     if (refused) return fail(canvasRefused(id, refused));
     const points = params["at"] == null ? null : tracePoints(params["at"])!;
     const tolerance = typeof params["tolerance"] === "number" ? params["tolerance"] : DEFAULT_TRACE_TOLERANCE;
-    const img = loadTraceImage(bytes);
+    // `regions` (each point with its own tolerance) or the `at` points sharing `tolerance` (paramsError refuses both).
+    const picked = Array.isArray(params["regions"]) ? (params["regions"] as { at: unknown; tolerance: number }[]).map((r): TraceRegion => ({ at: point2(r.at)!, tolerance: r.tolerance })) : null;
+    const regions = picked ?? (points ? sharedTolerance(points, tolerance) : null);
+    const keepSmall = params["keep_small_contours"] === true;
+    const resolution = typeof params["resolution"] === "number" ? params["resolution"] : WORK_RES;
+    const img = loadTraceImage(bytes, resolution);
     if (!img) return fail(canvasRefused(id, "the canvas image cannot be read"));
     // An anchored canvas is traced where its frame shows it: into its sketch's plane, through the frame's corners.
     let placement: TracePlacement = { kind: "own", center: c.center, width: c.width, angle: c.angle, flip: c.flip };
@@ -1188,7 +1193,7 @@ export class PilotCadOps implements CadOps {
       const corners = anchorFrame(c, c.anchor, anchor.model, this.sketchLabel(c.anchor.sketch));
       if (Array.isArray(corners)) (placement = { kind: "frame", corners }), (frame = anchor.frame);
     }
-    const traced = tracePicture(img, placement, points ? { points, tolerance } : null);
+    const traced = tracePicture(img, placement, regions, keepSmall);
     if ("error" in traced) return fail(canvasRefused(id, traced.error));
     const given = typeof params["name"] === "string" ? params["name"] : undefined;
     const name = given ?? this.freeSketchName(`${c.name} sketch`);
@@ -1196,7 +1201,7 @@ export class PilotCadOps implements CadOps {
       const made = this.sketch.create({ plane: { origin: frame.origin, x_dir: frame.xDir, y_dir: frame.yDir }, name }, next());
       if (!made.ok) return made;
       const sketch = made.value.feature;
-      const recorded: Record<string, unknown> = { canvas: c.id, sketch, ...(given !== undefined ? { name: given } : {}), ...(points ? { at: points.length === 1 && point2(params["at"]) ? points[0] : points } : {}), ...(typeof params["tolerance"] === "number" ? { tolerance } : {}) };
+      const recorded: Record<string, unknown> = { canvas: c.id, sketch, ...(given !== undefined ? { name: given } : {}), ...(points ? { at: points.length === 1 && point2(params["at"]) ? points[0] : points } : {}), ...(typeof params["tolerance"] === "number" ? { tolerance } : {}), ...(picked ? { regions: picked.map((r) => ({ at: r.at, tolerance: r.tolerance })) } : {}), ...(typeof params["keep_small_contours"] === "boolean" ? { keep_small_contours: params["keep_small_contours"] } : {}), ...(typeof params["resolution"] === "number" ? { resolution } : {}) };
       const stepId = this.mintStep();
       const m = next();
       const tried = this.trial(id, () => this.appendOp(id, recorded, m, stepId, { traced: { curves: traced.curves, join: traced.join } }), stepId, false, sketch);

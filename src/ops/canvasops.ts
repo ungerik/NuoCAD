@@ -29,7 +29,7 @@ export const CANVAS_KEYS = {
   "canvas.straighten": ["a", "angle", "b", "canvas"],
   "canvas.delete": ["canvas"],
   // Its step also records `sketch`, the sketch.create step id it adds to (cadops.ts traceCanvas, loadedParamsError).
-  "canvas.to_sketch": ["at", "canvas", "name", "tolerance"],
+  "canvas.to_sketch": ["at", "canvas", "keep_small_contours", "name", "regions", "resolution", "tolerance"],
 } as const;
 export type CanvasCommand = keyof typeof CANVAS_KEYS;
 
@@ -131,13 +131,35 @@ export function canvasParamsError(id: CanvasCommand, p: Record<string, unknown>)
       if (given(p["canvas"]) && !refString(p["canvas"])) return badParams(id, "/canvas", "a canvas: its canvas.insert step id or its name (absent: the last canvas)", p["canvas"]);
       if (given(p["tolerance"]) && !(finite(p["tolerance"]) && p["tolerance"] >= 0 && p["tolerance"] <= 100)) return badParams(id, "/tolerance", "a number from 0 to 100", p["tolerance"]);
       if (given(p["at"]) && !tracePoints(p["at"])) return badParams(id, "/at", `a point [x, y] on the canvas's plane in mm within ±${MODEL_RANGE_MM}, or a list of 1 to ${MAX_TRACE_REGIONS} such points`, Array.isArray(p["at"]) && p["at"].length > MAX_TRACE_REGIONS ? `${p["at"].length} points` : p["at"]);
+      // Upstream region_params, keep_small_contours and resolution_params (0d753a90).
+      if (given(p["regions"])) {
+        if (given(p["at"]) || given(p["tolerance"])) return badParams(id, "/regions", "`regions` alone: it cannot be combined with `at` or `tolerance`", given(p["at"]) ? "at" : "tolerance");
+        const r = p["regions"];
+        if (!Array.isArray(r) || r.length === 0 || r.length > MAX_TRACE_REGIONS) return badParams(id, "/regions", `1 to ${MAX_TRACE_REGIONS} regions [{at: [x, y], tolerance: 0-100}, …]`, Array.isArray(r) ? `${r.length} regions` : r);
+        for (const [i, q] of r.entries()) {
+          const o = q !== null && typeof q === "object" && !Array.isArray(q) ? (q as Record<string, unknown>) : null;
+          const extra = o ? Object.keys(o).find((k) => k !== "at" && k !== "tolerance") : undefined;
+          if (!o || extra !== undefined) return badParams(id, `/regions/${i}${extra !== undefined ? `/${extra}` : ""}`, "a region {at: [x, y], tolerance: 0-100} and nothing else", extra ?? q);
+          if (!point2(o["at"])) return badParams(id, `/regions/${i}/at`, `each region needs an \`at\` point [x, y] on the canvas's plane in mm within ±${MODEL_RANGE_MM}`, o["at"]);
+          const t = o["tolerance"];
+          if (!(finite(t) && t >= 0 && t <= 100)) return badParams(id, `/regions/${i}/tolerance`, "each region needs a `tolerance` number from 0 to 100", t);
+        }
+      }
+      if (given(p["keep_small_contours"])) {
+        if (typeof p["keep_small_contours"] !== "boolean") return badParams(id, "/keep_small_contours", "true or false", p["keep_small_contours"]);
+        if (p["keep_small_contours"] && !given(p["regions"])) return badParams(id, "/keep_small_contours", "only with `regions`: `keep_small_contours` requires `regions`", true);
+      }
+      const res = p["resolution"];
+      if (given(res) && !(Number.isInteger(res) && (res as number) >= 1 && (res as number) <= MAX_TRACE_RESOLUTION)) return badParams(id, "/resolution", `a whole number from 1 to ${MAX_TRACE_RESOLUTION} (the longest working side in pixels; default 512)`, res);
       return name(false);
     }
   }
 }
 
-/** The most points canvas.to_sketch's `at` takes (upstream MAX_REGIONS; canvasTrace.ts). */
+/** The most points canvas.to_sketch's `at` and `regions` take (upstream MAX_REGIONS; canvasTrace.ts). */
 export const MAX_TRACE_REGIONS = 64;
+/** The largest working side canvas.to_sketch's `resolution` takes, in pixels (upstream: MAX_PIXELS, 40 megapixels). */
+export const MAX_TRACE_RESOLUTION = 40_000_000;
 
 /** canvas.to_sketch's `at`: one point [x, y] (or {x, y}), or a list of 1 to MAX_TRACE_REGIONS of them, as points; null
  *  for anything else. */

@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import type { Vec2 } from "../kernel/types";
 import type { CanvasView } from "../ops/canvas";
-import { loadTraceImage, tracePicture, traceRefusal, type TraceImage, type TracedCurve } from "../ops/canvasTrace";
+import { loadTraceImage, sharedTolerance, tracePicture, traceRefusal, type TraceImage, type TracedCurve } from "../ops/canvasTrace";
 import { canvasAssets } from "./canvasActions";
 import { traceParams, tracePlacement, traceTolerance, type TraceCanvasState } from "./dialogs/canvas";
 
@@ -63,7 +63,7 @@ export async function updateTracePreview(d: TraceCanvasState, v: CanvasView): Pr
   const img = await traceImage(v.asset);
   if (gen !== generation) return;
   if ("error" in img) return useTracePreview.setState({ preview: { state: "error", error: img.error } });
-  const t = tracePicture(img, tracePlacement(v), { points: d.points, tolerance: traceTolerance(d)! });
+  const t = tracePicture(img, tracePlacement(v), sharedTolerance(d.points, traceTolerance(d)!));
   if ("error" in t) return useTracePreview.setState({ preview: { state: "error", error: t.error } });
   useTracePreview.setState({ preview: { state: "ready", canvas: v.id, lines: t.curves.map(curveLine), curves: t.curves.length, outlines: t.outlines, holes: t.holes } });
 }

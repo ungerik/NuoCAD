@@ -4,6 +4,20 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: plan scans read again at 0d753a90 (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin the booleans branch (PR #45) moved to,
+merged into this branch. The nine units plan scans ported at `54dafd85` (`sketch.insert_svg`, `sketch.drawing_bounds` and
+the seven `canvas.*` commands) were read again at the new pin; each row's ledger note says what changed upstream and
+what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (533 at `0d753a90` plus `canvas.*`).
+
+- **`canvas.to_sketch` `regions`, `resolution` and `keep_small_contours`** (upstream 6117143f04, d06ad3b3f7, 3637f78718):
+  `regions` traces 1 to 64 picked regions together, each with its own colour tolerance (not with `at` or `tolerance`);
+  `resolution` sets the working picture's longest side (1 to 40,000,000 pixels, default 512, a smaller picture never
+  enlarged); `keep_small_contours`, with `regions`, keeps the small outlines the trace drops otherwise. Upstream's tests
+  are ported (`tests/canvas-trace.test.ts`), and the hostile-params seeds cover the new keys. The Trace Region dialog
+  still sends one tolerance for all its points.
+
 ## Unreleased: plan scans to sketches (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Steps of

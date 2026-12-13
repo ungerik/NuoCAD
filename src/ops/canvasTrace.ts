@@ -1,10 +1,11 @@
-// Adapted from solidcraft crates/engine/src/cmd/canvas_sketch.rs at 54dafd856a4ca349dfce7ece7446447405a3a761
+// Adapted from solidcraft crates/engine/src/cmd/canvas_sketch.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
 // Canvas to Sketch's tracer (docs/plans/2026-12-13-plan-scans.md, P5), pure: the canvas image decoded (src/image, the same
-// pixels in the worker, in Node and in tests), reduced to at most WORK_RES pixels, the drawing told from the background
-// (Otsu threshold; inverted when the border is dark) or the colour regions joined to picked points (`at`, a 4-way flood
-// fill within `tolerance`), its outlines found with interpolated marching squares, simplified (Douglas–Peucker), corners
+// pixels in the worker, in Node and in tests), reduced to the working resolution (`resolution`, WORK_RES pixels by default,
+// never enlarged), the drawing told from the background (Otsu threshold; inverted when the border is dark) or the colour
+// regions joined to picked points (`at` with one `tolerance`, or `regions`, each point with its own; a 4-way flood fill),
+// its outlines found with interpolated marching squares, simplified (Douglas–Peucker), corners
 // sharpened where two straight spans meet, and written as lines for straight spans and G1 cubic Béziers for curved ones,
 // placed on the canvas's plane (or its anchor sketch's) so the outlines lie exactly on the image. cadops.ts records what
 // this returns in the step, so a replay never decodes or traces again.
@@ -16,7 +17,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { decodeImage, resizeTriangle, type Rgba8 } from "../image/decode.js";
 import { imageInfo } from "./canvas.js";
 
-/** The longest side a picture is traced at, in pixels. */
+/** The longest side a picture is traced at by default, in pixels (`resolution` sets another). */
 export const WORK_RES = 512;
 /** The colour tolerance (percent) when `at` is given without one. */
 export const DEFAULT_TRACE_TOLERANCE = 20;
@@ -43,23 +44,23 @@ export function traceRefusal(bytes: Uint8Array): string | null {
 }
 
 /** Upstream `load`: the picture decoded (the decoder limited to MAX_TRACE_PIXELS as RGBA too, whatever the header said),
- *  reduced to at most WORK_RES (Triangle filter), its ink and colour on white paper, the ink inverted when the border is
- *  dark. Null when it cannot be read. */
-export function loadTraceImage(bytes: Uint8Array): TraceImage | null {
+ *  reduced to at most `resolution` pixels a side (Triangle filter; a smaller picture is never enlarged), its ink and
+ *  colour on white paper, the ink inverted when the border is dark. Null when it cannot be read. */
+export function loadTraceImage(bytes: Uint8Array, resolution: number = WORK_RES): TraceImage | null {
   let img: Rgba8;
   try {
     img = decodeImage(bytes, MAX_TRACE_PIXELS * 4 + (1 << 20));
   } catch {
     return null;
   }
-  return reduceForTrace(img);
+  return reduceForTrace(img, resolution);
 }
 
 /** The ink and colour of a decoded picture at working size (the rest of upstream `load`). */
-export function reduceForTrace(decoded: Rgba8): TraceImage | null {
+export function reduceForTrace(decoded: Rgba8, resolution: number = WORK_RES): TraceImage | null {
   const { width: iw, height: ih } = decoded;
   if (iw === 0 || ih === 0) return null;
-  const k = Math.min(WORK_RES / Math.max(iw, ih), 1);
+  const k = Math.min(resolution / Math.max(iw, ih), 1);
   const w = Math.max(Math.round(iw * k), 1), h = Math.max(Math.round(ih * k), 1);
   const img = k < 1 ? resizeTriangle(decoded, w, h) : decoded;
   const px = img.rgba;
@@ -183,10 +184,11 @@ function blur(g: Float64Array, w: number, h: number, r: number): Float64Array {
   return pass(pass(g, w, 1, h, w), h, w, w, 1);
 }
 
-/** Upstream `trace`: the outlines of `ink` above `threshold`, simplified, sharpened, the small ones dropped, at most
- *  MAX_LOOPS, each with its nesting depth. */
-export function traceLoops(ink: Float64Array, w: number, h: number, threshold: number): TraceLoop[] {
-  const o: Opts = { ...OPTS, threshold };
+/** Upstream `trace`: the outlines of `ink` above `threshold`, simplified, sharpened, the small ones dropped (unless
+ *  `keepSmall`: upstream's `min_area` 0, which `keep_small_contours` sets), at most MAX_LOOPS, each with its nesting
+ *  depth. */
+export function traceLoops(ink: Float64Array, w: number, h: number, threshold: number, keepSmall = false): TraceLoop[] {
+  const o: Opts = { ...OPTS, threshold, ...(keepSmall ? { minArea: 0 } : {}) };
   const g = blur(ink, w, h, o.blur);
   // A one-pixel empty frame closes every outline.
   const pw = w + 2, ph = h + 2;
@@ -520,19 +522,28 @@ export function placementMaps(pl: TracePlacement, w: number, h: number): { tf: (
   };
 }
 
-/** The ink a trace reads: the picture's own (Otsu's threshold), or the regions joined to the `at` points (pixels within
- *  `tolerance` of each point's colour, all of them together) at 0.5. An error names why `at` does not pick a region. */
-export function traceInk(img: TraceImage, pl: TracePlacement, region: { readonly points: readonly Vec2[]; readonly tolerance: number } | null): { ink: Float64Array; threshold: number } | { error: string } {
-  if (!region) return { ink: img.ink, threshold: otsu(img.ink) };
+/** A picked region: a point on the canvas plane (mm) and the colour tolerance (0-100) its flood takes. */
+export interface TraceRegion {
+  readonly at: Vec2;
+  readonly tolerance: number;
+}
+
+/** The regions of `at` points that share one `tolerance` (upstream region_params' legacy form). */
+export const sharedTolerance = (points: readonly Vec2[], tolerance: number): TraceRegion[] => points.map((at) => ({ at, tolerance }));
+
+/** The ink a trace reads: the picture's own (Otsu's threshold), or the picked regions (pixels joined to each point within
+ *  its tolerance of the point's colour, all of them together) at 0.5. An error names why a point picks no region
+ *  (upstream TracePlacement::pixel: off the image, or no point of it). */
+export function traceInk(img: TraceImage, pl: TracePlacement, regions: readonly TraceRegion[] | null): { ink: Float64Array; threshold: number } | { error: string } {
+  if (!regions) return { ink: img.ink, threshold: otsu(img.ink) };
   const { w, h } = img;
   const { inv } = placementMaps(pl, w, h);
   const mask = new Float64Array(w * h);
-  for (const at of region.points) {
+  for (const { at, tolerance } of regions) {
     const px = inv(at);
-    if (!px) return { error: "`at` is not on the canvas plane's image" };
-    const x = Math.floor(px[0]), y = Math.floor(px[1]);
+    const x = px ? Math.floor(px[0]) : NaN, y = px ? Math.floor(px[1]) : NaN;
     if (!(x >= 0 && y >= 0 && x < w && y < h)) return { error: "`at` is outside the canvas image" };
-    const f = flood(img.rgb, w, h, [x, y], region.tolerance);
+    const f = flood(img.rgb, w, h, [x, y], tolerance);
     for (let i = 0; i < mask.length; i++) if (f[i]! > mask[i]!) mask[i] = f[i]!;
   }
   let count = 0;
@@ -546,14 +557,15 @@ export function traceOutlines(img: TraceImage, ink: Float64Array, threshold: num
   return traceLoops(ink, img.w, img.h, threshold);
 }
 
-/** Upstream to_sketch's tracing, up to the curves it adds: the outlines found (`region` picks colour regions) and written
- *  on the plane as lines and cubic control splines. An error is upstream's refusal. */
-export function tracePicture(img: TraceImage, pl: TracePlacement, region: { readonly points: readonly Vec2[]; readonly tolerance: number } | null): Traced | { readonly error: string } {
-  const picked = traceInk(img, pl, region);
+/** Upstream to_sketch's tracing, up to the curves it adds: the outlines found (`regions` picks colour regions; with
+ *  `keepSmall` their small outlines stay) and written on the plane as lines and cubic control splines. An error is
+ *  upstream's refusal. */
+export function tracePicture(img: TraceImage, pl: TracePlacement, regions: readonly TraceRegion[] | null, keepSmall = false): Traced | { readonly error: string } {
+  const picked = traceInk(img, pl, regions);
   if ("error" in picked) return picked;
-  const loops = traceLoops(picked.ink, img.w, img.h, picked.threshold);
+  const loops = traceLoops(picked.ink, img.w, img.h, picked.threshold, keepSmall);
   if (!loops.length) {
-    return { error: region ? "no outline found for that region (it is too small; raise the tolerance or pick a larger shape)" : "no outline found in the image (it needs a drawing that stands out from its background)" };
+    return { error: regions ? "no outline found for that region (it is too small; raise the tolerance or pick a larger shape)" : "no outline found in the image (it needs a drawing that stands out from its background)" };
   }
   const { tf, sc } = placementMaps(pl, img.w, img.h);
   const straight = OPTS.straightMin * Math.max(img.w, img.h);
