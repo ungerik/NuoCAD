@@ -1,30 +1,158 @@
 # NuoCAD
 
-A repository of components that AI agents use for CAD workflows: a TypeScript CAD interface whose
-commands are defined once, in a command registry, and reached by agents through a few generic MCP
-tools that take a command id, an append-only design log with the author's intent on every step,
-and a library of engineering knowledge. Today it holds the design doc, the porting guide
-under which solidcraft's basic CAD vocabulary is ported, repeatedly, as upstream moves, and the
-browser CAD app (`src/ui`, its UI ported from solidcraft's) over the CAD runtime (`src/runtime`).
+NuoCAD is an AI-native, browser-first parametric CAD platform, runtime, and embeddable library.
 
-Start with `docs/solidcraft-porting-guide.md` §0 (the first ten minutes), then `docs/cad-api.md`
-(the interface and its MCP mapping), then `docs/solidcraft-port-ledger.md` (what is ported and
-at which upstream commit). The investigation behind them is `docs/solidcraft-investigation.md`;
-the product design is `docs/design.md`.
+Most text-to-CAD systems can emit syntactically valid geometry, yet none of them know engineering.
+They do not know that a wing rib in a fabric-covered wood aircraft is a built-up truss with plywood
+gussets, that the same rib in a riveted metal aircraft is a flanged sheet channel formed over a block,
+or that a hot-wire-cut foam wing has no ribs at all and needs hard bulkheads instead. Geometry is
+not the bottleneck; engineering judgment is.
+
+NuoCAD is built around three pillars:
+
+1. **A mechanical-engineering knowledge library** that lives in authored prose outside model weights
+   — carrying construction selection criteria, negative knowledge ("do not build this part"),
+   manufacturing trade-offs, and runnable examples with deterministic assertions.
+2. **An append-only design log shared by humans and AI agents** — recording resolved operations and
+   author intent, replaying deterministically without a model, and surfacing broken downstream
+   references as explicit conflicts instead of guessing silently.
+3. **A thin, embeddable, MIT-licensed CAD runtime and browser app** (`src/runtime`, `src/ui`, and
+   the `nuocad` package) that exposes a single command registry to direct manipulation, extensions,
+   and MCP agents alike.
+
+## Core Design Principles
+
+- **Knowledge lives in readable, verifiable prose, not weights.** Engineering judgment is
+  opinionated, shop-specific, and supplier-dependent. Keeping it in authored units outside the model
+  lets engineers inspect it, disagree with it, verify it against exact measurements, and fork it.
+- **Direct manipulation and AI are two writers to one document.** Language has a precision ceiling
+  for spatial intent: an agent can choose a construction family and derive a part's outer envelope,
+  while a human places cutouts or tweaks geometry by hand. Every UI edit writes to the same
+  append-only log as an agent call, and the human in the loop resolves ambiguity when a retroactive
+  edit invalidates a downstream reference.
+- **Deterministic replay and loud conflicts.** The document is an append-only log of resolved
+  operations (`op`, `amend`, `retract`, `resolution`, `head`) — never prompts to re-infer. Every
+  mutation carries `intent`, `expected_revision` (monotonic optimistic concurrency), and
+  `operationId` (idempotency). Entity references address stable semantic roles
+  `(stepId, index, role)`; an orphaned binding becomes a structured conflict carrying the original
+  `intent` rather than silently snapping to a wrong edge.
+- **One command registry, compact MCP surface.** Commands are defined once with typed, semantic
+  schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
+  `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
+  `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers). Mutations
+  return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
+  (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
+  silent `ok`.
+- **General-purpose core, open to domain specialization.** NuoCAD is general-purpose first. It
+  ships both as a standalone browser CAD app and as a library (`nuocad`) that host applications can
+  embed and extend with domain-specific commands (`defineCommand`, `registerExtension`). Aviation —
+  with Wingwright Studio as the first embedding app and extension suite — is the exemplar
+  customization and dogfood domain, not the scope of the core.
+- **Permissive browser-native stack.** TypeScript over `replicad` / OpenCascade WASM
+  (`replicad-opencascadejs`), `@salusoft89/planegcs` (2D constraint solver), React, and Three.js.
+  MIT-licensed with LGPL WebAssembly peer modules and no AGPL dependencies.
+
+## Tracking SolidCraft's CAD Vocabulary
+
+Rather than inventing an untested basic CAD surface from scratch, NuoCAD ports the command
+vocabulary, behavioural semantics, oracle test cases, and UI ergonomics of
+[SolidCraft](https://github.com/bherbruck/solidcraft) (MIT OR Apache-2.0) — **porting behaviour
+and data, not Rust** — onto NuoCAD's TypeScript, OCCT, `planegcs`, and append-only-log stack.
+Upstream progress is tracked systematically against a commit-pinned ledger
+([docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md)) with automated extraction, sync,
+and documentation checks.
+
+By design, NuoCAD builds **a trustworthy, human-usable CAD app first** (sketching → solids →
+parametric editing and timeline → file I/O and views → real-part human testing) before layering
+knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md)).
+
+## Current Status
+
+### Built today
+
+- **Append-only document & `.nuocad` project container** (`src/log/`, `src/project/`,
+  `src/ops/replay.ts`): log parsing/serialization, deterministic memoized replay, undo/redo via
+  `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, and session/voice-note
+  sidecars), and step-by-step construction playback.
+- **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
+  lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
+  construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
+  trim/break/extend/offset/fillet/chamfer/mirror/move/patterns, reference geometry (project,
+  intersect, include 3D, break link, sketch on face), and DXF export.
+- **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
+  an interactive canvas arrow manipulator), fillet, semantic face/edge/corner role naming, exact
+  measurements, and display/print tessellation.
+- **Browser CAD app** (`src/ui/`): React + Three.js viewport, light/dark themes, live previews,
+  feature timeline, browser tree, preferences, command search, and construction replay bar.
+- **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
+  [docs/library.md](docs/library.md)): headless runtime (`nuocad`), Web Worker host with
+  multi-client `MessagePort` push so an agent and the live viewport share one design
+  (`nuocad/worker`), extension SDK (`nuocad/sdk`), mountable UI (`nuocad/ui`), framework-agnostic
+  MCP tools/resources (`nuocad/mcp`), Node MCP server over stdio or Streamable HTTP
+  (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
+- **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
+  oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, and recorded
+  `.nuocad` sessions checked against golden files on every run.
+
+### Planned / in progress
+
+- **Broader 3D solid and surface modelling**: revolve, loft, sweep, booleans, hole, chamfer, shell,
+  patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
+  ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
+- **Components, assemblies, parameters & mesh primitives**: component hierarchy, mirrored
+  occurrences, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+  extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
+- **UI shell redesign & unified command registry**: ribbon/card shell alignment
+  ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
+  all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
+  ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
+- **Mechanical-engineering knowledge library**: authoring the first reference unit
+  (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
+  milestones are ready ([docs/design.md](docs/design.md)).
+
+## Quick Start
 
 ```sh
-bun install --frozen-lockfile   # pinned tsc, ajv, tsx, vite, React, fflate and the Anthropic SDK
-bun run dev                     # the CAD app at http://localhost:5173 (UI ported from solidcraft's ui-egui)
-bun run build:lib               # the npm package `nuocad` an embedding app installs, with its MCP tools and the `nuocad-mcp` server, into dist/lib and dist/types (docs/library.md)
-bun run check                   # tsc over src/, spec/, tests/ and scripts/
-bun run test                    # vitest: the pilot slice and the sketch tools against upstream's oracle cases, plus hostile-params, params-schema, edge-case, replay, kernel, solver, runtime and UI tests, and the recorded sessions (`tests/sessions/README.md`)
-scripts/test.sh                 # every lane: tsc, vitest, the app build, doc checks, negative fixtures (no cargo, no network)
+bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, planegcs, fflate, MCP SDK)
+bun run dev                     # launch the browser CAD app at http://localhost:5173
+bun run build:lib               # build the embeddable `nuocad` package and `nuocad-mcp` CLI into dist/lib and dist/types
+bun run check                   # type-check src/, spec/, tests/, and scripts/
+bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
+scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
 ```
 
-Supported tool versions: bash ≥ 3.2 (macOS's works; no `mapfile`, no associative arrays),
-git ≥ 2.40, jq ≥ 1.7, bun ≥ 1.3, python3 ≥ 3.11 (for the doc checks and `scripts/lib/*.py`).
-cargo and rustup are needed only by `scripts/solidcraft-extract.sh` and the sync script's
-upstream build, which read the pinned revision's `rust-version` and name the `rustup` command to
+For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
+(e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md).
+
+### Tool Versions
+
+Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no associative arrays),
+`git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`).
+`cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
+upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
 
-Licence: MIT (`LICENSE`); upstream notices in `NOTICE`; adapted files in `ATTRIBUTION.md`.
+## Documentation & Repository Map
+
+| Path | What it covers |
+|---|---|
+| [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
+| [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
+| [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
+| [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
+| [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
+| [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
+| [tests/sessions/README.md](tests/sessions/README.md) | How recorded `.nuocad` sessions and golden-file regression tests work |
+| [CHANGELOG.md](CHANGELOG.md) | Chronological log of port iterations (with upstream commits) and NuoCAD features |
+| [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
+
+Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
+`ui`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
+generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), and
+`parts/` (home of upcoming engineering knowledge units).
+
+## Licence & Attribution
+
+- Licence: MIT ([LICENSE](LICENSE))
+- Upstream and third-party notices: [NOTICE](NOTICE)
+- Files adapted from SolidCraft and upstream assets: [ATTRIBUTION.md](ATTRIBUTION.md)
