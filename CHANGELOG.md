@@ -184,6 +184,18 @@ these units took from it.
   Pappus, closed rectangle, arc, corner, ellipse and spline by their length); `tests/sessions/engrave` engraves with
   each tool shape. A face's outline is now read with its edges in any order (a second groove on a face the first one
   cut).
+- **Trace Region's regions, and sketch names in the Browser.** Trace Region now works as upstream's card does at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223` (`browser_canvas.rs`): a click picks the region there alone,
+  Ctrl/Cmd+click or Shift+click adds a region or takes out the one picked there (the pick is matched against the
+  regions' floods, so no duplicate row), and each region is a row with its colour, `Region N` (highlights it), its
+  tolerance and Remove. One Tolerance slider (and its field) sets every region's tolerance, as upstream keeps it
+  shared by a maintainer decision (`e7a621b5`); Trace sends `regions`, each with that tolerance. The view previews each
+  region as a fill in its row's colour, the highlighted one stronger, beside the outlines Trace makes. Not taken:
+  upstream's Resolution choice, its load meter and its Alt+wheel tolerance option. The Browser's sketch rows, the
+  timeline, the sketch's degrees-of-freedom line and Edit Canvas's frame hint now show a sketch's stored name (a traced
+  `Shapes sketch`, a renamed one), as upstream shows `feature.name`, and Sketch<n> by place only for a sketch with
+  none; references keep holding the step id, so a rename moves nothing. `tests/sessions/canvas-trace` gains a
+  `regions` trace and a rename of the extruded traced sketch.
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

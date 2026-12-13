@@ -13,7 +13,7 @@ import type { Vec3 } from "../src/kernel/types";
 import type { CanvasView } from "../src/ops/canvas";
 import { start } from "../src/ui/actions";
 import { canvasAssets, canvasById, canvasMenuItems, deleteCanvases, editCanvas, frameCanvas, pickCanvasPoints, renameCanvas, setCanvasesLocked, setCanvasVisible, traceCanvas, traceRegion, useCanvasRename } from "../src/ui/canvasActions";
-import { useTracePreview } from "../src/ui/canvasTracePreview";
+import { tracePicksSettled, traceRegionColor, useTracePreview, type TracePreview } from "../src/ui/canvasTracePreview";
 import { shapes } from "./image-fixtures";
 import { AssetCache, canvasHit, draggedCenter, imageUv, LOCKED_TIP, placementRefusal, pointsOnPlane, previewStep, roundTo, snapNear, stateOf, TextureBook, useCanvasGhost, type Ray3 } from "../src/ui/canvases";
 import {
@@ -31,7 +31,10 @@ import {
   straightenParams,
   svgRasterizer,
   takePoint,
-  takeTracePoint,
+  newTraceDialog,
+  removeTraceRegion,
+  replaceTraceRegion,
+  toggleTraceRegion,
   traceHint,
   traceParams,
   useInsertCanvasSource,
@@ -44,11 +47,13 @@ import {
 import { DialogDock } from "../src/ui/dialogs/Dialogs";
 import { setFileIO } from "../src/ui/file";
 import { Browser } from "../src/ui/shell/Browser";
+import { featureList } from "../src/ui/shell/features";
 import { useStore } from "../src/ui/store";
 import { dialogFields, eventShapeOk } from "../src/ui/track";
 import { canvasDragCancel, canvasDragMove, canvasDragPress, canvasDragRelease, canvasPointsClick } from "../src/ui/viewport/canvasPick";
+import { TraceRegionOverlay } from "../src/ui/viewport/TraceRegionOverlay";
 import { toScreen } from "../src/ui/viewport/view";
-import { connected, mutated, sketchOnXY } from "./ui-support";
+import { connected, mutated, sketchOnXY, standInKeys } from "./ui-support";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -539,28 +544,44 @@ describe("Canvas to Sketch and Trace Region (P5)", () => {
   }
   const at = (x: number, y: number): Vec3 => [10 + x * 0.5 - 50, 5 + 25 - y * 0.5, 0];
 
-  // Value: protects=the dialog's picks and params are what canvas.to_sketch takes; fails_when=Ctrl+click replaces, a
-  // plain click adds, or the 64-point cap is not kept; why_new=the dialog is NuoCAD's; seam=dialogs/canvas.ts;
-  // no_claim=the tracer (canvas-trace.test.ts).
-  it("picks one shape with a click and more with Ctrl+click, at most 64, and sends them with the tolerance", () => {
-    const d0: TraceCanvasState = { kind: "traceCanvas", canvas: "c", points: [], tolerance: "20" };
+  // Value: protects=the card's picks and params are upstream's (browser_canvas.rs at 0d753a90): a plain click starts
+  // over, Ctrl/Cmd or Shift+click adds a region or takes out the one picked there, Remove keeps the highlight on its row,
+  // and Trace sends `regions`, each with the one shared tolerance; fails_when=Ctrl+click replaces, a plain click adds, a
+  // matched pick adds a duplicate row, the highlight lands on the wrong row, the 64-region cap is not kept, or the call
+  // sends `at`; why_new=upstream's region rows (#20798); seam=dialogs/canvas.ts; no_claim=which region a pick matches
+  // (the image, tested below) and the tracer (canvas-trace.test.ts).
+  it("picks a region with a click, adds or removes one with Ctrl or Shift, at most 64, and sends each with the shared tolerance", () => {
+    const d0: TraceCanvasState = newTraceDialog({ id: "c" });
+    expect(d0).toEqual({ kind: "traceCanvas", canvas: "c", points: [], tolerance: "20", active: null });
     expect(traceParams(d0)).toContain("click the shape");
-    expect(traceHint(d0)).toContain("Click the shape");
-    const one = { ...d0, ...takeTracePoint(d0, [1, 2], true)! };
-    expect(one.points).toEqual([[1, 2]]);
-    const two = { ...one, ...takeTracePoint(one, [3, 4], true)! };
-    expect(two.points).toEqual([[1, 2], [3, 4]]);
-    expect({ ...two, ...takeTracePoint(two, [5, 6], false)! }.points).toEqual([[5, 6]]);
-    expect(traceParams(two)).toEqual({ canvas: "c", at: [[1, 2], [3, 4]], tolerance: 20 });
-    expect(traceParams({ ...two, tolerance: "101" })).toContain("0 to 100");
-    expect(traceHint(two)).toContain("2 shapes picked");
-    const full = { ...d0, points: Array.from({ length: 64 }, (_, i) => [i, 0] as const) };
-    expect(takeTracePoint(full, [0, 1], true)).toBeNull();
+    expect(traceHint(d0, false)).toBe("Click a shape to select the first region. Ctrl+click adds or removes regions.");
+    expect(traceHint(d0, true)).toContain("Cmd+click adds or removes regions");
+    const one = { ...d0, ...toggleTraceRegion(d0, [1, 2], null)! };
+    expect([one.points, one.active]).toEqual([[[1, 2]], 0]);
+    const three = [[3, 4], [5, 6]].reduce((d, p) => ({ ...d, ...toggleTraceRegion(d, p as [number, number], null)! }), one);
+    expect([three.points, three.active]).toEqual([[[1, 2], [3, 4], [5, 6]], 2]);
+    expect(traceHint(three, false)).toBe("Ctrl+click adds or removes a region, as Shift+click does; a plain click starts over.");
+    // A pick on a region picked already takes it out (upstream compute_selection's toggle), the highlight kept on its row.
+    const toggled = { ...three, ...toggleTraceRegion({ ...three, active: 2 }, [0, 0], 0)! };
+    expect([toggled.points, toggled.active]).toEqual([[[3, 4], [5, 6]], 1]);
+    expect({ ...three, ...replaceTraceRegion([7, 8]) }).toMatchObject({ points: [[7, 8]], active: 0 });
+    // Remove (upstream remove_region): rows after the highlighted one keep it; the last row gone leaves none.
+    expect(removeTraceRegion({ points: three.points, active: 2 }, 0)).toEqual({ points: [[3, 4], [5, 6]], active: 1 });
+    expect(removeTraceRegion({ points: three.points, active: 0 }, 2)).toEqual({ points: [[1, 2], [3, 4]], active: 0 });
+    expect(removeTraceRegion({ points: three.points, active: 2 }, 2)).toEqual({ points: [[1, 2], [3, 4]], active: 1 });
+    expect(removeTraceRegion({ points: [[1, 2]], active: 0 }, 0)).toEqual({ points: [], active: null });
+    expect(removeTraceRegion(three, 3)).toBeNull();
+    expect(traceParams({ ...three, tolerance: "35" })).toEqual({ canvas: "c", regions: [{ at: [1, 2], tolerance: 35 }, { at: [3, 4], tolerance: 35 }, { at: [5, 6], tolerance: 35 }] });
+    expect(traceParams({ ...three, tolerance: "101" })).toContain("0 to 100");
+    const full = { ...d0, points: Array.from({ length: 64 }, (_, i) => [i, 0] as const), active: 63 };
+    expect(toggleTraceRegion(full, [0, 1], null)).toBeNull();
+    expect(toggleTraceRegion(full, [0, 1], 5)!.points).toHaveLength(63); // taking one out is never refused
     // The shape a track records, and what a replay lists for it.
     const ok = (dialog: unknown) => eventShapeOk({ kind: "dialog", dialog, rev: 0, t: 0 } as never);
-    expect(ok(two)).toBe(true);
-    expect(ok({ ...two, points: [[1, "2"]] })).toBe(false);
-    expect(dialogFields(two)).toEqual([["Shapes", "(1, 2) (3, 4)"], ["Tolerance", "20"]]);
+    expect(ok(three)).toBe(true);
+    expect(ok({ ...three, points: [[1, "2"]] })).toBe(false);
+    expect(ok({ ...three, active: 3 })).toBe(false);
+    expect(dialogFields(three)).toEqual([["Regions", "(1, 2) (3, 4) (5, 6)"], ["Tolerance", "20"]]);
   });
 
   it("traces the whole canvas from its menu as one step, and refuses while a sketch is open", async () => {
@@ -578,30 +599,97 @@ describe("Canvas to Sketch and Trace Region (P5)", () => {
     expect(said()).toContain("Canvas to Sketch: finish the sketch being edited first");
   });
 
-  it("traces the shapes clicked: the preview shows their outlines, Trace lands them", async () => {
+  // Value: protects=Trace Region as upstream's card works it: a click, then Ctrl+click and Shift+click on the image add
+  // regions, a pick on a region picked already takes it out instead of adding a duplicate row, a row's Remove takes it
+  // out, each region previews on its own in its row's colour, the slider sets every region's tolerance, and Trace lands
+  // `regions`; fails_when=a repeated pick adds a row, Shift is ignored, the per-region preview is missing or off by a
+  // row, or the step records `at`; why_new=upstream's region rows (#20798, 0d753a90); seam=canvasPick.ts over an
+  // in-process runtime and the real image; no_claim=pixels drawn (the overlay's SVG is checked, not its look).
+  it("traces the regions clicked: each previews in its colour, a second pick takes one out, Trace lands them", async () => {
     await connected();
     const v = await drawing();
     traceRegion(v.id);
-    const el = render();
-    expect(el.textContent).toContain("Click the shape to trace");
+    const el = render(() => createElement("div", null, createElement(DialogDock), createElement(TraceRegionOverlay)));
+    expect(el.textContent).toContain("Click a shape to select the first region");
     // A click off the image is refused with where to click; the disc, then Ctrl+click the square.
     const off = px([200, 200, 0]);
     expect(canvasPointsClick(off.x, off.y)).toBe(true);
     expect(said()).toContain("Click on Shapes's image");
-    const disc = px(at(75, 50)), square = px(at(150, 50));
+    const disc = px(at(75, 50)), discEdge = px(at(70, 50)), square = px(at(150, 50));
     act(() => void canvasPointsClick(disc.x, disc.y));
     act(() => void canvasPointsClick(square.x, square.y, true));
+    await act(() => tracePicksSettled());
+    expect(dialog<TraceCanvasState>()).toMatchObject({ active: 1 });
     expect(dialog<TraceCanvasState>()!.points).toHaveLength(2);
-    await until(() => useTracePreview.getState().preview.state === "ready", "the preview");
-    expect(useTracePreview.getState().preview).toMatchObject({ state: "ready", outlines: 2, holes: 0 });
+    // Shift+click (add, as the viewport passes it) on another spot of the disc takes the disc out, not a third row.
+    act(() => void canvasPointsClick(discEdge.x, discEdge.y, true));
+    await act(() => tracePicksSettled());
+    expect(dialog<TraceCanvasState>()!.points).toHaveLength(1);
+    expect(dialog<TraceCanvasState>()!.points[0]![0]).toBeCloseTo(at(150, 50)[0]);
+    act(() => void canvasPointsClick(disc.x, disc.y, true));
+    await act(() => tracePicksSettled());
+    expect(dialog<TraceCanvasState>()).toMatchObject({ active: 1 });
+    await until(() => { const p = useTracePreview.getState().preview; return p.state === "ready" && p.regions.length === 2; }, "the preview");
+    const ready = useTracePreview.getState().preview as Extract<TracePreview, { state: "ready" }>;
+    expect(ready).toMatchObject({ outlines: 2, holes: 0 });
+    expect(ready.regions.map((r) => r.length)).toEqual([1, 1]); // the square's outline, the disc's
     expect(el.textContent).toContain("2 outlines");
+    // Rows: Region 1 (the square), Region 2 (the disc, highlighted), each with the shared tolerance and a Remove.
+    const rows = [...el.querySelectorAll(".trace-regions li")];
+    expect(rows.map((r) => r.querySelector("button")!.textContent)).toEqual(["Region 1", "Region 2"]);
+    expect(rows.map((r) => r.querySelector("button")!.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    expect(rows.map((r) => r.querySelector(".tol")!.textContent)).toEqual(["20.00 %", "20.00 %"]);
+    // The overlay: a fill per region in its row's colour, the highlighted one stronger and drawn last.
+    await until(() => el.querySelectorAll(".trace-region-fill").length === 2, "the region fills");
+    const fills = [...el.querySelectorAll(".trace-region-fill")];
+    expect(fills.map((f) => [f.getAttribute("fill"), f.getAttribute("fill-opacity")])).toEqual([[traceRegionColor(0), "0.35"], [traceRegionColor(1), "0.65"]]);
+    act(() => button(el, "Region 1").click());
+    expect(dialog<TraceCanvasState>()!.active).toBe(0);
+    // The slider sets every region's tolerance.
+    const slider = el.querySelector('input[aria-label="Tolerance slider"]') as HTMLInputElement;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "12.5");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(dialog<TraceCanvasState>()!.tolerance).toBe("12.5");
+    expect([...el.querySelectorAll(".trace-regions .tol")].map((t) => t.textContent)).toEqual(["12.50 %", "12.50 %"]);
     await until(() => !button(el, "Trace").disabled, "Trace");
     act(() => button(el, "Trace").click());
     await until(() => dialog() === null, "Trace");
     const step = store().snapshot!.steps.find((x) => x.command === "canvas.to_sketch")!;
-    expect(step.params).toMatchObject({ canvas: v.id, tolerance: 20 });
-    expect((step.params["at"] as number[][]).length).toBe(2);
+    expect(step.params["at"]).toBeUndefined();
+    expect((step.params["regions"] as { tolerance: number }[]).map((r) => r.tolerance)).toEqual([12.5, 12.5]);
     expect(useTracePreview.getState().preview.state).toBe("none");
+  });
+
+  // Value: protects=a row's Remove takes that region out of the trace and its preview; a plain click drops the
+  // Ctrl+clicks still waiting for the image; fails_when=Remove takes another row, or a late Ctrl+click lands after a
+  // plain click started over; why_new=upstream's Remove (#20798) and its pending-pick clear; seam=the dialog over an
+  // in-process runtime; no_claim=the tracer.
+  it("removes a region by its row, and a plain click drops the picks still waiting", async () => {
+    await connected();
+    const v = await drawing();
+    traceRegion(v.id);
+    const el = render();
+    const disc = px(at(75, 50)), square = px(at(150, 50));
+    act(() => void canvasPointsClick(disc.x, disc.y));
+    act(() => void canvasPointsClick(square.x, square.y, true));
+    await act(() => tracePicksSettled());
+    expect(dialog<TraceCanvasState>()!.points).toHaveLength(2);
+    act(() => (el.querySelector('button[aria-label="Remove Region 1"]') as HTMLButtonElement).click());
+    expect(dialog<TraceCanvasState>()).toMatchObject({ active: 0 });
+    expect(dialog<TraceCanvasState>()!.points[0]![0]).toBeCloseTo(at(150, 50)[0]);
+    await until(() => { const p = useTracePreview.getState().preview; return p.state === "ready" && p.regions.length === 1; }, "the preview of one");
+    // A Ctrl+click, then a plain click before the first is resolved: the plain click wins alone.
+    act(() => void canvasPointsClick(disc.x, disc.y, true));
+    act(() => void canvasPointsClick(disc.x, disc.y));
+    await act(() => tracePicksSettled());
+    expect(dialog<TraceCanvasState>()).toMatchObject({ active: 0 });
+    expect(dialog<TraceCanvasState>()!.points).toHaveLength(1);
+    expect(dialog<TraceCanvasState>()!.points[0]![0]).toBeCloseTo(at(75, 50)[0]);
+    act(() => (el.querySelector('button[aria-label="Remove Region 1"]') as HTMLButtonElement).click());
+    expect(dialog<TraceCanvasState>()).toMatchObject({ points: [], active: null });
+    expect(button(el, "Trace").disabled).toBe(true);
   });
 
   it("previews the core's refusal: a tolerance that takes the whole picture", async () => {
@@ -615,5 +703,70 @@ describe("Canvas to Sketch and Trace Region (P5)", () => {
     await until(() => useTracePreview.getState().preview.state === "error", "the refusal");
     expect(el.textContent).toContain("whole picture");
     expect(button(el, "Trace").disabled).toBe(true);
+  });
+});
+
+describe("sketch names in the Browser and the timeline", () => {
+  async function drawing(): Promise<CanvasView> {
+    const added = await store().addAsset(shapes());
+    if (!added.ok) throw new Error(added.error.what);
+    const r = await mutated({ op: "execute", id: "canvas.insert", params: { path: added.value.asset, plane: "XY", width: 100, center: [10, 5], name: "Shapes" } }, "a drawing");
+    return canvasById(r.canvas!)!;
+  }
+
+  // Value: protects=a sketch row and its timeline item show the sketch's stored name, as upstream's (`feature.name`):
+  // a traced sketch's "Shapes sketch", an unnamed one's Sketch<n> by its place, a renamed one's new name; the extrude of
+  // a renamed sketch keeps building, since it holds the step id; fails_when=rows go back to Sketch1, Sketch2… by place
+  // alone, or a rename breaks what refers to the sketch; why_new=the Browser numbered every sketch; seam=the Browser
+  // and features.ts over an in-process runtime; no_claim=renaming from the Browser (not ported: the timeline's Rename is
+  // greyed), so the rename here is the amend an agent sends.
+  it("shows each sketch by its name, a renamed one by its new name, and what refers to it follows by step id", async () => {
+    await connected();
+    const v = await drawing();
+    await act(() => traceCanvas(v.id));
+    const traced = store().snapshot!.sketches[0]!.stepId;
+    await mutated({ op: "sketch.create", params: { plane: "XZ" } }, "a second sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "outline");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const el = render(() => createElement(Browser));
+    const labels = () => [...el.querySelectorAll(".brow")].map((r) => r.textContent!.trim());
+    expect(labels()).toEqual(expect.arrayContaining(["Shapes sketch", "Sketch2"]));
+    expect(labels()).not.toContain("Sketch1");
+    expect(featureList(store().snapshot!).map((f) => f.name)).toEqual(["Shapes sketch", "Sketch2"]);
+    // An extrude of the traced sketch, then the sketch renamed (sketch.create's `name` amended).
+    await mutated({ op: "solid.extrude", params: { sketch: traced, distance: 5, profiles: "all" } }, "the shapes 5 mm");
+    const extrude = store().snapshot!.steps.at(-1)!;
+    await mutated({ op: "amend", stepId: traced, params: { name: "Outline" } }, "rename the traced sketch");
+    await until(() => labels().includes("Outline"), "the renamed row");
+    expect(labels()).not.toContain("Shapes sketch");
+    expect(featureList(store().snapshot!).map((f) => f.name)).toEqual(["Outline", "Sketch2", "Extrude1"]);
+    expect(store().snapshot!.steps.find((x) => x.stepId === extrude.stepId)!.params["sketch"]).toBe(traced);
+    expect(store().snapshot!.state.steps.find((x) => x.stepId === extrude.stepId)!.status).toBe("ok");
+    expect(store().snapshot!.bodies.length).toBeGreaterThan(0);
+  });
+
+  // Value: protects=Edit Canvas names the sketch a framed canvas follows by that sketch's name, also after a rename,
+  // and F2 still renames the canvas picked; fails_when=the hint says Sketch1 for a sketch named otherwise, a rename
+  // loses the anchor (it holds the step id), or F2 stops opening the canvas's name field; why_new=the anchor's name was
+  // positional; seam=the dialog and the keys over an in-process runtime; no_claim=the frame's geometry (canvas.test.ts).
+  it("names the sketch a framed canvas follows, after a rename too, and F2 still renames the canvas", async () => {
+    await connected();
+    const v = await drawing();
+    await frameCanvas(v.id);
+    const frame = canvasById(v.id)!.anchor!.sketch;
+    editCanvas(v.id);
+    const el = render();
+    expect(el.textContent).toContain("Its corners follow points of Shapes frame");
+    await mutated({ op: "amend", stepId: frame, params: { name: "Plan frame" } }, "rename the frame sketch");
+    await until(() => el.textContent!.includes("Its corners follow points of Plan frame"), "the renamed anchor");
+    expect(canvasById(v.id)!.anchor!.sketch).toBe(frame);
+    expect(canvasById(v.id)!.anchored).toBe(true);
+    act(() => store().openDialog(null));
+    // F2 on the picked canvas opens its name field in the Browser (upstream's F2), as before.
+    const key = await standInKeys();
+    act(() => store().select({ kind: "canvas", id: v.id }));
+    act(() => key("F2"));
+    expect(useCanvasRename.getState().id).toBe(v.id);
+    act(() => useCanvasRename.setState({ id: null }));
   });
 });

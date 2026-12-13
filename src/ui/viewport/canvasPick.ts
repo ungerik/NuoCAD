@@ -9,8 +9,8 @@ import type { Vec2 } from "../../kernel/types";
 import { toLocal, type CanvasView } from "../../ops/canvas";
 import { canvasById, canvasList } from "../canvasActions";
 import { canvasHit, canvasUnder, draggedCenter, PICK_MARGIN, placedCorners, placementRefusal, pointsOnPlane, rayOnPlane, roundTo, snapNear, stateOf, useCanvasGhost, useCanvasPointer, type CanvasHit, type Ray3 } from "../canvases";
-import { takePoint, takeTracePoint } from "../dialogs/canvas";
-import { MAX_TRACE_REGIONS } from "../../ops/canvasops";
+import { dropTracePicks, traceRegionPick } from "../canvasTracePreview";
+import { replaceTraceRegion, takePoint } from "../dialogs/canvas";
 import { useStore } from "../store";
 import { camera } from "./camera";
 import { pixelSize, rayAt, toScreen } from "./view";
@@ -148,8 +148,21 @@ export function canvasPointsMove(x: number, y: number): boolean {
   return true;
 }
 
-/** A click while the points dialog is open: the point it takes next; while Trace Region is, the shape there (`add`, Ctrl
- *  or Cmd held: one more shape). Whether the dialog took the click. */
+/** The Trace Region row whose marker is under (x, y), within half a pixel (upstream click: "an exact marker hit
+ *  disambiguates overlapping masks without stealing nearby picks"), or null. */
+function traceMarkerAt(v: CanvasView, points: readonly (readonly [number, number])[], x: number, y: number): number | null {
+  const f = v.frame;
+  for (let i = 0; i < points.length; i++) {
+    const [u, w] = points[i]!;
+    const s = toScreen([f.origin[0] + u * f.xDir[0] + w * f.yDir[0], f.origin[1] + u * f.xDir[1] + w * f.yDir[1], f.origin[2] + u * f.xDir[2] + w * f.yDir[2]]);
+    if (s && (s.x - x) ** 2 + (s.y - y) ** 2 < 0.25) return i;
+  }
+  return null;
+}
+
+/** A click while the points dialog is open: the point it takes next; while Trace Region is, the region there alone, or
+ *  with `add` (Ctrl/Cmd or Shift held) one more region, or one fewer when it is picked already (resolved against the
+ *  image: canvasTracePreview.ts traceRegionPick). Whether the dialog took the click. */
 export function canvasPointsClick(x: number, y: number, add = false): boolean {
   const s = useStore.getState();
   const d = s.dialog;
@@ -163,9 +176,14 @@ export function canvasPointsClick(x: number, y: number, add = false): boolean {
       s.say(`Click on ${v.name}'s image to pick the shape to trace`);
       return true;
     }
-    const taken = takeTracePoint(d, toLocal(v.frame, hit.world), add);
-    if (!taken) s.say(`Trace Region takes at most ${MAX_TRACE_REGIONS} shapes at once`, true);
-    else s.patchDialog(taken);
+    const at = toLocal(v.frame, hit.world);
+    if (add) {
+      const marker = traceMarkerAt(v, d.points, x, y);
+      void traceRegionPick(v, marker === null ? at : [d.points[marker]![0], d.points[marker]![1]], marker);
+    } else {
+      dropTracePicks();
+      s.patchDialog(replaceTraceRegion(at));
+    }
     return true;
   }
   if (d?.kind !== "calibrateCanvas" && d?.kind !== "straightenCanvas") return false;

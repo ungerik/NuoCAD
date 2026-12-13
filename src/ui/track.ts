@@ -141,7 +141,7 @@ export function dialogFields(d: Dialog): [string, string][] {
     case "straightenCanvas":
       return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Edge direction", d.direction === "angle" ? `${d.angle}°` : d.direction === "vertical" ? "Vertical" : "Horizontal"]];
     case "traceCanvas":
-      return [["Shapes", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
+      return [["Regions", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
@@ -299,7 +299,8 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["kind"] === "calibrateCanvas" ? str(d["distance"]) && (d["distance"] as string).length <= 200 : ["horizontal", "vertical", "angle"].includes(d["direction"] as string) && str(d["angle"]) && (d["angle"] as string).length <= 200);
     }
     case "traceCanvas":
-      return str(d["canvas"]) && list(d["points"]) && (d["points"] as unknown[]).length <= 64 && (d["points"] as unknown[]).every((p) => Array.isArray(p) && p.length === 2 && p.every(num)) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 200;
+      return str(d["canvas"]) && list(d["points"]) && (d["points"] as unknown[]).length <= 64 && (d["points"] as unknown[]).every((p) => Array.isArray(p) && p.length === 2 && p.every(num)) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 200
+        && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":

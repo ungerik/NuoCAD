@@ -11,9 +11,11 @@
 //   runs canvas.frame_sketch after it, unticking it clears `anchor`.
 // - CALIBRATE and STRAIGHTEN take two points on the image (typed, or clicked: canvases.ts canvasHit, snapped to a sketch
 //   point) and the true distance or the edge's direction, with upstream's defaults and hints.
-// - TRACE REGION (P5; upstream's card with `trace`, browser_canvas.rs:181-290) takes clicks on the image: a click picks
-//   the shape there, Ctrl or Cmd+click adds another (at most 64), and Tolerance; OK (Trace) runs canvas.to_sketch with
-//   them. It previews the outlines the trace would make (canvasTrace.ts on the image's bytes, as the core runs it).
+// - TRACE REGION (P5; upstream's card with `trace`, browser_canvas.rs at 0d753a90) takes clicks on the image: a click
+//   picks the region there alone, Ctrl/Cmd+click or Shift+click adds a region or removes the one picked there (at most
+//   64), a row's Remove removes it; one Tolerance slider sets every region's tolerance, as upstream's (a maintainer
+//   decision there, e7a621b5); OK (Trace) runs canvas.to_sketch with `regions`, each with that tolerance. It previews
+//   each region and the outlines the trace would make (canvasTracePreview.ts, the core's tracer on the image's bytes).
 //
 // Each previews its result with the core's own transition (canvases.ts previewStep), so a locked or anchored canvas's
 // refusal shows before OK. Pure apart from the stores; tests/ui-canvases.test.ts tests it.
@@ -28,6 +30,7 @@ import type { OpCall } from "../../runtime/protocol";
 import { MODEL_RANGE_MM } from "../../sketch/model";
 import { DEFAULT_SIDE, MAX_SIDE, rasterizeSvg } from "../canvasSvg";
 import { placedCorners, previewStep, type CanvasGhost } from "../canvases";
+import { isMac } from "../prefs";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap";
 
 /** Where an inserted canvas lies: an origin plane, or the open sketch's plane. */
@@ -357,44 +360,73 @@ export interface TraceCanvasState {
   readonly kind: "traceCanvas";
   /** The canvas (its canvas.insert step id). */
   readonly canvas: string;
-  /** The points picked, on the plane the image is traced into (its anchor sketch's while a frame places it), in mm. */
+  /** The regions picked, each by its point on the plane the image is traced into (its anchor sketch's while a frame
+   *  places it), in mm, in the order picked. */
   readonly points: readonly (readonly [number, number])[];
-  /** How far a colour may differ from the picked one (percent), as typed. */
+  /** The tolerance every region takes, as typed (percent): upstream's one shared slider. */
   readonly tolerance: string;
+  /** The region row highlighted (upstream `trace_state.active`): its overlay drawn stronger and on top. Null with none. */
+  readonly active: number | null;
 }
 
 export function newTraceDialog(v: Pick<CanvasView, "id">): TraceCanvasState {
-  return { kind: "traceCanvas", canvas: v.id, points: [], tolerance: String(DEFAULT_TRACE_TOLERANCE) };
+  return { kind: "traceCanvas", canvas: v.id, points: [], tolerance: String(DEFAULT_TRACE_TOLERANCE), active: null };
 }
 
-/** A click on the image (upstream browser_canvas.rs click): a plain click picks that shape alone, Ctrl or Cmd+click adds
- *  one more, up to what canvas.to_sketch takes; past that the click is refused (null). */
-export function takeTracePoint(d: TraceCanvasState, at: Vec2, add: boolean): Pick<TraceCanvasState, "points"> | null {
-  const p = [at[0], at[1]] as const;
-  if (!add || !d.points.length) return { points: [p] };
+type TracePick = Pick<TraceCanvasState, "points" | "active">;
+
+/** A plain click on the image (upstream browser_canvas.rs click without `add`): the region there alone. */
+export function replaceTraceRegion(at: Vec2): TracePick {
+  return { points: [[at[0], at[1]]], active: 0 };
+}
+
+/** The highlighted row once row `i` of `n` rows goes (upstream remove_region and compute_selection's toggle). */
+function activeAfterRemoval(active: number | null, i: number, n: number): number | null {
+  if (n <= 1) return null;
+  const a = active ?? 0;
+  return a > i ? a - 1 : Math.min(a, n - 2);
+}
+
+/** Ctrl/Cmd or Shift+click on the image (upstream compute_selection, Shift as NuoCAD's selection takes it: it toggles):
+ *  `matched` is the region picked there already (canvasTracePreview.ts matchTraceRegion), which goes; else the region
+ *  there is added and highlighted. Null when that would pass what canvas.to_sketch takes. */
+export function toggleTraceRegion(d: Pick<TraceCanvasState, "points" | "active">, at: Vec2, matched: number | null): TracePick | null {
+  if (matched !== null && matched >= 0 && matched < d.points.length) {
+    return { points: d.points.filter((_, j) => j !== matched), active: activeAfterRemoval(d.active, matched, d.points.length) };
+  }
   if (d.points.length >= MAX_TRACE_REGIONS) return null;
-  return { points: [...d.points, p] };
+  return { points: [...d.points, [at[0], at[1]]], active: d.points.length };
 }
 
-/** Upstream's hint (browser.trace_click, browser.trace_picked). */
-export function traceHint(d: TraceCanvasState): string {
-  if (!d.points.length) return "Click the shape to trace on the image.";
-  const n = d.points.length;
-  return `${n} shape${n === 1 ? "" : "s"} picked: Ctrl+click adds another, a click picks again; set the tolerance, then press Trace.`;
+/** A row's Remove (upstream remove_region): that region goes, the highlight stays on the row it was on. */
+export function removeTraceRegion(d: Pick<TraceCanvasState, "points" | "active">, i: number): TracePick | null {
+  if (!(i >= 0 && i < d.points.length)) return null;
+  return { points: d.points.filter((_, j) => j !== i), active: activeAfterRemoval(d.active, i, d.points.length) };
+}
+
+/** The modifier key's name as the platform's keyboard says it (upstream chord_label_for_platform). */
+const modifierKey = (mac: boolean) => (mac ? "Cmd" : "Ctrl");
+
+/** Upstream's hint (browser.trace_empty_hint, browser.trace_regions_hint), with Shift as NuoCAD's selection takes it. */
+export function traceHint(d: Pick<TraceCanvasState, "points">, mac = isMac()): string {
+  const m = modifierKey(mac);
+  if (!d.points.length) return `Click a shape to select the first region. ${m}+click adds or removes regions.`;
+  return `${m}+click adds or removes a region, as Shift+click does; a plain click starts over.`;
 }
 
 /** The tolerance typed, or null when it is not a number from 0 to 100. */
-export function traceTolerance(d: TraceCanvasState): number | null {
+export function traceTolerance(d: Pick<TraceCanvasState, "tolerance">): number | null {
   const t = Number(d.tolerance.trim().replace(/%$/, ""));
   return d.tolerance.trim() !== "" && Number.isFinite(t) && t >= 0 && t <= 100 ? t : null;
 }
 
-/** canvas.to_sketch's params for the dialog, or what is wrong. */
+/** canvas.to_sketch's params for the dialog (upstream trace_params: `regions`, each with the shared tolerance), or what
+ *  is wrong. */
 export function traceParams(d: TraceCanvasState): Record<string, unknown> | string {
   if (!d.points.length) return "click the shape to trace on the image first";
   const tolerance = traceTolerance(d);
   if (tolerance === null) return "the tolerance must be a number from 0 to 100";
-  return { canvas: d.canvas, at: d.points.map((p) => [p[0], p[1]]), tolerance };
+  return { canvas: d.canvas, regions: d.points.map((p) => ({ at: [p[0], p[1]], tolerance })) };
 }
 
 /** Where the core traces a canvas (cadops.ts traceCanvas): through its corners as drawn, on the plane it is drawn in. */
