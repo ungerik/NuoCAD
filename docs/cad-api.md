@@ -209,7 +209,8 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `0d753a90` pin (no API key was available in the implementation session): 546 tools (540 catalogue
 + 6 non-catalogue), 83 params schemas (77 authored, 6 generated from the command registry), 457 of 540 fell
 back to a draft from the params doc (779 params were opaque and carry only a description; every draft
-validates as JSON Schema), 598,927 bytes of serialised tool definitions (582,980 the same day at this pin before the
+validates as JSON Schema), 599,904 bytes of serialised tool definitions (598,927 the same day before `canvas.to_sketch`
+took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
 plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this
 pin: `all_bodies_touched`, the DXF layer-name rule and point merging; 525,263 at `54dafd85` with `canvas.*` in scope;
 518,642 on 2026-12-07 at `54dafd85`, before `solid.combine`, `canvas.*` and this pin's 40 new in-scope ids; 482,521 on

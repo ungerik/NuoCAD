@@ -37,8 +37,9 @@ what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (53
 
 ## Unreleased: plan scans to sketches (2026-12-13)
 
-**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Steps of
-`docs/plans/2026-12-13-plan-scans.md`.
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin when these steps were ported. Steps of
+`docs/plans/2026-12-13-plan-scans.md`. The booleans branch since moved the pin to `0d753a90`; the entry above says what
+these units took from it.
 
 - **P0, canvases in scope.** The owner took `canvas.*` into the port's scope: six placement commands and
   `canvas.to_sketch` (500 ids, from 493); `canvas.decal` stays out until appearances. The plan covers SVG import
