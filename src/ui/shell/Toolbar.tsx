@@ -22,7 +22,7 @@ export function tooltip(c: Command, why: string | null): string {
 }
 
 /** The command each dialog belongs to (every dialog kind has one). */
-const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect" };
+const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", combine: "solid.combine", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect" };
 
 function activeCommand(): string | null {
   const s = useStore.getState();

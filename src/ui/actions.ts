@@ -20,7 +20,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -104,6 +104,8 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
     case "solid.fillet":
       return state.bodies.length ? null : "no body to fillet yet";
+    case "solid.combine":
+      return state.bodies.length >= 2 ? null : "combine needs two bodies";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "sketch.inspect":
@@ -210,6 +212,15 @@ export async function start(id: string): Promise<void> {
       const edges = preselectedEdges();
       s.select(null);
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      return;
+    }
+    case "solid.combine": {
+      if (sketching) await finishSketch();
+      // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
+      const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      s.select(null);
+      const [target = null, ...tools] = picked;
+      s.openDialog({ kind: "combine", target, tools, operation: "join", keepTools: false, active: target ? "tools" : "target" });
       return;
     }
     case "sketch.pattern.rectangular":

@@ -1,0 +1,112 @@
+// The Combine dialog and the Extrude dialog's Operation and Target Bodies (ui-egui dialogs.rs Kind::Combine, OPS,
+// EXTRUDE_TARGETS; dialogs_dense.rs Combine at 54dafd856a4ca349dfce7ece7446447405a3a761), through the app's store over an
+// in-process runtime: the dialog opens from the command, body picks fill its inputs, and OK lands what upstream's dialog
+// sends.
+
+import { describe, expect, it } from "vitest";
+import { disabledReason, start } from "../src/ui/actions.js";
+import { combineCall, extrudeCall } from "../src/ui/dialogs/calls.js";
+import { pickBody, pickedBodies } from "../src/ui/dialogs/bodyPicks.js";
+import { editFeature } from "../src/ui/shell/Browser.js";
+import { useStore, type Dialog } from "../src/ui/store.js";
+import type { OpCall } from "../src/runtime/protocol.js";
+import { connected, mutated } from "./ui-support.js";
+
+/** Two overlapping boxes, A and B, as the UI's calls build them. */
+async function twoBoxes(): Promise<{ a: string; b: string }> {
+  await connected();
+  const box = async (p0: [number, number], p1: [number, number], name: string) => {
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, `${name}'s sketch`);
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0, p1 } }, `${name}'s outline`);
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    return (await mutated({ op: "solid.extrude", params: { distance: 10, name } }, name)).feature;
+  };
+  return { a: await box([0, 0], [20, 20], "A"), b: await box([10, 10], [30, 30], "B") };
+}
+
+const dialog = <K extends Dialog["kind"]>(kind: K) => {
+  const d = useStore.getState().dialog;
+  expect(d?.kind).toBe(kind);
+  return d as Extract<Dialog, { kind: K }>;
+};
+const names = () => useStore.getState().snapshot!.state.bodies.map((b) => b.name);
+const volume = (name: string) => useStore.getState().snapshot!.state.bodies.find((b) => b.name === name)!.measures.volume_mm3;
+
+describe("the Combine dialog", () => {
+  // Value: protects=Combine opens from SOLID › MODIFY with the selected body as its target, takes tool bodies from
+  // clicks (a second click takes one out, the target is never a tool), and OK sends upstream's call (target, tools,
+  // operation, keep_tools); fails_when=a pick lands in the wrong input, the target becomes a tool, or OK sends other keys;
+  // why_new=no dialog combined bodies; seam=actions start, bodyPicks pickBody, calls combineCall; no_claim=the canvas
+  // clicks themselves (pickAt is covered for bodies by Intersect's Bodies tests).
+  it("picks a target and tools and joins them", async () => {
+    await twoBoxes();
+    expect(disabledReason("solid.combine")).toBeNull();
+    useStore.getState().select({ kind: "body", body: "A" });
+    await start("solid.combine");
+    expect(dialog("combine")).toMatchObject({ target: "A", tools: [], operation: "join", keepTools: false, active: "tools" });
+    expect(pickBody("A")).toBe(true); // the target: refused as a tool, said in the status line
+    expect(dialog("combine").tools).toEqual([]);
+    pickBody("B");
+    pickBody("B");
+    expect(dialog("combine").tools).toEqual([]);
+    pickBody("B");
+    expect(pickedBodies(dialog("combine"))).toEqual([{ kind: "body", body: "A" }, { kind: "body", body: "B" }]);
+    const call = combineCall(dialog("combine"));
+    expect(call).toEqual({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "join", keep_tools: false } });
+    const r = await mutated(call as OpCall, "join");
+    expect(r.removed_bodies).toEqual(["B"]);
+    expect(names()).toEqual(["A"]);
+    expect(volume("A")).toBeCloseTo(2 * 400 * 10 - 100 * 10, 6);
+  });
+
+  // Value: protects=Edit Feature on a combine opens its dialog with what the step holds and OK amends it (upstream
+  // dialogs.rs recall of FeatureKind::Combine); a combine needs two bodies to start; fails_when=Edit opens nothing or
+  // loses keep_tools, or Combine starts on one body; why_new=new dialog; seam=Browser editFeature, actions
+  // disabledReason; no_claim=the stale tool names after a rename (the dialog shows what the step's params say).
+  it("edits a combine, and needs two bodies", async () => {
+    await twoBoxes();
+    const c = await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"], operation: "cut", keep_tools: true } }, "cut, keeping B");
+    await editFeature(c.feature);
+    expect(dialog("combine")).toMatchObject({ target: "A", tools: ["B"], operation: "cut", keepTools: true, editing: c.feature });
+    useStore.getState().patchDialog({ operation: "intersect" });
+    await mutated(combineCall(dialog("combine")) as OpCall, "intersect instead");
+    expect(volume("A")).toBeCloseTo(100 * 10, 6);
+    useStore.getState().openDialog(null);
+    await mutated({ op: "solid.combine", params: { target: "A", tools: ["B"] } }, "join B in");
+    expect(disabledReason("solid.combine")).toBe("combine needs two bodies");
+  });
+});
+
+describe("the Extrude dialog's Operation and Target Bodies", () => {
+  // Value: protects=Operation sends join, cut or intersect, Target Bodies takes body picks while it is the active input
+  // (profiles otherwise), an edit of a join keeps its operation and targets, and New Body drops them (upstream
+  // set_extrude_targets, apply_commands :7874); fails_when=the operation is not sent, targets go with a new body
+  // (refused), or a plain edit of a new body's extrude amends keys it never had; why_new=the Operation select was disabled;
+  // seam=calls extrudeCall, bodyPicks pickBody; no_claim=the extrude arrow (extrude-arrow.test.ts).
+  it("sends the operation and the picked targets, and edits them", async () => {
+    await twoBoxes();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a slot");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [5, -5], p1: [8, 40] } }, "across both");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("solid.extrude");
+    const d0 = dialog("extrude");
+    expect(pickBody("A")).toBe(false); // Target Bodies is not active: the click goes to profiles
+    useStore.getState().patchDialog({ operation: "cut", pickTargets: true, distance: "10 mm" });
+    expect(pickBody("A")).toBe(true);
+    const call = extrudeCall(dialog("extrude")) as Extract<OpCall, { op: "solid.extrude" }>;
+    expect(call.params).toMatchObject({ sketch: d0.sketch, distance: 10, operation: "cut", targets: ["A"] });
+    const cut = await mutated(call, "cut A only");
+    expect(cut.changed_bodies).toEqual(["A"]);
+    expect(volume("B")).toBeCloseTo(400 * 10, 6);
+    useStore.getState().openDialog(null);
+    await editFeature(cut.feature);
+    expect(dialog("extrude")).toMatchObject({ operation: "cut", targets: ["A"], editing: cut.feature });
+    useStore.getState().patchDialog({ operation: "new" });
+    expect(extrudeCall(dialog("extrude"))).toMatchObject({ op: "amend", params: { operation: null, targets: null } });
+    useStore.getState().openDialog(null);
+    // A new body's extrude edited without touching Operation amends only its shape keys, as before.
+    const first = useStore.getState().snapshot!.steps.find((s) => s.command === "solid.extrude")!.stepId;
+    await editFeature(first);
+    expect(Object.keys((extrudeCall(dialog("extrude")) as Extract<OpCall, { op: "amend" }>).params).sort()).toEqual(["direction", "distance", "extent", "profiles"]);
+  });
+});

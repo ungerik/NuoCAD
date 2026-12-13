@@ -33,9 +33,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   `touching` takes `one_body` only. Refused: `operation: auto`; combine's `offset`, `offset_edges`, `offset_faces`,
   `offset_radius`, `placement`, `new_component`; the extrude's `participants` and `to_body_apart`. Upstream skips hidden
   bodies in the default scope; NuoCAD's hiding is the UI's alone, so every body is in it.
+- **UI.** Combine in SOLID › MODIFY's menu (upstream does not promote it): Target Body and Tool Bodies take bodies
+  clicked in the view or on a browser row (the selected body starts as the target), Operation Join, Cut or Intersect,
+  Keep Tools; New Component is shown disabled. The Extrude dialog's Operation offers New Body, Join, Cut and Intersect,
+  and Join and Cut show Target Bodies (none picked: the extrude chooses); clicking the chip makes it the input clicks go
+  to. Edit Feature opens both with what the step holds. A body a boolean consumed leaves the browser's Bodies, and pick
+  references come from the last extrude or combine that built a body.
 - **Tests.** `tests/replicad-boolean.test.ts` (the seam), `tests/booleans.test.ts` (through `PilotCadOps`: oracle 13's
   values, rename, amend and a fresh replay, a consumed tool, the default scopes, the refusals), the oracle cases 03 and
-  13, and the recorded session `tests/sessions/booleans`.
+  13, the recorded session `tests/sessions/booleans`, and `tests/ui-booleans.test.ts` (the dialogs).
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 
