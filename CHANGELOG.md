@@ -90,6 +90,26 @@ decision is in its ledger row. The ports that follow from it come in their own c
   files (`crates/kernel-solidcore`, `crates/feature-sheet-metal`, `solidcore/crates/solidcore-kernel`) generate
   code into `OUT_DIR` and touch no network.
 
+## Unreleased: booleans review fixes (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged. Fixes from a code review
+of the booleans port; tests in `tests/booleans.test.ts` ("booleans after review").
+
+- **A tool's faces are named by body and extrude**, `<body maker>:<extrude step>:<role>` (were the extrude's bare
+  roles): a later combine qualified a bare `top` as `<maker>:top`, the name of the body's own top. Roles a boolean
+  qualified are recognised by a step id of the log, not a 26-character id, so a hand-written log is not qualified twice.
+- **A step that changed several bodies** (a cut across two) exposes every body's faces, edges and corners, the primary
+  body's first (`StepResult.bodies`: each body's name, maker and part); fillets, sketches on a face, projections and a
+  join's default target reach the body that holds the reference, and the view's picks name each body's part.
+- **A rename rebuilds nothing**: a body step's memo is keyed by the makers of its bodies and renames the outcome a hit
+  reuses. Booleans read their operands as they stood at the step's own place in the log.
+- **A join that meets nothing** joins the first body in the log (or the first target) as a separate piece and says so
+  as upstream's `note_join_apart` ("the joined piece doesn't touch `A`, so `A` is now in 2 separate pieces (New Body
+  makes it a body of its own)"); the pieces warning names the body in backticks.
+- **Extrude names**: a `name` on a cut, an intersect or a join that makes no body is refused; Edit Extrude switching to
+  New Body mints a name, switching away drops it, and only body-making extrudes hold names.
+- **Kernel**: `boolean` frees the fused tool union of a several-tool intersect and an empty or invalid result.
+
 ## Unreleased: booleans (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from

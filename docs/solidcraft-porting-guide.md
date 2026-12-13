@@ -353,12 +353,19 @@ The vocabulary below is what the pilot settled; the open points are listed at th
 - **Roles a boolean exposes** (2026-12-13; `solid.combine` and an extrude's join, cut or intersect;
   `GeometryKernel.boolean`): each result face keeps the role of the operand face it came from (OCCT's face history after
   `SimplifyResult`), as upstream's `F<feature>:<role>` keeps a face's first name through later booleans. Replay
-  qualifies an operand's roles with its body's maker step, `<makerStep>:<role>` (a role already qualified stays), and
-  leaves an extrude's own tool faces bare: a boss joined onto a plate has `top` and `side:c1` of its own and
-  `<plate's extrude>:top` for the plate's face around it. Duplicate roles are numbered `#2`, `#3` by position, edges and
-  corners named from the face roles as an extrude's are. A body is known by its maker (the step that made it): a
+  qualifies an operand's roles with its body's maker step, `<makerStep>:<role>` (a role already qualified stays: one
+  that starts with a step id of the log and a colon, so a log written by hand with short ids works too), and names an
+  extrude's tool faces by the body they land on and the extrude, `<makerStep>:<extrudeStep>:<role>`: a boss joined onto
+  a plate has `<plate>:<boss>:top` and `<plate>:<boss>:side:c1` and `<plate>:top` for the plate's face around it, so no
+  later boolean can give a tool face the name of one of the body's own (upstream `F<feature>:<role>`; NuoCAD adds the
+  body, so a cut across two bodies names each pocket apart). Duplicate roles are numbered `#2`, `#3` by position, edges
+  and corners named from the face roles as an extrude's are. A step that changed several bodies (a cut across two)
+  exposes all their faces, edges and corners in one numbering, the primary body's first (`StepResult.bodies` gives each
+  body's part and maker); a reference reaches the body whose part holds it. A body is known by its maker (the step that made it): a
   combine's `target` and `tools` and an extrude's `targets` are recorded by maker (`decided`), so renaming the body keeps
-  them. A body a boolean consumed is gone: a fillet of its edges by its own steps fails naming the step that removed
+  them, and a body step's memo entry is keyed by makers, so a rename rebuilds nothing. Only an extrude that makes a body
+  takes a `name` (New Body, or a join with nothing to join); Edit Extrude switching to New Body mints one, switching
+  away drops it. A body a boolean consumed is gone: a fillet of its edges by its own steps fails naming the step that removed
   it; name the edges of the boolean's step instead. Faces, edges and corners of a `solid.combine` step are references
   as an extrude's are.
 - **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from

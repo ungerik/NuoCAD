@@ -748,6 +748,7 @@ export class PilotCadOps implements CadOps {
         // The body name is fixed when the op lands, so a later retract never renames another body. Only an extrude that
         // makes a body takes one: a join with no body to join, or a new body.
         const makes = operation === "new" || (operation === "join" && !params.targets && !this.state.bodies.size);
+        if (params.name !== undefined && !makes) return fail(badParams("solid.extrude", "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
         const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
         if (name !== undefined && taken.has(name)) return fail(badParams("solid.extrude", "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
@@ -902,6 +903,7 @@ export class PilotCadOps implements CadOps {
       if (locked) return fail(locked);
       const ext = REGISTRY.get(target.value.command);
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
+      if (target.value.command === "solid.extrude") params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
@@ -2086,7 +2088,7 @@ export class PilotCadOps implements CadOps {
   private bodyMaker(name: string): string | undefined {
     const made = this.state.bodies.get(name)?.maker;
     if (made) return made;
-    return this.folded.steps.find((s) => s.command === "solid.extrude" && s.params["name"] === name && !this.folded.retracted.has(s.stepId))?.stepId;
+    return this.folded.steps.find((s) => s.command === "solid.extrude" && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId))?.stepId;
   }
 
   /** A body a new step may name: one of the design. An amend may also name one a step on the path consumed (the amended
@@ -2121,7 +2123,10 @@ export class PilotCadOps implements CadOps {
     const face = create ? parseFacePlane(create.params["plane"]) : null;
     if (!create || !face) return undefined;
     const res = this.folded.resolutions.get(conflictKey(create.stepId, face));
-    const maker = this.state.makerOf.get(res && "rebind" in res ? res.rebind.step : face.step);
+    // The face's own body: a step that changed several (a cut across two) holds each one's faces apart.
+    const on = res && "rebind" in res ? res.rebind : face;
+    const part = this.state.steps.find((s) => s.stepId === on.step)?.bodies?.find((b) => b.topology.faces.some((f) => (on.role !== undefined ? f.role === on.role : f.index === on.index)));
+    const maker = part?.maker ?? this.state.makerOf.get(on.step);
     return maker ? [maker] : undefined;
   }
 
@@ -2147,9 +2152,22 @@ export class PilotCadOps implements CadOps {
     for (const [name, b] of this.state.bodies) if (b.step !== exceptStep) held.add(name);
     for (const s of this.folded.steps) {
       if (s.command !== "solid.extrude" || s.stepId === exceptStep || this.folded.retracted.has(s.stepId)) continue;
-      if (typeof s.params["name"] === "string") held.add(s.params["name"]);
+      if (typeof s.params["name"] === "string" && extrudeMayName(s.params)) held.add(s.params["name"]);
     }
     return held;
+  }
+
+  /** Edit Extrude switching the operation: a name the step held goes when it stops making a body (a cut, an intersect, or
+   *  a join with targets), and New Body without a name gets a fresh one, as the extrude would on landing. A name the amend
+   *  sends is left to the checks. */
+  private extrudeAmendName(stepId: string, params: Record<string, unknown>): Record<string, unknown> {
+    if (params === null || typeof params !== "object" || Array.isArray(params) || "name" in params) return params;
+    const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
+    const merged: Record<string, unknown> = { ...current, ...params };
+    for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+    if (merged["name"] !== undefined && !extrudeMayName(merged)) return { ...params, name: null };
+    if (merged["name"] === undefined && (merged["operation"] ?? "new") === "new") return { ...params, name: this.freshBodyName() };
+    return params;
   }
 
   /** `BodyN` with the smallest N no held name and no logged op has used (a retracted extrude may come back). */
@@ -2422,6 +2440,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["operation"] === "auto" ? badParams(id, "/operation", "new, join, cut or intersect (auto, which picks one from what the profile touches, is not ported)", p["operation"]) : oneOf(id, p, "operation", ["new", "join", "cut", "intersect"])) ??
         (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
         (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null) ??
         (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"])) ??
         (p["all_bodies_touched"] === undefined || typeof p["all_bodies_touched"] === "boolean" ? null : badParams(id, "/all_bodies_touched", "true or false", p["all_bodies_touched"]))
       );
@@ -2764,6 +2783,13 @@ function inRangeVec(v: unknown, n: number): boolean {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM);
 }
 
+/** Whether an extrude's params may name a body: a new body, or a join with no targets (which makes one when the design has
+ *  none). A cut, an intersect and a join with targets change bodies that have names. */
+function extrudeMayName(params: Record<string, unknown>): boolean {
+  const operation = params["operation"] ?? "new";
+  return operation === "new" || (operation === "join" && !(Array.isArray(params["targets"]) && params["targets"].length > 0));
+}
+
 function optionalString(id: string, params: object, key: string): ErrorBase | null {
   const v = (params as Record<string, unknown>)[key];
   return v === undefined || (typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS) ? null : badParams(id, `/${key}`, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
@@ -2897,9 +2923,11 @@ export function nearestCommand(id: string, among: readonly string[] = COMMANDS.m
 }
 
 function displayBodiesOf(state: ReplayState): DisplayBody[] {
-  const topo = new Map(state.steps.map((s) => [s.stepId, s.topology]));
+  const steps = new Map(state.steps.map((s) => [s.stepId, s]));
   return [...state.bodies].map(([name, b]) => {
-    const topology = topo.get(b.step);
+    // A step that changed several bodies: this body's part of its topology.
+    const s = steps.get(b.step);
+    const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}) };
   });
 }

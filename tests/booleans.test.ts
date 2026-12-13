@@ -124,7 +124,7 @@ describe("solid.extrude join, cut and intersect", () => {
   // lands (decided.targets), so the boss joins the plate and no new body appears; fails_when=the join makes a body of its
   // own or joins every body; why_new=extrude made new bodies only; seam=cadops targetsDecision, replay extrudeScope;
   // no_claim=bodies hidden in the UI (upstream skips hidden ones; NuoCAD's hiding is the UI's alone).
-  it("joins the body its sketch is on, and names the boss's faces as its own", () => {
+  it("joins the body its sketch is on, and names the boss's faces by the plate and the join", () => {
     const ops = new PilotCadOps(kernel, solver);
     const plate = box(ops, { p1: [40, 40], distance: 20, name: "Plate" }).extrude;
     must(ops.sketch.create({ plane: { face: { step: plate.feature, role: "top" } } }, meta(ops, "on the top")));
@@ -134,7 +134,7 @@ describe("solid.extrude join, cut and intersect", () => {
     expect(j).toMatchObject({ name: "Plate", changed_bodies: ["Plate"], created_bodies: [] });
     expect(decidedOf(ops, j.feature)).toMatchObject({ decided: { targets: [plate.feature] } });
     close(volumes(ops)["Plate"]!, BOX + Math.PI * 25 * 10);
-    expect(j.faces!.map((f) => f.role)).toEqual(expect.arrayContaining(["top", "side:c1", `${plate.feature}:top`, `${plate.feature}:bottom`]));
+    expect(j.faces!.map((f) => f.role)).toEqual(expect.arrayContaining([`${plate.feature}:${j.feature}:top`, `${plate.feature}:${j.feature}:side:c1`, `${plate.feature}:top`, `${plate.feature}:bottom`]));
   });
 
   // Value: protects=upstream's all_bodies_touched (31ad5114b8, the Extrude window's All): with no targets a join from a face
@@ -229,7 +229,7 @@ describe("solid.extrude join, cut and intersect", () => {
     must(ops.sketch.rectangleTwoPoint({ p0: [100, 0], p1: [110, 10] }, meta(ops, "far away")));
     must(ops.sketch.finish({}, meta(ops, "done")));
     const apart = must(ops.solid.extrude({ distance: 5, operation: "join", targets: ["A"] }, meta(ops, "a piece apart")));
-    expect(apart.warnings[0]).toMatch(/A is 2 pieces/);
+    expect(apart.warnings[0]).toBe("the joined piece doesn't touch `A`, so `A` is now in 2 separate pieces (New Body makes it a body of its own)");
     close(volumes(ops)["A"]!, BOX + 10 * 10 * 5);
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "bridge")));
     must(ops.sketch.rectangleTwoPoint({ p0: [30, 5], p1: [105, 35] }, meta(ops, "over A and B to the piece")));
@@ -256,5 +256,146 @@ describe("solid.extrude join, cut and intersect", () => {
     expect(refused(ops.execute("solid.extrude", { distance: 5, operation: "auto" }, meta(ops, "auto")), "BadParams").context["pointer"]).toBe("/operation");
     expect(refused(ops.execute("solid.extrude", { distance: 5, operation: "join", touching: "separate" }, meta(ops, "separate")), "BadParams").context["pointer"]).toBe("/touching");
     expect(refused(ops.solid.extrude({ distance: 5, operation: "cut", targets: ["Nope"] }, meta(ops, "unknown")), "BadParams").context["pointer"]).toBe("/targets/0");
+  });
+});
+
+describe("booleans after review", () => {
+  /** A rectangle sketched on XY, finished. */
+  const rectOnXY = (ops: PilotCadOps, p0: [number, number], p1: [number, number]) => {
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0, p1 }, meta(ops, "a rectangle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+  };
+
+  // Value: protects=a face a join added keeps a name of its own through a later combine: the tool's faces are named by the
+  // body and the extrude (`<body maker>:<extrude>:<role>`), so the combine cannot give the boss's top the plate's top's
+  // name; fails_when=two faces of the combined body share a role (a reference to one picks the other); why_new=/code-review
+  // finding (a tool's bare roles were qualified by the body's maker at the next boolean, colliding with the body's own);
+  // seam=replay applyTool toolOn and roled; no_claim=edge names beyond being unique.
+  it("keeps every face's name unique through a join and then a combine", () => {
+    const { ops, a, b } = twoBodies([100, 20]);
+    must(ops.sketch.create({ plane: { face: { step: a.feature, role: "top" } } }, meta(ops, "on A's top")));
+    must(ops.sketch.circleCenter({ center: [10, 10], radius: 4 }, meta(ops, "boss")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const j = must(ops.solid.extrude({ distance: 5, operation: "join" }, meta(ops, "boss")));
+    must(ops.edit.undo(meta(ops, "undo")));
+    must(ops.edit.redo(meta(ops, "redo")));
+    const c = must(ops.solid.combine({ target: "A", tools: ["B"], operation: "join", keep_tools: false }, meta(ops, "join B")));
+    const roles = c.faces!.map((f) => f.role);
+    expect(new Set(roles).size).toBe(roles.length);
+    expect(roles).toEqual(expect.arrayContaining([`${a.feature}:top`, `${a.feature}:${j.feature}:top`, `${b.feature}:top`]));
+    expect(new Set(c.edges!.map((e) => e.role)).size).toBe(c.edges!.length);
+  });
+
+  // Value: protects=a cut across two bodies names each pocket's faces by its own body, and a reference to B's pocket (a
+  // fillet's edge, a sketch's face) reaches B, not the step's first body; fails_when=the step's references see only A's
+  // faces (B's pocket is "no longer on A"), or a join from a sketch on B's pocket records A as its target;
+  // why_new=/code-review finding (StepResult.topology held only the primary body's); seam=replay stepParts and partOf,
+  // links built, cadops targetsDecision; no_claim=the UI's picking (runtime refsOf takes the body's part).
+  it("names a cut's pockets on each body, and references reach the body they name", () => {
+    const { ops, a, b } = twoBodies();
+    rectOnXY(ops, [30, 0], [60, 40]);
+    const cut = must(ops.solid.extrude({ distance: 10, operation: "cut" }, meta(ops, "notch both")));
+    expect(cut).toMatchObject({ name: "A", changed_bodies: ["A", "B"] });
+    const roles = cut.faces!.map((f) => f.role);
+    expect(new Set(roles).size).toBe(roles.length);
+    expect(roles).toEqual(expect.arrayContaining([`${a.feature}:${cut.feature}:top`, `${b.feature}:${cut.feature}:top`]));
+    const step = ops.getState().steps.find((s) => s.stepId === cut.feature)!;
+    expect(step.bodies!.map((x) => [x.name, x.maker])).toEqual([["A", a.feature], ["B", b.feature]]);
+    const before = volumes(ops);
+    const edge = cut.edges!.find((e) => e.role.includes(`${b.feature}:${cut.feature}:top`) && e.role.split("|").every((r) => r.startsWith(b.feature)))!;
+    const f = must(ops.solid.fillet({ edges: [{ step: cut.feature, role: edge.role }], radius: 1 }, meta(ops, "round B's pocket")));
+    expect(f).toMatchObject({ name: "B", changed_bodies: ["B"] });
+    expect(f.evaluation.status).toBe("ok");
+    expect(volumes(ops)["A"]).toBe(before["A"]);
+    expect(volumes(ops)["B"]).not.toBe(before["B"]);
+    must(ops.edit.undo(meta(ops, "no fillet")));
+    const s = must(ops.sketch.create({ plane: { face: { step: cut.feature, role: `${b.feature}:${cut.feature}:top` } } }, meta(ops, "on B's pocket")));
+    expect(ops.getState().steps.find((x) => x.stepId === s.feature)!.status).toBe("ok");
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 1 }, meta(ops, "a pin")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const pin = must(ops.solid.extrude({ distance: 2, operation: "join" }, meta(ops, "the pin")));
+    expect(decidedOf(ops, pin.feature)).toMatchObject({ decided: { targets: [b.feature] } });
+  });
+
+  // Value: protects=Edit Extrude's operation switch keeps the name rules of the typed call: New Body gets a fresh name, a
+  // cut drops the name the step held (it makes no body), and a name sent with a cut is refused; fails_when=New Body lands
+  // an unnamed body or a cut keeps holding a name; why_new=/code-review findings (an amend to New Body left the body
+  // unnamed; a cut held a name nothing used); seam=cadops extrudeAmendName, extrudeMayName, paramsError; no_claim=the
+  // Edit dialog (it sends the operation as the amend's params).
+  it("names a body when Edit Extrude switches to New Body, and drops the name when it switches away", () => {
+    const { ops } = twoBodies();
+    rectOnXY(ops, [0, 0], [10, 10]);
+    const cut = must(ops.solid.extrude({ distance: 5, operation: "cut" }, meta(ops, "a corner")));
+    must(ops.amend(cut.feature, { operation: "new" }, meta(ops, "a body instead")));
+    expect(Object.keys(volumes(ops)).sort()).toEqual(["A", "B", "Body1"]);
+    must(ops.amend(cut.feature, { operation: "cut", targets: ["A"] }, meta(ops, "cut A again")));
+    expect(Object.keys(volumes(ops)).sort()).toEqual(["A", "B"]);
+    const last = ops.entries().at(-1)!.entry;
+    expect(last).toMatchObject({ kind: "amend", params: { name: null } });
+    // The name is free again.
+    rectOnXY(ops, [100, 0], [110, 10]);
+    expect(must(ops.solid.extrude({ distance: 5, name: "Body1" }, meta(ops, "Body1 again")))).toMatchObject({ created_bodies: ["Body1"] });
+    expect(refused(ops.amend(cut.feature, { name: "C" }, meta(ops, "name a cut")), "BadParams").context["pointer"]).toBe("/name");
+  });
+
+  // Value: protects=a name on an extrude that makes no body is refused, as the Extrude window offers none there;
+  // fails_when=the name lands and is held (a later body cannot take it) though no body has it; why_new=/code-review
+  // finding; seam=paramsError, the extrude method; no_claim=hostile values (hostile-params.test.ts).
+  it("refuses a name on a cut, an intersect, or a join that makes no body", () => {
+    const { ops } = twoBodies();
+    rectOnXY(ops, [0, 0], [10, 10]);
+    const changes: { operation: "cut" | "intersect" | "join"; targets?: string[] }[] = [{ operation: "cut" }, { operation: "intersect" }, { operation: "join", targets: ["A"] }, { operation: "join" }];
+    for (const p of changes) {
+      expect(refused(ops.solid.extrude({ distance: 5, name: "C", ...p }, meta(ops, "a named change")), "BadParams").context["pointer"]).toBe("/name");
+    }
+  });
+
+  // Value: protects=renaming a body rebuilds nothing: a body step's memo is keyed by the makers of its bodies, so the
+  // combine reuses its outcome under the new name; fails_when=the rename rebuilds every boolean on the body (memo keyed by
+  // names); why_new=/code-review finding; seam=replay buildBodies memo, renamedOutcome; no_claim=the renamed extrude itself.
+  it("reuses a combine's outcome when a body it took is renamed", () => {
+    const { ops, a } = twoBodies();
+    const c = must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join")));
+    must(ops.amend(a.feature, { name: "Base" }, meta(ops, "rename")));
+    const step = ops.getState().steps.find((s) => s.stepId === c.feature)!;
+    expect(step).toMatchObject({ status: "ok", memoHit: true, bodyName: "Base" });
+    expect(Object.keys(volumes(ops))).toEqual(["Base"]);
+    close(volumes(ops)["Base"]!, JOIN);
+  });
+
+  // Value: protects=a log written by hand with short step ids names a boolean's faces as one with generated ids: a role a
+  // boolean qualified is not qualified again; fails_when=the roles of a second boolean read `<maker>:<maker>:top` (a role
+  // counted as qualified only when it starts with a 26-character id); why_new=/code-review finding; seam=replay qualified;
+  // no_claim=none.
+  it("qualifies a face once in a log with short step ids", () => {
+    const { ops, a } = twoBodies();
+    rectOnXY(ops, [0, 0], [10, 10]);
+    const cut = must(ops.solid.extrude({ distance: 5, operation: "cut", targets: ["A"] }, meta(ops, "a corner")));
+    must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join")));
+    let text = JSON.stringify(ops.entries().map((e) => e.entry));
+    const ids = [...new Set(ops.entries().map((e) => ("stepId" in e.entry ? e.entry.stepId : undefined)).filter((x): x is string => typeof x === "string"))];
+    ids.forEach((id, i) => (text = text.split(id).join(`s${i + 1}`)));
+    const fresh = PilotCadOps.fromEntries(kernel, solver, JSON.parse(text));
+    const combine = fresh.getState().steps.find((s) => s.command === "solid.combine")!;
+    expect(combine.status).toBe("ok");
+    const roles = combine.topology!.faces.map((f) => f.role);
+    const short = (id: string) => `s${ids.indexOf(id) + 1}`;
+    expect(roles).toEqual(expect.arrayContaining([`${short(a.feature)}:top`, `${short(a.feature)}:${short(cut.feature)}:top`]));
+    expect(roles.filter((r) => /^(s\d+):\1:/.test(r))).toEqual([]);
+  });
+
+  // Value: protects=a join with every body in scope that meets none joins into the body made first in the log, whatever
+  // it is called now, and says so as upstream's note_join_apart; fails_when=the piece joins another body, or joins without
+  // a word; why_new=/code-review finding (the scope followed the order of a map keyed by name, not the log);
+  // seam=replay extrudeScope's order, applyTool; no_claim=bodies built out of log order (sessions), which this order covers
+  // but this test does not build.
+  it("joins a piece that meets nothing into the first body in the log, and says so", () => {
+    const { ops, a } = twoBodies();
+    must(ops.amend(a.feature, { name: "Zed" }, meta(ops, "rename A")));
+    rectOnXY(ops, [200, 0], [210, 10]);
+    const j = must(ops.solid.extrude({ distance: 5, operation: "join", all_bodies_touched: true }, meta(ops, "a piece apart")));
+    expect(j).toMatchObject({ name: "Zed", changed_bodies: ["Zed"] });
+    expect(j.warnings).toContain("the joined piece doesn't touch `Zed`, so `Zed` is now in 2 separate pieces (New Body makes it a body of its own)");
   });
 });

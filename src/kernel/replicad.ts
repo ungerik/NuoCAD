@@ -411,15 +411,28 @@ export class ReplicadKernel implements GeometryKernel {
         // upstream intersection_tool_union: the tools act as one body.
         const [first, ...others] = rest as [(typeof rest)[number], ...typeof rest];
         const union = runBoolean("fuse", [first], others);
-        made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
+        try {
+          made = runBoolean("common", [t], [{ shape: union.shape, roles: union.roles.map((r, k) => r ?? `face:${k}`) }]);
+        } finally {
+          free(union.shape);
+        }
       } else made = runBoolean(operation === "join" ? "fuse" : operation === "cut" ? "cut" : "common", [t], rest);
       const pieces = solidCount(made.shape.wrapped);
-      if (pieces === 0) return { body: null, topology: { faces: [], edges: [], vertices: [] }, pieces: 0 };
+      // The result is returned only as a body: an empty or invalid one is freed here.
+      if (pieces === 0) {
+        free(made.shape);
+        return { body: null, topology: { faces: [], edges: [], vertices: [] }, pieces: 0 };
+      }
       const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(made.shape.wrapped, true);
+      let valid: boolean;
       try {
-        if (!check.IsValid()) throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
+        valid = check.IsValid();
       } finally {
         check.delete();
+      }
+      if (!valid) {
+        free(made.shape);
+        throw new KernelFailure("boolean", "the result is not a valid solid (the kernel could not resolve where the bodies meet)", summary);
       }
       const faces = made.shape.faces;
       let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];

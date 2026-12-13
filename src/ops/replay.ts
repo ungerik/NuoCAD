@@ -68,7 +68,11 @@ export interface StepResult {
   readonly conflicting?: readonly string[];
   readonly conflict?: Conflict;
   readonly bodyName?: string;
+  /** What the step's references name: its body's faces, edges and corners, or for a step that changed several bodies (a
+   *  cut across two), all of theirs, the primary body's first (StepPart). */
   readonly topology?: Topology;
+  /** A step that changed several bodies: each body's part of `topology`, the primary body's first. */
+  readonly bodies?: readonly { readonly name: string; readonly maker: string; readonly topology: Topology }[];
   /** A step that built but not quite as upstream would (a boolean whose result is in several pieces, kept as one body). */
   readonly warning?: string;
   /** Sketch steps: `curves` lists the sketch's curves on sketch.finish and the curves the op created on edits;
@@ -121,8 +125,10 @@ interface Outcome {
 
 interface Memo {
   result: StepResult;
-  /** A body step: what it made (buildBodies). */
+  /** A body step: what it made (buildBodies), and the names of the bodies it met as it met them (a hit under other names
+   *  renames them). */
   outcome?: Outcome;
+  names?: readonly string[];
   /** Sketch edits and sketch.finish: the solved model, restored on a hit instead of editing and solving again. */
   model?: SketchModel;
   /** A sketch edit decided on that pass: what its append records. */
@@ -137,7 +143,9 @@ interface Memo {
 
 interface Ctx {
   sketches: Map<string, SketchState>;
-  bodyOfStep: Map<string, { body: Body; name: string; topology: Topology; hash: string }>;
+  /** Per step that built a body, its primary body (name, shape), the topology its references name (every body it changed,
+   *  the primary's first) and each body's part of it. */
+  bodyOfStep: Map<string, { body: Body; name: string; topology: Topology; hash: string; parts: readonly StepPart[] }>;
   stepHash: Map<string, string>;
   /** Steps on the effective path and not retracted (by an entry, by a resolution as replay goes, or with their sketch: a
    *  sketch's own steps leave with its retracted sketch.create, noSketch). */
@@ -158,7 +166,7 @@ interface Ctx {
   /** Each body name's shapes as its steps built them, with each step's place in the log: a step that reads a body (a
    *  projection, a sketch on a face) reads it as it stood at the step's own place in the log (bodyAt), even when replay
    *  runs the step later, after a session it waits for. */
-  bodyHistory: Map<string, { order: number; body: Body | null }[]>;
+  bodyHistory: Map<string, BodyAt[]>;
   /** Each step's place in the log. */
   order: Map<string, number>;
   decided: Map<string, Decided>;
@@ -499,7 +507,7 @@ export class Replayer {
         }
         if (!scope.targets.length) return { result: { ...base, status: "failed", error: `no body to ${operation}: the design has no body before this step`, memoHit: false } };
         const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
-        return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, operation as BooleanOperation, tool(), scope.targets, scope.named));
+        return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
       }
       case "solid.combine": {
         const operation = p["operation"] ?? "join";
@@ -507,11 +515,11 @@ export class Replayer {
         const tools = Array.isArray(p["tools"]) ? p["tools"] : [];
         const makers = step.decided?.["tools"];
         const tm = step.decided?.["target"];
-        const target = this.namedBody(ctx, typeof tm === "string" ? tm : undefined, p["target"]);
+        const target = this.namedBody(ctx, typeof tm === "string" ? tm : undefined, p["target"], step.stepId);
         if ("error" in target) return { result: { ...base, status: "failed", error: `target: ${target.error}`, memoHit: false } };
         const toolBodies: ResolvedBody[] = [];
         for (const [i, t] of tools.entries()) {
-          const b = this.namedBody(ctx, Array.isArray(makers) && typeof makers[i] === "string" ? makers[i] : undefined, t);
+          const b = this.namedBody(ctx, Array.isArray(makers) && typeof makers[i] === "string" ? makers[i] : undefined, t, step.stepId);
           if ("error" in b) return { result: { ...base, status: "failed", error: `tool ${i + 1}: ${b.error}`, memoHit: false } };
           if (b.maker === target.maker) return { result: { ...base, status: "failed", error: `body ${b.name} is the target: a body cannot be its own tool`, memoHit: false } };
           if (toolBodies.some((x) => x.maker === b.maker)) return { result: { ...base, status: "failed", error: `body ${b.name} is a tool twice`, memoHit: false } };
@@ -570,23 +578,26 @@ export class Replayer {
         }
         if (stepIds.length !== 1) return { result: { ...base, status: "failed", error: `all edges must belong to one body; the references (after resolutions) name steps ${stepIds.join(", ")}`, memoHit: false } };
         const producer = ctx.bodyOfStep.get(stepIds[0]!)!;
+        // The body of the step the edges are on (a cut across two bodies changed both): every edge on one of them.
+        const part = all ? producer.parts[0]! : partOf(producer, "edges", effective[0]!);
         const mids: Vec3[] = [];
         if (!all) {
           for (let i = 0; i < refs.length; i++) {
             const eff = effective[i]!;
             const edge = producer.topology.edges.find((e) => (eff.role !== undefined ? e.role === eff.role : e.index === eff.index));
             if (!edge) return conflictOf(refs[i]!, producer.topology.edges.map((e) => e.role), `edge ${eff.role ?? eff.index} does not exist on step ${eff.step}`);
+            if (partOf(producer, "edges", eff) !== part) return { result: { ...base, status: "failed", error: `all edges must belong to one body; step ${eff.step} changed ${part.name} and ${partOf(producer, "edges", eff).name}, and the edges name both`, memoHit: false } };
             // Each edge once: the API refuses a repeat, and a hand-written log must not make OCCT scan it again.
             if (!mids.some((m) => m === edge.midpoint)) mids.push(edge.midpoint);
           }
         }
         // The fillet applies to the body as it is now (after earlier fillets on it), located by the producer's roles. A body
         // a boolean consumed is not there to round: its edges are the result's now, named by the boolean's step.
-        const current = ctx.bodies.get(producer.name);
-        if (!current) return { result: { ...base, status: "failed", error: `body ${producer.name} is gone (step ${ctx.consumed.get(producer.name) ?? "?"} removed it): name the edges of the step that combined it`, memoHit: false } };
+        const current = ctx.bodies.get(part.name);
+        if (!current) return { result: { ...base, status: "failed", error: `body ${part.name} is gone (step ${ctx.consumed.get(part.name) ?? "?"} removed it): name the edges of the step that combined it`, memoHit: false } };
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
         const key = hash([step.stepId, radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
-        return this.buildBody(step, ctx, key, producer.name, current.maker, () => {
+        return this.buildBody(step, ctx, key, part.name, current.maker, () => {
           const body = this.kernel.fillet(current.body, all ? "all" : mids, radius);
           return { body, topology: this.kernel.topology(body) };
         });
@@ -834,15 +845,17 @@ export class Replayer {
       if (!producer) return { result: { ...base, status: "skipped", error: `producer step ${ref.step} did not build`, memoHit: false } };
       const info = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
       if (!info) return conflictOf(producer.topology.faces.map((f) => f.role), `face ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
-      const now = bodyAt(ctx, producer.name, step.stepId) ?? producer.body;
-      const at = this.reads.faceInside(producer.body, info.index) ?? info.center;
+      // The body of the step the face is on (a cut across two bodies changed both), and the face's own number on it.
+      const part = partOf(producer, "faces", ref);
+      const now = bodyAt(ctx, part.name, step.stepId) ?? part.body;
+      const at = this.reads.faceInside(part.body, info.index - part.faceOffset) ?? info.center;
       // Read from the body as it stands: a face a step before the sketch removed is gone, and so is the sketch's plane.
       const geometry = this.reads.faceGeometry(now, at);
       // The face a step before the sketch removed (a fillet) is a conflict, as a face whose step is retracted: the sketch
       // does not build on a plane the model no longer has, and a rebind to a face still there, or a retract, answers it.
       if (!geometry) {
-        const still = producer.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(producer.body, f.index) ?? f.center));
-        return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${producer.name}: a later step changed it`);
+        const still = part.topology.faces.filter((f) => f.index !== info.index && this.reads.faceGeometry(now, this.reads.faceInside(part.body, f.index - part.faceOffset) ?? f.center));
+        return conflictOf(still.map((f) => f.role), `face ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
       }
       if (!geometry.plane) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${ref.step} is curved: a sketch goes on a flat face or a plane`, memoHit: false } };
       frame = faceFrame(geometry.plane.origin, geometry.plane.normal);
@@ -881,7 +894,10 @@ export class Replayer {
       frame: target.frame,
       sketch: target.stepId,
       onPath: (id) => ctx.onPath.has(id),
-      built: (id) => ctx.bodyOfStep.get(id),
+      built: (id, kind, ref) => {
+        const b = ctx.bodyOfStep.get(id);
+        return b ? (kind && ref ? partOf(b, kind, ref) : b.parts[0]!) : undefined;
+      },
       current: (name) => bodyAt(ctx, name, step.stepId),
       sketchOf: (key) => {
         const named = ctx.sketches.get(key) ? key : folded.steps.find((s) => s.command === "sketch.create" && s.params["name"] === key && ctx.sketches.has(s.stepId))?.stepId;
@@ -1100,17 +1116,17 @@ export class Replayer {
   }
 
   /** A step that changes bodies (a boolean changes its targets and removes its tools): memo hit, or build through the
-   *  kernel. The step reports its primary body (its name and topology, the faces and edges its references name). The memo
-   *  entry is keyed on `names` too (the bodies' names as the step meets them, which its outcome carries), the step's hash
-   *  is not: a rename does not rebuild the steps after it. */
+   *  kernel. The step reports its primary body (its name) and the topology of every body it changed, the primary's first
+   *  (StepPart). The memo entry is keyed on the bodies' makers, not their names (`names`, as the step meets them, which its
+   *  outcome carries): a rename of a body renames the outcome a hit reuses and rebuilds nothing. */
   private buildBodies(step: FoldedStep, ctx: Ctx, key: string, names: readonly string[], build: () => Outcome): { result: StepResult } {
-    const settle = (outcome: Outcome) => {
+    const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
       for (const c of outcome.changes) {
         const history = ctx.bodyHistory.get(c.name) ?? [];
         // A body stands no earlier in the log than the one it was built on: a fillet rebound onto a later extrude is built
         // right after that extrude, so a step between them reads the fillet's body, not the extrude's sharp one.
         const after = history.reduce((m, h) => Math.max(m, h.order), -Infinity);
-        history.push({ order: Math.max(ctx.order.get(step.stepId) ?? Infinity, after), body: c.body });
+        history.push({ order: Math.max(ctx.order.get(step.stepId) ?? Infinity, after), body: c.body, step: step.stepId, maker: c.maker });
         ctx.bodyHistory.set(c.name, history);
         if (c.body) {
           ctx.bodies.set(c.name, { body: c.body, step: step.stepId, maker: c.maker });
@@ -1122,55 +1138,65 @@ export class Replayer {
           ctx.consumed.set(c.name, step.stepId);
         }
       }
-      const primary = outcome.changes.find((c) => c.name === outcome.primary && c.body && c.topology);
-      if (primary) {
-        ctx.bodyOfStep.set(step.stepId, { body: primary.body!, name: primary.name, topology: primary.topology!, hash: key });
-        ctx.makerOf.set(step.stepId, primary.maker);
-      }
       ctx.stepHash.set(step.stepId, key);
+      const built = outcome.changes.filter((c) => c.body && c.topology);
+      const primary = built.find((c) => c.name === outcome.primary);
+      if (!primary) return {};
+      const { topology, parts } = stepParts([primary, ...built.filter((c) => c !== primary)] as StepChange[]);
+      ctx.bodyOfStep.set(step.stepId, { body: primary.body!, name: primary.name, topology, hash: key, parts });
+      ctx.makerOf.set(step.stepId, primary.maker);
+      return { topology, ...(parts.length > 1 ? { bodies: parts.map((p) => ({ name: p.name, maker: p.maker, topology: p.topology })) } : {}) };
     };
-    const memoKey = hash([key, names]);
+    const resultOf = (outcome: Outcome, made: { topology?: Topology; bodies?: StepResult["bodies"] }, memoHit: boolean): StepResult => ({
+      stepId: step.stepId,
+      command: step.command,
+      status: "ok",
+      ...(made.topology ? { bodyName: outcome.primary!, topology: made.topology } : {}),
+      ...(made.bodies ? { bodies: made.bodies } : {}),
+      ...(outcome.warning ? { warning: outcome.warning } : {}),
+      memoHit,
+    });
+    const memoKey = key;
     const hit = this.memoGet(step.stepId, memoKey);
     const cached = hit?.outcome;
     if (hit && cached && hit.result.status === "ok") {
-      settle(cached);
-      return { result: { ...hit.result, memoHit: true } };
+      const outcome = renamedOutcome(cached, hit.names ?? names, names);
+      return { result: resultOf(outcome, settle(outcome), true) };
     }
     // A build that failed fails again on the same inputs: it is cached too, so a failing step (a kernel trap
-    // among them) does not run again on every later replay.
-    if (hit?.result.status === "failed") return { result: { ...hit.result, memoHit: true } };
+    // among them) does not run again on every later replay. Its message names the bodies, so a rename builds it again.
+    if (hit?.result.status === "failed" && canonical(hit.names ?? []) === canonical(names)) return { result: { ...hit.result, memoHit: true } };
     try {
       const outcome = build();
       // Measured as part of the build, so reads never call the kernel: a body the kernel cannot measure is a
       // failed (and cached) build like any other, and the body before it stays.
       for (const c of outcome.changes) if (c.body) this.measure(c.body);
-      settle(outcome);
-      const primary = outcome.changes.find((c) => c.name === outcome.primary && c.body && c.topology);
-      const result: StepResult = { stepId: step.stepId, command: step.command, status: "ok", ...(primary ? { bodyName: primary.name, topology: primary.topology! } : {}), ...(outcome.warning ? { warning: outcome.warning } : {}), memoHit: false };
-      this.memoSet(step.stepId, memoKey, { result, outcome, gen: this.gen });
+      const result = resultOf(outcome, settle(outcome), false);
+      this.memoSet(step.stepId, memoKey, { result, outcome, names, gen: this.gen });
       return { result };
     } catch (e) {
       const result: StepResult = { stepId: step.stepId, command: step.command, status: "failed", error: describe(e), memoHit: false };
-      this.memoSet(step.stepId, memoKey, { result, gen: this.gen });
+      this.memoSet(step.stepId, memoKey, { result, names, gen: this.gen });
       return { result };
     }
   }
 
-  /** A body a step names: by its maker (what the step recorded when it landed, so a rename does not move it), else by the
+  /** A body a step names, as it stands at the step's place in the log (bodyEntryAt: replay may run the step after a later
+   *  step on the body): by its maker (what the step recorded when it landed, so a rename does not move it), else by the
    *  name in its params (a log written by hand). */
-  private namedBody(ctx: Ctx, maker: string | undefined, name: unknown): ResolvedBody | { error: string } {
-    const gone = (n: string) => ({ error: `body ${n} is gone: step ${ctx.consumed.get(n)} removed it` });
+  private namedBody(ctx: Ctx, maker: string | undefined, name: unknown, at: string): ResolvedBody | { error: string } {
+    const gone = (n: string, by: string | undefined) => ({ error: `body ${n} is gone: step ${by ?? ctx.consumed.get(n)} removed it` });
     if (maker !== undefined) {
       const n = ctx.makers.get(maker);
-      const e = n === undefined ? undefined : ctx.bodies.get(n);
-      if (n !== undefined && e?.maker === maker) return { name: n, ...e };
-      if (n !== undefined && ctx.consumed.has(n)) return gone(n);
+      const e = n === undefined ? undefined : bodyEntryAt(ctx, n, at);
+      if (n !== undefined && e?.body && e.maker === maker) return { name: n, body: e.body, step: e.step, maker };
+      if (n !== undefined && e && !e.body) return gone(n, e.step);
       return { error: `the body step ${maker} made is not in the design (the step is off the path or did not build)` };
     }
     if (typeof name !== "string") return { error: "a body name" };
-    const e = ctx.bodies.get(name);
-    if (e) return { name, ...e };
-    return ctx.consumed.has(name) ? gone(name) : { error: `no body ${name}` };
+    const e = bodyEntryAt(ctx, name, at);
+    if (e?.body) return { name, body: e.body, step: e.step, maker: e.maker };
+    return e ? gone(name, e.step) : { error: `no body ${name}` };
   }
 
   /** The bodies a join, cut or intersect extrude applies to (upstream extrude_from): the targets it recorded or names;
@@ -1182,21 +1208,29 @@ export class Replayer {
     if (Array.isArray(decided) || names?.length) {
       const out: ResolvedBody[] = [];
       for (const [i, x] of (Array.isArray(decided) ? decided : names!).entries()) {
-        const b = Array.isArray(decided) ? this.namedBody(ctx, typeof x === "string" ? x : undefined, names?.[i]) : this.namedBody(ctx, undefined, x);
+        const b = Array.isArray(decided) ? this.namedBody(ctx, typeof x === "string" ? x : undefined, names?.[i], step.stepId) : this.namedBody(ctx, undefined, x, step.stepId);
         if ("error" in b) return { result: { stepId: step.stepId, command: step.command, status: "failed", error: `target ${i + 1}: ${b.error}`, memoHit: false } };
         if (!out.some((o) => o.maker === b.maker)) out.push(b);
       }
       return { targets: out, named: true };
     }
     if (operation === "join" && p["all_bodies_touched"] !== true) {
-      const face = this.faceBody(folded, ctx, p["sketch"]);
+      const face = this.faceBody(folded, ctx, p["sketch"], step.stepId);
       if (face) return { targets: [face], named: true };
     }
-    return { targets: [...ctx.bodies.entries()].filter(([name]) => bodyAt(ctx, name, step.stepId)).map(([name, e]) => ({ name, ...e })), named: false };
+    // Every body as it stands at the step's place, in the order their makers come in the log (a join that meets none
+    // joins the first, upstream's document order).
+    const all: ResolvedBody[] = [];
+    for (const name of ctx.bodyHistory.keys()) {
+      const e = bodyEntryAt(ctx, name, step.stepId);
+      if (e?.body) all.push({ name, body: e.body, step: e.step, maker: e.maker });
+    }
+    all.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity) || (a.maker < b.maker ? -1 : a.maker > b.maker ? 1 : 0));
+    return { targets: all, named: false };
   }
 
   /** The body a sketch's face is on, as it stands now (after the sketch's face resolution), or null for a sketch on a plane. */
-  faceBody(folded: Folded, ctx: Ctx, sketch: unknown): ResolvedBody | null {
+  faceBody(folded: Folded, ctx: Ctx, sketch: unknown, at: string): ResolvedBody | null {
     const create = folded.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const face = create ? parseFacePlane(create.params["plane"]) : null;
     if (!create || !face) return null;
@@ -1204,7 +1238,8 @@ export class Replayer {
     const ref = res && "rebind" in res ? res.rebind : face;
     const producer = ctx.bodyOfStep.get(ref.step);
     if (!producer) return null;
-    const b = this.namedBody(ctx, ctx.makerOf.get(ref.step), producer.name);
+    const part = partOf(producer, "faces", ref);
+    const b = this.namedBody(ctx, part.maker, part.name, at);
     return "error" in b ? null : b;
   }
 
@@ -1212,28 +1247,34 @@ export class Replayer {
    *  face keeps the name it got first through every later boolean, as upstream's `F<feature>:<role>`). */
   private roled(ctx: Ctx, t: ResolvedBody): RoledBody {
     const faceRoles: string[] = [];
-    for (const f of ctx.topologyOf.get(t.body)?.faces ?? []) faceRoles[f.index] = QUALIFIED.test(f.role) ? f.role : `${t.maker}:${f.role}`;
+    for (const f of ctx.topologyOf.get(t.body)?.faces ?? []) faceRoles[f.index] = qualified(ctx, f.role) ? f.role : `${t.maker}:${f.role}`;
     return { body: t.body, faceRoles };
   }
 
   /** Upstream's join, cut and intersect of an extruded tool with its targets. A join joins the targets the tool meets into
-   *  the first of them (the first target when it meets none: the tool joins as a separate piece) and removes the others; a
-   *  cut cuts each target the tool meets and removes one it cuts away whole; an intersect keeps of each target what lies
-   *  in the tool, and removes a body it does not meet, except a named target, whose empty intersection is an error. The
-   *  tool's faces keep the extrude's own roles. */
-  private applyTool(ctx: Ctx, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean): Outcome {
-    const faceRoles: string[] = [];
-    for (const f of tool.topology.faces) faceRoles[f.index] = f.role;
-    const roledTool: RoledBody = { body: tool.body, faceRoles };
+   *  the first of them (the first target when it meets none: the tool joins as a separate piece, as upstream, which says
+   *  so) and removes the others; a cut cuts each target the tool meets and removes one it cuts away whole; an intersect
+   *  keeps of each target what lies in the tool, and removes a body it does not meet, except a named target, whose empty
+   *  intersection is an error. The tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on
+   *  (upstream `F<feature>:<role>`, with the body: a cut across two bodies names each pocket's faces apart), so no face
+   *  of the result takes the name of one of the body's own faces. */
+  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean): Outcome {
+    const toolOn = (t: ResolvedBody): RoledBody => {
+      const faceRoles: string[] = [];
+      for (const f of tool.topology.faces) faceRoles[f.index] = `${t.maker}:${step.stepId}:${f.role}`;
+      return { body: tool.body, faceRoles };
+    };
     if (operation === "join") {
       const met = targets.filter((t) => this.kernel.meets(t.body, tool.body));
       const first = met[0] ?? targets[0]!;
       const others = met.filter((t) => t !== first);
-      const made = this.kernel.boolean("join", this.roled(ctx, first), [roledTool, ...others.map((t) => this.roled(ctx, t))]);
+      const made = this.kernel.boolean("join", this.roled(ctx, first), [toolOn(first), ...others.map((t) => this.roled(ctx, t))]);
+      // Upstream note_join_apart (#4434): a join that meets nothing still joins, to the first target as a separate piece.
+      const apart = !met.length && made.pieces > 1;
       return {
         changes: [{ name: first.name, maker: first.maker, body: made.body, topology: made.topology }, ...others.map((t) => ({ name: t.name, maker: t.maker, body: null }))],
         primary: first.name,
-        ...(made.pieces > 1 ? { warning: piecesWarning(first.name, made.pieces) } : {}),
+        ...(apart ? { warning: `the joined piece doesn't touch \`${first.name}\`, so \`${first.name}\` is now in ${made.pieces} separate pieces (New Body makes it a body of its own)` } : made.pieces > 1 ? { warning: piecesWarning(first.name, made.pieces) } : {}),
       };
     }
     const changes: Outcome["changes"][number][] = [];
@@ -1241,7 +1282,7 @@ export class Replayer {
     for (const t of targets) {
       const meets = this.kernel.meets(t.body, tool.body);
       if (!meets && operation === "cut") continue;
-      const made = meets ? this.kernel.boolean(operation, this.roled(ctx, t), [roledTool]) : null;
+      const made = meets ? this.kernel.boolean(operation, this.roled(ctx, t), [toolOn(t)]) : null;
       if (!made?.body && operation === "intersect" && named) throw new KernelFailure("boolean", emptyIntersection(t.name, "check that the profile overlaps"), "solid.extrude");
       changes.push({ name: t.name, maker: t.maker, body: made?.body ?? null, ...(made?.body ? { topology: made.topology } : {}) });
       if (made && made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
@@ -1332,15 +1373,92 @@ export function sessionOpener(folded: Folded, step: FoldedStep): FoldedStep | un
   return openers.get(step.stepId);
 }
 
+/** One shape a step built under a body name (Ctx.bodyHistory): `body` null where the step removed the body. */
+interface BodyAt {
+  readonly order: number;
+  readonly body: Body | null;
+  readonly step: string;
+  readonly maker: string;
+}
+
 /** Body `name` as it stood just before step `at` in the log: the last shape a step before it built (Ctx.bodyHistory). */
 function bodyAt(ctx: Ctx, name: string, at: string): Body | undefined {
   // A body a boolean removed before `at` reads as none (its readers fall back to the shape their reference was built on).
+  return bodyEntryAt(ctx, name, at)?.body ?? undefined;
+}
+
+/** bodyAt with the step that built the shape and the body's maker; `body` null where a step before `at` removed it,
+ *  undefined where no step before `at` built it. */
+function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
   const order = ctx.order.get(at) ?? Infinity;
   // Replay may build a body's steps out of log order (a step waits for a session), so the latest by log order wins, and
   // of two at one place the one built later (built on the other).
-  let best: { order: number; body: Body | null } | undefined;
+  let best: BodyAt | undefined;
   for (const h of ctx.bodyHistory.get(name) ?? []) if (h.order < order && (!best || h.order >= best.order)) best = h;
-  return best?.body ?? undefined;
+  return best;
+}
+
+/** One body a step changed (Outcome.changes), built. */
+type StepChange = { readonly name: string; readonly maker: string; readonly body: Body; readonly topology: Topology };
+
+/** One body a step changed, with its part of the step's topology: the step numbers the faces, edges and corners of every
+ *  body it changed in one sequence, the primary body's first (so a step that changed one body keeps that body's own
+ *  numbers). `faceOffset` takes a face's number back to the body's own (the kernel's face index). */
+export interface StepPart {
+  readonly body: Body;
+  readonly name: string;
+  readonly maker: string;
+  readonly topology: Topology;
+  readonly faceOffset: number;
+}
+
+/** The topology a step's references name, and each body's part of it (StepPart), from the bodies it changed in order. */
+function stepParts(changes: readonly StepChange[]): { topology: Topology; parts: StepPart[] } {
+  if (changes.length === 1) {
+    const c = changes[0]!;
+    return { topology: c.topology, parts: [{ body: c.body, name: c.name, maker: c.maker, topology: c.topology, faceOffset: 0 }] };
+  }
+  let f = 0, e = 0, v = 0;
+  const parts: StepPart[] = [];
+  const withVertices = changes.some((c) => c.topology.vertices !== undefined);
+  for (const c of changes) {
+    const topology: Topology = {
+      faces: c.topology.faces.map((x) => ({ ...x, index: x.index + f })),
+      edges: c.topology.edges.map((x) => ({ ...x, index: x.index + e })),
+      ...(withVertices ? { vertices: (c.topology.vertices ?? []).map((x) => ({ ...x, index: x.index + v })) } : {}),
+    };
+    parts.push({ body: c.body, name: c.name, maker: c.maker, topology, faceOffset: f });
+    f += c.topology.faces.length;
+    e += c.topology.edges.length;
+    v += c.topology.vertices?.length ?? 0;
+  }
+  return {
+    topology: { faces: parts.flatMap((p) => p.topology.faces), edges: parts.flatMap((p) => p.topology.edges), ...(withVertices ? { vertices: parts.flatMap((p) => p.topology.vertices ?? []) } : {}) },
+    parts,
+  };
+}
+
+/** The body of a step a reference names: the one whose part holds the face, edge or corner (its role or number), else the
+ *  primary body (whose items a conflict then lists). */
+export function partOf(p: { readonly parts: readonly StepPart[] }, kind: "faces" | "edges" | "vertices", ref: { readonly role?: string; readonly index?: number }): StepPart {
+  const holds = (x: StepPart) => (x.topology[kind] ?? []).some((i) => (ref.role !== undefined ? i.role === ref.role : i.index === ref.index));
+  return p.parts.find(holds) ?? p.parts[0]!;
+}
+
+/** An outcome reused under the names its bodies have now: `from[i]` was `to[i]` (the same maker, renamed). */
+function renamedOutcome(o: Outcome, from: readonly string[], to: readonly string[]): Outcome {
+  const map = new Map<string, string>();
+  from.forEach((n, i) => {
+    if (to[i] !== undefined && to[i] !== n) map.set(n, to[i]!);
+  });
+  if (!map.size) return o;
+  const r = (n: string) => map.get(n) ?? n;
+  return {
+    changes: o.changes.map((c) => ({ ...c, name: r(c.name) })),
+    ...(o.primary !== undefined ? { primary: r(o.primary) } : {}),
+    // Every warning names its bodies in backticks.
+    ...(o.warning !== undefined ? { warning: o.warning.replace(/`([^`]*)`/g, (_m, n: string) => `\`${r(n)}\``) } : {}),
+  };
 }
 
 /** The steps before `step` in the log that build or change bodies: a boolean reads the bodies as they stand at its place. */
@@ -1356,8 +1474,12 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 /** A body a step names, as it stands on this pass. */
 type ResolvedBody = { readonly name: string; readonly body: Body; readonly step: string; readonly maker: string };
 
-/** A face role a boolean already qualified with its body's maker (a step id: 26 Crockford base32 characters). */
-const QUALIFIED = /^[0-9A-HJKMNP-TV-Z]{26}:/;
+/** Whether a face role is one a boolean already qualified with its body's maker: it starts with a step id of the log and a
+ *  colon (`<maker>:top`; a log written by hand may give its steps short ids). */
+function qualified(ctx: Ctx, role: string): boolean {
+  const colon = role.indexOf(":");
+  return colon > 0 && ctx.order.has(role.slice(0, colon));
+}
 
 /** Upstream empty_intersection: nothing of the target would remain; `check` names what should overlap it. */
 function emptyIntersection(target: string, check: string): string {
@@ -1366,7 +1488,7 @@ function emptyIntersection(target: string, check: string): string {
 
 /** NuoCAD keeps a boolean's pieces in one body (upstream `touching: separate` splits them into bodies of their own). */
 function piecesWarning(name: string, pieces: number): string {
-  return `${name} is ${pieces} pieces that share no face, kept as one body (upstream makes each a body of its own)`;
+  return `\`${name}\` is ${pieces} pieces that share no face, kept as one body (upstream makes each a body of its own)`;
 }
 
 /** `BodyN` with the smallest N no body on this pass has (a log written by hand names no body). */
