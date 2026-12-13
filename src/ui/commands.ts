@@ -87,6 +87,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.edit",
   "solid.extrude",
   "solid.fillet",
+  "solid.combine",
   "inspect.measure",
   "sketch.inspect",
   "sketch.toggle_driven",
