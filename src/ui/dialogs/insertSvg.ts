@@ -15,7 +15,7 @@ import type { EntityRef } from "../../log/document";
 import type { SketchView } from "../../ops/cadops";
 import type { DrawingBounds } from "../../ops/commands/sketch.drawing_bounds";
 import type { OpCall } from "../../runtime/protocol";
-import { drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planSvgInsert, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
+import { conicCubic, drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planSvgInsert, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
 import { splinePolyline } from "../../sketch/curves";
 import { emptySketch, MODEL_RANGE_MM, radiusInRange } from "../../sketch/model";
 import { DrawingError, SVG_DEFAULT_DPI, type DrawingGeom } from "../../sketch/svg";
@@ -360,7 +360,8 @@ export function geomPolyline(g: DrawingGeom): Vec2[] {
     case "arc": return arcPoints(g.c, g.a, g.b);
     case "ellipse": return ellipsePoints(g.c, g.major, g.minor);
     case "spline": return splinePolyline(g.pts, g.control, g.degree, false);
-    case "conic": return bezierPoints([g.a, [g.a[0] + (2 / 3) * (g.apex[0] - g.a[0]), g.a[1] + (2 / 3) * (g.apex[1] - g.a[1])], [g.b[0] + (2 / 3) * (g.apex[0] - g.b[0]), g.b[1] + (2 / 3) * (g.apex[1] - g.b[1])], g.b]);
+    case "conic": return bezierPoints(conicCubic(g.a, g.apex, g.b, g.rho));
+    case "point": return [g.p, g.p];
     case "text": {
       const len = 0.6 * g.height * Math.max(1, g.text.length);
       return [g.at, [g.at[0] + len * Math.cos(g.angle), g.at[1] + len * Math.sin(g.angle)]];

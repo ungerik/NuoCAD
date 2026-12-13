@@ -9243,14 +9243,14 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "text (an SVG file's text)",
-        "format svg",
-        "dpi",
+        "text (an SVG file's text, or a DXF's: an ASCII DXF's text or a binary DXF's bytes in base64)",
+        "format svg, dxf",
+        "dpi (SVG)",
         "fit (auto_simplify)"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core reads no files: the app sends the file's text as `text`)",
-        "format dxf (refused until sketch.insert_dxf is ported)",
+        "path (NuoCAD's core reads no files: the app sends the file's text as `text`; with no path, `format` says it is a DXF)",
+        "dpi with format dxf (a DXF has no pixels, as upstream)",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
@@ -9263,7 +9263,7 @@
             "minLength": 1,
             "maxLength": 67108864,
             "x-kind": "text",
-            "description": "the SVG file's text (the app reads the file and sends its text)"
+            "description": "the SVG or DXF file's text (the app reads the file and sends its text; a binary DXF its bytes in base64)"
           },
           "path": {
             "const": null,
@@ -9283,7 +9283,7 @@
               }
             ],
             "x-kind": "nullable",
-            "description": "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream); \"dxf\" in any case is refused until sketch.insert_dxf is ported; null is the default"
+            "description": "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream) or \"dxf\" in any case; null is the default"
           },
           "dpi": {
             "anyOf": [
@@ -9298,7 +9298,7 @@
               }
             ],
             "x-kind": "nullable",
-            "description": "the dots per inch the SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96; null is the default)"
+            "description": "the dots per inch an SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96; null is the default); refused for a DXF, which has no pixels"
           },
           "fit": {
             "anyOf": [
@@ -9311,7 +9311,7 @@
               }
             ],
             "x-kind": "nullable",
-            "description": "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg adds it to a sketch within the sketch's and the solver's limits (null: false)"
+            "description": "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg or sketch.insert_dxf adds it to a sketch within the sketch's and the solver's limits (null: false)"
           }
         },
         "required": [
@@ -9419,12 +9419,12 @@
               "height"
             ],
             "x-kind": "object",
-            "description": "the SVG's sheet (its viewBox, else its width and height) in the same coordinates; left out when it names none"
+            "description": "the SVG's sheet (its viewBox, else its width and height) in the same coordinates; left out when it names none, and for a DXF, which has none"
           },
           "edges": {
             "type": "integer",
             "x-kind": "integer",
-            "description": "how many drawn elements it has (lines, arcs, circles, ellipses, splines, quadratic curves and texts): about what the insert adds curves for"
+            "description": "how many drawn elements it has (lines, arcs, circles, ellipses, splines, conics, points and texts; a knotted DXF spline counts once per knot span): about what the insert adds curves for"
           },
           "auto_simplify": {
             "type": "number",
@@ -10488,14 +10488,235 @@
       "toolName": "sketch_insert_dxf",
       "method": "ops.sketch.insertDxf",
       "namespace": "sketch",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "text (the DXF file's text; a binary DXF as base64)",
+        "LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE and POLYLINE (bulges as arcs), SPLINE (knots and weights as Bézier pieces), POINT, and INSERT of blocks (nested up to 16 deep)",
+        "$INSUNITS (the drawing is read in mm)",
+        "at, scale, width, height, angle, align",
+        "tolerance, simplify",
+        "fixed",
+        "plane, name (with no sketch open: a new sketch on `plane`, default XY, named `name`, made in the same step; reports `created_sketch`)"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
+        "dpi and size_from viewbox (SVG-only: a DXF has no pixels and no sheet)",
+        "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
+        "DWG (a DWG is not a DXF: save it as DXF first)",
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 67108864,
+            "x-kind": "text",
+            "description": "the DXF file's text (ASCII DXF; the app reads the file and decodes it), or a binary DXF as base64 (it starts QXV0b0NBRCBCaW5hcnkgRFhG)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core reads no files; send the file's text as `text`"
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "[x, y] in mm where the file's origin goes (or, with align center, the drawing's middle); default [0, 0]"
+          },
+          "scale": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "a size factor; outside 1e-9 to 1e6 it reads as 1; width or height win over it"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's width before rotation, aspect kept; wins over height and scale"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's height before rotation, aspect kept; wins over scale"
+          },
+          "dpi": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: `dpi` is for SVG drawings; a DXF has no pixels"
+          },
+          "size_from": {
+            "const": "geometry",
+            "x-kind": "literal",
+            "description": "geometry only: a DXF has no sheet, so width and height are the drawn geometry's box"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees, counter-clockwise about the file's origin (or the drawing's middle with align center)"
+          },
+          "align": {
+            "enum": [
+              "origin",
+              "center"
+            ],
+            "description": "default origin (`at` is where the file's origin goes); center: `at` is where the drawing's middle goes, and it turns and scales about it"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm within which ends join (default 0.0001; brought inside 1e-9 to 10, one not above 0 reads as the default)"
+          },
+          "simplify": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm on the drawing as drawn, brought inside 0 to 100 and a hundredth of the drawing (default 0: every edge as drawn): runs of lines are followed within it by fewer lines"
+          },
+          "fixed": {
+            "type": "boolean",
+            "description": "every point it adds gets a Fix constraint, so the drawing stays where it is put"
+          },
+          "plane": {
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "$ref": "#/$defs/point3"
+                  },
+                  "x_dir": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "y_dir": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/entity",
+                    "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  }
+                }
+              }
+            ],
+            "description": "with no sketch open, the plane of the sketch the insert makes (default XY; sketch.create's forms, a body's flat face included); ignored when a sketch is open"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with no sketch open, the name of the sketch the insert makes (unique among sketches); ignored when a sketch is open"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the open sketch"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "mm, within the modelling range"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.insert_svg": {
       "canonicalId": "sketch.insert_svg",

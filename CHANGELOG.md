@@ -198,6 +198,16 @@ these units took from it.
   keystroke. Upstream previews at a join tolerance of 1e-9 mm; NuoCAD plans at the command's tolerance, because the same
   plan counts the sketch's and the solver's limits before OK and unjoined ends would count twice. At a scale other than 1
   OK may join a gap the preview keeps, or keep one it joins; the core plans the insert itself on OK.
+- **`sketch.insert_dxf`, and `sketch.drawing_bounds` reads DXF** (upstream `crates/io/src/dxf.rs`, `dxf/binary.rs`,
+  `dxf/text_value.rs`, `sketch2d.rs` `bulge_arc` and `sketch_import.rs` at `0d753a903ace19a2d8c0ddee6f98d845df70b223`).
+  The new reader, `src/sketch/dxfRead.ts`, takes LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE and POLYLINE (bulges as arcs),
+  SPLINE, POINT and INSERT (blocks nested up to 16 deep), reads `$INSUNITS` into mm, follows a reversed extrusion
+  direction, leaves paper space out, and reads binary DXF. It refuses a DWG. The command takes sketch.insert_svg's
+  params (placement, tolerance, simplify, fixed, plane and name) except `dpi` and `size_from: viewbox`, which a DXF has
+  no use for. The core reads no files, so a binary DXF comes as base64 in `text`. A SPLINE with knots or weights becomes
+  Bézier pieces where upstream keeps a NURBS; elliptical arcs and conics are planned as cubic control splines; TEXT and
+  MTEXT are left out with a warning, as SVG text is. Upstream's reader and command tests are ported
+  (`tests/dxf-import.test.ts`); `tests/sessions/dxf-insert` records an ASCII and a base64 binary insert.
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

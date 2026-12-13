@@ -145,6 +145,7 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.draw.dimensioned": () => ({ command: "sketch.line", params: { points: [[10, 120], [20, 120]] }, dimensions: { length: 10 } }),
   // Plan scans to sketches, P1 (docs/plans/2026-12-13-plan-scans.md): a drawing's text in, and a read of its box.
   "sketch.insert_svg": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/><circle cx="5" cy="5" r="2"/></svg>', at: [200, 200] }),
+  "sketch.insert_dxf": () => ({ text: "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n20\n21\n0\n0\nCIRCLE\n10\n5\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n", at: [200, 200] }),
   "sketch.drawing_bounds": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>', fit: true }),
   // Plan scans P3: canvases, on the canvas Pic and its image asset.
   "canvas.insert": () => ({ path: PIC, plane: "XY", center: [150, 150], width: 20, angle: 10, opacity: 0.4, frame: "auto" }),

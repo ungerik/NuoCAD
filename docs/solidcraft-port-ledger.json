@@ -3281,7 +3281,7 @@
       "status": "reconciled",
       "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P1 (SVG half, core): a registry read. Differs: format dxf refused until sketch.insert_dxf is ported; path refused (send the file's text as text); fit's auto_simplify also counts the solver's limits (2000 unknowns, 600 in one connected outline), so the distance it gives is one the insert takes.; 0d753a903ace: Read at 0d753a90: the reader changes ported with sketch.insert_svg apply here too (the sheet follows the root's preserveAspectRatio); the edges doc now says texts, points and short edges count (7b4363538e), which NuoCAD's count already does; no other change."
+      "notes": "54dafd856a4c: Plan scans P1 (SVG half, core): a registry read. Differs: format dxf refused until sketch.insert_dxf is ported; path refused (send the file's text as text); fit's auto_simplify also counts the solver's limits (2000 unknowns, 600 in one connected outline), so the distance it gives is one the insert takes.; 0d753a903ace: Read at 0d753a90: the reader changes ported with sketch.insert_svg apply here too (the sheet follows the root's preserveAspectRatio); the edges doc now says texts, points and short edges count (7b4363538e), which NuoCAD's count already does; no other change.; 0d753a903ace: format dxf read now (sketch.insert_dxf ported): a DXF has no sheet, and dpi with a DXF is refused (upstream ignores it); a binary DXF comes as base64 in text, as for the insert."
     },
     {
       "id": "sketch.edit",
@@ -3507,11 +3507,11 @@
       "id": "sketch.insert_dxf",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_import.rs:37",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/sketch/dxfRead.ts#readDxfDrawing",
+      "status": "ported",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0d753a903ace: Plan scans, DXF import: a sketch edit like sketch.insert_svg (sketchops.ts applyEdit, one InsertDrawingKeys set, its decision replayed, never reparsed); reader in src/sketch/dxfRead.ts (read_dxf with the SketchImport profile, binary_to_text, MTEXT decoding, bulge_arc, whole_turns, the reversed OCS, blocks to depth 16, the work cap of 4 x MAX_DRAWING_ITEMS), with upstream's dxf.rs, binary.rs and sketch_import.rs tests. Differs: path refused (the core reads no files: the app sends the text, and a binary DXF as base64 in text, which starts QXV0b0NBRCBCaW5hcnkgRFhG; text starting 'AutoCAD Binary DXF' is refused with that hint, and a DWG is refused); dpi and size_from viewbox refused (SVG-only; upstream ignores them); a SPLINE with knots or weights becomes Bezier pieces (a control spline per span; a rational quadratic an exact conic, other rational ones a 33-point fit spline) where upstream keeps a NURBS, and a uniform non-rational one reads as before; an elliptical arc and a conic are planned as cubic control splines (exact for a parabola, within 2.7e-4 of the radius for a quarter circle); the size cap counts characters, not bytes; TEXT and MTEXT are left out with a warning (sketch text is not ported); plane and name as sketch.insert_svg (a sketch.create step and the insert step in one unit); NuoCAD's profile finder closes gaps under its own tolerance, so a gappy outline may close where upstream's would not. Recorded session tests/sessions/dxf-insert."
     },
     {
       "id": "sketch.insert_svg",

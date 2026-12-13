@@ -875,7 +875,7 @@ describe("sketch.insert_svg", () => {
 describe("sketch.drawing_bounds", () => {
   // Value: protects=the read's box, sheet, edges and dpi (an_inserted_drawing_takes_a_width_a_height_and_an_angle,
   // an_svg_can_be_sized_by_its_sheet, an_svg_is_read_at_the_dpi_it_was_drawn_at); fails_when=the box or the sheet is
-  // read in other units than the insert; why_new=port; seam=agentCall (a registry read); no_claim=DXF (refused).
+  // read in other units than the insert; why_new=port; seam=agentCall (a registry read); no_claim=DXF (tests/dxf-import.test.ts reads it).
   it("reads a drawing's box, its sheet and its edges", () => {
     const ops = new PilotCadOps(kernel, solver);
     expect(must(bounds(ops, { text: PLATE, format: "svg" }))).toEqual({ min: [0, -10], max: [20, 0], width: 20, height: 10, sheet: { min: [0, -10], max: [20, 0], width: 20, height: 10 }, edges: 4 });
@@ -884,7 +884,7 @@ describe("sketch.drawing_bounds", () => {
     expect(must(bounds(ops, { text: '<svg><rect width="20" height="10"/></svg>' }))).not.toHaveProperty("sheet");
     const px = must(bounds(ops, { text: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 72"><rect x="0" y="0" width="72" height="36"/></svg>', dpi: 72 })) as { width: number; height: number; sheet: { width: number; height: number } };
     expectClose([px.width, px.height, px.sheet.width, px.sheet.height], [25.4, 12.7, 50.8, 25.4]);
-    expect(refused(bounds(ops, { text: PLATE, format: "DXF" }), "BadParams").what).toContain("insert_dxf");
+    expect(refused(bounds(ops, { text: PLATE, format: "DXF" }), "BadParams").what).toContain("ENTITIES");
     expect(refused(bounds(ops, { text: PLATE, path: "plate.svg" }), "BadParams").what).toContain("/path");
     expect(refused(bounds(ops, { text: PLATE, dpi: 0 }), "BadParams").what).toContain("dpi");
     const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><image width="64" height="64" href="data:image/png;base64,iVBORw0KGgo="/></svg>';
