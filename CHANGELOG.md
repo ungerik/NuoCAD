@@ -215,6 +215,13 @@ these units took from it.
   Hidden, a HATCH is Hatching (a solid one Fill only), DIMENSION and LEADER go with Arrowheads and ticks, and there is a
   row per colour (ACI, BYLAYER from the LAYER table, or a true colour) and per layer. OK cuts the entities that are off
   out of the text with the records they own.
+- **DXF fuzzing** (`tests/dxf-fuzz.test.ts`, after the SVG fuzzer). A corpus of DXFs (the other DXF tests' drawings,
+  the recorded session's, and seeds for knotted and weighted splines, elliptical arcs, a polyline mesh, block arrays,
+  MTEXT and a binary DXF in base64) is mutated: the pairing broken, groups swapped and repeated, hostile numbers and
+  codes, truncation, block bombs, counts far off, bytes of the binary file flipped. Every case must be a typed refusal
+  that commits nothing or a drawing that replays from its log, the same twice, inside its `drawing_bounds` box, with
+  the dialog's filter never throwing; 150 cases run by default (`DXF_FUZZ_ITERATIONS` and `DXF_FUZZ_SEED` for long
+  runs; 7500 cases over three seeds found nothing).
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

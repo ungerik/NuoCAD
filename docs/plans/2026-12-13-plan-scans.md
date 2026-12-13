@@ -60,7 +60,7 @@ IMAGE and WIPEOUT Images; a layer that is off or frozen, an invisible entity or 
 solid HATCH Fill only; a patterned HATCH Hatching; DIMENSION, LEADER, MULTILEADER and TOLERANCE go with Arrowheads and
 ticks. The colour rows are the ACI number (BYLAYER read from the LAYER table) or the true colour, and the layer rows the
 DXF's layers. OK cuts the entities that are off out of the text with the records they own (a POLYLINE's VERTEXes, an
-INSERT's ATTRIBs).
+INSERT's ATTRIBs). `tests/dxf-fuzz.test.ts` fuzzes the reader, the filter and both commands as P2 does for SVG.
 
 ## P3 and P4: canvases
 
