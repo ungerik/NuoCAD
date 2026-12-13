@@ -261,7 +261,42 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
     }
     if (made) curves.push(made);
   }
-  return { points, curves, texts };
+  return keepCurvePoints(points, curves, texts);
+}
+
+/** The plan with only the points its curves name, renumbered in order: a piece left out made its points before it was
+ *  found to make no curve, and those would land in the sketch as free points (upstream's add_geometry keeps them). */
+function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[], texts: number): DrawingPlan {
+  const used = new Array<boolean>(points.length).fill(false);
+  for (const c of curves) for (const i of curvePoints(c)) used[i] = true;
+  if (used.every(Boolean)) return { points, curves, texts };
+  const to: number[] = [];
+  const kept: Vec2[] = [];
+  points.forEach((p, i) => {
+    if (used[i]) to[i] = kept.push(p) - 1;
+  });
+  const n = (i: number) => to[i]!;
+  const moved = curves.map((c): PlannedCurve => {
+    switch (c.kind) {
+      case "line": return { ...c, a: n(c.a), b: n(c.b) };
+      case "circle": return { ...c, c: n(c.c) };
+      case "arc": return { ...c, c: n(c.c), a: n(c.a), b: n(c.b) };
+      case "ellipse": return { ...c, c: n(c.c), m: n(c.m) };
+      case "spline": return { ...c, pts: c.pts.map(n) };
+    }
+  });
+  return { points: kept, curves: moved, texts };
+}
+
+/** The plan points a curve names. */
+function curvePoints(c: PlannedCurve): readonly number[] {
+  switch (c.kind) {
+    case "line": return [c.a, c.b];
+    case "circle": return [c.c];
+    case "arc": return [c.c, c.a, c.b];
+    case "ellipse": return [c.c, c.m];
+    case "spline": return c.pts;
+  }
 }
 
 /** An ellipse's unknowns: its minor radius, and the hidden foci planegcs-ellipse.ts places (two points at most). */

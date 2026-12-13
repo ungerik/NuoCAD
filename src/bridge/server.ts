@@ -78,8 +78,19 @@ class AdapterQueue {
   }
 }
 
+const isQueued = (e: JobEvent): e is Extract<JobEvent, { event: "status" }> => e.event === "status" && e.data.status === "queued";
+
 function emitTo(job: Job, e: JobEvent): void {
-  if (e.event === "progress") {
+  if (isQueued(e)) {
+    // Every pump tells each waiting job its place again: a job keeps only its latest place, and a place it was already
+    // told is not sent again, so many queued jobs neither pile up events nor replay stale places to a late reader.
+    const i = job.events.findIndex(isQueued);
+    const told = job.events[i];
+    if (told && isQueued(told)) {
+      if (told.data.position === e.data.position) return;
+      job.events.splice(i, 1);
+    }
+  } else if (e.event === "progress") {
     const kept = job.events.filter((x) => x.event === "progress");
     if (kept.length >= MAX_PROGRESS_EVENTS) job.events.splice(job.events.indexOf(kept[0]!), 1);
   }

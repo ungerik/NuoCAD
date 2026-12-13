@@ -136,9 +136,10 @@ export async function vectorizeSpace(env: ComputeEnv, space: string, token: stri
       }
       d.check();
       if (extractSvg(all.raw)) break;
-      if (lost || !ended) {
-        // Two dropped streams in a row with nothing new: give up rather than loop.
-        if (++dropped > 2) throw new ComputeError("server", `${who} dropped the stream ${dropped} times. Check the Space is running, and try again.`, { retryable: true });
+      if ((lost || !ended) && takeChars === 0) {
+        // Two dropped streams in a row with nothing new: give up rather than loop (each call is GPU quota). A dropped
+        // stream that added to the drawing is progress: the next call continues it.
+        if (++dropped >= 2) throw new ComputeError("server", `${who} dropped the stream ${dropped} times. Check the Space is running, and try again.`, { retryable: true });
       } else dropped = 0;
     }
     const svg = extractSvg(all.raw);

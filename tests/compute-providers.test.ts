@@ -259,7 +259,8 @@ describe("HF Space (Gradio)", () => {
     expect((await failure(vectorizeSpace(own.env, "o/s", "", { image: IMAGE }))).message).toMatch(/failed: No uploaded image found/);
     const drops = space([["event: error\ndata: null\n\n"], ["event: error\ndata: null\n\n"], ["event: error\ndata: null\n\n"], []]);
     const d = await failure(vectorizeSpace(drops.env, "o/s", "", { image: IMAGE }));
-    expect([d.code, d.message]).toEqual(["server", expect.stringMatching(/dropped the stream 3 times/)]);
+    expect([d.code, d.message]).toEqual(["server", expect.stringMatching(/dropped the stream 2 times/)]);
+    expect(drops.calls.filter((c) => /\/call\/v2\/generate$/.test(c.url)).length).toBe(2); // two GPU calls, not three
     const refused = space([], () => jsonReply({ detail: "The image exceeds 32 MB." }, 413));
     expect((await failure(vectorizeSpace(refused.env, "o/s", "", { image: IMAGE }))).code).toBe("too_large");
     const unauth = space([], () => jsonReply({ error: "Invalid username or password." }, 401));

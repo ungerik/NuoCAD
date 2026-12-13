@@ -909,7 +909,7 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled("solid.emboss", "a sketch is being edited", "sketch.finish"));
         const sketch = params.sketch ?? this.lastSketch();
         if (!sketch) return fail(disabled("solid.emboss", "no finished sketch on the path", "sketch.create, sketch.rectangle.two_point, sketch.finish"));
-        const unusable = this.sketchError(sketch);
+        const unusable = this.sketchError(sketch, "solid.emboss");
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError("solid.emboss", sketch, params.profiles);
         if (picks) return fail(picks);
@@ -919,7 +919,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { sketch, depth: params.depth };
         for (const k of ["profiles", "mode", "targets", "offset_x", "offset_y", "angle"] as const) if (params[k] !== undefined) p[k] = params[k];
         if (params.face !== undefined) {
-          const face = this.embossFace("solid.emboss", params.face, params.targets);
+          const face = this.embossFace("solid.emboss", "solid.emboss", params.face, params.targets);
           if (!face.ok) return face;
           p["face"] = face.value;
         }
@@ -949,7 +949,7 @@ export class PilotCadOps implements CadOps {
         // A sketch named by its name is recorded by its step id, so a later rename keeps the engrave on it.
         const sketch = params.sketch === undefined ? this.lastSketch() : (this.sketchByKey(params.sketch) ?? params.sketch);
         if (!sketch) return fail(disabled("solid.engrave", "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
-        const unusable = this.sketchError(sketch);
+        const unusable = this.sketchError(sketch, "solid.engrave");
         if (unusable) return fail(unusable);
         const path = this.engravePathError("solid.engrave", sketch, params.curves, params.tool);
         if (path) return fail(path);
@@ -959,7 +959,7 @@ export class PilotCadOps implements CadOps {
         const p: Record<string, unknown> = { sketch, tool: params.tool };
         for (const k of ["curves", "targets"] as const) if (params[k] !== undefined) p[k] = params[k];
         if (params.face !== undefined) {
-          const face = this.embossFace("solid.engrave", params.face, params.targets);
+          const face = this.embossFace("solid.engrave", "solid.engrave", params.face, params.targets);
           if (!face.ok) return face;
           p["face"] = face.value;
         }
@@ -1535,7 +1535,7 @@ export class PilotCadOps implements CadOps {
       if ("rebind" in choice && onFace) {
         // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
         const targets = owner.params["targets"];
-        const face = this.embossFace("resolve", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
+        const face = this.embossFace("resolve", owner.command as "solid.emboss" | "solid.engrave", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
         if (!face.ok) return face;
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.value.step) > order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a face of a body built before step ${owner.stepId}`, choice.rebind));
@@ -2247,16 +2247,16 @@ export class PilotCadOps implements CadOps {
     return this.state.steps.filter((s) => ids.has(s.stepId) && s.status !== "retracted");
   }
 
-  /** An extrude may build from a sketch.create that built and whose last finish solved. */
-  private sketchError(sketch: string): ErrorBase | null {
+  /** An extrude (an emboss, an engrave: `command`) may build from a sketch.create that built and whose last finish solved. */
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" = "solid.extrude"): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     if (!create || create.status !== "ok") {
       const usable = this.state.steps.filter((s) => s.command === "sketch.create" && s.status === "ok").map((s) => s.stepId);
       return unresolvedReference({ step: sketch }, sketch, usable, "sketches");
     }
     const last = this.finishesOf(sketch).at(-1);
-    if (!last) return disabled("solid.extrude", `sketch ${sketch} is not finished`, "sketch.finish");
-    if (last.status !== "ok") return disabled("solid.extrude", `sketch ${sketch} did not solve (${last.error ?? "failed"})`, "an amend or retract of its geometry");
+    if (!last) return disabled(command, `sketch ${sketch} is not finished`, "sketch.finish");
+    if (last.status !== "ok") return disabled(command, `sketch ${sketch} did not solve (${last.error ?? "failed"})`, "an amend or retract of its geometry");
     return null;
   }
 
@@ -2529,7 +2529,7 @@ export class PilotCadOps implements CadOps {
     if (command === "solid.emboss" || command === "solid.engrave") {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if ("sketch" in params && params["sketch"] !== current["sketch"]) {
-        const unusable = this.sketchError(String(params["sketch"]));
+        const unusable = this.sketchError(String(params["sketch"]), command);
         if (unusable) return unusable;
       }
       if (command === "solid.engrave" && ["sketch", "curves", "tool"].some((k) => k in params)) {
@@ -2549,7 +2549,7 @@ export class PilotCadOps implements CadOps {
       }
       if (("face" in params && canonical(params["face"] ?? null) !== canonical(current["face"] ?? null)) || ("targets" in params && merged["face"] !== undefined)) {
         if (merged["face"] !== undefined) {
-          const face = this.embossFace("amend", merged["face"], merged["targets"] as string[] | undefined, keptTargets);
+          const face = this.embossFace("amend", command, merged["face"], merged["targets"] as string[] | undefined, keptTargets);
           if (!face.ok) return face.error;
           const order = this.folded.steps.map((s) => s.stepId);
           if (order.indexOf(face.value.step) > order.indexOf(stepId)) return badParams("amend", "/face", `a face of a body built before step ${stepId}: the ${command === "solid.engrave" ? "engrave" : "emboss"} reads the body as it stands at its place`, params["face"]);
@@ -2786,7 +2786,7 @@ export class PilotCadOps implements CadOps {
    * body or has no such face, when its role holds a position number (POSITIONAL_ROLE), or when `targets` names any body but the
    * face's own (upstream: an emboss on a picked face has that one target). `kept`: names the step already held, by maker.
    */
-  private embossFace(id: string, face: unknown, targets: readonly string[] | undefined, kept?: ReadonlyMap<string, string>): Result<{ step: string; role: string }> {
+  private embossFace(id: string, command: "solid.emboss" | "solid.engrave", face: unknown, targets: readonly string[] | undefined, kept?: ReadonlyMap<string, string>): Result<{ step: string; role: string }> {
     const ref = parseFaceRef(face);
     if (!ref) return fail(badParams(id, "/face", "{step, role} or {step, index}: a face of a step that built a body", brief(face)));
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
@@ -2802,7 +2802,7 @@ export class PilotCadOps implements CadOps {
       const maker = part?.maker ?? this.state.makerOf.get(ref.step);
       const name = part?.name ?? producer.bodyName;
       const named = targets.length === 1 ? (kept?.get(targets[0]!) ?? this.bodyMaker(targets[0]!)) : undefined;
-      if (targets.length !== 1 || named !== maker) return fail(badParams(id, "/targets", `absent, or [${name}]: an emboss on a face changes the face's body only`, targets));
+      if (targets.length !== 1 || named !== maker) return fail(badParams(id, "/targets", `absent, or [${name}]: ${command === "solid.engrave" ? "an engrave" : "an emboss"} on a face changes the face's body only`, targets));
     }
     return ok({ step: ref.step, role: hit.role });
   }

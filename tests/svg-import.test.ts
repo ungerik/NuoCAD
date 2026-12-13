@@ -686,6 +686,18 @@ describe("sketch.insert_svg", () => {
     expect(must(ops.sketch.solve({})).dof).toBe(1);
   });
 
+  // Value: protects=a piece that makes no curve (a zero-length line, a circle too small for the sketch) leaves no free
+  // point behind, fixed or not, and the curves kept still share their ends; fails_when=planDrawing keeps the points a
+  // dropped piece placed (upstream's add_geometry does; NuoCAD's plan leaves them out); why_new=code review; seam=none;
+  // no_claim=none.
+  it("leaves out the points of a piece that makes no curve", () => {
+    const ops = open();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="M30 30 L30 30"/><circle cx="35" cy="5" r="1e-9"/><path d="M0 0 H10 V10 Z"/></svg>';
+    const r = must(insert(ops, { text: svg, fixed: true }));
+    expect([r.curves, r.fixed, r.created!.points.length]).toEqual([3, 3, 3]);
+    expect(view(ops).profiles).toHaveLength(1);
+  });
+
   // Value: protects=simplify follows a dense outline within its distance, is capped at a hundredth of the drawing, keeps
   // the same edges at any scale and leaves arcs and circles as drawn (simplify_follows_a_dense_outline_within_its_distance,
   // simplify_never_takes_more_than_a_hundredth_of_the_drawing, simplify_keeps_the_same_edges_at_any_scale,

@@ -248,6 +248,22 @@ describe("solid.engrave", () => {
     refused(engrave(empty, { sketch: alone, tool: V90 }), "Disabled");
   });
 
+  // Value: protects=a refusal names the command that was called: an unfinished sketch refuses solid.engrave and
+  // solid.emboss under their own ids, and a picked face with another body's targets says "an engrave"; fails_when=the
+  // shared checks (sketchError, embossFace) name solid.extrude or an emboss again; why_new=code review; seam=none;
+  // no_claim=the resolve rebind of a lost face (it names the owner step's command the same way).
+  it("names itself when it refuses a sketch or a face's targets", () => {
+    const { ops, block, path } = blockPath((o) => line(o, [[5, 15], [35, 15]]));
+    box(ops, { p0: [60, 0], p1: [70, 10], distance: 5, name: "Other" });
+    const why = refused(engrave(ops, { sketch: path.feature, tool: V90, face: { step: block.feature, role: "top" }, targets: ["Other"] }), "BadParams");
+    expect(why.what).toContain("an engrave on a face changes the face's body only");
+    const open = blockPath((o) => line(o, [[5, 15], [35, 15]]));
+    const finish = open.ops.getState().steps.filter((s) => s.command === "sketch.finish").at(-1)!;
+    must(open.ops.retract(finish.stepId, meta(open.ops, "unfinish the path")));
+    expect(refused(engrave(open.ops, { sketch: open.path.feature, tool: V90 }), "Disabled").context["id"]).toBe("solid.engrave");
+    expect(refused(open.ops.execute("solid.emboss", { sketch: open.path.feature, depth: 1 }, meta(open.ops, "emboss")), "Disabled").context["id"]).toBe("solid.emboss");
+  });
+
   // Value: protects=guide §10 and the rename rule for engrave: the step follows an amend of its sketch's geometry and of
   // its body's step, survives a rename of its body (bound by maker), its own amend (tool, curves) rebuilds or is refused
   // as the call is, and a fresh replay of the log builds the same body; fails_when=the memo key misses the sketch, the

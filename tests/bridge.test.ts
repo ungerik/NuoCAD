@@ -333,7 +333,8 @@ describe("jobs", () => {
   });
 
   // Value: protects=one queue per adapter (one GPU job at a time): the second job waits, says its place, runs when
-  // the first ends; a queued job cancelled ends at once; fails_when=two jobs share a GPU, or a queued cancel is lost;
+  // the first ends; a queued job cancelled ends at once, and keeps only its latest place; fails_when=two jobs share a
+  // GPU, a queued cancel is lost, or queued places pile up in a job's events;
   // why_new=new; seam=AdapterQueue.
   it("queues jobs per adapter", async () => {
     const pidFile = path.join(temp(), "first.pid");
@@ -351,6 +352,8 @@ describe("jobs", () => {
     expect((await call(port, `/v1/jobs/${first}`, { method: "DELETE", headers: authed(token) })).status).toBe(200);
     const events = await call(port, `/v1/jobs/${second}/events`, { headers: authed(token) });
     expect(events.text).toContain('"position":1');
+    // Each pump tells every waiting job its place again: a late reader gets the latest place once, not a backlog.
+    expect(events.text.match(/"status":"queued"/g)).toHaveLength(1);
     expect(events.text).toMatch(/event: result/);
     expect((await call(port, `/v1/jobs/${first}`, { headers: authed(token) })).json.status).toBe("cancelled");
     expect(alive(pid)).toBe(false);
