@@ -120,12 +120,13 @@ describe("solid.emboss", () => {
   // without the top picked, not refused as a cylinder wrap; fails_when=the tangent-wall check ignores the flat face that
   // holds the profile; why_new=new command; seam=replay refuseTangentWalls, flatFaceHolds; no_claim=the wrap itself.
   it("raises a profile on a flat top with rounded edges, with or without the face", () => {
-    for (const face of [false, true]) {
-      const { ops, plate } = roundedPlate();
+    for (const face of ["none", "extrude", "fillet"] as const) {
+      const { ops, plate, round } = roundedPlate();
       const sketch = label(ops, 10, [-10, -15], [10, 15]).feature;
       const before = volumeOf(ops, "Plate");
-      // The top as the plate's extrude names it (the fillet numbers its faces by position, which a reference may not use).
-      landed(must(emboss(ops, { sketch, depth: 1, ...(face ? { face: { step: plate.feature, role: "top" } } : {}) })));
+      // The top as the plate's extrude names it, or as the fillet does (it keeps the role of a face it trims).
+      const step = face === "fillet" ? round.feature : plate.feature;
+      landed(must(emboss(ops, { sketch, depth: 1, ...(face !== "none" ? { face: { step, role: "top" } } : {}) })));
       close(volumeOf(ops, "Plate") - before, 600);
     }
   });

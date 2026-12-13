@@ -152,6 +152,13 @@ export type BooleanOperation = "join" | "cut" | "intersect";
 
 /** A boolean's operand: a body and the role of each of its faces, by face index (the body's own face order, the order
  *  its Topology indexes). The caller names the faces; the kernel only carries the names over to the result. */
+/** How a fillet names its faces: the input body's topology, and the role of a face it made from what that face
+ *  replaced (an edge's or a corner's role). */
+export interface FilletNames {
+  readonly topology: Topology;
+  readonly blend: (replaced: string) => string;
+}
+
 export interface RoledBody {
   readonly body: Body;
   readonly faceRoles: readonly string[];
@@ -205,8 +212,11 @@ export interface GeometryKernel {
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
    *  wall split in two takes `#2`, `#3`… in position order). */
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
-  /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). */
-  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body;
+  /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
+   *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend(<edge role>)` of the
+   *  edge it replaced and a corner patch `names.blend(<corner role>)` (upstream `F<feature>:blend(<edge>)`); a face the
+   *  history does not explain is numbered `face:<k>`. Without `names`, the body's own topology (topology) and `blend(…)`. */
+  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, names?: FilletNames): { body: Body; topology: Topology };
   /** The target joined with, cut by, or intersected with the tools (OCCT BRepAlgoAPI_Fuse, _Cut, _Common; an intersect's
    *  tools are joined first and act as one body), coplanar and tangent faces left by the operation merged. Every operand
    *  must be a closed solid. Faces keep the roles of the operand faces they came from (BooleanResult). A KernelFailure

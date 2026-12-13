@@ -959,7 +959,7 @@ describe("Step 11 adversarial review fixes", () => {
     const picky: GeometryKernel = {
       ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
+      fillet: (...a) => { const r = kernel.fillet(...a); filleted.add(r.body); return r; },
       topology: (b) => kernel.topology(b),
       tessellate: (b, p, t) => kernel.tessellate(b, p, t),
       measure: (b) => { if (filleted.has(b)) { throws++; throw new KernelFailure("measure", "out of bounds memory access", "body measures"); } return kernel.measure(b); },

@@ -310,6 +310,18 @@ Then the pre-landing review (`28cae47a`):
 - **An amend may not name a body made after the step** (a combine's target or tools, an extrude's targets).
 - **A replayed join that mints a name** skips the names later extrudes on the path hold.
 
+Then the pre-landing review's notes:
+
+- **A fillet names its faces** after what they came from, as upstream (`F<feature>:blend(<edge>)`): a face it trims or
+  leaves keeps its role, a round is `<filletStep>:blend(<edgeRole>)`, a corner patch `<filletStep>:blend(<cornerRole>)`
+  (upstream names it after one of its edges, with aliases). Before, every face of a filleted body was numbered by
+  position, so nothing on it could be named stably, before or after a combine. A sketch on a fillet's face, a
+  projection of its edges and a fillet of its edges are now taken, as an extrude's are.
+- **A role holding a position number is refused everywhere**: `face:<k>` or `edge:<k>` (a cylinder's seam), alone or
+  inside another role, with any number of `#n`, as a fillet's edge, a sketch's face, a projection source or a rebind.
+- **An amend may not name a body a step before it removed** (it would land and fail on replay).
+- **A replayed join that mints a name** reserves only names an extrude may hold (not a stale one on a cut).
+
 ## Unreleased: booleans (2026-12-13)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Ported from

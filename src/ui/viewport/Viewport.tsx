@@ -575,7 +575,7 @@ export function Viewport() {
         const p = input ? pickAt(x, y, input) : null;
         if (p?.sel.kind === "face") {
           const face = faceRef(p.sel.body, p.sel.index);
-          if (!face) return s.say(`${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (a fillet's faces are numbered by position; pick the face of the extrude it came from)`, true);
+          if (!face) return s.say(`${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (its step does not name it by a role)`, true);
           s.patchDialog({ face, pickFace: false });
         }
         return;

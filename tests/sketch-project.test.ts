@@ -702,17 +702,21 @@ describe("conflicts, Break Link and edits of linked geometry", () => {
     expect(ops.getState().conflicts.map((c) => c.ownerStep)).toEqual([p.feature]);
   });
 
-  // Value: protects=a fillet's faces, edges and corners, which it numbers by position (`face:3`), are refused as a sketch
-  // plane, a projection reference and a rebind, since amending the fillet renumbers them; the extrude's role is taken;
-  // fails_when=a sketch on a fillet's face:N silently moves to another face when the fillet changes; why_new=/ship review
-  // (outside voice); seam=cadops positionalRoles; no_claim=upstream's blend roles (not ported).
-  it("refuses a fillet's positional faces and edges as references", () => {
+  // Value: protects=a fillet's faces, edges and corners carry roles (the faces it trims keep theirs, a round is named
+  // after the edge it replaced, upstream F<feature>:blend(<edge>)), so they are taken as a sketch plane and a projection
+  // reference, and a position number is not a role of it; fails_when=the fillet numbers its faces by position again, or a
+  // reference to its round is refused; why_new=/ship review (outside voice), then the fillet's names (red team);
+  // seam=GeometryKernel.fillet names, cadops NAMED_STEPS; no_claim=a round OCCT splits in two.
+  it("takes a fillet's faces and edges by their roles", () => {
     const ops = new PilotCadOps(kernel, solver);
     const { extrude } = plate(ops);
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "round an edge")));
-    expect(refused(ops.sketch.create({ plane: { face: { step: f.feature, role: "face:0" } } }, meta(ops, "on the fillet's face:0")), "BadParams").what).toContain("by position");
+    expect(refused(ops.sketch.create({ plane: { face: { step: f.feature, role: "face:0" } } }, meta(ops, "on the fillet's face:0")), "UnresolvedReference").context["candidates"]).toContain("top");
+    must(ops.sketch.create({ plane: { face: { step: f.feature, role: "top" } } }, meta(ops, "on the fillet's top")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
-    expect(refused(ops.sketch.project({ refs: [{ edge: { step: f.feature, role: "edge:0" } }] }, meta(ops, "the fillet's edge:0")), "BadParams").what).toContain("by position");
+    const rim = f.edges!.find((e) => e.role.includes(`${f.feature}:blend(side:l1|top)`) && e.role.includes("top"))!;
+    must(ops.sketch.project({ refs: [{ edge: { step: f.feature, role: rim.role } }] }, meta(ops, "the round's top rim")));
     // The extrude's role reads the filleted body as it stands.
     must(ops.sketch.project({ refs: [{ edge: { step: extrude.feature, role: "side:l3|top" } }] }, meta(ops, "an edge the fillet left")));
   });
@@ -987,7 +991,7 @@ describe("sketch.intersect and sketch.include_3d", () => {
     const gone: GeometryKernel = {
       ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
+      fillet: (...a) => { const r = kernel.fillet(...a); filleted.add(r.body); return r; },
       measure: (b) => kernel.measure(b),
       topology: (b) => kernel.topology(b),
       tessellate: (b, p, t) => kernel.tessellate(b, p, t),
@@ -1088,7 +1092,7 @@ describe("a sketch on a face, and sketch.redefine", () => {
     const gone: GeometryKernel = {
       ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
-      fillet: (...a) => { const b = kernel.fillet(...a); filleted.add(b); return b; },
+      fillet: (...a) => { const r = kernel.fillet(...a); filleted.add(r.body); return r; },
       measure: (b) => kernel.measure(b),
       topology: (b) => kernel.topology(b),
       tessellate: (b, p, t) => kernel.tessellate(b, p, t),

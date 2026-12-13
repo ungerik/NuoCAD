@@ -101,6 +101,8 @@ export interface ReplayState {
   readonly bodies: ReadonlyMap<string, { readonly body: Body; readonly step: string; readonly maker: string }>;
   /** Per step that built a body, the maker of the body it built (a join's, the target's). */
   readonly makerOf: ReadonlyMap<string, string>;
+  /** Per maker whose body a step removed (a boolean consumed it), that step. */
+  readonly consumedBy: ReadonlyMap<string, string>;
   readonly conflicts: readonly Conflict[];
   /** The sketch.create step whose sketch is open for editing (created on the path, not yet finished). */
   readonly openSketch: string | null;
@@ -318,7 +320,9 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     this.evictStale();
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases };
+    const consumedBy = new Map<string, string>();
+    for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.body === null) consumedBy.set(h.maker, h.step);
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -637,8 +641,10 @@ export class Replayer {
         const ownResolutions = refs.map((r) => folded.resolutions.get(conflictKey(step.stepId, r)) ?? null);
         const key = hash([step.stepId, radius, all ? "all" : mids, ctx.stepHash.get(current.step) ?? producer.hash, ownResolutions]);
         return this.buildBody(step, ctx, key, part.name, current.maker, () => {
-          const body = this.kernel.fillet(current.body, all ? "all" : mids, radius);
-          return { body, topology: this.kernel.topology(body) };
+          // Faces the fillet did not replace keep their roles; a round is `<fillet step>:blend(<edge>)`, qualified by the
+          // step so a boolean keeps it as it is (qualified).
+          const topology = ctx.topologyOf.get(current.body) ?? this.kernel.topology(current.body);
+          return this.kernel.fillet(current.body, all ? "all" : mids, radius, { topology, blend: (replaced) => `${step.stepId}:blend(${replaced})` });
         });
       }
       default:
@@ -1899,8 +1905,15 @@ function piecesWarning(name: string, pieces: number): string {
 function freshName(ctx: Ctx, folded: Folded): string {
   // A join that landed while the design had bodies records no name; when they go, it makes a body here. Its name must
   // not take one a later extrude on the path holds, or that extrude would fail on a name it was given.
-  const held = new Set(folded.steps.filter((s) => s.command === "solid.extrude" && !folded.retracted.has(s.stepId) && typeof s.params["name"] === "string").map((s) => s.params["name"] as string));
+  const held = new Set(folded.steps.filter((s) => s.command === "solid.extrude" && !folded.retracted.has(s.stepId) && typeof s.params["name"] === "string" && extrudeMayName(s.params)).map((s) => s.params["name"] as string));
   for (let n = ctx.bodyOfStep.size + 1; ; n++) if (!ctx.bodies.has(`Body${n}`) && !ctx.consumed.has(`Body${n}`) && !held.has(`Body${n}`)) return `Body${n}`;
+}
+
+/** Whether an extrude's params may name a body: a new body, or a join with no targets (which makes one when the design has
+ *  none). A cut, an intersect and a join with targets change bodies that have names. */
+export function extrudeMayName(params: Record<string, unknown>): boolean {
+  const operation = params["operation"] ?? "new";
+  return operation === "new" || (operation === "join" && !(Array.isArray(params["targets"]) && params["targets"].length > 0));
 }
 
 /** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */

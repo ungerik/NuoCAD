@@ -40,6 +40,7 @@ import {
   type BooleanOperation,
   type BooleanResult,
   type RoledBody,
+  type FilletNames,
   type EdgeCurve,
   type EdgeInfo,
   type FaceGeometry,
@@ -376,10 +377,11 @@ export class ReplicadKernel implements GeometryKernel {
     return namedTopology(shape, raw);
   }
 
-  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number): Body {
+  fillet(body: Body, edgeMidpoints: readonly Vec3[] | "all", radius: number, given?: FilletNames): { body: Body; topology: Topology } {
     refuseIfTrapped("fillet");
     const { shape } = body as ReplicadBody;
     if (!(radius >= MIN_LENGTH_MM) || !Number.isFinite(radius)) throw new KernelFailure("fillet", `radius must be finite and at least ${MIN_LENGTH_MM} mm`, `radius ${radius}`);
+    const summary = `radius ${radius} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`;
     try {
       // Every referenced edge must still be on the body: an earlier fillet may have rounded it away, and a
       // silent drop would build a different part than the one asked for.
@@ -387,16 +389,66 @@ export class ReplicadKernel implements GeometryKernel {
         const missing = edgeMidpoints.findIndex((m) => new EdgeFinder().containsPoint([...m]).find(shape as never).length === 0);
         if (missing >= 0) throw new KernelFailure("fillet", `reference ${missing + 1} of ${edgeMidpoints.length} names an edge the body no longer has (rounded by an earlier fillet?)`, `edge at ${JSON.stringify(edgeMidpoints[missing])}`);
       }
-      const filtered =
+      const picked =
         edgeMidpoints === "all"
-          ? shape.fillet(radius)
-          : shape.fillet(radius, (e) => e.either(edgeMidpoints.map((m) => (f: typeof e) => f.containsPoint([...m]))));
-      // replicad types the result as any shape; a fillet of a solid is a solid.
-      const result: ReplicadBody = { __brand: "Body", shape: filtered as unknown as Shape3D };
-      return result;
+          ? shape.edges
+          : (new EdgeFinder().either(edgeMidpoints.map((m) => (f: EdgeFinder) => f.containsPoint([...m]))).find(shape as never) as unknown as Edge[]);
+      const names: FilletNames = given ?? { topology: this.topology(body), blend: (replaced) => `blend(${replaced})` };
+      const o = getOC() as unknown as OcFillet;
+      // replicad's own fillet builder (filletShape), kept here for its history.
+      const builder = new o.BRepFilletAPI_MakeFillet(shape.wrapped, o.ChFi3d_FilletShape.ChFi3d_Rational);
+      const inputFaces = shape.faces;
+      try {
+        if (!picked.length) throw new KernelFailure("fillet", "no edge to round", summary);
+        for (const e of picked) builder.Add(radius, e.wrapped);
+        const made = cast(builder.Shape() as never) as unknown as Shape3D;
+        const resultFaces = made.faces;
+        try {
+          const roles: (string | null)[] = resultFaces.map(() => null);
+          const claim = (images: readonly OcShape[], role: string) => {
+            for (const image of images) {
+              const at = resultFaces.findIndex((r) => image.IsSame(r.wrapped));
+              if (at >= 0 && roles[at] === null) roles[at] = role;
+            }
+          };
+          // A face of the input keeps its role, trimmed or as it was.
+          const inputRoles = new Map(names.topology.faces.map((f) => [f.index, f.role]));
+          inputFaces.forEach((f, k) => {
+            if (builder.IsDeleted(f.wrapped)) return;
+            const modified = listed(builder.Modified(f.wrapped));
+            claim(modified.length ? modified : [f.wrapped as unknown as OcShape], inputRoles.get(k) ?? `face:${k}`);
+            free(...modified);
+          });
+          // A round is named after the edge it replaced (upstream `F<feature>:blend(<edge>)`).
+          for (const e of picked) {
+            const mid = tuple(e.pointAt(0.5));
+            const edge = names.topology.edges.find((x) => dist(x.midpoint, mid) < EPS);
+            const generated = listed(builder.Generated(e.wrapped));
+            if (edge) claim(generated, names.blend(edge.role));
+            free(...generated);
+          }
+          // A corner patch where rounds meet: after the corner it rounds (upstream names it after one of the edges).
+          const raw = resultFaces.map((f, index) => {
+            const center = tuple(f.center);
+            let role = roles[index] ?? null;
+            if (role === null) {
+              // Only a face around a corner: anything else the history did not explain stays numbered.
+              const corner = nearest(names.topology.vertices ?? [], center);
+              role = corner && dist(corner.point, center) <= 2 * radius ? names.blend(corner.role) : `face:${index}`;
+            }
+            return { index, role: role as string, center, normal: tuple(f.normalAt()) };
+          });
+          return { body: { __brand: "Body", shape: made } as ReplicadBody, topology: namedTopology(made, raw) };
+        } finally {
+          free(...resultFaces);
+        }
+      } finally {
+        free(...inputFaces, ...picked);
+        builder.delete();
+      }
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
-      throw explain("fillet", e, `radius ${radius} on ${edgeMidpoints === "all" ? "all" : edgeMidpoints.length} edges`);
+      throw explain("fillet", e, summary);
     }
   }
 
@@ -1287,6 +1339,26 @@ interface OcBooleanBuilder {
   IsDeleted(s: unknown): boolean;
   Shape(): unknown;
   delete(): void;
+}
+
+/** The OCCT fillet builder (replicad wraps the operation, not its history). */
+interface OcFillet {
+  BRepFilletAPI_MakeFillet: new (s: unknown, shape: unknown) => {
+    Add(radius: number, edge: unknown): void;
+    Shape(): unknown;
+    Modified(s: unknown): OcShapeList;
+    Generated(s: unknown): OcShapeList;
+    IsDeleted(s: unknown): boolean;
+    delete(): void;
+  };
+  ChFi3d_FilletShape: { ChFi3d_Rational: unknown };
+}
+
+/** The corner nearest `p`, if any. */
+function nearest(corners: readonly { role: string; point: Vec3 }[], p: Vec3): { role: string; point: Vec3 } | undefined {
+  let best: { role: string; point: Vec3 } | undefined;
+  for (const c of corners) if (!best || dist(c.point, p) < dist(best.point, p)) best = c;
+  return best;
 }
 
 /** Angular tolerance (radians) under which faces a boolean leaves side by side are merged (replicad's own). */
