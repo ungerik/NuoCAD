@@ -10514,7 +10514,8 @@
       "rejectedModes": [
         "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
         "plane and name (the drawing goes into the open sketch; upstream opens a new sketch when none is)",
-        "text elements (sketch text is not ported: left out with a warning, `texts` is 0)"
+        "text elements (sketch text is not ported: left out with a warning, `texts` is 0)",
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
       ],
       "dependencies": [],
       "paramsSchema": {

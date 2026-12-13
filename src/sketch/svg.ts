@@ -1,12 +1,14 @@
-// Adapted from solidcraft crates/io/src/svg.rs and crates/io/src/sketch2d.rs at 54dafd856a4ca349dfce7ece7446447405a3a761
+// Adapted from solidcraft crates/io/src/svg.rs and crates/io/src/sketch2d.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
-// SVG (W3C SVG 1.1) geometry for sketches: `path` (all commands), `line`, `rect`, `circle`, `ellipse`, `polyline`,
-// `polygon` and `text`, with `transform`s on elements and groups. User units are CSS pixels (1/96 in, or 1/dpi) unless
-// the root's `width`/`height` carry units with a `viewBox`; y is flipped so the drawing reads upright in the sketch. A
-// shape the file draws through a reference (a `use` element) is read where the reference stands (upstream #15538);
-// shapes a file only defines (`defs`, `clipPath`, `mask`, `symbol`, `marker`, `pattern`) or hides (`display: none`)
-// are left out (#11039).
+// SVG (W3C SVG 1.1) geometry for sketches: `path` (all commands), `line`, `rect` (with its rounded corners), `circle`,
+// `ellipse`, `polyline`, `polygon` and `text`, with `transform`s on elements and groups. User units are CSS pixels (1/96
+// in, or 1/dpi) unless the root's `width`/`height` carry units with a `viewBox`, which is fitted to them as its
+// `preserveAspectRatio` says; y is flipped so the drawing reads upright in the sketch. A shape's length with a unit is
+// that many pixels, and a percentage that share of the viewport it stands in (SVG 1.1, 7.10); a nested `svg` is a
+// viewport of its own, drawn in the box its `x`, `y`, `width`, `height` and `viewBox` give it. A shape the file draws
+// through a reference (a `use` element) is read where the reference stands (upstream #15538); shapes a file only defines
+// (`defs`, `clipPath`, `mask`, `symbol`, `marker`, `pattern`) or hides (`display: none`) are left out (#11039).
 //
 // Pure: no DOM and no XML library. The tokenizer below reads what upstream's quick-xml reader reads (start, empty and
 // end tags, text, comments, CDATA, processing instructions, a DOCTYPE with its internal subset) and refuses what it
@@ -17,10 +19,12 @@
 // Differences from upstream: a cubic the kernel's curve check would refuse is kept whole without a warning (NuoCAD's
 // kernel has no such check, so upstream's split at its parameter halves and its CurveWarning are not ported; a cubic
 // within the zone tolerance of its chord is that line, as upstream); a full ellipse under a transform that is not a
-// uniform scale gets its exact axes (upstream samples 720 points for them); an arc's flags need nothing after them ("a1 1
-// 0 011 1", as SVG's path grammar has it; upstream reads "011" as one number); text read through a reference counts
+// uniform scale gets its exact axes (upstream samples 720 points for them); text read through a reference counts
 // towards the reference work cap (upstream counts elements only, and a fan of references to a group holding much text
-// ran for minutes); the tokenizer looks for a text's next `&` once, not from each piece of text to the end of the file.
+// ran for minutes); the tokenizer looks for a text's next `&` once, not from each piece of text to the end of the file;
+// the bound on what references re-read counts characters of the file (upstream counts bytes, MAX_USE_BYTES); a `text`
+// is read as at 54dafd85 but for its lengths' units: upstream's later text changes (characters across references and
+// CDATA, the height under a stretch or a skew) are not ported, since NuoCAD's sketches draw no text.
 
 import type { Vec2 } from "../kernel/types.js";
 
@@ -37,6 +41,9 @@ const MAX_USE_DEPTH = 16;
 /** Elements and pieces of text read while following references (#15538): a reference to a group that holds more
  *  references draws the same element many times over. */
 const MAX_USE_WORK = 4 * MAX_DRAWING_ITEMS;
+/** Characters of the file read again while following references (upstream MAX_USE_BYTES, #21468): bounds drawing a
+ *  large referenced element, or one with large attributes, many times over. */
+export const MAX_USE_CHARS = 4 * MAX_DRAWING_CHARS;
 /** The model's zone tolerance (mm): a cubic whose inner control points lie this close to its chord is that line. */
 export const ZONE_TOL_MM = 1e-5;
 const TAU = 2 * Math.PI;
@@ -316,10 +323,9 @@ function numberEnd(s: string, st: number): number {
   return i;
 }
 
-/** The numbers of `s`, separated by commas or spaces, also in the "1-2" and "1.5.5" forms (upstream numbers()). With
+/** The numbers of `s`, separated by commas or spaces, also in the "1-2" and "1.5.5" forms (upstream numbers_of()). With
  *  `arcFlags`, the fourth and fifth of every seven (an arc's flags) are a single `0` or `1` that needs nothing after it,
- *  as SVG's path grammar has them ("a1 1 0 011 1"; NuoCAD's, found by the SVG fuzzer: upstream reads "011" as one
- *  number, so a minified path loses its arcs). */
+ *  as SVG's path grammar has them ("a1 1 0 011 1"; found by NuoCAD's SVG fuzzer, and read so upstream since 13d74234). */
 export function numbers(s: string, arcFlags = false): number[] {
   const out: number[] = [];
   const n = s.length;
@@ -394,10 +400,6 @@ function parseTransform(s: string): Tf {
 }
 
 const attr = (a: readonly Attr[], k: string): string | undefined => a.find(([n]) => n === k)?.[1];
-const numAttr = (a: readonly Attr[], k: string): number => {
-  const v = attr(a, k);
-  return (v === undefined ? undefined : numbers(v)[0]) ?? 0;
-};
 
 /** A length with a unit, in millimetres (null for an unknown unit or a percentage). */
 function lengthMm(s: string, pxMm: number): number | null {
@@ -416,12 +418,74 @@ function lengthMm(s: string, pxMm: number): number | null {
   }
 }
 
+/** A length in user units (SVG 1.1, 7.10): a pixel is one user unit and each other unit is so many pixels, so `10mm`
+ *  is not 10 user units. A unit that is no fixed number of pixels (one that depends on a font or on the window) is read
+ *  as its number. Null without a number. */
+function userUnits(v0: string, pxMm: number): number | null {
+  const v = v0.trim();
+  const n = numbers(v)[0];
+  if (n === undefined) return null;
+  // A plain number, or a number of pixels, is user units as it stands.
+  if (v.endsWith("px") || !/[A-Za-z]$/.test(v)) return n;
+  const mm = lengthMm(v, pxMm);
+  return mm === null ? n : mm / pxMm;
+}
+
 /** The size of a viewport in user units: null where it is not known. */
 interface Viewport {
   readonly width: number | null;
   readonly height: number | null;
 }
 const NO_VIEWPORT: Viewport = { width: null, height: null };
+
+/** The coordinates and lengths an element gives, in user units (upstream Lengths): a length with a unit as that many
+ *  pixels (userUnits), a percentage as that share of the viewport the element stands in (SVG 1.1, 7.10). A percentage of
+ *  a viewport whose size is not known is read as its number; a length the element does not give is 0. */
+class Lengths {
+  constructor(readonly a: readonly Attr[], private readonly pxMm: number, private readonly viewport: Viewport) {}
+  /** A coordinate or length along x: a percentage is of the viewport's width. */
+  x(k: string): number {
+    return this.read(k, this.viewport.width);
+  }
+  /** A coordinate or length along y: a percentage is of the viewport's height. */
+  y(k: string): number {
+    return this.read(k, this.viewport.height);
+  }
+  /** A length along no axis (a circle's radius): a percentage is of the viewport's diagonal over the square root of two. */
+  r(k: string): number {
+    const { width: w, height: h } = this.viewport;
+    return this.read(k, w === null || h === null ? null : Math.sqrt(w * w + h * h) / Math.SQRT2);
+  }
+  private read(k: string, whole: number | null): number {
+    const v = attr(this.a, k);
+    if (v === undefined) return 0;
+    const t = v.trim();
+    if (t.endsWith("%") && whole !== null) {
+      const p = numbers(t.slice(0, -1))[0];
+      return p === undefined ? 0 : (p / 100) * whole;
+    }
+    return userUnits(v, this.pxMm) ?? 0;
+  }
+}
+
+/** The radii of a `rect`'s corners (SVG 1.1, 9.2): `rx` along its width and `ry` along its height, each standing in for
+ *  the other where only one is given, and neither more than half the side it runs along. Both zero where the corners are
+ *  square. A radius is a length like the rectangle's others (Lengths): it may carry a unit, and `rx` in percent is of
+ *  the viewport's width, `ry` of its height. */
+function cornerRadii(l: Lengths, w: number, h: number): readonly [number, number] {
+  // A radius without a number, or a negative one (an error there), is read as not given.
+  const given = (k: "rx" | "ry"): number | null => {
+    const v = attr(l.a, k);
+    if (v === undefined || numbers(v).length === 0) return null;
+    const r = k === "rx" ? l.x(k) : l.y(k);
+    return r >= 0 ? r : null;
+  };
+  const gx = given("rx"), gy = given("ry");
+  let rx = gx ?? gy ?? 0, ry = gy ?? gx ?? 0;
+  rx = Math.min(rx, w / 2);
+  ry = Math.min(ry, h / 2);
+  return rx > 0 && ry > 0 ? [rx, ry] : [0, 0];
+}
 /** What a reference gives the element it points at: the size it states, and the viewport it stands in. */
 interface Reference {
   readonly size: Viewport;
@@ -434,27 +498,65 @@ const viewBox = (a: readonly Attr[]): number[] | null => {
   return n.length === 4 ? n : null;
 };
 
+/** How an element's `viewBox` is fitted to its box (SVG 1.1, 7.8 `preserveAspectRatio`): stretched to fill it, x and y
+ *  each by its own scale (`none`), or scaled alike along x and y to fit inside it (`meet`) or to cover it (`slice`),
+ *  aligned in it along x and y at 0 (the start), 0.5 (the middle) or 1 (the end). */
+type Fit = { readonly stretch: true } | { readonly stretch: false; readonly x: number; readonly y: number; readonly slice: boolean };
+
+/** The element's `preserveAspectRatio`. The default, `xMidYMid meet`, is also what a value that does not follow the
+ *  grammar gives. */
+function fit(a: readonly Attr[]): Fit {
+  const fallback: Fit = { stretch: false, x: 0.5, y: 0.5, slice: false };
+  const value = attr(a, "preserveAspectRatio");
+  if (value === undefined) return fallback;
+  let words = value.split(/\s+/).filter((w) => w !== "");
+  // One `defer` may come first.
+  if (words[0] === "defer") words = words.slice(1);
+  if (words.length === 0 || words.length > 2 || (words.length === 2 && words[1] !== "meet" && words[1] !== "slice")) return fallback;
+  const align = words[0]!, slice = words[1] === "slice";
+  if (align === "none") return { stretch: true };
+  const along = (part: string, axis: string): number | null => {
+    if (!part.startsWith(axis)) return null;
+    const at = part.slice(axis.length);
+    return at === "Min" ? 0 : at === "Mid" ? 0.5 : at === "Max" ? 1 : null;
+  };
+  const x = align.length >= 4 ? along(align.slice(0, 4), "x") : null, y = along(align.slice(4), "Y");
+  return x === null || y === null ? fallback : { stretch: false, x, y, slice };
+}
+
+/** The scales along x and y and the shift that fit a `viewBox` `vw` by `vh` to a box `w` by `h`, as the element's
+ *  `preserveAspectRatio` says (fit). */
+function fitted(a: readonly Attr[], w: number, h: number, vw: number, vh: number): readonly [number, number, number, number] {
+  const f = fit(a);
+  if (f.stretch) return [w / vw, h / vh, 0, 0];
+  // The drawing keeps its shape, scaled to fit the box or to cover it, and is aligned in it.
+  const k = f.slice ? Math.max(w / vw, h / vh) : Math.min(w / vw, h / vh);
+  return [k, k, (w - vw * k) * f.x, (h - vh * k) * f.y];
+}
+
 /** The root element's transformation (user units to millimetres, y flipped) and its sheet in user units (`viewBox`, else
- *  `width` and `height` as a box at the origin), when it has one. */
+ *  `width` and `height` as a box at the origin), when it has one. With both `width` and `height`, the `viewBox` is fitted
+ *  to that box as the root's `preserveAspectRatio` says (fit), as a nested `svg` is. */
 function rootTransform(a: readonly Attr[], pxMm: number): { tf: Tf; sheet: readonly [number, number, number, number] | null } {
   const vb = viewBox(a);
   const wv = attr(a, "width"), hv = attr(a, "height");
   const w = wv === undefined ? null : lengthMm(wv, pxMm), h = hv === undefined ? null : lengthMm(hv, pxMm);
-  let sx = pxMm, sy = pxMm, ox = 0, oy = 0;
+  let sx = pxMm, sy = pxMm, tx = 0, ty = 0, ox = 0, oy = 0;
   let sheet: readonly [number, number, number, number] | null = null;
   if (vb && w !== null && h !== null && vb[2]! > 0 && vb[3]! > 0) {
-    [sx, sy, ox, oy] = [w / vb[2]!, h / vb[3]!, vb[0]!, vb[1]!];
+    [sx, sy, tx, ty] = fitted(a, w, h, vb[2]!, vb[3]!);
+    [ox, oy] = [vb[0]!, vb[1]!];
     sheet = [vb[0]!, vb[1]!, vb[2]!, vb[3]!];
   } else if (vb) {
     [ox, oy] = [vb[0]!, vb[1]!];
     sheet = vb[2]! > 0 && vb[3]! > 0 ? [vb[0]!, vb[1]!, vb[2]!, vb[3]!] : null;
   } else if (w !== null && h !== null && w > 0 && h > 0) sheet = [0, 0, w / pxMm, h / pxMm];
-  return { tf: [sx, 0, 0, -sy, -ox * sx, oy * sy], sheet };
+  return { tf: [sx, 0, 0, -sy, tx - ox * sx, oy * sy - ty], sheet };
 }
 
-/** The length an element gives, in user units: an absolute length as it is, a percentage as that share of the viewport
- *  it stands in, null where it gives none. */
-function lengthIn(a: readonly Attr[], k: string, viewport: number | null): number | null {
+/** The length an element gives, in user units: an absolute length as that many pixels (userUnits), a percentage as that
+ *  share of the viewport it stands in, null where it gives none. */
+function lengthIn(a: readonly Attr[], k: string, pxMm: number, viewport: number | null): number | null {
   const raw = attr(a, k);
   if (raw === undefined) return null;
   const v = raw.trim();
@@ -462,7 +564,7 @@ function lengthIn(a: readonly Attr[], k: string, viewport: number | null): numbe
     const p = numbers(v.slice(0, -1))[0];
     return p === undefined || viewport === null ? null : (p / 100) * viewport;
   }
-  return numbers(v)[0] ?? null;
+  return userUnits(v, pxMm);
 }
 
 /** The viewport the root establishes, in user units: its `viewBox`, else its `width` and `height` in pixels. */
@@ -479,25 +581,28 @@ function rootViewport(a: readonly Attr[], pxMm: number): Viewport {
 
 /** The box a referenced element is drawn in: the size the reference gives, else the size it declares, else the whole
  *  viewport the reference stands in (SVG 1.1 gives an unsized instance 100% dimensions). */
-function instanceBox(a: readonly Attr[], r: Reference): Viewport {
+function instanceBox(a: readonly Attr[], pxMm: number, r: Reference): Viewport {
   return {
-    width: r.size.width ?? lengthIn(a, "width", r.containing.width) ?? r.containing.width,
-    height: r.size.height ?? lengthIn(a, "height", r.containing.height) ?? r.containing.height,
+    width: r.size.width ?? lengthIn(a, "width", pxMm, r.containing.width) ?? r.containing.width,
+    height: r.size.height ?? lengthIn(a, "height", pxMm, r.containing.height) ?? r.containing.height,
   };
 }
 
-/** The transformation that draws the `symbol` or `svg` a reference points at in the box it gives it (its viewBox scaled
- *  to fit and centred), or null when the box or the viewBox has no size: nothing is drawn. */
-function referenceTf(a: readonly Attr[], r: Reference): { tf: Tf; box: Viewport } | null {
-  const box = instanceBox(a, r);
+/** The transformation that draws the `symbol` or `svg` a reference points at (or a nested `svg`) in the box it is given,
+ *  its viewBox fitted to the box as its `preserveAspectRatio` says (fit), and the viewport what it holds stands in, in
+ *  its own user units: its viewBox when it has one, else the box. Null when the box or the viewBox has no size: nothing
+ *  is drawn. */
+function referenceTf(a: readonly Attr[], pxMm: number, r: Reference): { tf: Tf; inside: Viewport } | null {
+  const box = instanceBox(a, pxMm, r);
   if ((box.width !== null && box.width <= 0) || (box.height !== null && box.height <= 0)) return null;
   const vb = viewBox(a);
-  if (!vb) return { tf: ID, box };
+  if (!vb) return { tf: ID, inside: box };
   if (vb[2]! <= 0 || vb[3]! <= 0) return null;
   const w = box.width ?? vb[2]!, h = box.height ?? vb[3]!;
-  const k = Math.min(w / vb[2]!, h / vb[3]!);
-  const tx = (w - vb[2]! * k) / 2 - vb[0]! * k, ty = (h - vb[3]! * k) / 2 - vb[1]! * k;
-  return { tf: mul(translate(tx, ty), scaleTf(k, k)), box };
+  const [sx, sy, tx, ty] = fitted(a, w, h, vb[2]!, vb[3]!);
+  // What the element holds is measured in the viewBox's units, so a percentage in it is of the viewBox, not of the box
+  // that is given in the units outside (SVG 1.1, 7.10).
+  return { tf: mul(translate(tx - vb[0]! * sx, ty - vb[1]! * sy), scaleTf(sx, sy)), inside: { width: vb[2]!, height: vb[3]! } };
 }
 
 /** Whether an element is hidden with `display: none` (as an attribute or in `style`). */
@@ -767,6 +872,8 @@ class SvgReader {
   readonly out = new Out();
   private readonly chain: string[] = [];
   private work = 0;
+  /** Characters of the file read again while following references (#21468). */
+  private useChars = 0;
 
   constructor(private readonly doc: Tokens, private readonly pxMm: number) {}
 
@@ -778,12 +885,16 @@ class SvgReader {
     let containing: Viewport = target?.containing ?? NO_VIEWPORT;
     let pending: { tf: Tf; at: Vec2; size: number; o: Origin } | null = null;
     let skipFrom: number | null = null;
+    // The nested `svg` elements that are open: how deep each stands, and the viewport to go back to when it ends.
+    const nested: [number, Viewport][] = [];
     let first = true;
     for (let i = from; i < to; i++) {
       const ev = this.doc.events[i]!;
       if (ev.t === "end") {
         stack.pop();
         if (skipFrom !== null && stack.length <= skipFrom) skipFrom = null;
+        // A nested `svg` that ends gives the viewport back to the one it stands in.
+        if (nested.length && stack.length <= nested[nested.length - 1]![0]) containing = nested.pop()![1];
         continue;
       }
       if (ev.t === "text") {
@@ -806,11 +917,22 @@ class SvgReader {
       const referenced = first && target !== null && (name === "symbol" || name === "svg");
       first = false;
       if (depth > 0 && ++this.work > MAX_USE_WORK) throw new DrawingError("the drawing is too complex");
-      let pointed: { tf: Tf; box: Viewport } | null = null;
+      // What is done with the element a reference points at: drawn in the box the reference gives it, or not drawn at
+      // all when that box holds nothing.
+      let pointed: { tf: Tf; inside: Viewport } | null = null;
       let nothing = false;
+      const isRoot = name === "svg" && depth === 0 && root === null;
+      // A nested `svg` is drawn in the box its `x`, `y`, `width` and `height` give it, its `viewBox` fitted to that box,
+      // as a reference draws the element it points at.
+      const nestedSvg = name === "svg" && !isRoot && !referenced;
       if (referenced) {
-        pointed = referenceTf(a, target!);
+        pointed = referenceTf(a, this.pxMm, target!);
         nothing = pointed === null;
+      } else if (nestedSvg) {
+        const at = new Lengths(a, this.pxMm, containing);
+        const r = referenceTf(a, this.pxMm, { size: NO_VIEWPORT, containing });
+        if (r) pointed = { tf: mul(translate(at.x("x"), at.y("y")), r.tf), inside: r.inside };
+        else nothing = true;
       }
       if (skipFrom !== null || nothing || ((definedOnly(name) || hidden(a)) && !referenced)) {
         // Keep the stack in step with the end tags; draw nothing until this element closes.
@@ -823,35 +945,54 @@ class SvgReader {
       }
       const transform = attr(a, "transform");
       let tf: Tf = transform === undefined ? parent : mul(parent, parseTransform(transform));
-      if (name === "svg" && depth === 0 && root === null) {
+      if (isRoot) {
         root = tf = rootTransform(a, this.pxMm).tf;
+        // The root establishes the viewport its contents stand in.
         containing = rootViewport(a, this.pxMm);
       }
       if (pointed) {
+        // The element a reference points at is drawn in the box the reference gives it, and what it holds stands in
+        // that box, measured in the element's own units. A nested `svg` gives its viewport back when it ends (above).
         tf = mul(tf, pointed.tf);
-        containing = pointed.box;
+        if (!nestedSvg) containing = pointed.inside;
       }
       if (!tfFinite(tf)) throw new DrawingError(OUT_OF_RANGE);
       const o: Origin = via === undefined ? { source: ev.el } : { source: ev.el, via };
+      // What the element gives as coordinates and lengths, in user units.
+      const l = new Lengths(a, this.pxMm, containing);
       switch (name) {
         case "path": path(this.out, tf, attr(a, "d") ?? "", o); break;
-        case "line": this.out.line(tf, [numAttr(a, "x1"), numAttr(a, "y1")], [numAttr(a, "x2"), numAttr(a, "y2")], o); break;
+        case "line": this.out.line(tf, [l.x("x1"), l.y("y1")], [l.x("x2"), l.y("y2")], o); break;
         case "rect": {
-          const x = numAttr(a, "x"), y = numAttr(a, "y"), w = numAttr(a, "width"), h = numAttr(a, "height");
+          const x = l.x("x"), y = l.y("y"), w = l.x("width"), h = l.y("height");
           if (w > 0 && h > 0) {
-            const c: Vec2[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-            for (let k = 0; k < 4; k++) this.out.line(tf, c[k]!, c[(k + 1) % 4]!, o);
+            // The four sides in turn, each ending where its corner starts.
+            const [rx, ry] = cornerRadii(l, w, h);
+            const sides: [Vec2, Vec2][] = [
+              [[x + rx, y], [x + w - rx, y]],
+              [[x + w, y + ry], [x + w, y + h - ry]],
+              [[x + w - rx, y + h], [x + rx, y + h]],
+              [[x, y + h - ry], [x, y + ry]],
+            ];
+            sides.forEach(([from, to], i) => {
+              this.out.line(tf, from, to, o);
+              if (rx > 0) {
+                // A rounded corner is a quarter of the ellipse whose centre is `rx` and `ry` in from the corner's sides.
+                const centre: Vec2 = [i < 2 ? x + w - rx : x + rx, i === 1 || i === 2 ? y + h - ry : y + ry];
+                this.out.elliptic(tf, centre, rx, ry, 0, (i - 1) * (Math.PI / 2), Math.PI / 2, o);
+              }
+            });
           }
           break;
         }
         case "circle": {
-          const r = numAttr(a, "r");
-          if (r > 0) this.out.elliptic(tf, [numAttr(a, "cx"), numAttr(a, "cy")], r, r, 0, 0, TAU, o);
+          const r = l.r("r");
+          if (r > 0) this.out.elliptic(tf, [l.x("cx"), l.y("cy")], r, r, 0, 0, TAU, o);
           break;
         }
         case "ellipse": {
-          const rx = numAttr(a, "rx"), ry = numAttr(a, "ry");
-          if (rx > 0 && ry > 0) this.out.elliptic(tf, [numAttr(a, "cx"), numAttr(a, "cy")], rx, ry, 0, 0, TAU, o);
+          const rx = l.x("rx"), ry = l.y("ry");
+          if (rx > 0 && ry > 0) this.out.elliptic(tf, [l.x("cx"), l.y("cy")], rx, ry, 0, 0, TAU, o);
           break;
         }
         case "polyline":
@@ -863,7 +1004,7 @@ class SvgReader {
         }
         case "text": {
           const fs = attr(a, "font-size");
-          pending = { tf, at: [numAttr(a, "x"), numAttr(a, "y")], size: (fs === undefined ? undefined : numbers(fs)[0]) ?? 16, o };
+          pending = { tf, at: [l.x("x"), l.y("y")], size: (fs === undefined ? null : userUnits(fs, this.pxMm)) ?? 16, o };
           break;
         }
         case "use": {
@@ -871,14 +1012,21 @@ class SvgReader {
           const href = (attr(a, "href") ?? "").trim();
           if (href.startsWith("#")) {
             this.ids ??= this.indexIds();
-            const size: Viewport = { width: lengthIn(a, "width", containing.width), height: lengthIn(a, "height", containing.height) };
-            const placed = mul(tf, translate(numAttr(a, "x"), numAttr(a, "y")));
+            // The size the reference gives the element it points at: an absolute size as that many pixels, a percentage
+            // as that share of the viewport it stands in.
+            const size: Viewport = { width: lengthIn(a, "width", this.pxMm, containing.width), height: lengthIn(a, "height", this.pxMm, containing.height) };
+            const placed = mul(tf, translate(l.x("x"), l.y("y")));
             this.readReference(href.slice(1), placed, depth, { size, containing }, via ?? ev.el);
           }
           break;
         }
       }
       if (!empty) {
+        if (nestedSvg && pointed) {
+          // A nested `svg` is a viewport of its own for what it holds.
+          nested.push([stack.length, containing]);
+          containing = pointed.inside;
+        }
         stack.push(tf);
         if (stack.length > MAX_DEPTH) throw new DrawingError("SVG nested too deeply");
       }
@@ -893,6 +1041,10 @@ class SvgReader {
     if (depth >= MAX_USE_DEPTH) throw new DrawingError("the drawing is too complex");
     const span = this.ids!.get(id);
     if (!span) return;
+    // The characters the element spans in the file, from its start tag to the end of its end tag (#21468).
+    const el = this.doc.elements[(this.doc.events[span[0]] as Extract<Ev, { el: number }>).el]!;
+    this.useChars += el.end - el.start;
+    if (this.useChars > MAX_USE_CHARS) throw new DrawingError("the drawing is too complex");
     this.chain.push(id);
     try {
       this.readSpan(span[0], span[1] + 1, at, depth + 1, reference, via);

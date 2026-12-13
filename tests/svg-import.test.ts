@@ -1,5 +1,6 @@
 // sketch.insert_svg and sketch.drawing_bounds (the SVG half of plan P1, docs/plans/2026-12-13-plan-scans.md), ported from
-// solidcraft crates/io/src/svg.rs and crates/engine/src/cmd/sketch_import.rs at 54dafd856a4ca349dfce7ece7446447405a3a761.
+// solidcraft crates/io/src/svg.rs (at 0d753a903ace19a2d8c0ddee6f98d845df70b223) and crates/engine/src/cmd/sketch_import.rs
+// (at 54dafd856a4ca349dfce7ece7446447405a3a761).
 // The reader's cases are upstream's svg.rs tests, the commands' are sketch_import.rs's tests (names cited), called
 // through PilotCadOps as an agent would; the values are upstream's, with the tolerances named.
 
@@ -8,7 +9,7 @@ import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
 import { MAX_ENTITIES } from "../src/sketch/model.js";
 import { MAX_GROUP_UNKNOWNS, MAX_SOLVE_UNKNOWNS } from "../src/sketch/planegcs.js";
 import { boundsOf, douglasPeucker, simplifyLines, SOLVER_MAX_GROUP_UNKNOWNS, SOLVER_MAX_UNKNOWNS } from "../src/sketch/drawing.js";
-import { DrawingError, readSvgDrawing, svgElements, svgNothingToImport, svgSheetAt, type DrawingGeom } from "../src/sketch/svg.js";
+import { DrawingError, MAX_DRAWING_CHARS, MAX_USE_CHARS, readSvgDrawing, svgElements, svgNothingToImport, svgSheetAt, type DrawingGeom } from "../src/sketch/svg.js";
 import type { Vec2 } from "../src/kernel/types.js";
 import { agentCall } from "./agent-call.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -294,6 +295,237 @@ describe("the SVG reader (upstream svg.rs)", () => {
       const s = (i / 16) * 2 * Math.PI, x = 10 * Math.cos(s) + k * 5 * Math.sin(s), y = -5 * Math.sin(s);
       const along = x * u[0] + y * u[1], across = -x * u[1] + y * u[0];
       expectClose((along / a) ** 2 + (across / e.minor) ** 2, 1, 1e-9);
+    }
+  });
+
+  // Value: protects=the root fits its viewBox to its width and height as preserveAspectRatio says, and the sheet goes
+  // with it (upstream bf9ac422eb); fails_when=the default stretches the drawing out of shape, or slice or an alignment
+  // is read wrong; why_new=port of the_root_fits_its_viewbox_as_preserve_aspect_ratio_says; seam=none;
+  // no_claim=a root without both width and height (no fit).
+  it("fits the root's viewBox to its width and height as preserveAspectRatio says", () => {
+    // A 10 by 10 viewBox on a root 20 mm wide and 10 mm high; the line runs from (0, 0) to (10, 10).
+    const line = (ratio: string): [Vec2, Vec2] => {
+      const g = read(`<svg width="20mm" height="10mm" viewBox="0 0 10 10"${ratio}><line x1="0" y1="0" x2="10" y2="10"/></svg>`);
+      if (g.length !== 1 || g[0]!.kind !== "line") throw new Error(`${ratio}: expected one line, got ${JSON.stringify(g)}`);
+      return [g[0]!.a, g[0]!.b];
+    };
+    // The default: one millimetre to the unit, centred along x.
+    let [a, b] = line("");
+    expect(near(a, [5, 0]) && near(b, [15, -10]), "default").toBe(true);
+    [a, b] = line(' preserveAspectRatio="xMinYMin"');
+    expect(near(a, [0, 0]) && near(b, [10, -10]), "xMinYMin").toBe(true);
+    // slice: two to the unit, the 20 high drawing cut to the box in the middle.
+    [a, b] = line(' preserveAspectRatio="xMidYMid slice"');
+    expect(near(a, [0, 5]) && near(b, [20, -15]), "slice").toBe(true);
+    // none: two to the unit along x, one along y.
+    [a, b] = line(' preserveAspectRatio="none"');
+    expect(near(a, [0, 0]) && near(b, [20, -10]), "none").toBe(true);
+    // The sheet is the viewBox where the drawing puts it.
+    const sheet = svgSheetAt('<svg width="20mm" height="10mm" viewBox="0 0 10 10"/>')!;
+    expectClose([...sheet[0], ...sheet[1]], [5, -10, 15, 0], 1e-9);
+  });
+
+  // Value: protects=a rect's rx and ry round its corners, each standing in for the other and clamped to half its side,
+  // in any unit or percentage (upstream c72184b940, a0c01363c2); fails_when=a rounded rect comes in square, a corner
+  // starts or ends off its sides, or a radius ignores its unit; why_new=port of
+  // a_rect_with_corner_radii_has_rounded_corners; seam=none; no_claim=upstream's split of a refused cubic.
+  it("rounds a rect's corners by its rx and ry", () => {
+    const doc = (rect: string) => read(`<svg width="100mm" height="50mm" viewBox="0 0 100 50">${rect}</svg>`);
+    // The four sides in turn, each followed by the corner it ends at; y is flipped.
+    const sides: [Vec2, Vec2][] = [[[15, -10], [45, -10]], [[50, -15], [50, -25]], [[45, -30], [15, -30]], [[10, -25], [10, -15]]];
+    const centres: Vec2[] = [[45, -15], [45, -25], [15, -25], [15, -15]];
+    const isLine = (g: DrawingGeom | undefined, from: Vec2, to: Vec2) => g?.kind === "line" && near(g.a, from) && near(g.b, to);
+    for (const radii of ['rx="5"', 'ry="5"', 'rx="5" ry="5"']) {
+      const g = doc(`<rect x="10" y="10" width="40" height="20" ${radii}/>`);
+      expect(g, radii).toHaveLength(8);
+      for (let i = 0; i < 4; i++) {
+        const [from, to] = sides[i]!;
+        expect(isLine(g[2 * i], from, to), `${radii}: side ${i}`).toBe(true);
+        // An arc runs anticlockwise from `a` to `b`: here from the next side back to this one.
+        const c = g[2 * i + 1]!, next = sides[(i + 1) % 4]![0];
+        expect(c.kind === "arc" && near(c.c, centres[i]!) && near(c.a, next) && near(c.b, to), `${radii}: corner ${i}`).toBe(true);
+      }
+    }
+    // A radius is a length like the others: it may carry a unit, and in percent rx is of the viewport's width and ry of
+    // its height. Each of these is the same rectangle.
+    const bare = (body: string) => read(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`);
+    for (const g of [
+      bare('<rect x="10mm" y="10mm" width="40mm" height="20mm" rx="5mm"/>'),
+      bare('<rect x="1cm" y="1cm" width="4cm" height="2cm" rx="0.5cm" ry="5mm"/>'),
+      doc('<rect x="10" y="10" width="40" height="20" rx="5%" ry="10%"/>'),
+    ]) {
+      expect(g).toHaveLength(8);
+      for (let i = 0; i < 4; i++) {
+        const [from, to] = sides[i]!;
+        expect(isLine(g[2 * i], from, to), `side ${i}`).toBe(true);
+        const c = g[2 * i + 1]!;
+        expect(c.kind === "arc" && near(c.c, centres[i]!), `corner ${i}`).toBe(true);
+      }
+    }
+    // Radii of half the sides leave no straight side: a square becomes a circle in four arcs.
+    let g = doc('<rect x="10" y="10" width="20" height="20" rx="10"/>');
+    expect(g).toHaveLength(4);
+    expect(g.every((x) => x.kind === "arc" && near(x.c, [20, -20]) && Math.abs(Math.hypot(x.a[0] - x.c[0], x.a[1] - x.c[1]) - 10) < 1e-9)).toBe(true);
+    // A radius of more than half its side is half its side: rx of 30 on a width of 40 is 20, so the top and bottom have
+    // no straight part and the outline starts at the top's middle.
+    g = doc('<rect x="10" y="10" width="40" height="20" rx="30" ry="4"/>');
+    const lines = g.filter((x) => x.kind === "line");
+    expect(lines.length === 2 && isLine(lines[0], [50, -14], [50, -26]) && isLine(lines[1], [10, -26], [10, -14])).toBe(true);
+    const first = g[0]!, last = g.at(-1)!;
+    expect(first.kind === "spline" && first.control && first.degree === 3 && near(first.pts[0]!, [30, -10])).toBe(true);
+    expect(last.kind === "spline" && last.control && last.degree === 3 && near(last.pts.at(-1)!, [30, -10])).toBe(true);
+    // No radius, a radius of nothing along one side, and a negative one (an error in SVG) leave the corners square.
+    const square: [Vec2, Vec2][] = [[[10, -10], [50, -10]], [[50, -10], [50, -30]], [[50, -30], [10, -30]], [[10, -30], [10, -10]]];
+    for (const radii of ["", 'rx="0" ry="5"', 'rx="5" ry="0"', 'rx="-5"']) {
+      g = doc(`<rect x="10" y="10" width="40" height="20" ${radii}/>`);
+      expect(g.length === 4 && square.every(([a, b], i) => isLine(g[i], a, b)), radii).toBe(true);
+    }
+  });
+
+  // Value: protects=a shape's lengths with a unit are that many pixels and a percentage is of the viewport it stands in
+  // (x and width of its width, y and height of its height, r of its normalised diagonal), in a nested svg or a
+  // referenced symbol too (upstream 166063296f, 7538f56166, 59e1a05896, b28b7d5147); fails_when=a unit is read as user
+  // units, a percentage against the wrong viewport, or a nested svg does not give its viewport back; why_new=port of
+  // a_shape_keeps_the_units_its_lengths_are_given_in; seam=none; no_claim=units that depend on a font (em, ex).
+  it("keeps the units a shape's lengths are given in", () => {
+    const bare = (body: string) => read(`<svg xmlns="http://www.w3.org/2000/svg">${body}</svg>`);
+    const one = (g: readonly DrawingGeom[]) => {
+      if (g.length !== 1) throw new Error(JSON.stringify(g));
+      return g[0]!;
+    };
+    let c = one(bare('<circle cx="50mm" cy="30mm" r="20mm"/>'));
+    expect(c.kind === "circle" && near(c.c, [50, -30]) && Math.abs(c.r - 20) < 1e-9).toBe(true);
+    let l = one(bare('<line x1="1cm" y1="0" x2="1in" y2="72pt"/>'));
+    expect(l.kind === "line" && near(l.a, [10, 0]) && near(l.b, [25.4, -25.4])).toBe(true);
+    // 2pc is a third of an inch; 96px is an inch.
+    let g = bare('<rect x="1cm" y="2pc" width="100mm" height="96px"/>');
+    const top = -25.4 / 3;
+    expect(g).toHaveLength(4);
+    expect(g[0]!.kind === "line" && near(g[0]!.a, [10, top]) && near(g[0]!.b, [110, top]) && g[1]!.kind === "line" && near(g[1]!.b, [110, top - 25.4])).toBe(true);
+    const e = one(bare('<ellipse cx="1in" cy="0" rx="20mm" ry="10mm"/>'));
+    expect(e.kind === "ellipse" && near(e.c, [25.4, 0]) && Math.abs(Math.hypot(e.major[0] - e.c[0], e.major[1] - e.c[1]) - 20) < 1e-3 && Math.abs(e.minor - 10) < 1e-3).toBe(true);
+    const t = one(bare('<text x="10mm" y="20mm" font-size="10mm">A</text>'));
+    expect(t.kind === "text" && near(t.at, [10, -20]) && Math.abs(t.height - 7) < 1e-9).toBe(true);
+    const symbol = '<defs><symbol id="s" viewBox="0 0 10 10"><path d="M0 0 L10 0"/></symbol></defs>';
+    l = one(bare(`${symbol}<use href="#s" x="10mm" y="1cm" width="50mm" height="50mm"/>`));
+    expect(l.kind === "line" && near(l.a, [10, -10]) && near(l.b, [60, -10])).toBe(true);
+    // A plain number and a number of pixels are what they were: 96 to the inch.
+    for (const x2 of ["96", "96px", " 96 ", "9.6e1"]) {
+      l = one(bare(`<line x1="0" y1="0" x2="${x2}" y2="0"/>`));
+      expect(l.kind === "line" && near(l.a, [0, 0], 1e-12) && near(l.b, [96 * PX_MM, 0], 1e-12), x2).toBe(true);
+    }
+    // A unit is a number of pixels, so a viewBox scales it like any other length: here a user unit is 2 mm, and an
+    // inch is 96 of them.
+    c = one(read('<svg width="100mm" height="100mm" viewBox="0 0 50 50"><circle cx="25" cy="25" r="1in"/></svg>'));
+    expect(c.kind === "circle" && near(c.c, [50, -50]) && Math.abs(c.r - 192) < 1e-9).toBe(true);
+    // A file read at another resolution keeps the lengths that carry their own unit.
+    g = read('<svg><line x1="0" y1="0" x2="1in" y2="0"/><line x1="0" y1="0" x2="0" y2="72"/></svg>', 72);
+    expect(g.length === 2 && g[0]!.kind === "line" && near(g[0]!.b, [25.4, 0]) && g[1]!.kind === "line" && near(g[1]!.b, [0, -25.4])).toBe(true);
+    // A percentage is of the viewport: of its width along x, of its height along y.
+    const sized = (body: string) => read(`<svg width="200mm" height="100mm" viewBox="0 0 200 100">${body}</svg>`);
+    g = sized('<rect x="25%" y="50%" width="50%" height="50%"/>');
+    expect(g[0]!.kind === "line" && near(g[0]!.a, [50, -50]) && near(g[0]!.b, [150, -50]) && g[1]!.kind === "line" && near(g[1]!.b, [150, -100])).toBe(true);
+    l = one(sized('<line x1="0%" y1="100%" x2="100%" y2="0%"/>'));
+    expect(l.kind === "line" && near(l.a, [0, -100]) && near(l.b, [200, 0])).toBe(true);
+    // A radius in percent is of the viewport's diagonal over the square root of two (upstream 7538f56166).
+    c = one(read('<svg width="300mm" height="400mm" viewBox="0 0 300 400"><circle cx="50%" cy="50%" r="50%"/></svg>'));
+    expect(c.kind === "circle" && near(c.c, [150, -200]) && Math.abs(c.r - 250 / Math.SQRT2) < 1e-9).toBe(true);
+    // A nested svg is the viewport of what it holds; after it, the outer one counts again.
+    g = sized('<svg width="100" height="50"><line x1="0" y1="0" x2="100%" y2="100%"/></svg><line x1="0" y1="0" x2="100%" y2="100%"/>');
+    expect(g.length === 2 && g[0]!.kind === "line" && near(g[0]!.b, [100, -50]) && g[1]!.kind === "line" && near(g[1]!.b, [200, -100])).toBe(true);
+    // Its own size in percent is of the viewport it stands in, and one without a size has all of that.
+    l = one(sized('<svg width="25%" height="50%"><svg><line x1="0" y1="0" x2="100%" y2="100%"/></svg></svg>'));
+    expect(l.kind === "line" && near(l.b, [50, -50])).toBe(true);
+    // What a referenced element holds stands in the element's own user units: in a symbol whose viewBox is 10 wide,
+    // drawn 20 wide, 100% is 10 of its units, which is 20 here.
+    const wide = '<defs><symbol id="w" viewBox="0 0 10 10"><line x1="0" y1="0" x2="100%" y2="0"/></symbol></defs>';
+    l = one(sized(`${wide}<use href="#w" width="20" height="20"/>`));
+    expect(l.kind === "line" && near(l.a, [0, 0]) && near(l.b, [20, 0])).toBe(true);
+  });
+
+  // Value: protects=a nested svg is a viewport placed at its x and y, width by height, its viewBox fitted to it, and
+  // one of no size draws nothing (upstream 7590399545); fails_when=a nested svg's contents keep the outer units, its
+  // corner or offset is wrong, or what follows it stays in its units; why_new=port of
+  // a_nested_svg_is_drawn_in_the_box_it_gives_itself; seam=none; no_claim=preserveAspectRatio other than its default.
+  it("draws a nested svg in the box it gives itself", () => {
+    // A user unit of the outer drawing is a millimetre; y is flipped.
+    const doc = (body: string) => read(`<svg width="200mm" height="100mm" viewBox="0 0 200 100">${body}</svg>`);
+    const line = (g: readonly DrawingGeom[], a: Vec2, b: Vec2) => g.length === 1 && g[0]!.kind === "line" && near(g[0]!.a, a) && near(g[0]!.b, b);
+    // Placed at (10, 20), its 10 units drawn 40 wide: four to the unit.
+    expect(line(doc('<svg x="10" y="20" width="40" height="40" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10"/></svg>'), [10, -20], [50, -60])).toBe(true);
+    // A box wider than its viewBox keeps the shape: two to the unit, centred along x.
+    expect(line(doc('<svg width="40" height="20" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="0"/></svg>'), [10, 0], [30, 0])).toBe(true);
+    // The viewBox's corner is drawn at the box's; x in percent is of the outer viewport.
+    expect(line(doc('<svg x="50%" width="10" height="10" viewBox="5 5 10 10"><line x1="5" y1="5" x2="15" y2="5"/></svg>'), [100, 0], [110, 0])).toBe(true);
+    // Without a viewBox its contents keep their units and are moved to x and y, and a nested one inside it is placed
+    // from there.
+    expect(line(doc('<svg x="10" y="10"><svg x="5" y="5"><line x1="0" y1="0" x2="1" y2="0"/></svg></svg>'), [15, -15], [16, -15])).toBe(true);
+    // What follows it is drawn in the outer drawing's units again.
+    expect(line(doc('<svg x="10" y="20" width="40" height="40" viewBox="0 0 10 10"/><line x1="0" y1="0" x2="10" y2="10"/>'), [0, 0], [10, -10])).toBe(true);
+    // A box of no size, or a viewBox of no size, holds nothing.
+    for (const svg of ['<svg width="0" height="40">', '<svg width="40" height="40" viewBox="0 0 0 10">']) {
+      expect(doc(`${svg}<line x1="0" y1="0" x2="10" y2="10"/></svg>`), svg).toEqual([]);
+    }
+  });
+
+  // Value: protects=a nested svg or a symbol fits its viewBox as its preserveAspectRatio says, an ungrammatical value
+  // (two defers included) reading as the default (upstream ae08df9ba6, 88dd90d9dd); fails_when=none, meet, slice or
+  // an alignment is read wrong, or a malformed value is half read; why_new=port of
+  // a_viewbox_is_fitted_to_its_box_as_preserve_aspect_ratio_says; seam=none; no_claim=text in a stretched drawing
+  // (upstream's text height, not ported).
+  it("fits a nested svg's or a symbol's viewBox to its box as preserveAspectRatio says", () => {
+    const doc = (body: string) => read(`<svg width="200mm" height="100mm" viewBox="0 0 200 100">${body}</svg>`);
+    // A 10 by 10 viewBox drawn in a box 40 wide and 20 high; the line runs from (0, 5) to (10, 10).
+    const nested = (ratio: string): [Vec2, Vec2] => {
+      const g = doc(`<svg width="40" height="20" viewBox="0 0 10 10" preserveAspectRatio="${ratio}"><line x1="0" y1="5" x2="10" y2="10"/></svg>`);
+      if (g.length !== 1 || g[0]!.kind !== "line") throw new Error(`${ratio}: expected one line, got ${JSON.stringify(g)}`);
+      return [g[0]!.a, g[0]!.b];
+    };
+    // none: four to the unit along x, two along y.
+    let [a, b] = nested("none");
+    expect(near(a, [0, -10]) && near(b, [40, -20]), "none").toBe(true);
+    // meet: two to the unit, at the left, the middle or the right.
+    for (const [ratio, left] of [["xMinYMid meet", 0], ["xMidYMid", 10], ["xMaxYMin", 20], ["defer xMaxYMax meet", 20]] as const) {
+      [a, b] = nested(ratio);
+      expect(near(a, [left, -10]) && near(b, [left + 20, -20]), ratio).toBe(true);
+    }
+    // slice: four to the unit, the 40 high drawing cut to the box at the top, middle or bottom.
+    for (const [ratio, shift] of [["xMidYMin slice", 0], ["xMidYMid slice", -10], ["xMinYMax slice", -20]] as const) {
+      [a, b] = nested(ratio);
+      expect(near(a, [0, -(20 + shift)]) && near(b, [40, -(40 + shift)]), ratio).toBe(true);
+    }
+    // A value that does not follow the grammar is the default, xMidYMid meet.
+    for (const ratio of ["", "stretch", "xMidYMid fit", "xMidYMidx", "xmidymid", "none meet slice", "defer defer none"]) {
+      [a, b] = nested(ratio);
+      expect(near(a, [10, -10]) && near(b, [30, -20]), JSON.stringify(ratio)).toBe(true);
+    }
+    // A symbol says it too: drawn 20 by 10 with none, its 10 by 10 square is twice as wide.
+    const g = doc('<defs><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="none"><path d="M0 0 L10 10"/></symbol></defs><use href="#s" width="20" height="10"/>');
+    expect(g.length === 1 && g[0]!.kind === "line" && near(g[0]!.a, [0, 0]) && near(g[0]!.b, [20, -10])).toBe(true);
+  });
+
+  // Value: protects=the characters references read again are bounded at MAX_USE_CHARS (upstream 6b0c6d3e30, #21468:
+  // MAX_USE_BYTES); fails_when=a large referenced element drawn many times over reads without end, or the bound is off
+  // by one; why_new=port of use_references_bound_cumulative_reparsed_bytes; seam=none; no_claim=bytes (NuoCAD counts
+  // characters).
+  it("bounds the characters references read again", () => {
+    expect(MAX_USE_CHARS).toBe(4 * MAX_DRAWING_CHARS);
+    const pad = "a".repeat(32 * 2 ** 20);
+    const big = `<g id="big"><!--${pad}--><path d="M0 0 L10 10"/></g>`;
+    const doc = (defs: string, uses: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><defs>${defs}</defs>${uses}</svg>`;
+    expect(read(doc(big, '<use href="#big"/>'))).toHaveLength(1);
+    expect(refusal(doc(big, '<use href="#big"/>'.repeat(9)))).toContain("too complex");
+    // The exact bound (upstream seeds the reader's count; NuoCAD's reader is private, so the spans add up to it): an
+    // element of a sixteenth of the bound drawn fifteen times, then one more of the same size reads, one a character
+    // longer does not.
+    const spanning = (id: string, chars: number) => {
+      const shell = `<g id="${id}"><!----><path d="M0 0 L1 1"/></g>`;
+      return shell.replace("<!---->", `<!--${"a".repeat(chars - shell.length)}-->`);
+    };
+    const sixteenth = MAX_USE_CHARS / 16;
+    for (const [extra, ok] of [[0, true], [1, false]] as const) {
+      const text = doc(spanning("a", sixteenth) + spanning("b", sixteenth + extra), '<use href="#a"/>'.repeat(15) + '<use href="#b"/>');
+      expect(refusal(text), `one ${extra} longer`).toBe(ok ? null : "the drawing is too complex");
     }
   });
 });

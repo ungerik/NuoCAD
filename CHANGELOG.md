@@ -25,6 +25,15 @@ what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (53
   and Canvas to Sketch and the Trace Region preview trace the picture turned upright. The viewport draws such a photo
   through a 2D canvas, whose `drawImage` applies the orientation. Upstream's tests are ported
   (`tests/image-orientation.test.ts`).
+- **The SVG reader follows upstream's at `0d753a90`** (`src/sketch/svg.ts`, each change with upstream's test in
+  `tests/svg-import.test.ts`): a shape's lengths keep their unit, and a percentage is of the viewport it stands in (a
+  radius of its diagonal over √2); a `rect` keeps its rounded corners (`rx`, `ry`, each standing in for the other,
+  clamped to half the side); a nested `svg` is a viewport of its own, drawn in the box its `x`, `y`, `width`, `height`
+  and `viewBox` give it; what a reference draws stands in its own units; a nested `svg`, a `symbol` and the root fit
+  their `viewBox` as `preserveAspectRatio` says (so a root whose `viewBox` differs in shape from its `width` and
+  `height` is no longer stretched); and the characters references read again are bounded (#21468). The new `group` key
+  of `sketch.insert_svg` (a drawing as one sketch group) is refused until sketch groups are ported. No recorded session
+  moved.
 
 ## Unreleased: plan scans to sketches (2026-12-13)
 
