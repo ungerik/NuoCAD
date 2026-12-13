@@ -224,7 +224,7 @@ export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
         </>
       )}
       <span className="lbl">Opacity</span>
-      <div className="pair">
+      <div className="pair opacity">
         <input type="range" aria-label="Opacity slider" min={0} max={1} step={0.01} value={opacity} title="0 is invisible, 1 opaque" onChange={(e) => patch({ opacity: formatBare(Number(e.target.value)) })} />
         <input type="text" aria-label="Opacity" value={d.opacity} title="0 is invisible, 1 opaque (or 0% to 100%)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ opacity: e.target.value })} />
       </div>
