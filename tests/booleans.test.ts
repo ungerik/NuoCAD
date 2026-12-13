@@ -115,7 +115,7 @@ describe("solid.combine", () => {
     const apart = twoBodies([200, 20]).ops;
     const empty = must(apart.solid.combine({ target: "A", tools: ["B"], operation: "intersect" }, meta(apart, "nothing in common now")));
     expect(empty.evaluation.status).toBe("failed");
-    expect(empty.evaluation.error!.what).toMatch(/intersection is empty/);
+    expect(empty.evaluation.error!.what).toMatch(/the intersection is empty: nothing of `A` would remain; check that the tool bodies overlap the body/);
   });
 });
 
@@ -168,7 +168,33 @@ describe("solid.extrude join, cut and intersect", () => {
     must(ops.edit.undo(meta(ops, "undo")));
     const miss = must(ops.solid.extrude({ distance: 5, operation: "intersect", targets: ["B"] }, meta(ops, "B is not there")));
     expect(miss.evaluation.status).toBe("failed");
-    expect(miss.evaluation.error!.what).toMatch(/intersection is empty/);
+    expect(miss.evaluation.error!.what).toMatch(/the intersection is empty: nothing of `B` would remain; check that the profile overlaps the body/);
+  });
+
+  // Value: protects=a cut that removes nothing says so, as upstream's (#9969 for an extrude, c59170af69 #29774 for a combine),
+  // and lands; the empty intersection's refusal reads as upstream's empty_intersection; fails_when=a cut clear of the body
+  // passes without a word, or one that removes material warns; why_new=upstream had the warnings at the pins the booleans
+  // port read (the extrude's) and moved to (the combine's); seam=replay applyTool and combine, sameVolume; no_claim=a cut
+  // that removes less than 1e-9 of a body (upstream measures exact volumes to 1e-12).
+  it("warns when a cut removes no material", () => {
+    const { ops } = twoBodies([100, 20]); // B clear of A
+    const combined = must(ops.solid.combine({ target: "A", tools: ["B"], operation: "cut" }, meta(ops, "cut nothing")));
+    expect(combined.evaluation.status).toBe("ok");
+    expect(combined.warnings).toContain("the cut removes no material; check that the tool bodies overlap `A`");
+    close(volumes(ops)["A"]!, BOX);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "beside A")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [50, 0], p1: [60, 10] }, meta(ops, "clear of A")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const beside = must(ops.solid.extrude({ distance: 5, operation: "cut" }, meta(ops, "cut beside")));
+    expect(beside.evaluation.status).toBe("ok");
+    expect(beside.warnings).toContain("the cut removes no material; check where its profile lies, the direction and the distance");
+    close(volumes(ops)["A"]!, BOX);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "in A")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "a corner of A")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const into = must(ops.solid.extrude({ distance: 5, operation: "cut" }, meta(ops, "cut the corner")));
+    expect(into.warnings.filter((w) => w.includes("removes no material"))).toEqual([]);
+    close(volumes(ops)["A"]!, BOX - 10 * 10 * 5);
   });
 
   // Value: protects=a join of several targets joins those the tool meets into the first and removes the others (upstream
