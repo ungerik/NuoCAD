@@ -4,6 +4,19 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: ports at 0d753a90 (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin. Small *adapt* decisions of the
+`0d753a90` triage, ported with their tests; each row's ledger note says what was ported.
+
+- **A cut that removes no material warns** and still lands, as upstream: an extrude cut whose tool misses every target
+  or leaves them as they were says `the cut removes no material; check where its profile lies, the direction and the
+  distance` (#9969, already upstream at `54dafd85`, missed by the booleans port), a Combine cut says `the cut removes no
+  material; check that the tool bodies overlap` and the target (c59170af69, #29774). Volumes are compared to 1e-9 of the
+  body (upstream: exact volumes to 1e-12). An empty intersection's refusal reads as upstream's: `the intersection is
+  empty: nothing of `A` would remain; check that the tool bodies overlap the body` (the profile, for an extrude).
+  `tests/booleans.test.ts`.
+
 ## Unreleased: pin moved to 0d753a90 (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (2026-12-13, Cargo version 0.63.0), the new

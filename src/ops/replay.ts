@@ -523,11 +523,16 @@ export class Replayer {
         return this.buildBodies(step, ctx, key, [target, ...toolBodies].map((t) => t.name), () => {
           const made = this.kernel.boolean(operation, this.roled(ctx, target), toolBodies.map((t) => this.roled(ctx, t)));
           // Upstream: a combine's empty intersection is an error; a cut that removes all of the target removes the body.
-          if (!made.body && operation === "intersect") throw new KernelFailure("boolean", `the tools do not overlap ${target.name}: the intersection is empty`, "solid.combine");
+          if (!made.body && operation === "intersect") throw new KernelFailure("boolean", emptyIntersection(target.name, "check that the tool bodies overlap"), "solid.combine");
+          const warnings = [
+            ...(made.pieces > 1 ? [piecesWarning(target.name, made.pieces)] : []),
+            // Upstream warn_empty_cut (c59170af69, #29774): a cut that leaves the target as it was says so.
+            ...(operation === "cut" && made.body && this.sameVolume(target.body, made.body) ? [`the cut removes no material; check that the tool bodies overlap \`${target.name}\``] : []),
+          ];
           return {
             changes: [{ name: target.name, maker: target.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) }, ...(keep ? [] : toolBodies.map((t) => ({ name: t.name, maker: t.maker, body: null })))],
             primary: target.name,
-            ...(made.pieces > 1 ? { warning: piecesWarning(target.name, made.pieces) } : {}),
+            ...(warnings.length ? { warning: warnings.join("; ") } : {}),
           };
         });
       }
@@ -1225,12 +1230,24 @@ export class Replayer {
       const meets = this.kernel.meets(t.body, tool.body);
       if (!meets && operation === "cut") continue;
       const made = meets ? this.kernel.boolean(operation, this.roled(ctx, t), [roledTool]) : null;
-      if (!made?.body && operation === "intersect" && named) throw new KernelFailure("boolean", `the extrusion does not overlap ${t.name}: the intersection is empty`, "solid.extrude");
+      if (!made?.body && operation === "intersect" && named) throw new KernelFailure("boolean", emptyIntersection(t.name, "check that the profile overlaps"), "solid.extrude");
       changes.push({ name: t.name, maker: t.maker, body: made?.body ?? null, ...(made?.body ? { topology: made.topology } : {}) });
       if (made && made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
     }
+    // Upstream #9969: a cut whose tool lies clear of every target (a profile beside the body, a distance that stops short,
+    // the wrong direction) changes nothing, and says so.
+    const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(targets.find((t) => t.maker === c.maker)!.body, c.body);
+    if (operation === "cut" && changes.every(kept)) warnings.push("the cut removes no material; check where its profile lies, the direction and the distance");
     const primary = changes.find((c) => c.body)?.name;
     return { changes, ...(primary ? { primary } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+  }
+
+  /** Whether a boolean left a body as it was: the same volume to 1e-9 of it (upstream cut_left_bodies_unchanged compares
+   *  exact volumes to 1e-12; OCCT's are integrated, so a rebuilt body's may differ in the last digits). */
+  private sameVolume(before: Body, after: Body): boolean {
+    const a = this.measure(before).volume_mm3;
+    const b = this.measure(after).volume_mm3;
+    return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
   }
 
   measure(body: Body): Measures {
@@ -1329,6 +1346,11 @@ type ResolvedBody = { readonly name: string; readonly body: Body; readonly step:
 
 /** A face role a boolean already qualified with its body's maker (a step id: 26 Crockford base32 characters). */
 const QUALIFIED = /^[0-9A-HJKMNP-TV-Z]{26}:/;
+
+/** Upstream empty_intersection: nothing of the target would remain; `check` names what should overlap it. */
+function emptyIntersection(target: string, check: string): string {
+  return `the intersection is empty: nothing of \`${target}\` would remain; ${check} the body`;
+}
 
 /** NuoCAD keeps a boolean's pieces in one body (upstream `touching: separate` splits them into bodies of their own). */
 function piecesWarning(name: string, pieces: number): string {
