@@ -36,7 +36,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   commits of "Sketch-tool UI commits triaged at 578451de".
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
-  the extensions plan (loft, `solid.mirror`, revolve and combine; only extrude and fillet exist); step 1 of the
+  the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
+  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); step 1 of the
   workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`) and M4 (mesh export, `file.save_mesh`), which also touch `src/runtime/protocol.ts`.
 
@@ -96,7 +97,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Surfaces and thicken (the plan)
 
-- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, `operation: new` until booleans exist) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
+- **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, with join/cut/intersect through `GeometryKernel.boolean`, which landed 2026-12-13) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.
 - **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
 - **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.

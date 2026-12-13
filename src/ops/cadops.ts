@@ -1,11 +1,16 @@
 // CadOps: sketch.create, the sketch editing commands (sketchops.ts: drawing, constraints, dimensions, delete),
-// sketch.finish and sketch.cancel, solid.extrude (with profile picks), solid.fillet and inspect.measure, the display reads and live
+// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.combine and
+// inspect.measure, the display reads and live
 // preview the UI runtime uses, plus the log-level verbs every mutation needs (amend, retract,
 // resolve, undo, redo, get_state, get_operation) and the generic execute(id, params). Every mutation
 // takes `intent`, `expected_revision` (required) and `operationId` (idempotency key).
 //
 // Method names are the upstream id with the part after the namespace camel-cased
 // (`sketch.rectangle.two_point` → ops.sketch.rectangleTwoPoint). Results and errors are values.
+//
+// solid.combine and the extrude's operation and targets adapt solidcraft crates/engine/src/cmd/features.rs (combine,
+// extrude_from) at 54dafd856a4ca349dfce7ece7446447405a3a761 (MIT OR Apache-2.0, taken under MIT; see NOTICE and
+// ATTRIBUTION.md): behaviour, not the Rust.
 
 import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
@@ -451,8 +456,9 @@ const KEYS = {
   "sketch.edit": ["sketch"],
   "sketch.inspect": ["sketch"],
   "sketch.solve": ["sketch"],
-  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name"],
+  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name", "operation", "targets", "touching"],
   "solid.fillet": ["edges", "radius"],
+  "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "inspect.measure": ["body"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -480,6 +486,8 @@ export const COMMITTED_LIMIT = 1000;
 export const WARNINGS_LIMIT = 20;
 /** References one fillet may name (each edge once). */
 export const MAX_FILLET_REFS = 1000;
+/** The most bodies a combine's tools or an extrude's targets may name (upstream caps picks at 1000). */
+export const MAX_BODY_REFS = 1000;
 /** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
 export const MAX_LIST = 10_000;
 
@@ -524,7 +532,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
@@ -718,7 +726,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly solid = {
-    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult> =>
+    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body" }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.extrude", params, meta, () => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
@@ -729,15 +737,25 @@ export class PilotCadOps implements CadOps {
         if (unusable) return fail(unusable);
         const picks = this.profilePicksError("solid.extrude", sketch, params.profiles);
         if (picks) return fail(picks);
-        // The body name is fixed when the op lands, so a later retract never renames another body.
-        const name = params.name ?? this.freshBodyName();
+        const operation = params.operation ?? "new";
+        const targets = this.targetsError("solid.extrude", "/targets", params.targets);
+        if (targets) return fail(targets);
+        // Upstream: a cut or intersect with no body in its scope is an error; a join with none makes a new body.
+        if ((operation === "cut" || operation === "intersect") && !this.state.bodies.size) return fail(disabled("solid.extrude", `no body to ${operation}`, "solid.extrude with operation new"));
+        // The body name is fixed when the op lands, so a later retract never renames another body. Only an extrude that
+        // makes a body takes one: a join with no body to join, or a new body.
+        const makes = operation === "new" || (operation === "join" && !params.targets && !this.state.bodies.size);
+        const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
-        if (taken.has(name)) return fail(badParams("solid.extrude", "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
-        const p: Record<string, unknown> = { sketch, distance: params.distance, name };
+        if (name !== undefined && taken.has(name)) return fail(badParams("solid.extrude", "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { sketch, distance: params.distance, ...(name !== undefined ? { name } : {}) };
         if (params.extent) p["extent"] = params.extent;
         if (params.direction) p["direction"] = params.direction;
         if (params.profiles !== undefined) p["profiles"] = params.profiles;
-        return this.appendOp("solid.extrude", p, meta, this.mintStep(), this.extrudeDecision(p));
+        if (params.operation !== undefined) p["operation"] = params.operation;
+        if (params.targets !== undefined) p["targets"] = params.targets;
+        if (params.touching !== undefined) p["touching"] = params.touching;
+        return this.appendOp("solid.extrude", p, meta, this.mintStep(), composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => {
@@ -747,6 +765,23 @@ export class PilotCadOps implements CadOps {
         const refused = this.filletRefsError("solid.fillet", params.edges);
         if (refused) return fail(refused);
         return this.appendOp("solid.fillet", { edges: params.edges, radius: params.radius }, meta, this.mintStep(), this.filletDecision(params.edges));
+      }),
+    /**
+     * Upstream solid.combine: the target body joined with, cut by, or intersected with the tool bodies. The tools are
+     * removed unless `keep_tools`; a cut that leaves nothing of the target removes it, and an empty intersection fails.
+     * Bodies are named as they are now and recorded by the step that made each (a rename does not move the step).
+     */
+    combine: (params: { target: string; tools: string[]; operation?: "join" | "cut" | "intersect"; keep_tools?: boolean }, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.combine", params, meta, () => {
+        const bad = paramsError("solid.combine", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.combine", "a sketch is being edited", "sketch.finish"));
+        const refused = this.combineBodiesError("solid.combine", params as unknown as Record<string, unknown>);
+        if (refused) return fail(refused);
+        const p: Record<string, unknown> = { target: params.target, tools: params.tools };
+        if (params.operation !== undefined) p["operation"] = params.operation;
+        if (params.keep_tools !== undefined) p["keep_tools"] = params.keep_tools;
+        return this.appendOp("solid.combine", p, meta, this.mintStep(), this.combineDecision(p));
       }),
   };
 
@@ -836,6 +871,7 @@ export class PilotCadOps implements CadOps {
       case "sketch.edit": return this.sketch.edit(params as { sketch: string }, meta);
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
+      case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -1709,8 +1745,15 @@ export class PilotCadOps implements CadOps {
     const meaning = (v: unknown, key: string) => v ?? defaults[key] ?? null;
     const changed = (key: string) => key in params && canonical(meaning(params[key], key)) !== canonical(meaning(step.params[key], key));
     switch (step.command) {
-      case "solid.extrude":
-        return changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged) : step.decided;
+      case "solid.extrude": {
+        const profiles = changed("profiles") || changed("sketch") || reaffirmsOlderDefault(step, params) ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
+        // face a join's sketch is on).
+        const targets = changed("targets") || changed("operation") || changed("sketch") ? this.targetsDecision(merged) : step.decided?.["targets"];
+        return composeDecided(profiles, targets);
+      }
+      case "solid.combine":
+        return changed("target") || changed("tools") ? this.combineDecision(merged) : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
@@ -1870,10 +1913,18 @@ export class PilotCadOps implements CadOps {
         const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
         if (picks) return picks;
       }
-      if (params["name"] === null) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+      if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+      if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
+        const refused = this.targetsError("amend", "/targets", merged["targets"]);
+        if (refused) return refused;
+      }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
+    }
+    if (command === "solid.combine" && (("target" in params && params["target"] !== current["target"]) || ("tools" in params && canonical(params["tools"]) !== canonical(current["tools"])))) {
+      const refused = this.combineBodiesError("amend", merged);
+      if (refused) return refused;
     }
     // A toggle records the value it took (frozenToggle): removing it would make the step toggle again on every replay.
     if (command === "sketch.constraint.fix" && params["fixed"] === null) return badParams("amend", "/fixed", "true or false: a fix records whether it fixed or unfixed", null);
@@ -1944,8 +1995,8 @@ export class PilotCadOps implements CadOps {
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
     if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
-    if (producer.command !== "solid.extrude") {
-      return badParams(id, pointer, `edges of a solid.extrude step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+    if (producer.command !== "solid.extrude" && producer.command !== "solid.combine") {
+      return badParams(id, pointer, `edges of a solid.extrude or solid.combine step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
     }
     if (!producer.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))) {
       return unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
@@ -2026,6 +2077,65 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
+  /** The step that made body `name` (its identity): the body as it stands, else the extrude that named it (a body a
+   *  boolean on the path consumed is still that step's). */
+  private bodyMaker(name: string): string | undefined {
+    const made = this.state.bodies.get(name)?.maker;
+    if (made) return made;
+    return this.folded.steps.find((s) => s.command === "solid.extrude" && s.params["name"] === name && !this.folded.retracted.has(s.stepId))?.stepId;
+  }
+
+  /** A body a new step may name: one of the design. An amend may also name one a step on the path consumed (the amended
+   *  step itself, a combine's tool), which replay reads as it stood before. */
+  private knownBody(id: string, name: string): boolean {
+    return this.state.bodies.has(name) || (id === "amend" && this.bodyMaker(name) !== undefined);
+  }
+
+  /** An extrude's targets: bodies of the design, each by its name. */
+  private targetsError(id: string, pointer: string, targets: unknown): ErrorBase | null {
+    if (!Array.isArray(targets)) return null;
+    for (const [i, t] of targets.entries()) {
+      if (!this.knownBody(id, String(t))) return badParams(id, `${pointer}/${i}`, `a body of the design (${[...this.state.bodies.keys()].join(", ") || "none"})`, t);
+    }
+    return null;
+  }
+
+  /** What an extrude's targets mean, recorded when it lands: the maker of each body it names, or for a join from a sketch on
+   *  a body's face that names none, that body's (upstream stores the face's body as the join's targets). Undefined for a
+   *  new body, and for a join, cut or intersect whose scope is every body before it. */
+  private targetsDecision(params: Record<string, unknown>): string[] | undefined {
+    const operation = params["operation"] ?? "new";
+    if (operation === "new") return undefined;
+    const targets = params["targets"];
+    if (Array.isArray(targets) && targets.length) {
+      const makers = targets.map((t) => this.bodyMaker(String(t)));
+      return makers.every((m) => m !== undefined) ? (makers as string[]) : undefined;
+    }
+    if (operation !== "join") return undefined;
+    const create = this.folded.steps.find((s) => s.stepId === params["sketch"] && s.command === "sketch.create");
+    const face = create ? parseFacePlane(create.params["plane"]) : null;
+    if (!create || !face) return undefined;
+    const res = this.folded.resolutions.get(conflictKey(create.stepId, face));
+    const maker = this.state.makerOf.get(res && "rebind" in res ? res.rebind.step : face.step);
+    return maker ? [maker] : undefined;
+  }
+
+  /** A combine's bodies: its target and each tool a body of the design. */
+  private combineBodiesError(id: string, params: Record<string, unknown>): ErrorBase | null {
+    const names = [...this.state.bodies.keys()].join(", ") || "none";
+    if (!this.knownBody(id, String(params["target"]))) return badParams(id, "/target", `a body of the design (${names})`, params["target"]);
+    const tools = params["tools"] as unknown[];
+    for (const [i, t] of tools.entries()) if (!this.knownBody(id, String(t))) return badParams(id, `/tools/${i}`, `a body of the design (${names})`, t);
+    return null;
+  }
+
+  /** What a combine's bodies mean, recorded when it lands: the step that made each (a rename does not move them). */
+  private combineDecision(params: Record<string, unknown>): Decided | undefined {
+    const target = this.bodyMaker(String(params["target"]));
+    const tools = (Array.isArray(params["tools"]) ? params["tools"] : []).map((t) => this.bodyMaker(String(t)));
+    return target && tools.every((t) => t !== undefined) ? { target, tools } : undefined;
+  }
+
   /** Names a new or renamed extrude may not take: every built body, and every extrude on the path (built or not). */
   private namesHeld(exceptStep?: string): Set<string> {
     const held = new Set<string>();
@@ -2079,6 +2189,7 @@ export class PilotCadOps implements CadOps {
         }
       : { status: "ok" };
     const warnings: string[] = [];
+    if (step?.warning) warnings.push(step.warning);
     for (const c of state.conflicts) if (c.ownerStep !== feature) warnings.push(`open conflict ${c.conflictKey}: ${brief(c.phrase)}`);
     for (const s of state.steps) {
       if (s.stepId === feature) continue;
@@ -2181,9 +2292,15 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
  * projection would silently move with it. An extrude's role still reads its body after a fillet where the item survives.
  */
 function positionalRoles(id: string, path: string, producer: { readonly command: string }, kind: "face" | "edge" | "vertex" | string, step: string): ErrorBase | null {
-  if (producer.command === "solid.extrude") return null;
+  if (producer.command === "solid.extrude" || producer.command === "solid.combine") return null;
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
+}
+
+/** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
+function composeDecided(profiles: unknown, targets: unknown): Decided | undefined {
+  if (profiles === undefined && targets === undefined) return undefined;
+  return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };
 }
 
 /** What a command's params must be, independent of the document's state (typed calls and amends share it). */
@@ -2295,8 +2412,23 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         positiveLength(id, p, "distance") ??
         oneOf(id, p, "extent", ["distance", "symmetric"]) ??
         oneOf(id, p, "direction", ["positive", "negative"]) ??
-        (p["extent"] === "symmetric" && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null)
+        (p["extent"] === "symmetric" && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null) ??
+        (p["operation"] === "auto" ? badParams(id, "/operation", "new, join, cut or intersect (auto, which picks one from what the profile touches, is not ported)", p["operation"]) : oneOf(id, p, "operation", ["new", "join", "cut", "intersect"])) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+        (p["touching"] === "separate" ? badParams(id, "/touching", "one_body: NuoCAD keeps a join's pieces in one body (upstream's separate, which makes each a body of its own, is not ported)", p["touching"]) : oneOf(id, p, "touching", ["one_body"]))
       );
+    case "solid.combine": {
+      const tools = p["tools"];
+      return (
+        (typeof p["target"] === "string" && p["target"].length > 0 && p["target"].length <= MAX_ID_CHARS ? null : badParams(id, "/target", "a body's name", brief(p["target"]))) ??
+        (Array.isArray(tools) && tools.length > 0 && tools.length <= MAX_BODY_REFS && tools.every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) ? null : badParams(id, "/tools", `a list of 1 to ${MAX_BODY_REFS} body names`, brief(tools))) ??
+        (new Set(tools as string[]).size === (tools as string[]).length ? null : badParams(id, "/tools", "each body once", tools)) ??
+        ((tools as string[]).includes(p["target"] as string) ? badParams(id, "/tools", "bodies other than the target: a body cannot be its own tool", tools) : null) ??
+        oneOf(id, p, "operation", ["join", "cut", "intersect"]) ??
+        (p["keep_tools"] === undefined || typeof p["keep_tools"] === "boolean" ? null : badParams(id, "/keep_tools", "true or false", p["keep_tools"]))
+      );
+    }
     case "solid.fillet":
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
     case "inspect.measure":

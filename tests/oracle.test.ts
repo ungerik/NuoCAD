@@ -26,6 +26,9 @@ const CASES: readonly { name: string; waits?: string }[] = [
   { name: "66-sketch-linkage" },
 ];
 
+/** The cases whose recipes join, cut or combine bodies. */
+const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "13-combine-join"];
+
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
 function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
   const ops = new PilotCadOps(kernel, solver);
@@ -69,6 +72,21 @@ describe("the sketch-focused oracle cases, built from their recipes", () => {
     }
     expect([...sent].sort()).toEqual(["orientation aligned", "orientation horizontal", "orientation vertical", "type offset"]);
   });
+});
+
+describe("the boolean oracle cases, built from their recipes", () => {
+  // Value: protects=solid.combine join and a cut extrude reach upstream's analytic totals through the recipes upstream's
+  // translator writes (recipe.rs combine and extrude with operation): one body, its volume, area, centre of mass, box and
+  // face count; fails_when=a boolean keeps a tool body, cuts the wrong body, or the kernel's fuse leaves split faces
+  // (SimplifyResult not run: the face count moves); why_new=the sketch cases build new bodies only; seam=PilotCadOps.execute,
+  // replay's combine and applyTool, GeometryKernel.boolean; no_claim=14/15/61 (revolve), 43 (a cut that splits a body:
+  // NuoCAD keeps the pieces as one body), 32 (fillet picks by point).
+  for (const name of BOOLEAN_CASES) {
+    it(name, () => {
+      const { got } = build(name);
+      expect(compareTotals(got, read(name, "expected.json")).filter((x) => !x.ok)).toEqual([]);
+    });
+  }
 });
 
 describe("the recipe translator", () => {
@@ -172,15 +190,14 @@ describe("the recipe translator", () => {
     expect(() => extrude({ distance: 1, thin: { thickness: 1 } })).toThrow(RecipeUnsupported);
   });
 
-  // Value: protects=an extrude input NuoCAD has not ported (join/cut/intersect, through_all, a second side, a taper) is
-  // refused before it is sent, and no body is made; fails_when=adapt drops the input and NuoCAD builds a plain distance
-  // extrude (the case would then measure a different part, or pass for the wrong reason); why_new=every case extrudes
-  // `new` by a distance; seam=none; no_claim=what NuoCAD does with these once milestone 2 ports them.
+  // Value: protects=an extrude input NuoCAD has not ported (a second side, a taper) is refused before it is sent, and no
+  // body is made; fails_when=adapt drops the input and NuoCAD builds a plain distance extrude (the case would then measure
+  // a different part, or pass for the wrong reason); why_new=every case extrudes by a distance; seam=none; no_claim=what
+  // NuoCAD does with these once the extent package ports them (join/cut/intersect and through_all are sent since the
+  // booleans landed: the boolean cases above).
   it("refuses the extrude inputs NuoCAD does not take yet, building nothing", () => {
     const recipe = read("25-sketch-triangle", "recipe.json") as { features: Record<string, unknown>[] };
     const variants: [Record<string, unknown>, RegExp][] = [
-      [{ operation: "join" }, /join/],
-      [{ extent: { type: "through_all" } }, /through_all/],
       [{ extent: { type: "two_sides", side1: 2, side2: 3 } }, /distance2/],
       [{ extent: { type: "distance", distance: 5, taper_deg: 3 } }, /taper/],
     ];
@@ -258,11 +275,12 @@ describe("the copied cases", () => {
   // here is copied whole; fails_when=a value or the source field is edited by hand, or a case loses a file; why_new=the
   // gate rests on copied data; seam=none; no_claim=that the copy matches the checkout (the sync's job, §13.3).
   it("keeps upstream's source field and both files", () => {
-    for (const c of CASES) {
-      const want = read(c.name, "expected.json") as { source?: string };
-      expect(want.source, c.name).toMatch(/^(analytic|freecad 1\.1\.4)$/);
-      expect((read(c.name, "recipe.json") as { id?: string }).id, c.name).toBe(c.name);
+    const all = [...CASES.map((c) => c.name), ...BOOLEAN_CASES];
+    for (const name of all) {
+      const want = read(name, "expected.json") as { source?: string };
+      expect(want.source, name).toMatch(/^(analytic|freecad 1\.1\.4)$/);
+      expect((read(name, "recipe.json") as { id?: string }).id, name).toBe(name);
     }
-    expect(fs.readdirSync(DIR).filter((d) => fs.statSync(path.join(DIR, d)).isDirectory()).sort()).toEqual(CASES.map((c) => c.name).sort());
+    expect(fs.readdirSync(DIR).filter((d) => fs.statSync(path.join(DIR, d)).isDirectory()).sort()).toEqual(all.sort());
   });
 });
