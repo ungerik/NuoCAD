@@ -299,6 +299,52 @@ describe("solid.emboss", () => {
     close(volumeOf(fresh, "Base"), volumeOf(ops, "Base"));
   });
 
+  // Value: protects=guide §10's amend rule for an emboss's one reference: its face amended to the bottom of the same body
+  // raises the logo below it, and to the top of another body built before it (targets moved with it, an offset bringing
+  // the logo over it) raises it there and gives the first body back as it was; a face of a body built after the emboss is
+  // refused; a fresh replay of the log builds the same bodies in the same places; fails_when=the memo keeps the old face's
+  // build, the slab is built on the wrong side of a downward face, the old target keeps the logo, or the log does not
+  // replay; why_new=no test moved an emboss onto another face; seam=cadops amend's emboss branch (embossFace, the step
+  // order check), replay emboss's memo key and embossOnFace; no_claim=curved faces (not ported).
+  it("moves onto another face of its body and onto another body by amend, and replays", () => {
+    const { ops, block, logo } = blockLogo([5, 5], [15, 15], false);
+    const other = box(ops, { p0: [60, 0], p1: [80, 20], distance: 5, name: "Other" }).extrude;
+    const r = must(emboss(ops, { sketch: logo.feature, depth: 2, face: { step: block.feature, role: "top" } }));
+    landed(r);
+    const bbox = (o: PilotCadOps, name: string) => o.getState().bodies.find((b) => b.name === name)!.measures.bbox;
+    close(volumeOf(ops, "Block"), 12200);
+    expect(bbox(ops, "Block").max[2]).toBeCloseTo(12, 9);
+    // The block's own bottom: the logo, seen along the sketch's normal, is raised 2 below it.
+    landed(must(ops.amend(r.feature, { face: { step: block.feature, role: "bottom" } }, meta(ops, "under the block"))));
+    close(volumeOf(ops, "Block"), 12200);
+    expect([bbox(ops, "Block").min[2], bbox(ops, "Block").max[2]]).toEqual([expect.closeTo(-2, 9), expect.closeTo(10, 9)]);
+    // Block's centre of mass: 12000 at z 5 and 200 at z −1.
+    close(centerOf(ops, "Block")[2], (12000 * 5 + 200 * -1) / 12200);
+    // Other's top, moved 60 along x to lie over it: Other takes the logo and Block is a plain box again.
+    landed(must(ops.amend(r.feature, { face: { step: other.feature, role: "top" }, targets: ["Other"], offset_x: 60 }, meta(ops, "onto Other"))));
+    close(volumeOf(ops, "Block"), 12000);
+    close(volumeOf(ops, "Other"), 2000 + 200);
+    expect(bbox(ops, "Other").max[2]).toBeCloseTo(7, 9);
+    // Other's centre of mass: 2000 at (70, 10, 2.5) and 200 at (70, 10, 6).
+    const want = [70, 10, (2000 * 2.5 + 200 * 6) / 2200];
+    centerOf(ops, "Other").forEach((v, i) => close(v, want[i]!));
+    expect(ops.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
+    expect(ops.entries().at(-1)!.entry).toMatchObject({ kind: "amend", stepId: r.feature, params: { face: { step: other.feature, role: "top" }, targets: ["Other"], offset_x: 60 } });
+    // A body built after the emboss: its faces are not there yet where the emboss reads them.
+    const later = box(ops, { p0: [0, 40], p1: [40, 70], distance: 5, name: "Later" }).extrude;
+    const revision = ops.revision;
+    expect(refused(ops.amend(r.feature, { face: { step: later.feature, role: "top" }, targets: null }, meta(ops, "a later face")), "BadParams").context["pointer"]).toBe("/face");
+    // Named as the target with it, the later body is refused first: the emboss cannot reach it either.
+    expect(refused(ops.amend(r.feature, { face: { step: later.feature, role: "top" }, targets: ["Later"] }, meta(ops, "a later body")), "BadParams").context["pointer"]).toBe("/targets/0");
+    expect(ops.revision).toBe(revision);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
+    for (const name of ["Block", "Other", "Later"]) {
+      close(volumeOf(fresh, name), volumeOf(ops, name));
+      centerOf(fresh, name).forEach((v, i) => close(v, centerOf(ops, name)[i]!));
+    }
+  });
+
   // Value: protects=a face that stops resolving is a conflict answered by rebind (to another flat face, checked and tried)
   // or retract; fails_when=the emboss fails silently or a rebind to a missing face lands; why_new=new command;
   // seam=replay locateFace, cadops resolve's emboss branch; no_claim=candidates' order.
