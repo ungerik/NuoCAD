@@ -12,7 +12,7 @@ No version is tagged until the repository is public (owner, 2026-11-22). From th
 attaches `nuocad-X.Y.Z.tgz` to its GitHub release (`.github/workflows/release.yml`):
 
 ```
-npm install https://github.com/ungerik/nuocad/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
+npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
 ```
 
 Until then a host installs a tarball packed from a checkout: `npm pack` in the repository (it builds first), then

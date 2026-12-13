@@ -336,7 +336,7 @@ package from a version tag and attaches the tarball to that tag's GitHub release
 it by URL:
 
 ```
-npm install https://github.com/ungerik/nuocad/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
+npm install https://github.com/ungerik/NuoCAD/releases/download/vX.Y.Z/nuocad-X.Y.Z.tgz
 ```
 
 GitHub Packages follows if a registry is wanted. The tarball holds JavaScript, type declarations
