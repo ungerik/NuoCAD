@@ -4938,6 +4938,29 @@ describe("replay edge cases found in review", () => {
     expect(dialogFields(dialog)).toEqual([["Distance", "2 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Flip", "yes"], ["Chain", "off"], ["Curves", "2"]]);
   });
 
+  // Value: protects=a recorded Combine dialog and an Extrude dialog with Operation/Target Bodies survive track replay and
+  // show their fields, while malformed Combine/Extrude dialog events are skipped; fails_when=dialogShapeOk misses combine
+  // (parseTrack drops Combine dialogs) or dialogFields returns [] for combine; why_new=pre-landing review of solid.combine;
+  // seam=parseTrack; no_claim=the dialog's drawing.
+  it("keeps a recorded Combine dialog and Extrude operation/targets, and names their fields", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const combine = { kind: "combine", target: "A", tools: ["B", "C"], operation: "cut", keepTools: true, active: "tools" } as const;
+    const extrude = { kind: "extrude", sketch: "s1", distance: "10 mm", direction: "one", reverse: false, profiles: [{ curves: ["l1"] }], operation: "join", targets: ["A"], pickTargets: true } as const;
+    const ev1 = { rev: 1, t: 0, kind: "dialog", dialog: combine };
+    const ev2 = { rev: 1, t: 0, kind: "dialog", dialog: extrude };
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-12-13T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [
+      ev1,
+      ev2,
+      { rev: 1, t: 0, kind: "dialog", dialog: { ...combine, operation: "invalid" } },
+      { rev: 1, t: 0, kind: "dialog", dialog: { ...combine, active: "other" } },
+      { rev: 1, t: 0, kind: "dialog", dialog: { ...extrude, operation: "auto" } },
+    ] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual([ev1, ev2]);
+    expect(dialogFields(combine)).toEqual([["Target", "A"], ["Tools", "B, C"], ["Operation", "Cut"], ["Keep Tools", "yes"]]);
+    expect(dialogFields(extrude)).toEqual([["Distance", "10 mm"], ["Direction", "One side"], ["Profiles", "1"], ["Operation", "Join"], ["Targets", "A"]]);
+  });
+
   // Value: protects=a growth answered after a pause, a seek or the end is dropped, and ending a replay clears its growth
   // preview and closes a dialog opened on the prefix; fails_when=the growth generation is not bumped (a half-grown
   // feature reappears) or endReplay keeps the preview or Measure over the real design; why_new=/ship review (testing

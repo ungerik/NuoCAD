@@ -1640,13 +1640,17 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
     // amended record keeps no tie incidental (passed the whole suite) and R2 fails when R1 goes.
     ["a tied drawing amended keeps its tie incidental: it loses only the tie when what it was tied to goes", () => {
       const ops = sketchOps();
-      must(ops.sketch.point({ point: [10, 10] }, meta(ops, "a point")));
+      const pt = must(ops.sketch.point({ point: [10, 10] }, meta(ops, "a point")));
       must(ops.sketch.constraintFix({ entity: "p1" }, meta(ops, "held")));
       const r2 = must(ops.sketch.rectangleTwoPoint({ p0: [10, 10], p1: [20, 20] }, meta(ops, "R on the held point")));
       const tie = view(ops).constraints.find((c) => c.kind.kind === "coincident" && r2.created!.constraints.includes(c.id))!;
       expect(tie.kind).toEqual({ kind: "coincident", a: "p1", b: "p2" });
       must(ops.amend(r2.feature, { p1: [25, 25] }, meta(ops, "R larger, still on the point")));
       expect(view(ops).constraints.find((c) => c.kind.kind === "coincident" && c.id === tie.id)?.kind).toEqual(tie.kind); // the re-run's tie took its id back
+      must(ops.retract(pt.feature, meta(ops, "no p1")));
+      expect(status(ops, r2.feature)).toBe("ok");
+      expect(view(ops).curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4"]);
+      expect(view(ops).constraints.some((c) => c.kind.kind === "coincident")).toBe(false);
     }],
     // Value: protects=a drawing merged into a point an earlier step made (upstream #20489) replays the merge from its
     // record: an amend re-runs it under the ids it gave (the merged point's included), and when the point it joined goes

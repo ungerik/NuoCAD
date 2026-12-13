@@ -281,7 +281,7 @@ export async function editFeature(step: string): Promise<void> {
       reverse: p["direction"] === "negative",
       editing: step,
       ...(p["operation"] === "join" || p["operation"] === "cut" || p["operation"] === "intersect" ? { operation: p["operation"] } : {}),
-      ...(Array.isArray(p["targets"]) ? { targets: (p["targets"] as unknown[]).map(String) } : {}),
+      ...(Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? (p["targets"] as unknown[]).map(String))] } : {}),
       // Only a default extrude (one that names no profiles) is sent back as the default: explicit picks and "all" go back
       // as they are, so a distance edit never turns them into the default rule.
       ...(defaults ? { defaults } : {}),
@@ -316,7 +316,9 @@ export async function editFeature(step: string): Promise<void> {
   if (params.command === "solid.combine") {
     const p = params.params;
     const op = p["operation"] === "cut" || p["operation"] === "intersect" ? p["operation"] : "join";
-    s.openDialog({ kind: "combine", target: String(p["target"]), tools: Array.isArray(p["tools"]) ? (p["tools"] as unknown[]).map(String) : [], operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
+    const target = params.bodyNames?.target ?? String(p["target"]);
+    const tools = [...(params.bodyNames?.tools ?? (Array.isArray(p["tools"]) ? (p["tools"] as unknown[]).map(String) : []))];
+    s.openDialog({ kind: "combine", target, tools, operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
     return;
   }
   void start(params.command);

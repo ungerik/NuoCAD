@@ -73,6 +73,9 @@ export interface StepParams {
   /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
    *  profiles and recorded nothing takes every profile. */
   readonly nested?: true;
+  /** Current body names for a combine's target/tools or an extrude's explicit targets, resolved from their recorded maker
+   *  steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
+  readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[] };
 }
 
 export interface Snapshot {
