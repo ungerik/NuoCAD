@@ -324,8 +324,10 @@ export class CadRuntime {
       if (!session.held.has(id)) meshes[id] = mesh;
       // The last extrude or combine that built this body: its roles are what a fillet references, on whichever body is
       // current (a join or a combine names the faces of every body it took in).
-      const extrude = [...steps].reverse().find((s) => (s.command === "solid.extrude" || s.command === "solid.combine") && s.status === "ok" && s.bodyName === b.name && s.topology);
-      const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, extrude?.topology, commit);
+      // A step that changed several bodies (a cut across two) names each body's faces and edges in its part of its topology.
+      const extrude = [...steps].reverse().find((s) => (s.command === "solid.extrude" || s.command === "solid.combine") && s.status === "ok" && s.topology && (s.bodyName === b.name || s.bodies?.some((x) => x.name === b.name)));
+      const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
+      const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, topology, commit);
       return { name: b.name, step: b.step, meshId: id, faces, edges, vertices };
     });
     if (commit) session.held = ids;

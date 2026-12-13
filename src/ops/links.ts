@@ -306,8 +306,10 @@ export interface LinkWorld {
   readonly sketch: string;
   /** Whether a step is on the path (and not retracted). */
   onPath(step: string): boolean;
-  /** The body a step built, its topology and the name it is under, when it built one. */
-  built(step: string): { readonly body: Body; readonly topology: Topology; readonly name: string } | undefined;
+  /** The body a step built, its part of the step's topology and the name it is under, when it built one: of a step that
+   *  changed several bodies, the one holding the face, edge or corner `ref` names (replay.ts partOf). `faceOffset` takes
+   *  a face's number in the step back to the body's own. */
+  built(step: string, kind?: "faces" | "edges" | "vertices", ref?: EntityRef): { readonly body: Body; readonly topology: Topology; readonly name: string; readonly faceOffset: number } | undefined;
   /** A body as it stands now (later steps on it, a fillet, included), by name. */
   current(name: string): Body | undefined;
   /** A sketch by its sketch.create step id or its name, on the path. */
@@ -519,10 +521,10 @@ function sketchCurveWorld(model: SketchModel, frame: Frame, id: string): EdgeCur
 }
 
 /** The producer step's body and what it names, or the conflict or skip of a reference to it. */
-function producer(w: LinkWorld, ref: EntityRef, what: string): { body: Body; topology: Topology; name: string } {
+function producer(w: LinkWorld, ref: EntityRef, what: "vertex" | "edge" | "face" | "body"): { body: Body; topology: Topology; name: string; faceOffset: number } {
   if (!w.onPath(ref.step)) throw new LinkConflict(ref, [], `the ${what} of step ${ref.step} is not on the path`);
   if (w.order(ref.step) > w.order(w.sketch)) throw new RangeError(`step ${ref.step} comes after this sketch in the timeline, so its geometry cannot be used here: use a sketch after it`);
-  const b = w.built(ref.step);
+  const b = what === "body" ? w.built(ref.step) : w.built(ref.step, what === "vertex" ? "vertices" : what === "edge" ? "edges" : "faces", ref);
   if (!b) throw new LinkSkipped(`step ${ref.step} did not build`);
   return b;
 }
@@ -588,11 +590,11 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
         const b = producer(w, r.ref, "face");
         const face = role(b.topology.faces, r.ref, "face");
         const now = w.current(b.name) ?? b.body;
-        const inside = w.kernel.faceInside(b.body, face.index) ?? face.center;
+        const inside = w.kernel.faceInside(b.body, face.index - b.faceOffset) ?? face.center;
         // Read from the body as it stands, for Intersect too: a face a later step removed is gone, not a face that misses
         // the plane.
         const g = w.kernel.faceGeometry(now, inside);
-        if (!g) throw gone(r.ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.faceGeometry(now, w.kernel.faceInside(b.body, x.index) ?? x.center)));
+        if (!g) throw gone(r.ref, "face", face.role, b.name, () => b.topology.faces.filter((x) => x !== face && w.kernel.faceGeometry(now, w.kernel.faceInside(b.body, x.index - b.faceOffset) ?? x.center)));
         if (kind === "intersect") return w.kernel.section(now, f, inside).flatMap((c) => projectCurve(f, c, what));
         return g.loops.flat().flatMap((c) => projectCurve(f, c, what));
       }
