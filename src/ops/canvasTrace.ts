@@ -15,6 +15,7 @@
 
 import type { Vec2 } from "../kernel/types.js";
 import { decodeImage, resizeTriangle, type Rgba8 } from "../image/decode.js";
+import { turnUpright } from "../image/orientation.js";
 import { imageInfo } from "./canvas.js";
 
 /** The longest side a picture is traced at by default, in pixels (`resolution` sets another). */
@@ -43,17 +44,18 @@ export function traceRefusal(bytes: Uint8Array): string | null {
   return null;
 }
 
-/** Upstream `load`: the picture decoded (the decoder limited to MAX_TRACE_PIXELS as RGBA too, whatever the header said),
- *  reduced to at most `resolution` pixels a side (Triangle filter; a smaller picture is never enlarged), its ink and
- *  colour on white paper, the ink inverted when the border is dark. Null when it cannot be read. */
-export function loadTraceImage(bytes: Uint8Array, resolution: number = WORK_RES): TraceImage | null {
+/** Upstream `load` (with shown_picture): the picture decoded (the decoder limited to MAX_TRACE_PIXELS as RGBA too,
+ *  whatever the header said) and turned by the canvas's EXIF `orientation` as the canvas shows it (#19112), reduced to at
+ *  most `resolution` pixels a side (Triangle filter; a smaller picture is never enlarged), its ink and colour on white
+ *  paper, the ink inverted when the border is dark. Null when it cannot be read. */
+export function loadTraceImage(bytes: Uint8Array, resolution: number = WORK_RES, orientation = 1): TraceImage | null {
   let img: Rgba8;
   try {
     img = decodeImage(bytes, MAX_TRACE_PIXELS * 4 + (1 << 20));
   } catch {
     return null;
   }
-  return reduceForTrace(img, resolution);
+  return reduceForTrace(turnUpright(img, orientation), resolution);
 }
 
 /** The ink and colour of a decoded picture at working size (the rest of upstream `load`). */

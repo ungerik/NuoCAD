@@ -1,12 +1,13 @@
 // Adapted from solidcraft crates/doc/src/canvas.rs, crates/kernel/src/backend/affine.rs (rect_of_aspect),
-// crates/engine/src/cmd/sketch_canvas.rs and crates/engine/src/cmd/canvas_svg.rs (is_svg) at 54dafd856a4ca349dfce7ece7446447405a3a761
+// crates/engine/src/cmd/sketch_canvas.rs and crates/engine/src/cmd/canvas_svg.rs (is_svg) at 0d753a903ace19a2d8c0ddee6f98d845df70b223
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
 // Canvases: reference images on planes, kept in the design to trace over (docs/plans/2026-12-13-plan-scans.md, P3). The
 // model and its maths, pure: an image's header read before any decode (image_info) and its caps, a canvas's corners on
 // its plane (corners), the frame its anchor's sketch points give it (frame_corners, rect_of_aspect), the turn Straighten
 // makes (straighten_turn, wrap_angle), the outline Frame Sketch fills (fill_outline), the plane a canvas lies on, and the
-// views the viewport draws. cadops.ts runs the commands; replay.ts keeps the canvases as the log's canvas steps leave them.
+// views the viewport draws. A photo's EXIF orientation (#19112, src/image/orientation.ts) is read when it is inserted and
+// kept: the canvas is shaped by its pixels as they show (shown_pixels), upright. cadops.ts runs the commands; replay.ts keeps the canvases as the log's canvas steps leave them.
 //
 // Where NuoCAD differs from upstream: the image is a project asset (`assets/<sha256>.png|jpg`, src/ops/assets.ts) the
 // command names as `path`, never a file the core reads; an SVG is drawn into a PNG by the app before it becomes an asset
@@ -16,6 +17,7 @@
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import type { SketchModel } from "../sketch/model.js";
+import { imageHeader, shownSize } from "../image/orientation.js";
 
 /** Upstream MAX_CANVAS_BYTES: the most bytes a canvas image may have. */
 export const MAX_CANVAS_BYTES = 16 * 2 ** 20;
@@ -33,38 +35,18 @@ export const MAX_CANVAS_NUMBER = 1e9;
 
 export type ImageFormat = "png" | "jpeg";
 
-/** Upstream image_info: a PNG's or a JPEG's format and size in pixels, read from its header; null for anything else, or a
- *  header that declares no size. */
-export function imageInfo(b: Uint8Array): { readonly format: ImageFormat; readonly pixels: readonly [number, number] } | null {
-  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (b.length > 24 && PNG.every((x, i) => b[i] === x)) {
-    const u32 = (i: number) => ((b[i]! << 24) >>> 0) + (b[i + 1]! << 16) + (b[i + 2]! << 8) + b[i + 3]!;
-    const w = u32(16), h = u32(20);
-    return w > 0 && h > 0 ? { format: "png", pixels: [w, h] } : null;
-  }
-  if (b.length >= 2 && b[0] === 0xff && b[1] === 0xd8) {
-    let i = 2;
-    // `i + 9 < length`: every byte read below is there.
-    while (i + 9 < b.length) {
-      if (b[i] !== 0xff) {
-        i += 1;
-        continue;
-      }
-      const m = b[i + 1]!;
-      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7) || m === 0xff) {
-        i += m === 0xff ? 1 : 2;
-        continue;
-      }
-      const len = (b[i + 2]! << 8) + b[i + 3]!;
-      if ((m >= 0xc0 && m <= 0xc3) || (m >= 0xc5 && m <= 0xc7) || (m >= 0xc9 && m <= 0xcb) || (m >= 0xcd && m <= 0xcf)) {
-        const h = (b[i + 5]! << 8) + b[i + 6]!;
-        const w = (b[i + 7]! << 8) + b[i + 8]!;
-        return w > 0 && h > 0 ? { format: "jpeg", pixels: [w, h] } : null;
-      }
-      i += 2 + len;
-    }
-  }
-  return null;
+/** Upstream image_info (through image_orientation::header): a PNG's or a JPEG's format and size in pixels as the file
+ *  stores them, and its EXIF orientation (1 to 8), read from its header; null for anything else, or a header that
+ *  declares no size. */
+export function imageInfo(b: Uint8Array): { readonly format: ImageFormat; readonly pixels: readonly [number, number]; readonly orientation: number } | null {
+  const h = imageHeader(b);
+  return h ? { format: h.format, pixels: h.stored, orientation: h.orientation } : null;
+}
+
+/** Upstream Canvas::shown_pixels: a canvas's (or an image's) width and height in pixels as it shows, its orientation
+ *  applied: what it is shaped by. No orientation is 1, as stored (a canvas inserted before orientations were read). */
+export function shownPixels(c: { readonly pixels: readonly [number, number]; readonly orientation?: number }): [number, number] {
+  return shownSize(c.pixels, c.orientation);
 }
 
 /** Upstream is_svg: whether `bytes` look like an SVG file rather than a PNG or JPEG. After a byte-order mark, white space
@@ -116,7 +98,7 @@ export function tooLarge(size?: number): string {
 }
 
 /** What a canvas image is, read from its header, or why `bytes` cannot be one. */
-export function canvasImage(bytes: Uint8Array): { readonly format: ImageFormat; readonly pixels: readonly [number, number]; readonly ext: "png" | "jpg" } | { readonly error: string } {
+export function canvasImage(bytes: Uint8Array): { readonly format: ImageFormat; readonly pixels: readonly [number, number]; readonly orientation: number; readonly ext: "png" | "jpg" } | { readonly error: string } {
   if (bytes.length > MAX_CANVAS_BYTES) return { error: tooLarge(bytes.length) };
   if (isSvg(bytes)) {
     if (bytes[0] === 0x1f) return { error: "a compressed SVG (SVGZ) cannot be inserted: save it as a plain SVG" };
@@ -144,7 +126,10 @@ export interface CanvasState {
   name: string;
   readonly asset: string;
   readonly format: ImageFormat;
+  /** The image's size in pixels as the file stores it. */
   readonly pixels: readonly [number, number];
+  /** The EXIF orientation the canvas shows its image by, 1 to 8 (#19112): the file's, read when it was inserted. */
+  readonly orientation: number;
   readonly frame: Frame;
   center: Vec2;
   width: number;
@@ -156,15 +141,15 @@ export interface CanvasState {
   anchor: CanvasAnchor | null;
 }
 
-/** Upstream Canvas::height: the width times the image's aspect. */
-export function canvasHeight(c: Pick<CanvasState, "width" | "pixels">): number {
-  const [w, h] = c.pixels;
+/** Upstream Canvas::height: the width times the image's aspect as it shows. */
+export function canvasHeight(c: Pick<CanvasState, "width" | "pixels"> & { readonly orientation?: number }): number {
+  const [w, h] = shownPixels(c);
   return w === 0 ? c.width : (c.width * h) / w;
 }
 
 /** Upstream Canvas::corners: bottom-left, bottom-right, top-right, top-left of the image on its plane (mirrored, the
  *  image's own bottom-left is on the right). */
-export function canvasCorners(c: Pick<CanvasState, "width" | "pixels" | "angle" | "center" | "flip">): [Vec2, Vec2, Vec2, Vec2] {
+export function canvasCorners(c: Pick<CanvasState, "width" | "pixels" | "angle" | "center" | "flip"> & { readonly orientation?: number }): [Vec2, Vec2, Vec2, Vec2] {
   const hw = c.width / 2, hh = canvasHeight(c) / 2;
   const s = Math.sin(c.angle), co = Math.cos(c.angle);
   const rot = (x: number, y: number): Vec2 => [c.center[0] + x * co - y * s, c.center[1] + x * s + y * co];
@@ -185,8 +170,8 @@ export function rectOfAspect(bl: Vec2, br: Vec2, tl: Vec2 | null, aspect: number
 
 /** Upstream Canvas::frame_corners: the image's corners (bl, br, tr, tl) when its frame's bottom-left, bottom-right and
  *  (when given) top-left corners are these points; null when they make a frame with no area. */
-export function frameCorners(c: Pick<CanvasState, "pixels" | "flip">, bl: Vec2, br: Vec2, tl: Vec2 | null): [Vec2, Vec2, Vec2, Vec2] | null {
-  const [pw, ph] = c.pixels;
+export function frameCorners(c: Pick<CanvasState, "pixels" | "flip"> & { readonly orientation?: number }, bl: Vec2, br: Vec2, tl: Vec2 | null): [Vec2, Vec2, Vec2, Vec2] | null {
+  const [pw, ph] = shownPixels(c);
   const r = rectOfAspect(bl, br, tl, pw === 0 ? 1 : ph / pw);
   if (!r) return null;
   const [a, b, t, l] = r;
@@ -328,7 +313,7 @@ export function fillOutline(model: SketchModel, [bl, br, tl]: readonly [Vec2, Ve
 
 /** Upstream canvas_anchor_frame: the image's corners (bl, br, tr, tl) in its anchor sketch's coordinates, from the
  *  sketch's points as solved now, or why they do not make a frame. */
-export function anchorFrame(c: Pick<CanvasState, "name" | "pixels" | "flip">, anchor: CanvasAnchor, model: SketchModel, sketchName: string): [Vec2, Vec2, Vec2, Vec2] | { readonly error: string } {
+export function anchorFrame(c: Pick<CanvasState, "name" | "pixels" | "flip"> & { readonly orientation?: number }, anchor: CanvasAnchor, model: SketchModel, sketchName: string): [Vec2, Vec2, Vec2, Vec2] | { readonly error: string } {
   const point = (id: string) => model.points.find((p) => p.id === id)?.pos;
   for (const id of [anchor.bottom_left, anchor.bottom_right, ...(anchor.top_left !== undefined ? [anchor.top_left] : [])]) {
     if (!point(id)) return { error: `sketch \`${sketchName}\` has no point \`${id}\`` };
@@ -345,7 +330,10 @@ export interface CanvasView {
   readonly name: string;
   readonly asset: string;
   readonly format: ImageFormat;
+  /** The image's size in pixels as the file stores it. */
   readonly pixels: readonly [number, number];
+  /** Its EXIF orientation when it is not 1 (as stored): the image shows turned or mirrored by it. */
+  readonly orientation?: number;
   readonly plane: Frame;
   readonly center: Vec2;
   readonly width: number;
@@ -378,6 +366,7 @@ export function canvasViews(canvases: Iterable<Readonly<CanvasState>>, sketchOf:
       asset: c.asset,
       format: c.format,
       pixels: [c.pixels[0], c.pixels[1]],
+      ...(c.orientation !== 1 ? { orientation: c.orientation } : {}),
       plane: c.frame,
       center: [c.center[0], c.center[1]],
       width: c.width,

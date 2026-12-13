@@ -17,6 +17,14 @@ what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (53
   enlarged); `keep_small_contours`, with `regions`, keeps the small outlines the trace drops otherwise. Upstream's tests
   are ported (`tests/canvas-trace.test.ts`), and the hostile-params seeds cover the new keys. The Trace Region dialog
   still sends one tolerance for all its points.
+- **A photo's EXIF orientation** (upstream #19112, `crates/image-orientation`): a phone photo stored on its side with an
+  orientation tag now shows upright. `src/image/orientation.ts` reads the orientation from a JPEG's APP1 or a PNG's
+  `eXIf` chunk as upstream does (no decoding; a damaged, late or second block reads as upstream reads it); canvas.insert
+  records it in its step (only when it is not 1, so older steps show their image as stored, as upstream's older designs
+  do); the canvas is shaped, framed and calibrated by the picture as it shows, the insert's reply gives those pixels,
+  and Canvas to Sketch and the Trace Region preview trace the picture turned upright. The viewport draws such a photo
+  through a 2D canvas, whose `drawImage` applies the orientation. Upstream's tests are ported
+  (`tests/image-orientation.test.ts`).
 
 ## Unreleased: plan scans to sketches (2026-12-13)
 

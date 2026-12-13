@@ -15,7 +15,10 @@ export const ASSET_NAME = /^assets\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/;
 export interface ImageAsset {
   readonly asset: string;
   readonly format: ImageFormat;
+  /** Its size in pixels as the file stores it. */
   readonly pixels: readonly [number, number];
+  /** Its EXIF orientation when it is not 1 (#19112). */
+  readonly orientation?: number;
 }
 
 export class AssetStore {
@@ -30,7 +33,7 @@ export class AssetStore {
     if ("error" in image) return { ok: false, error: imageRefused(image.error) };
     const asset = `assets/${sha256Bytes(bytes)}.${image.ext}`;
     if (!this.held.has(asset)) this.held.set(asset, bytes.slice());
-    const info: ImageAsset = { asset, format: image.format, pixels: [image.pixels[0], image.pixels[1]] };
+    const info: ImageAsset = { asset, format: image.format, pixels: [image.pixels[0], image.pixels[1]], ...(image.orientation !== 1 ? { orientation: image.orientation } : {}) };
     this.images.set(asset, info);
     return { ok: true, value: info };
   }
@@ -43,7 +46,7 @@ export class AssetStore {
     if (!bytes) return null;
     const image = canvasImage(bytes);
     if ("error" in image) return null;
-    const info: ImageAsset = { asset: name, format: image.format, pixels: [image.pixels[0], image.pixels[1]] };
+    const info: ImageAsset = { asset: name, format: image.format, pixels: [image.pixels[0], image.pixels[1]], ...(image.orientation !== 1 ? { orientation: image.orientation } : {}) };
     this.images.set(name, info);
     return info;
   }

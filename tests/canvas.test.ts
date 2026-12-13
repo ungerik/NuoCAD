@@ -48,8 +48,8 @@ describe("image headers (upstream image_info)", () => {
   // fails_when=a header field is read at the wrong offset or endianness, or a lying header is taken; why_new=upstream's
   // own cases plus truncated, zero-sized and oversized headers; seam=none; no_claim=decoding.
   it("reads a PNG's and a JPEG's size, as upstream's base64_round_trip_and_headers", () => {
-    expect(imageInfo(png(640, 480))).toEqual({ format: "png", pixels: [640, 480] });
-    expect(imageInfo(JPEG)).toEqual({ format: "jpeg", pixels: [200, 100] });
+    expect(imageInfo(png(640, 480))).toEqual({ format: "png", pixels: [640, 480], orientation: 1 });
+    expect(imageInfo(JPEG)).toEqual({ format: "jpeg", pixels: [200, 100], orientation: 1 });
     expect(imageInfo(new TextEncoder().encode("nope"))).toBeNull();
   });
 
@@ -62,13 +62,13 @@ describe("image headers (upstream image_info)", () => {
     expect(imageInfo(JPEG.slice(0, 15))).toBeNull();
     expect(imageInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0]))).toBeNull();
     expect(imageInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xd9, 0, 0, 0, 0, 0, 0, 0, 0]))).toBeNull();
-    expect(imageInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xff, 0xc2, 0, 11, 8, 0, 7, 0, 9, 3, 0, 0]))).toEqual({ format: "jpeg", pixels: [9, 7] });
+    expect(imageInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xff, 0xc2, 0, 11, 8, 0, 7, 0, 9, 3, 0, 0]))).toEqual({ format: "jpeg", pixels: [9, 7], orientation: 1 });
     expect(imageInfo(new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 0, 0, 9, 3, 0, 0]))).toBeNull();
     // Huge declared sizes are read, and the cap refuses them before anything decodes.
-    expect(imageInfo(png(2 ** 31, 2 ** 31))).toEqual({ format: "png", pixels: [2 ** 31, 2 ** 31] });
+    expect(imageInfo(png(2 ** 31, 2 ** 31))).toEqual({ format: "png", pixels: [2 ** 31, 2 ** 31], orientation: 1 });
     expect(canvasImage(png(2 ** 31, 2 ** 31))).toEqual({ error: expect.stringContaining(`more than the ${MAX_CANVAS_PIXELS}`) });
     expect(canvasImage(new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0xff, 0xff, 0xff, 0xff, 3, 0, 0]))).toEqual({ error: expect.stringContaining("65535 × 65535") });
-    expect(canvasImage(png(8192, 8192))).toEqual({ format: "png", pixels: [8192, 8192], ext: "png" });
+    expect(canvasImage(png(8192, 8192))).toEqual({ format: "png", pixels: [8192, 8192], orientation: 1, ext: "png" });
   });
 
   it("tells an SVG (upstream is_svg) and refuses it, a compressed one too, with what to do", () => {
@@ -555,7 +555,7 @@ describe("canvas steps in the log", () => {
     expect(opened).toMatchObject({ kind: "opened", ok: true, warnings: [] });
     expect(opened.kind === "opened" && opened.ok && opened.snapshot.state.canvases).toEqual(snap?.state.canvases);
     const bytes = other.handle({ kind: "asset", name });
-    expect(bytes.kind === "asset" && bytes.ok && imageInfo(bytes.bytes)).toEqual({ format: "png", pixels: [400, 200] });
+    expect(bytes.kind === "asset" && bytes.ok && imageInfo(bytes.bytes)).toEqual({ format: "png", pixels: [400, 200], orientation: 1 });
     expect(other.handle({ kind: "asset", name: "assets/nope.png" })).toMatchObject({ kind: "asset", ok: false });
     // The same asset added again is held once, and saved once.
     expect(other.handle({ kind: "asset.add", bytes: png(400, 200) })).toMatchObject({ ok: true, asset: { asset: name } });

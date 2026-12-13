@@ -4,7 +4,7 @@
 // and takes Enter and Esc as they do. Calibrate and Straighten take clicks on the image (viewport/canvasPick.ts).
 
 import { useEffect, useMemo, type ReactNode } from "react";
-import { canvasImage, type CanvasView } from "../../ops/canvas";
+import { canvasImage, shownPixels, type CanvasView } from "../../ops/canvas";
 import { dropLocalImage, localImage, previewStep, useCanvasGhost, type CanvasGhost } from "../canvases";
 import { canvasById, forgetMissingAssets } from "../canvasActions";
 import { formatBare } from "../sketch/snap";
@@ -120,7 +120,8 @@ export function InsertCanvasDialog({ d }: { d: InsertCanvasState }) {
     };
     if (!d.svg) {
       const info = canvasImage(bytes);
-      swap("error" in info ? { state: "error", error: info.error } : { state: "ready", bytes, format: info.format, pixels: info.pixels, key: localImage(bytes), side: null });
+      // The picture's size as it shows: a photo's EXIF orientation applied (#19112), as the canvas will be shaped.
+      swap("error" in info ? { state: "error", error: info.error } : { state: "ready", bytes, format: info.format, pixels: shownPixels(info), key: localImage(bytes), side: null });
       return;
     }
     if (side === null) return;

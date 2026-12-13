@@ -548,60 +548,60 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:57",
       "target": "src/ops/canvasops.ts#calibrateCanvas",
-      "status": "ported",
-      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
+      "status": "reconciled",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same scaling about a and refusals (locked, anchored, equal points, distance)."
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same scaling about a and refusals (locked, anchored, equal points, distance).; 0d753a903ace: Read at 0d753a90: no change to the command itself (det maths routing, decals and face canvases do not apply). Its canvas is shaped by its picture as it shows, EXIF orientation applied (#19112, ported with canvas.insert)."
     },
     {
       "id": "canvas.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:67",
       "target": "src/ops/canvasops.ts#runCanvasStep",
-      "status": "ported",
-      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
+      "status": "reconciled",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same locked refusal; selection.delete of a canvas not ported."
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same locked refusal; selection.delete of a canvas not ported.; 0d753a903ace: Read at 0d753a90: no change to the command itself (det maths routing, decals and face canvases do not apply). Its canvas is shaped by its picture as it shows, EXIF orientation applied (#19112, ported with canvas.insert)."
     },
     {
       "id": "canvas.edit",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:46",
       "target": "src/ops/canvasops.ts#editCanvas",
-      "status": "ported",
-      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
+      "status": "reconciled",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: anchor.sketch is a sketch's name or step id (upstream: its numeric id) and is recorded as the sketch.create step id, so a rename keeps it."
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: anchor.sketch is a sketch's name or step id (upstream: its numeric id) and is recorded as the sketch.create step id, so a rename keeps it.; 0d753a903ace: Read at 0d753a90: no change to the command itself (det maths routing, decals and face canvases do not apply). Its canvas is shaped by its picture as it shows, EXIF orientation applied (#19112, ported with canvas.insert)."
     },
     {
       "id": "canvas.frame_sketch",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:52",
       "target": "src/ops/cadops.ts#frameInSketch",
-      "status": "ported",
-      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
+      "status": "reconciled",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: lands as one undo unit of ordinary steps (sketch.create on an explicit plane, sketch.rectangle.three_point construction, sketch.finish) plus the canvas step recording its anchor; refused in preview and in an amend; the rectangle's sketch is named '<canvas> frame' with ' (2)', ' (3)' for a free name."
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: lands as one undo unit of ordinary steps (sketch.create on an explicit plane, sketch.rectangle.three_point construction, sketch.finish) plus the canvas step recording its anchor; refused in preview and in an amend; the rectangle's sketch is named '<canvas> frame' with ' (2)', ' (3)' for a free name.; 0d753a903ace: Read at 0d753a90: the frame's aspect is the picture's as it shows (#19112, frame_corners on shown_pixels), ported with canvas.insert. Not ported: fill_outline welding line ends through a grid (ff1f2b8520), a speed-up that finds the same corners; NuoCAD reads at most 2000 lines as upstream does."
     },
     {
       "id": "canvas.insert",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:34",
       "target": "src/ops/canvasops.ts#placeCanvas",
-      "status": "ported",
-      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
+      "status": "reconciled",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: path names a project asset (assets/<sha256>.png|jpg, added with asset.add or the MCP server's file read), never a file the core reads; data and resolution refused, SVG refused in the core (the app draws it into a PNG, src/ui/canvasSvg.ts; the MCP server refuses it); the step records the image's format and pixels (decided) so replay needs no bytes; a declared size over 2^27 pixels refused; plane is an origin plane or an explicit one (no faces, construction planes or expressions), offset a number; no components; a free insert leaves the open sketch open; frame true/auto as upstream, frame and resolution refused in an amend."
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: path names a project asset (assets/<sha256>.png|jpg, added with asset.add or the MCP server's file read), never a file the core reads; data and resolution refused, SVG refused in the core (the app draws it into a PNG, src/ui/canvasSvg.ts; the MCP server refuses it); the step records the image's format and pixels (decided) so replay needs no bytes; a declared size over 2^27 pixels refused; plane is an origin plane or an explicit one (no faces, construction planes or expressions), offset a number; no components; a free insert leaves the open sketch open; frame true/auto as upstream, frame and resolution refused in an amend.; 0d753a903ace: Read at 0d753a90 (the booleans branch's pin move, merged into plan scans). Adapt, ported: a photo's EXIF orientation (#19112, 3a7346429b): read from the header at insert (src/image/orientation.ts, upstream crates/image-orientation header, its tests ported), recorded in the step's decision only when it is not 1 (a step recorded before shows its image as stored, as upstream's older designs do), the canvas shaped by its pixels as they show (shown_pixels); the reply's pixels are as it shows; asset.add and get_state name the orientation when it is not 1. The UI draws such a photo upright through a 2D canvas. Not applicable: canvases on faces and in components (468f4e8185, de10effd82, a759108218, 1e7b423b9c; NuoCAD places canvases on origin or explicit planes) and decals; det maths routing."
     },
     {
       "id": "canvas.straighten",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:62",
       "target": "src/ops/canvasops.ts#straightenCanvas",
-      "status": "ported",
-      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
+      "status": "reconciled",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same shorter-way turn about a, its turned reply in degrees, and refusals."
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same shorter-way turn about a, its turned reply in degrees, and refusals.; 0d753a903ace: Read at 0d753a90: no change to the command itself (det maths routing, decals and face canvases do not apply). Its canvas is shaped by its picture as it shows, EXIF orientation applied (#19112, ported with canvas.insert)."
     },
     {
       "id": "canvas.to_sketch",
@@ -611,7 +611,7 @@
       "status": "reconciled",
       "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": "54dafd856a4c: Plan scans P5 (the canvas tracer): tracer in src/ops/canvasTrace.ts, same steps, constants, refusals and the eleven tests' expectations. Differs: the image is the canvas's project asset, decoded by NuoCAD's own PNG and JPEG decoders (src/image) written to give upstream's pixels (zune-jpeg 0.5.15, png 0.18, image 0.25.10 Triangle resize; a JPEG cut off mid-scan can differ in the last blocks); lands as one undo unit: sketch.create on the canvas's plane (an anchored canvas: its anchor sketch's plane, frozen as an explicit plane), the canvas.to_sketch step recording the traced curves (decided) so replay and reopen never decode or trace, sketch.finish; the sketch is named '<canvas> sketch' with ' (2)', ' (3)' for a free name unless name is given; curves added through the SVG insert's drawing path (NuoCAD's entity limits); canvas is a name or step id, optional (the last canvas); at points bounded by the modelling range; refused in preview, in an amend and while a sketch is open; param_warnings not ported.; 0d753a903ace: Read at 0d753a90 (the booleans branch's pin move, merged into plan scans). Adapt, ported: regions [{at, tolerance}] (1 to 64, each with its own tolerance; not with at or tolerance), resolution (the working side, 1 to 40000000, default 512, never enlarging) and keep_small_contours (with regions only: min_area 0), with upstream's checks and tests; a pick off the image now always says '`at` is outside the canvas image' (TracePlacement::pixel). The step records them. Not ported: PreparedTrace (NuoCAD's preview already traces with the core's tracer), the Trace Region dialog's per-region tolerance (the dialog still sends at with one tolerance; the UI backlog). EXIF orientation (#19112): next note."
+      "notes": "54dafd856a4c: Plan scans P5 (the canvas tracer): tracer in src/ops/canvasTrace.ts, same steps, constants, refusals and the eleven tests' expectations. Differs: the image is the canvas's project asset, decoded by NuoCAD's own PNG and JPEG decoders (src/image) written to give upstream's pixels (zune-jpeg 0.5.15, png 0.18, image 0.25.10 Triangle resize; a JPEG cut off mid-scan can differ in the last blocks); lands as one undo unit: sketch.create on the canvas's plane (an anchored canvas: its anchor sketch's plane, frozen as an explicit plane), the canvas.to_sketch step recording the traced curves (decided) so replay and reopen never decode or trace, sketch.finish; the sketch is named '<canvas> sketch' with ' (2)', ' (3)' for a free name unless name is given; curves added through the SVG insert's drawing path (NuoCAD's entity limits); canvas is a name or step id, optional (the last canvas); at points bounded by the modelling range; refused in preview, in an amend and while a sketch is open; param_warnings not ported.; 0d753a903ace: Read at 0d753a90 (the booleans branch's pin move, merged into plan scans). Adapt, ported: regions [{at, tolerance}] (1 to 64, each with its own tolerance; not with at or tolerance), resolution (the working side, 1 to 40000000, default 512, never enlarging) and keep_small_contours (with regions only: min_area 0), with upstream's checks and tests; a pick off the image now always says '`at` is outside the canvas image' (TracePlacement::pixel). The step records them. Not ported: PreparedTrace (NuoCAD's preview already traces with the core's tracer), the Trace Region dialog's per-region tolerance (the dialog still sends at with one tolerance; the UI backlog). EXIF orientation (#19112): next note.; 0d753a903ace: EXIF orientation (#19112, 3a7346429b): the picture is turned as its canvas shows it before it is reduced and traced (upstream shown_picture), ported with upstream's a_turned_picture_is_traced_as_its_canvas_shows_it (tests/image-orientation.test.ts); the region preview reads the same upright pixels."
     },
     {
       "id": "component.activate",

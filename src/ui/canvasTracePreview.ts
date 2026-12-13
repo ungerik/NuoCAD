@@ -22,17 +22,19 @@ export const useTracePreview = create<{ preview: TracePreview }>(() => ({ previe
 
 const images = new Map<string, Promise<TraceImage | { error: string }>>();
 
-/** The canvas's image at the tracer's working size, decoded once per asset (null bytes: the asset is missing). */
-function traceImage(asset: string): Promise<TraceImage | { error: string }> {
-  let p = images.get(asset);
+/** The canvas's image at the tracer's working size, turned as the canvas shows it, decoded once per asset and
+ *  orientation (null bytes: the asset is missing). */
+function traceImage(asset: string, orientation: number): Promise<TraceImage | { error: string }> {
+  const key = `${asset}#${orientation}`;
+  let p = images.get(key);
   if (!p) {
     p = canvasAssets.bytes(asset).then((bytes) => {
       if (!bytes) return { error: "the canvas's image is not in the design" };
       const refused = traceRefusal(bytes);
       if (refused) return { error: refused };
-      return loadTraceImage(bytes) ?? { error: "the canvas image cannot be read" };
+      return loadTraceImage(bytes, undefined, orientation) ?? { error: "the canvas image cannot be read" };
     });
-    images.set(asset, p);
+    images.set(key, p);
   }
   return p;
 }
@@ -60,7 +62,7 @@ export async function updateTracePreview(d: TraceCanvasState, v: CanvasView): Pr
     return;
   }
   if (useTracePreview.getState().preview.state !== "ready") useTracePreview.setState({ preview: { state: "loading" } });
-  const img = await traceImage(v.asset);
+  const img = await traceImage(v.asset, v.orientation ?? 1);
   if (gen !== generation) return;
   if ("error" in img) return useTracePreview.setState({ preview: { state: "error", error: img.error } });
   const t = tracePicture(img, tracePlacement(v), sharedTolerance(d.points, traceTolerance(d)!));

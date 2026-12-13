@@ -35,6 +35,7 @@ export function stateOf(v: CanvasView): CanvasState {
     asset: v.asset,
     format: v.format,
     pixels: [v.pixels[0], v.pixels[1]],
+    orientation: v.orientation ?? 1,
     frame: v.plane,
     center: [v.center[0], v.center[1]],
     width: v.width,
@@ -48,7 +49,7 @@ export function stateOf(v: CanvasView): CanvasState {
 }
 
 /** A canvas's world corners (bottom-left, bottom-right, top-right, top-left of its image) from its own placement. */
-export function placedCorners(c: Pick<CanvasState, "frame" | "center" | "width" | "angle" | "flip" | "pixels">): [Vec3, Vec3, Vec3, Vec3] {
+export function placedCorners(c: Pick<CanvasState, "frame" | "center" | "width" | "angle" | "flip" | "pixels"> & { readonly orientation?: number }): [Vec3, Vec3, Vec3, Vec3] {
   return canvasCorners(c).map((p) => toWorld(c.frame, p)) as [Vec3, Vec3, Vec3, Vec3];
 }
 

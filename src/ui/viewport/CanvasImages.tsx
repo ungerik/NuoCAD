@@ -11,6 +11,7 @@
 import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useReducer } from "react";
 import * as THREE from "three";
+import { imageHeader } from "../../image/orientation";
 import type { Vec3 } from "../../kernel/types";
 import { canvasAssets, useMissingAssets } from "../canvasActions";
 import { followCorners, localImageBytes, MAX_TEXTURE_SIDE, TextureBook, useCanvasGhost, type TextureEntry } from "../canvases";
@@ -21,7 +22,9 @@ import { disposeLine, lineSegments } from "./lines";
 /** Drawn before the other see-through things (profile fills and origin planes are 0). */
 const CANVAS_ORDER = -1;
 
-/** An image's bytes as a texture: decoded by the browser, at most MAX_TEXTURE_SIDE a side, in sRGB. */
+/** An image's bytes as a texture: decoded by the browser, at most MAX_TEXTURE_SIDE a side, in sRGB. A photo with an EXIF
+ *  orientation (#19112) is drawn upright through a 2D canvas, whose drawImage applies it (HTML's `image-orientation:
+ *  from-image`), so the texture fits the corners the core shapes by the picture as it shows. */
 async function textureOf(bytes: Uint8Array): Promise<THREE.Texture | null> {
   if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return null;
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
@@ -32,8 +35,9 @@ async function textureOf(bytes: Uint8Array): Promise<THREE.Texture | null> {
     const w = img.naturalWidth, h = img.naturalHeight;
     if (!w || !h) return null;
     const k = Math.min(1, MAX_TEXTURE_SIDE / Math.max(w, h));
+    const turned = (imageHeader(bytes)?.orientation ?? 1) !== 1;
     let t: THREE.Texture;
-    if (k < 1) {
+    if (k < 1 || turned) {
       const cv = document.createElement("canvas");
       cv.width = Math.max(1, Math.round(w * k));
       cv.height = Math.max(1, Math.round(h * k));

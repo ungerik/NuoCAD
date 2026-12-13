@@ -1,5 +1,5 @@
 // Adapted from solidcraft crates/engine/src/cmd/sketch_canvas.rs and crates/engine/src/schema/canvas.rs at
-// 54dafd856a4ca349dfce7ece7446447405a3a761 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+// 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
 // The canvas commands' params and what each does to a canvas (docs/plans/2026-12-13-plan-scans.md, P3): canvas.insert,
 // canvas.edit, canvas.frame_sketch, canvas.calibrate, canvas.straighten and canvas.delete. cadops.ts checks a call and
@@ -186,10 +186,13 @@ export function anchoredReason(c: Pick<CanvasState, "name">): string {
   return `${c.name} follows points of a sketch: change that sketch, or clear \`anchor\` first`;
 }
 
-/** What canvas.insert records it decided when it landed: the image's format and size, read from the asset then. */
+/** What canvas.insert records it decided when it landed: the image's format, size as stored and EXIF orientation (left
+ *  out when 1: a step recorded before orientations were read shows its image as stored, as upstream's older designs do),
+ *  read from the asset then. */
 export interface InsertDecision {
   readonly format: ImageFormat;
   readonly pixels: readonly [number, number];
+  readonly orientation?: number;
 }
 
 function insertDecision(d: unknown): InsertDecision | null {
@@ -197,7 +200,9 @@ function insertDecision(d: unknown): InsertDecision | null {
   const o = d as Record<string, unknown>;
   const px = o["pixels"];
   if ((o["format"] !== "png" && o["format"] !== "jpeg") || !Array.isArray(px) || px.length !== 2 || !px.every((x) => Number.isInteger(x) && (x as number) > 0)) return null;
-  return { format: o["format"], pixels: [px[0] as number, px[1] as number] };
+  const or = o["orientation"];
+  if (or !== undefined && !(Number.isInteger(or) && (or as number) >= 1 && (or as number) <= 8)) return null;
+  return { format: o["format"], pixels: [px[0] as number, px[1] as number], ...(or !== undefined ? { orientation: or as number } : {}) };
 }
 
 function anchorOf(v: unknown): CanvasAnchor | null {
@@ -226,6 +231,7 @@ export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, de
     asset: p["path"] as string,
     format: image.format,
     pixels: image.pixels,
+    orientation: image.orientation ?? 1,
     frame,
     center,
     width: typeof p["width"] === "number" ? p["width"] : DEFAULT_CANVAS_WIDTH,

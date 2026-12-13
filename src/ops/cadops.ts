@@ -46,7 +46,7 @@ import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
 import { CANVAS_KEYS, canvasParamsError, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
-import { anchorFrame, canvasCorners, canvasHeight, canvasViews, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
+import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
@@ -964,14 +964,17 @@ export class PilotCadOps implements CadOps {
     }
     // The name is fixed when the step lands, so a later insert or delete never renames this one.
     p["name"] = typeof params["name"] === "string" ? params["name"] : freeCanvasName(new Set([...this.state.canvases.values()].map((c) => c.name)));
-    const decided = { format: image.format, pixels: [...image.pixels] };
+    // The orientation is recorded only when it turns the image (upstream skips 1), so older steps read as they did.
+    const decided = { format: image.format, pixels: [...image.pixels], ...(image.orientation !== undefined && image.orientation !== 1 ? { orientation: image.orientation } : {}) };
+    // The reply's pixels are the image's as it shows (upstream CanvasPlaced, #19112).
+    const shown = shownPixels(image);
     const stepId = this.mintStep();
     const reply = (r: Result<OpResult>, frame?: CanvasFramed): Result<OpResult> => {
       if (!r.ok) return r;
       // The frame's fields go under `frame` (upstream CanvasPlaced), not beside the canvas's.
       const { sketch: _s, bottom_left: _bl, bottom_right: _br, top_left: _tl, ...rest } = r.value;
       void _s, void _bl, void _br, void _tl;
-      return ok({ ...rest, feature: stepId, canvas: stepId, name: p["name"] as string, pixels: [image.pixels[0], image.pixels[1]], ...(frame ? { frame } : {}), operationId: meta.operationId });
+      return ok({ ...rest, feature: stepId, canvas: stepId, name: p["name"] as string, pixels: shown, ...(frame ? { frame } : {}), operationId: meta.operationId });
     };
     const frame = params["frame"] ?? false;
     if (frame === false) return reply(this.appendOp(id, p, meta, stepId, decided));
@@ -1128,7 +1131,7 @@ export class PilotCadOps implements CadOps {
       if (typeof params["path"] === "string" && params["path"] !== step.params["path"]) {
         const image = this.assets.image(params["path"]);
         if (!image) return fail(badParams("amend", "/path", "an image asset this design holds: put the image's bytes in first (the runtime's asset.add request)", params["path"]));
-        decided = { format: image.format, pixels: [...image.pixels] };
+        decided = { format: image.format, pixels: [...image.pixels], ...(image.orientation !== undefined && image.orientation !== 1 ? { orientation: image.orientation } : {}) };
       }
     } else if ("canvas" in params && params["canvas"] !== step.params["canvas"]) {
       return fail(badParams("amend", "/canvas", `unchanged (${String(step.params["canvas"])}): the step changes that canvas`, params["canvas"]));
@@ -1183,7 +1186,7 @@ export class PilotCadOps implements CadOps {
     const regions = picked ?? (points ? sharedTolerance(points, tolerance) : null);
     const keepSmall = params["keep_small_contours"] === true;
     const resolution = typeof params["resolution"] === "number" ? params["resolution"] : WORK_RES;
-    const img = loadTraceImage(bytes, resolution);
+    const img = loadTraceImage(bytes, resolution, c.orientation);
     if (!img) return fail(canvasRefused(id, "the canvas image cannot be read"));
     // An anchored canvas is traced where its frame shows it: into its sketch's plane, through the frame's corners.
     let placement: TracePlacement = { kind: "own", center: c.center, width: c.width, angle: c.angle, flip: c.flip };
