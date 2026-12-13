@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Group</title>
+  <rect x="5" y="9" width="54" height="46" rx="6" fill="#ffffff" stroke="#34465b" stroke-width="2.55" stroke-dasharray="6 5" stroke-linejoin="round"/>
+  <circle cx="23" cy="27" r="9" fill="none" stroke="#236ead" stroke-width="4.25"/>
+  <path d="M30 46L50 21" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25"/>
+  <circle cx="30" cy="46" r="3.4" fill="#236ead"/>
+  <circle cx="50" cy="21" r="3.4" fill="#236ead"/>
+</svg>
