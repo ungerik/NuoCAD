@@ -18,7 +18,7 @@ import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
-import { curvePolyline, profileAt } from "../sketch/geom";
+import { curvePolyline, pickSketch, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
@@ -39,7 +39,7 @@ import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOve
 import { curveChain } from "../sketch/chains";
 import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
-import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
+import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
 import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
@@ -102,7 +102,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
-    : s.dialog?.kind === "emboss" ? (s.dialog.pickFace ? ["face"] : [])
+    : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
@@ -215,6 +215,19 @@ function extrudeSketch(): SketchView | null {
   return extrudeDialogSketch(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, s.snapshot.steps);
 }
 
+/** The Engrave dialog's sketch, as the preview shows it, and the drawn curve of it under (x, y). */
+function engraveSketch(): SketchView | null {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind !== "engrave" || !d.sketch || !s.snapshot) return null;
+  return (s.preview?.snapshot.sketches ?? s.snapshot.sketches).find((k) => k.stepId === d.sketch) ?? null;
+}
+function engraveCurveUnder(x: number, y: number): string | null {
+  const sk = engraveSketch();
+  const hit = sk ? pickSketch(sk, projector(sk), x, y, { points: false, active: false }) : null;
+  return hit?.kind === "curve" && !sk!.curves.find((c) => c.id === hit.id)?.construction ? hit.id : null;
+}
+
 /** The profile of the Extrude dialog's sketch under (x, y). */
 function profileUnder(x: number, y: number): { sketch: SketchView; index: number } | null {
   const sk = extrudeSketch();
@@ -294,6 +307,7 @@ export function Viewport() {
   const setMode = (m: StickyMode) => useNavMode.setState({ mode: m });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
+  const [curveHover, setCurveHover] = useState<string | null>(null);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
   // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
   const editing = useStore((s) => s.busy);
@@ -398,7 +412,7 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (dialog?.kind === "measure") return [...dialog.items];
     if (dialog?.kind === "combine" || dialog?.kind === "extrude") return pickedBodies(dialog);
-    if (dialog?.kind === "emboss") {
+    if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
       // The Target Face, found again on its body by its reference.
       const f = dialog.face?.ref;
       if (!f) return [];
@@ -413,8 +427,8 @@ export function Viewport() {
     }
     return out;
   }, [dialog, bodies]);
-  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
-  const dialogSketch = dialog?.kind === "extrude" || dialog?.kind === "emboss" ? extrudeSketch()?.stepId : undefined;
+  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
+  const dialogSketch = dialog?.kind === "extrude" || dialog?.kind === "emboss" ? extrudeSketch()?.stepId : dialog?.kind === "engrave" ? (dialog.sketch ?? undefined) : undefined;
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
@@ -423,12 +437,18 @@ export function Viewport() {
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
   const profileLit = useMemo((): SketchLit | undefined => {
+    if (dialog?.kind === "engrave") {
+      // The curves the groove follows: those picked, or every drawn curve while none is.
+      const sk = sketches.find((k) => k.stepId === dialogSketch);
+      const selected = new Set(dialog.curves.length ? dialog.curves : (sk?.curves ?? []).filter((c) => !c.construction).map((c) => c.id));
+      return { hover: dialog.pickFace ? null : curveHover, selected };
+    }
     if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss") return undefined;
     const sk = sketches.find((k) => k.stepId === dialogSketch);
     const picked = new Set(dialog.profiles.map(pickKey));
     const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
     return { hover: null, selected: new Set(), profileHover, profiles };
-  }, [dialog, sketches, dialogSketch, profileHover]);
+  }, [dialog, sketches, dialogSketch, profileHover, curveHover]);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect();
@@ -491,6 +511,11 @@ export function Viewport() {
       setProfileHover(p?.index ?? null);
       if (p || onArrow) return s.setHover(null);
     }
+    if (s.dialog?.kind === "engrave" && !s.dialog.pickFace) {
+      const id = engraveCurveUnder(x, y);
+      setCurveHover(id);
+      if (id) return s.setHover(null);
+    }
     const sk = activeSketch();
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
@@ -544,15 +569,21 @@ export function Viewport() {
         if (p?.sel.kind === "body") pickBody(p.sel.body);
         return;
       }
-      if (dlg?.kind === "emboss" && dlg.pickFace) {
+      if ((dlg?.kind === "emboss" || dlg?.kind === "engrave") && dlg.pickFace) {
         // Target Face is the active input: a click picks a flat face by its step and role.
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
         if (p?.sel.kind === "face") {
           const face = faceRef(p.sel.body, p.sel.index);
-          if (!face) return s.say("Emboss: this face has no stable reference yet (a fillet's faces are numbered by position; pick the face of the extrude it came from)", true);
+          if (!face) return s.say(`${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (a fillet's faces are numbered by position; pick the face of the extrude it came from)`, true);
           s.patchDialog({ face, pickFace: false });
         }
+        return;
+      }
+      if (dlg?.kind === "engrave") {
+        // Curves is the active input: a click on a drawn curve of the sketch adds or removes it.
+        const id = engraveCurveUnder(x, y);
+        if (id) s.patchDialog({ curves: dlg.curves.includes(id) ? dlg.curves.filter((c) => c !== id) : [...dlg.curves, id] });
         return;
       }
       if (dlg?.kind === "extrude" || dlg?.kind === "emboss") {

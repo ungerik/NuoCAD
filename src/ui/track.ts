@@ -87,6 +87,14 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
+    case "engrave":
+      return [
+        ["Tool", d.shape === "v" ? "V bit" : d.shape === "ball" ? "Ball end" : "Flat end"],
+        ...(d.shape === "v" ? ([["Angle", d.angle], ...(d.tip.trim() ? [["Tip Diameter", d.tip]] : [])] as [string, string][]) : ([["Diameter", d.diameter]] as [string, string][])),
+        ["Depth", d.depth],
+        ["Curves", d.curves.length ? d.curves.join(", ") : "All curves"],
+        ...(d.face ? ([["Target Face", d.face.label]] as [string, string][]) : []),
+      ];
     case "sketchPattern":
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
@@ -142,7 +150,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;

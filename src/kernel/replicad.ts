@@ -52,6 +52,8 @@ import {
   type Profile,
   type ProfileLoop,
   type ProfileSegment,
+  type PlanarAxis,
+  type PlanarPath,
   type Tessellation,
   type TessellationFor,
   type TessellationPurpose,
@@ -694,6 +696,153 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology } {
+    refuseIfTrapped("sweep");
+    const summary = `a ${section.segments.length}-piece section along a ${path.segments.length}-piece path`;
+    const segs = path.segments, frame = path.frame;
+    if (!segs.length || !section.segments.length) throw new KernelFailure("sweep", "the path and the section need at least one piece each", summary);
+    const numbers = [...binormal, ...frame.origin, ...segs.flatMap(segmentCoords), ...section.segments.flatMap(segmentCoords)];
+    if (!numbers.every(Number.isFinite) || numbers.some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("sweep", `the path, the section and the binormal must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (!(Math.hypot(...binormal) > 0.5)) throw new KernelFailure("sweep", "the binormal must be a unit vector", JSON.stringify(binormal));
+    const tiny = [...segs, ...section.segments].find((s) => (s.kind === "circle" ? s.r : segmentLength(s)) < MIN_LENGTH_MM);
+    if (tiny) throw new KernelFailure("sweep", `piece ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm`, summary);
+    const world = (p: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
+    const o = getOC() as unknown as OcSweep;
+    let shape: Shape3D;
+    let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+    try {
+      // The section stands at the path's start, square to its tangent there.
+      const { wire: spine, start, tangent } = pathWire(segs, world, frame.normal);
+      let b = unit(binormal);
+      b = unit(add(b, tangent, -dot(b, tangent)));
+      if (!(Math.hypot(...b) > 0.5)) throw new KernelFailure("sweep", "the binormal runs along the path's tangent at its start", summary);
+      const x = unit(cross(tangent, b));
+      const at = (q: Vec2): [number, number, number] => add(add(start, x, q[0]), b, q[1]) as [number, number, number];
+      const profile = loopWire(section, at, tangent);
+      const builder = new o.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+      const dir = new o.gp_Dir(binormal[0], binormal[1], binormal[2]);
+      try {
+        builder.SetMode(dir);
+        builder.Add(profile.wrapped, false, false);
+        builder.Build();
+        if (!builder.IsDone()) throw new KernelFailure("sweep", "the kernel could not sweep the section along the path", summary);
+        if (!builder.MakeSolid()) throw new KernelFailure("sweep", "the sweep does not close into a solid", summary);
+        shape = cast(builder.Shape() as never) as unknown as Shape3D;
+        if (!validShape(shape)) {
+          free(shape);
+          throw new KernelFailure("sweep", "the sweep crosses itself: the path bends tighter than the section is wide, or runs across itself", summary);
+        }
+        // Each lateral face by the section piece it grew from (the builder's history); the caps by the builder's first and
+        // last shapes.
+        const faces = shape.faces;
+        try {
+          const roles: (string | null)[] = faces.map(() => null);
+          const local = (p: Vec3): Vec2 => [dot(sub3(p, start), x), dot(sub3(p, start), b)];
+          const edges = profile.edges;
+          try {
+            for (const e of edges) {
+              const piece = nearestSegment(section.segments, local(tuple(e.pointAt(0.5))));
+              for (const g of listed(builder.Generated(e.wrapped) as unknown as OcShapeList)) {
+                const k = faces.findIndex((f) => g.IsSame(f.wrapped));
+                if (k >= 0 && roles[k] === null) roles[k] = `side:${piece.curveId}`;
+                g.delete?.();
+              }
+            }
+          } finally {
+            free(...edges);
+          }
+          const caps = [["start", builder.FirstShape()], ["end", builder.LastShape()]] as const;
+          for (const [role, cap] of caps) {
+            const k = faces.findIndex((f) => (cap as OcShape).IsSame(f.wrapped));
+            if (k >= 0 && roles[k] === null) roles[k] = role;
+            (cap as OcShape).delete?.();
+          }
+          raw = faces.map((f, index) => ({ index, role: roles[index] ?? `face:${index}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
+        } finally {
+          free(...faces);
+        }
+      } finally {
+        dir.delete();
+        builder.delete();
+        free(spine, profile);
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("sweep", e, summary);
+    }
+    try {
+      return { body: { __brand: "Body", shape } as ReplicadBody, topology: namedTopology(shape, raw) };
+    } catch (e) {
+      throw explain("sweep", e, `topology of ${summary}`);
+    }
+  }
+
+  revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology } {
+    refuseIfTrapped("revolve");
+    const summary = `a ${section.segments.length}-piece section turned ${angle}°`;
+    if (!section.segments.length) throw new KernelFailure("revolve", "the section needs at least one piece", summary);
+    const numbers = [angle, ...frame.origin, ...axis.origin, ...axis.direction, ...section.segments.flatMap(segmentCoords)];
+    if (!numbers.every(Number.isFinite) || numbers.some((v) => Math.abs(v) > MODELLING_RANGE_MM)) throw new KernelFailure("revolve", `the section, the axis and the angle must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (!(angle > 0 && angle <= 360)) throw new KernelFailure("revolve", "the angle must be more than 0 and at most 360 degrees", summary);
+    const len = Math.hypot(...axis.direction);
+    if (!(len > 0)) throw new KernelFailure("revolve", "the axis needs a direction", summary);
+    const along: Vec2 = [axis.direction[0] / len, axis.direction[1] / len];
+    // Every point of the section on one side of the axis (a piece may lie on it).
+    const sideOf = (q: Vec2) => (q[0] - axis.origin[0]) * -along[1] + (q[1] - axis.origin[1]) * along[0];
+    const sides = section.segments.flatMap((s) => segmentSamples(s)).map(sideOf);
+    const tol = 1e-9 * Math.max(1, ...section.segments.flatMap(segmentCoords).map(Math.abs));
+    const side = Math.max(...sides) > tol ? 1 : -1;
+    if (sides.some((d) => d * side < -tol)) throw new KernelFailure("revolve", "the section crosses the axis: it must lie on one side of it", summary);
+    const world = (p: Vec2): [number, number, number] => add(add(frame.origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
+    const axisAt = world(axis.origin), axisDir = unit(add(scale3(frame.xDir, along[0]), frame.yDir, along[1]));
+    const o = getOC() as unknown as OcSweep;
+    let shape: Shape3D;
+    let raw: { index: number; role: string; center: Vec3; normal: Vec3 }[];
+    try {
+      const face = makeFace(loopWire(section, world, frame.normal));
+      const pnt = new o.gp_Pnt(...axisAt), dir = new o.gp_Dir(...axisDir);
+      const ax = new o.gp_Ax1(pnt, dir);
+      const builder = new o.BRepPrimAPI_MakeRevol(face.wrapped, ax, (angle * Math.PI) / 180, false);
+      try {
+        shape = cast(builder.Shape() as never) as unknown as Shape3D;
+        if (solidCount(shape.wrapped) === 0 || !validShape(shape)) {
+          free(shape);
+          throw new KernelFailure("revolve", "the turned section is not a valid solid", summary);
+        }
+        const faces = shape.faces;
+        try {
+          const caps = angle < 360 ? ([["start", builder.FirstShape()], ["end", builder.LastShape()]] as const) : [];
+          // A face turned from a section piece: one of its points turned back into the section's plane lies on that piece.
+          const perp: Vec2 = [-along[1] * side, along[0] * side];
+          const back = (p: Vec3): Vec2 => {
+            const d = sub3(p, axisAt), a = dot(d, axisDir), r = Math.hypot(...add(d, axisDir, -a));
+            return [axis.origin[0] + along[0] * a + perp[0] * r, axis.origin[1] + along[1] * a + perp[1] * r];
+          };
+          raw = faces.map((f, index) => {
+            const cap = caps.find(([, c]) => (c as OcShape).IsSame(f.wrapped));
+            const role = cap ? cap[0] : `side:${nearestSegment(section.segments, back(tuple(f.pointOnSurface(0.5, 0.5)))).curveId}`;
+            return { index, role, center: tuple(f.center), normal: tuple(f.normalAt()) };
+          });
+          for (const [, c] of caps) (c as OcShape).delete?.();
+        } finally {
+          free(...faces);
+        }
+      } finally {
+        builder.delete();
+        ax.delete(), pnt.delete(), dir.delete();
+        free(face);
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("revolve", e, summary);
+    }
+    try {
+      return { body: { __brand: "Body", shape } as ReplicadBody, topology: namedTopology(shape, raw) };
+    } catch (e) {
+      throw explain("revolve", e, `topology of ${summary}`);
+    }
+  }
+
   section(body: Body, frame: Frame, at?: Vec3): EdgeCurve[] {
     refuseIfTrapped("section");
     const { shape } = body as ReplicadBody;
@@ -876,6 +1025,113 @@ function surfaceOf(f: ReplicadFace): FaceSurface {
   } finally {
     adaptor.delete();
   }
+}
+
+/** The numbers a segment is given by, for the finite-and-in-range checks. */
+function segmentCoords(s: ProfileSegment): number[] {
+  return s.kind === "circle" ? [...s.center, s.r] : s.kind === "arc" ? [...s.from, ...s.to, ...s.mid, ...s.center] : s.kind === "bezier" ? [...s.from, ...s.to, ...s.pieces.flat(2), ...(s.weights?.flat() ?? [])] : [...s.from, ...s.to];
+}
+
+/** Points along a segment: a line's ends, 32 along an arc or a circle, a free-form piece's polyline. */
+function segmentSamples(s: ProfileSegment): Vec2[] {
+  if (s.kind === "line") return [s.from, s.to];
+  if (s.kind === "bezier") return bezierPolyline(s);
+  const r = s.kind === "circle" ? s.r : Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]);
+  const all = Array.from({ length: 32 }, (_, i) => [s.center[0] + r * Math.cos((i * Math.PI) / 16), s.center[1] + r * Math.sin((i * Math.PI) / 16)] as Vec2);
+  return s.kind === "circle" ? all : [s.from, s.mid, s.to, ...all.filter((q) => segmentDistance(s, q) < 1e-9 * Math.max(1, r))];
+}
+
+/** The segment nearest to `q`, the first of equals. */
+function nearestSegment(segs: readonly ProfileSegment[], q: Vec2): ProfileSegment {
+  let best = segs[0]!, bestD = Infinity;
+  for (const s of segs) {
+    const d = segmentDistance(s, q);
+    if (d < bestD) bestD = d, best = s;
+  }
+  return best;
+}
+
+function scale3(a: Vec3, s: number): Vec3 {
+  return [a[0] * s, a[1] * s, a[2] * s];
+}
+
+/** One OCCT edge for a segment that is not a whole circle, from `from` to `to` (where its neighbours meet it). */
+function segmentEdge(s: Exclude<ProfileSegment, { kind: "circle" }>, world: (p: Vec2) => [number, number, number], from: Vec2, to: Vec2): Edge {
+  return s.kind === "arc" ? makeThreePointArc(world(from), world(s.mid), world(to)) : s.kind === "bezier" ? bezierEdge(s, world, from, to) : makeLine(world(from), world(to));
+}
+
+/** A closed loop as one wire, each piece one edge (a circle alone about `normal`); the loop closes exactly at its start. */
+function loopWire(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3): ReturnType<typeof assembleWire> {
+  const segs = loop.segments;
+  const first = segs[0]!;
+  if (first.kind === "circle") {
+    if (segs.length > 1) throw new KernelFailure("loop", "a circle is a loop on its own", `${segs.length} pieces`);
+    return assembleWire([makeCircle(first.r, world(first.center), [...normal] as [number, number, number])]);
+  }
+  let from = first.from;
+  return assembleWire(
+    segs.map((s, i) => {
+      if (s.kind === "circle") throw new KernelFailure("loop", "a circle is a loop on its own", `${segs.length} pieces`);
+      const to = i === segs.length - 1 ? first.from : s.to;
+      const e = segmentEdge(s, world, from, to);
+      from = to;
+      return e;
+    }),
+  );
+}
+
+/** A path as one wire (a circle alone about `normal`), with its start and the unit tangent there. Each piece starts where
+ *  the one before it ends; a path whose end lies on its start closes there exactly. */
+function pathWire(segs: readonly ProfileSegment[], world: (p: Vec2) => [number, number, number], normal: Vec3): { wire: ReturnType<typeof assembleWire>; start: Vec3; tangent: Vec3 } {
+  const first = segs[0]!;
+  if (first.kind === "circle") {
+    if (segs.length > 1) throw new KernelFailure("sweep", "a circle is a path on its own", `${segs.length} pieces`);
+    const e = makeCircle(first.r, world(first.center), [...normal] as [number, number, number]);
+    const start = tuple(e.startPoint), tangent = unit(tuple(e.tangentAt(0)));
+    return { wire: assembleWire([e]), start, tangent };
+  }
+  const last = segs[segs.length - 1]!;
+  const closed = last.kind !== "circle" && Math.hypot(last.to[0] - first.from[0], last.to[1] - first.from[1]) < EPS;
+  let from = first.from;
+  const edges = segs.map((s, i) => {
+    if (s.kind === "circle") throw new KernelFailure("sweep", "a circle is a path on its own", `${segs.length} pieces`);
+    const to = i === segs.length - 1 && closed ? first.from : s.to;
+    const e = segmentEdge(s, world, from, to);
+    from = to;
+    return e;
+  });
+  const start = tuple(edges[0]!.startPoint), tangent = unit(tuple(edges[0]!.tangentAt(0)));
+  return { wire: assembleWire(edges), start, tangent };
+}
+
+/** Whether OCCT's checker finds the shape valid (geometry included). */
+function validShape(shape: Shape3D): boolean {
+  const check = new (getOC() as unknown as OcBoolean).BRepCheck_Analyzer(shape.wrapped, true);
+  try {
+    return check.IsValid();
+  } finally {
+    check.delete();
+  }
+}
+
+/** The OCCT classes sweep and revolve build with (replicad wraps neither the binormal mode nor the history). */
+interface OcSweep {
+  BRepOffsetAPI_MakePipeShell: new (spine: unknown) => {
+    SetMode(binormal: unknown): void;
+    Add(profile: unknown, withContact: boolean, withCorrection: boolean): void;
+    Build(): void;
+    IsDone(): boolean;
+    MakeSolid(): boolean;
+    Shape(): unknown;
+    Generated(s: unknown): unknown;
+    FirstShape(): unknown;
+    LastShape(): unknown;
+    delete(): void;
+  };
+  BRepPrimAPI_MakeRevol: new (s: unknown, axis: unknown, angle: number, copy: boolean) => { Shape(): unknown; FirstShape(): unknown; LastShape(): unknown; delete(): void };
+  gp_Pnt: new (x: number, y: number, z: number) => { delete(): void };
+  gp_Dir: new (x: number, y: number, z: number) => { delete(): void };
+  gp_Ax1: new (p: unknown, d: unknown) => { delete(): void };
 }
 
 /** The face of `shape` that holds `at` (the caller frees it). */

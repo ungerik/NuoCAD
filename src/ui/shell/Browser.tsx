@@ -371,6 +371,27 @@ export async function editFeature(step: string): Promise<void> {
     if (r.ok && useStore.getState().snapshot?.state.activeSketch === step) lookAtOpenedSketch(step);
     return;
   }
+  if (params.command === "solid.engrave") {
+    const p = params.params;
+    const t = (p["tool"] ?? {}) as { shape?: unknown; angle?: unknown; tip_diameter?: unknown; diameter?: unknown; depth?: unknown };
+    const num = (v: unknown, unit: string, empty = "") => (typeof v === "number" ? `${v} ${unit}` : empty);
+    const f = p["face"] as { step?: unknown; role?: unknown } | undefined;
+    const face = f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
+    const shape = t.shape === "ball" || t.shape === "flat" ? t.shape : "v";
+    s.openDialog({
+      kind: "engrave",
+      sketch: String(p["sketch"]),
+      curves: Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
+      face,
+      shape,
+      angle: num(t.angle, "deg", "90 deg"),
+      tip: num(t.tip_diameter, "mm"),
+      diameter: num(t.diameter, "mm", "2 mm"),
+      depth: num(t.depth, "mm"),
+      editing: step,
+    });
+    return;
+  }
   if (params.command === "solid.emboss") {
     const p = params.params;
     const { profiles, defaults } = stepProfiles(params);

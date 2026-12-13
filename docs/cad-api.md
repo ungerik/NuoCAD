@@ -48,6 +48,10 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
 stage 2.
 
+**NuoCAD's own commands** (`solid.engrave`, 2026-12-13): ids upstream does not have are not in the overlay. They are
+implemented as the other mutating commands are, and `src/ops/own-commands.ts` holds the sentence, the params' JSON
+Schema and the toolbar place each has; `describe_command` shows them (the guide, §4 rule 11).
+
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
 `view.*`, `file.new`, `timeline.roll_to`, `timeline.rollback`, `timeline.compute_all`), `supportedVariants` and `rejectedModes` (what the port covers and what
@@ -155,6 +159,12 @@ A trim along a path (`sketch.trim.path`, 2026-11-18) also records the drawn curv
 replay that would trim others. An edit of a sketch pattern (`sketch.pattern.rectangular` or `sketch.pattern.circular`
 with `pattern`, 2026-11-18) records no decision either and runs again on every replay; a new pattern records its copies
 and its pattern id, which an amend of its step keeps.
+An engrave (`solid.engrave`, 2026-12-13) cuts as an extrude's cut does: the groove's faces are
+`<makerStep>:<engraveStep>:<curveId>:<piece>`, the piece of the tool's section the face comes from (`wall:left` and
+`wall:right` as the curve runs, `floor` for a V's flat tip, a ball's round or a flat end mill's bottom), and the faces
+the tool's solid of revolution leaves where a curve starts, ends or turns a sharp corner are named by that place
+(`l1.start:wall`, `l1.end:floor`; where two curves meet, the first one's end; `s1.p2:wall` at a sharp joint inside a
+spline).
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -234,7 +244,8 @@ understate the authored ones.
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
-  or overlap; 2026-12-13). Degrees and mm on
+  or overlap; 2026-12-13), and sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
+(a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,

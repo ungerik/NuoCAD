@@ -502,6 +502,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sweep of each piece).
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — Engrave: curved faces, tool libraries, tighter bends
+
+- **What:** `solid.engrave` (NuoCAD's own, P9 of `docs/plans/2026-12-13-plan-scans.md`) refuses a curved `face` and a
+  sketch tangent to a cylinder wall (cause `not_ported`), a bend tighter than the groove's half width, and a sketch not
+  parallel to the picked face. Left for later: engraving onto a cylinder or a ring of tangent faces (the curves wrapped
+  as the emboss wrap above would wrap them, the tool's axis on the surface normal); a tool library (named bits with
+  their angle, tip and diameter, kept with the design or the user's preferences, picked in the dialog); bends tighter
+  than the groove (the tool's swept envelope, or a union of tool solids along the curve, where the sweep folds over
+  itself); expressions and unit strings in the tool's fields; a curve picked by clicking a chain picking the chain.
+- **Why:** V-carving and engraved lettering on curved parts, and the same bits reused across designs.
+- **Context:** 2026-12-13. The kernel seam has `sweep` and `revolve` (`src/kernel/replicad.ts`); `src/ops/engrave.ts`
+  builds the tool's section, finds where its solids of revolution go and the tightest bend.
+- **Effort:** human L / CC M. **Priority:** P3. **Depends on:** the emboss wrap above for curved faces.
+
 ## P2 — planegcs's size check does not count equations
 
 - **What:** `checkSize` in `src/sketch/planegcs.ts` bounds unknowns, but planegcs's memory grows with unknowns ×

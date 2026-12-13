@@ -173,6 +173,17 @@ adapters) and the Electron path. Where the build differs from the above:
   a ball tool makes a round-bottomed groove. Params: `sketch`, `curves?` (default every drawn curve), `tool`,
   `targets?`, `face?`.
 
+  **As built (2026-12-13).** Each curve (each Bézier piece of a spline or an ellipse) is swept on its own rather than
+  each chain whole, and the pieces are united with the stops' solids of revolution: the same solid, and a failure stays
+  with one piece. The section rises straight above the face at the groove's half width, so every tool's least bend
+  radius is that half width; a tighter bend is refused at landing with the curve, the place and the radius rather than
+  cut from dense tool solids (a sweep that folds over itself is invalid, and the union of copies was not robust enough
+  to stand in for it). A free-form piece the kernel will not sweep is cut in halves and swept again, down to
+  sixteenths. With `face` the sketch must be parallel to the face (the curves are laid on it along the sketch's normal);
+  a curved face, or a sketch tangent to a cylinder wall without one, is refused as not ported, as emboss refuses it.
+  `tip_diameter` gives a V a flat tip. NuoCAD's own commands get a convention (porting guide §4 rule 11,
+  `src/ops/own-commands.ts`).
+
 ## P10: three views to a solid (plan)
 
 **Goal:** from a three-view drawing (front, top, side), placed as three canvases on the XZ, XY and YZ planes and

@@ -38,6 +38,7 @@ import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
+import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, type PathPiece } from "./engrave.js";
 import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
@@ -532,6 +533,8 @@ const KEYS = {
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
+  // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
+  "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "inspect.measure": ["body"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -576,6 +579,14 @@ export interface EmbossParams {
   offset_x?: number;
   offset_y?: number;
   angle?: number;
+}
+/** solid.engrave's params (NuoCAD's own command: src/ops/own-commands.ts holds its schema). */
+export interface EngraveParams {
+  sketch?: string;
+  curves?: string[];
+  tool: EngraveTool;
+  targets?: string[];
+  face?: EntityRef;
 }
 /** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
 export const MAX_LIST = 10_000;
@@ -919,6 +930,46 @@ export class PilotCadOps implements CadOps {
         const tried = this.trial("solid.emboss", () => this.appendOp("solid.emboss", p, meta, stepId, decided), stepId);
         if ("error" in tried) return fail(tried.error);
         return this.appendOp("solid.emboss", p, meta, stepId, decided);
+      }),
+    /**
+     * NuoCAD's own solid.engrave (upstream has none): a groove cut along curves of a sketch (open or closed: lines, arcs,
+     * circles, splines, ellipses; by default every drawn curve) by a tool turning about the sketch's normal, as a CNC
+     * engraving bit cuts: a V (`angle` included, `depth`, `tip_diameter`), a ball (`diameter`, `depth`; deeper than its
+     * radius the groove's walls run straight up) or a flat end mill (`diameter`, `depth`). The groove runs `depth` into
+     * the bodies below the sketch's plane (`targets` limits them), or with `face` into that flat face of that body, the
+     * curves laid on it along the sketch's normal. The reply's `width` is the groove's width at the face. A curve bending
+     * tighter than the groove's half width, a tool as deep as the body is thick, curves off the face and a curved face are
+     * refused; nothing lands.
+     */
+    engrave: (params: EngraveParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.engrave", params, meta, () => {
+        const bad = paramsError("solid.engrave", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.engrave", "a sketch is being edited", "sketch.finish"));
+        // A sketch named by its name is recorded by its step id, so a later rename keeps the engrave on it.
+        const sketch = params.sketch === undefined ? this.lastSketch() : (this.sketchByKey(params.sketch) ?? params.sketch);
+        if (!sketch) return fail(disabled("solid.engrave", "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
+        const unusable = this.sketchError(sketch);
+        if (unusable) return fail(unusable);
+        const path = this.engravePathError("solid.engrave", sketch, params.curves, params.tool);
+        if (path) return fail(path);
+        if (!this.state.bodies.size) return fail(disabled("solid.engrave", "no body to engrave", "solid.extrude"));
+        const targets = this.targetsError("solid.engrave", "/targets", params.targets);
+        if (targets) return fail(targets);
+        const p: Record<string, unknown> = { sketch, tool: params.tool };
+        for (const k of ["curves", "targets"] as const) if (params[k] !== undefined) p[k] = params[k];
+        if (params.face !== undefined) {
+          const face = this.embossFace("solid.engrave", params.face, params.targets);
+          if (!face.ok) return face;
+          p["face"] = face.value;
+        }
+        const decided = composeDecided(undefined, this.embossTargetsDecision(p));
+        // Tried on a copy first, as an emboss is: an engrave that would not build is refused and nothing lands.
+        const stepId = this.mintStep();
+        const tried = this.trial("solid.engrave", () => this.appendOp("solid.engrave", p, meta, stepId, decided), stepId);
+        if ("error" in tried) return fail(tried.error);
+        const r = this.appendOp("solid.engrave", p, meta, stepId, decided);
+        return r.ok ? ok({ ...r.value, width: grooveWidth(params.tool) }) : r;
       }),
   };
 
@@ -1372,6 +1423,7 @@ export class PilotCadOps implements CadOps {
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
       case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
+      case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -1470,7 +1522,7 @@ export class PilotCadOps implements CadOps {
       const owner = this.folded.steps.find((s) => s.stepId === c.ownerStep);
       // A projection or a sketch on a face names faces, corners, bodies and sketch entities, not only edges.
       // An emboss's face is its one reference.
-      const onFace = owner?.command === "solid.emboss";
+      const onFace = owner?.command === "solid.emboss" || owner?.command === "solid.engrave";
       const kind = onFace ? "face" : owner ? referenceKind(owner, c.ref) : "edge";
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
@@ -1481,7 +1533,7 @@ export class PilotCadOps implements CadOps {
       // be rebound to a later producer (guide §6).
       const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create");
       if ("rebind" in choice && onFace) {
-        // Checked as the emboss checks its face: a flat-or-not face of a step's body, the body its targets name.
+        // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
         const targets = owner.params["targets"];
         const face = this.embossFace("resolve", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
         if (!face.ok) return face;
@@ -1619,7 +1671,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss") && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -2301,6 +2353,10 @@ export class PilotCadOps implements CadOps {
         const targets = changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
+      case "solid.engrave": {
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        return composeDecided(undefined, changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"]);
+      }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
@@ -2470,15 +2526,19 @@ export class PilotCadOps implements CadOps {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
-    if (command === "solid.emboss") {
+    if (command === "solid.emboss" || command === "solid.engrave") {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if ("sketch" in params && params["sketch"] !== current["sketch"]) {
         const unusable = this.sketchError(String(params["sketch"]));
         if (unusable) return unusable;
       }
+      if (command === "solid.engrave" && ["sketch", "curves", "tool"].some((k) => k in params)) {
+        const path = this.engravePathError("amend", String(merged["sketch"]), merged["curves"] as string[] | undefined, merged["tool"] as EngraveTool);
+        if (path) return path;
+      }
       const same = (v: unknown) => v !== undefined && canonical(params["profiles"] ?? null) === canonical(v);
       const kept = !("profiles" in params) || same(current["profiles"]) || same(recordedPicks(step));
-      if (("sketch" in params && params["sketch"] !== current["sketch"]) || !kept) {
+      if (command === "solid.emboss" && (("sketch" in params && params["sketch"] !== current["sketch"]) || !kept)) {
         const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
         if (picks) return picks;
       }
@@ -2492,7 +2552,7 @@ export class PilotCadOps implements CadOps {
           const face = this.embossFace("amend", merged["face"], merged["targets"] as string[] | undefined, keptTargets);
           if (!face.ok) return face.error;
           const order = this.folded.steps.map((s) => s.stepId);
-          if (order.indexOf(face.value.step) > order.indexOf(stepId)) return badParams("amend", "/face", `a face of a body built before step ${stepId}: the emboss reads the body as it stands at its place`, params["face"]);
+          if (order.indexOf(face.value.step) > order.indexOf(stepId)) return badParams("amend", "/face", `a face of a body built before step ${stepId}: the ${command === "solid.engrave" ? "engrave" : "emboss"} reads the body as it stands at its place`, params["face"]);
         }
       }
     }
@@ -2572,8 +2632,8 @@ export class PilotCadOps implements CadOps {
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
     if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
-    if (producer.command !== "solid.extrude" && producer.command !== "solid.combine" && producer.command !== "solid.emboss") {
-      return badParams(id, pointer, `edges of a solid.extrude, solid.combine or solid.emboss step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+    if (producer.command !== "solid.extrude" && producer.command !== "solid.combine" && producer.command !== "solid.emboss" && producer.command !== "solid.engrave") {
+      return badParams(id, pointer, `edges of a solid.extrude, solid.combine, solid.emboss or solid.engrave step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
     }
     if (!producer.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))) {
       return unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
@@ -2691,6 +2751,31 @@ export class PilotCadOps implements CadOps {
       if (!kept?.has(String(t)) && !this.knownBody(id, String(t))) return badParams(id, `${pointer}/${i}`, `a body of the design (${[...this.state.bodies.keys()].join(", ") || "none"})`, t);
     }
     return null;
+  }
+
+  /** An engrave's curves the sketch does not have or cannot cut along: an id it lacks, a construction curve, a point
+   *  (no curve at all), and a curve bending tighter than the tool's groove is half wide (the swept groove would fold over
+   *  itself), refused with where and the least radius the tool needs. */
+  private engravePathError(id: string, sketch: string, curves: readonly string[] | undefined, tool: EngraveTool): ErrorBase | null {
+    const sk = this.state.sketches.get(sketch);
+    if (!sk) return null;
+    const m = sk.model;
+    const picked: SketchCurve[] = [];
+    if (curves) {
+      for (const [i, cid] of curves.entries()) {
+        const c = m.curves.find((x) => x.id === cid);
+        if (!c) return badParams(id, `/curves/${i}`, `a curve of sketch ${sketch} (${m.curves.filter((x) => !x.construction).map((x) => x.id).slice(0, 20).join(", ") || "it has none"})`, cid);
+        if (c.construction) return badParams(id, `/curves/${i}`, "a drawn curve: a construction curve guides the sketch and cuts nothing", cid);
+        picked.push(c);
+      }
+    } else picked.push(...m.curves.filter((c) => !c.construction));
+    if (!picked.length) return disabled(id, `sketch ${sketch} has no drawn curves to engrave`, "sketch.line, sketch.arc, sketch.spline");
+    const pieces: PathPiece[] = picked.flatMap((c) => curvePieces(m, c).map((segment) => ({ curveId: c.id, segment })));
+    const w = grooveWidth(tool) / 2;
+    const tight = tightBend(pieces, w * (1 + 1e-9));
+    if (!tight) return null;
+    const e = badParams(id, "/tool", `a tool whose groove is narrower than twice the tightest bend's radius: curve ${tight.curveId} bends with a radius of ${mm(tight.radius)} mm at (${mm(tight.at[0])}, ${mm(tight.at[1])}), so the groove's half width must be less than ${mm(tight.radius)} mm (it is ${mm(w)} mm)`, tool);
+    return { ...e, context: { ...e.context, curve: tight.curveId, at: tight.at, radius: tight.radius, min_radius: w } };
   }
 
   /**
@@ -2969,7 +3054,7 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
  * projection would silently move with it. An extrude's role still reads its body after a fillet where the item survives.
  */
 function positionalRoles(id: string, path: string, producer: { readonly command: string }, kind: "face" | "edge" | "vertex" | string, step: string): ErrorBase | null {
-  if (producer.command === "solid.extrude" || producer.command === "solid.combine" || producer.command === "solid.emboss") return null;
+  if (producer.command === "solid.extrude" || producer.command === "solid.combine" || producer.command === "solid.emboss" || producer.command === "solid.engrave") return null;
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
 }
@@ -3144,6 +3229,17 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (["offset_x", "offset_y"] as const).map((k) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k]) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, `a number in mm within ±${MODEL_RANGE_MM} (expressions are not ported yet)`, p[k]))).find((e) => e) ??
         (p["angle"] === undefined || (typeof p["angle"] === "number" && Number.isFinite(p["angle"]) && Math.abs(p["angle"]) <= MAX_EMBOSS_ANGLE) ? null : badParams(id, "/angle", `a number of degrees within ±${MAX_EMBOSS_ANGLE} (expressions are not ported yet)`, p["angle"]))
       );
+    case "solid.engrave": {
+      const tool = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
+      const curves = p["curves"];
+      return (
+        optionalString(id, p, "sketch") ??
+        (curves === undefined || (Array.isArray(curves) && curves.length > 0 && curves.length <= MAX_LIST && curves.every((c) => typeof c === "string" && c.length > 0 && c.length <= MAX_ID_CHARS) && new Set(curves).size === curves.length) ? null : badParams(id, "/curves", `a list of 1 to ${MAX_LIST} curve ids of the sketch, each once`, brief(curves))) ??
+        (tool ? badParams(id, tool.pointer, tool.expected, brief(tool.value)) : null) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["face"] === undefined || parseFaceRef(p["face"]) ? null : badParams(id, "/face", "a face of a step's body: {step, role} or {step, index}", brief(p["face"])))
+      );
+    }
     case "solid.fillet":
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
     case "inspect.measure":

@@ -100,6 +100,23 @@ export type Dialog =
       readonly pickTargets?: boolean;
     }
   | {
+      /** Engrave (NuoCAD's own solid.engrave): the sketch, its Curves (empty: every drawn curve; a click on a curve of the
+       *  sketch adds or removes it), Target Face (a flat face by its step and role, optional), the tool's shape and its
+       *  fields (Angle and Tip Diameter for a V, Diameter for a ball or a flat end mill) and Depth. `pickFace`: Target Face
+       *  is the active input, so a click picks a face, not a curve. */
+      readonly kind: "engrave";
+      readonly sketch: string | null;
+      readonly curves: readonly string[];
+      readonly face: { readonly ref: { readonly step: string; readonly role: string }; readonly label: string } | null;
+      readonly pickFace?: boolean;
+      readonly shape: "v" | "ball" | "flat";
+      readonly angle: string;
+      readonly tip: string;
+      readonly diameter: string;
+      readonly depth: string;
+      readonly editing?: string;
+    }
+  | {
       /** Emboss (dialogs.rs Kind::Emboss, tool_definitions.rs Kind::Emboss): Profiles (as Extrude's), Target Face (a flat
        *  face by its step and role, optional), Depth, Type (Emboss or Deboss), and Offset X, Offset Y and Angle, each left
        *  out of the call while empty. `pickFace`: Target Face is the active input, so a click picks a face, not a region. */

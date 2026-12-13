@@ -9,6 +9,7 @@
 
 import { commandKeys, COMMAND_IDS, nearestCommand } from "../ops/cadops.js";
 import { REGISTRY } from "../ops/commands/index.js";
+import { OWN_BY_ID } from "../ops/own-commands.js";
 import { matchesCommand } from "../ops/ids.js";
 import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
 import type { AnyCommandDef } from "../ops/registry.js";
@@ -27,7 +28,9 @@ function summaryOf(id: string): CommandSummary | null {
   const def = REGISTRY.get(id);
   if (def) return { id, effects: def.effects, summary: def.summary, signature: signatureOf(def) };
   const keys = commandKeys(id);
-  return keys ? { id, effects: "mutating", summary: "", signature: `${id}(${keys.join(", ")})` } : null;
+  // NuoCAD's own commands (src/ops/own-commands.ts) carry their sentence and schema, as the registry's do.
+  const own = OWN_BY_ID.get(id);
+  return keys ? { id, effects: "mutating", summary: own?.summary ?? "", signature: `${id}(${keys.join(", ")})` } : null;
 }
 
 function signatureOf(def: AnyCommandDef): string {
@@ -54,6 +57,8 @@ export function describeCommand(id: unknown): Result<CommandDescription> {
       value: { ...summary, params: toJsonSchema(def.params), result: toJsonSchema(def.result), supported: [...(def.supported ?? [])], rejected: [...(def.rejected ?? [])], registered: true },
     };
   }
+  const own = OWN_BY_ID.get(id);
+  if (own) return { ok: true, value: { ...summary, params: own.paramsSchema, result: null, supported: [], rejected: [], registered: false } };
   const keys = commandKeys(id)!;
   const params = { type: "object", properties: Object.fromEntries(keys.map((k) => [k, {}])), additionalProperties: false };
   return { ok: true, value: { ...summary, params, result: null, supported: [], rejected: [], registered: false } };

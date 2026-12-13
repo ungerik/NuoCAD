@@ -10,7 +10,8 @@ import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
-import { combineCall, embossCall, extrudeCall, filletCall, offsetCall } from "./calls";
+import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall } from "./calls";
+import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -345,6 +346,130 @@ function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
   );
 }
 
+// ---- ENGRAVE (NuoCAD's own solid.engrave) -----------------------------------------------------------------------------
+
+/** The tool the Engrave dialog's call sends, or null while its fields are not one yet. */
+function engraveTool(call: OpCall | string): EngraveTool | null {
+  if (typeof call === "string") return null;
+  const p = (call.op === "amend" ? call.params : (call as { params: Record<string, unknown> }).params) as { tool?: EngraveTool };
+  return p.tool ?? null;
+}
+
+/** The groove the tool cuts, square to its path: the face as a line, the material below it, and the tool's section cut
+ *  into it, scaled to fit. A picture beside the fields, read out by its label. */
+export function ToolSectionPicture({ tool }: { tool: EngraveTool | null }) {
+  const W = 124, H = 64, M = 6;
+  if (!tool) return <svg className="engrave-section" width={W} height={H} role="img" aria-label="the groove's cross-section: the tool's fields are not complete" />;
+  const loop = toolSection(tool, false).segments;
+  const w = grooveWidth(tool) / 2;
+  // Below the face only: the section above it is the tool's clearance, not the groove.
+  const pts: (readonly [number, number])[] = [];
+  for (const seg of loop) {
+    if (seg.kind === "line") pts.push(seg.from, seg.to);
+    else if (seg.kind === "arc") {
+      const r = Math.hypot(seg.from[0] - seg.center[0], seg.from[1] - seg.center[1]);
+      const a0 = Math.atan2(seg.from[1] - seg.center[1], seg.from[0] - seg.center[0]);
+      let a1 = Math.atan2(seg.to[1] - seg.center[1], seg.to[0] - seg.center[0]);
+      if (a1 <= a0) a1 += 2 * Math.PI;
+      for (let i = 0; i <= 24; i++) pts.push([seg.center[0] + r * Math.cos(a0 + ((a1 - a0) * i) / 24), seg.center[1] + r * Math.sin(a0 + ((a1 - a0) * i) / 24)]);
+    }
+  }
+  // The loop runs up the right side, over the top and down the left: below the face, its left side comes last.
+  const below = pts.filter((p) => p[1] <= 1e-9);
+  const cut = below.findIndex((p, i) => p[0] > 0 && (below[i + 1]?.[0] ?? 0) < 0);
+  const groove = cut < 0 ? below : [...below.slice(cut + 1), ...below.slice(0, cut + 1)];
+  const span = Math.max(2 * w * 1.6, tool.depth * 1.6 * ((W - 2 * M) / (H - 2 * M)), 1e-6);
+  const k = (W - 2 * M) / span;
+  const face = M + (H - 2 * M) * 0.25;
+  const x = (u: number) => W / 2 + u * k, y = (v: number) => face - v * k;
+  const outline: (readonly [number, number])[] = [[-span / 2, 0], ...groove, [span / 2, 0]];
+  const d = `M${outline.map(([u, v]) => `${x(u).toFixed(2)} ${y(v).toFixed(2)}`).join("L")}L${x(span / 2).toFixed(2)} ${H - M}L${x(-span / 2).toFixed(2)} ${H - M}Z`;
+  const label = `the groove's cross-section: ${(2 * w).toFixed(2)} mm wide at the face, ${tool.depth} mm deep`;
+  return (
+    <svg className="engrave-section" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={label}>
+      <path d={d} fill="var(--field)" stroke="var(--text_dim)" strokeWidth={1} />
+      <line x1={x(-w)} y1={face - 4} x2={x(w)} y2={face - 4} stroke="var(--accent)" strokeWidth={1} />
+    </svg>
+  );
+}
+
+function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
+  const s = useStore.getState();
+  const call = engraveCall(d);
+  const revision = useStore((x) => x.snapshot?.state.revision);
+  const sketches = useStore((x) => x.snapshot?.sketches ?? []).filter((k) => k.finished);
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    s.setDialogError(typeof call === "string" && d.sketch ? call : null);
+  }, [JSON.stringify(call), revision]);
+  const tool = engraveTool(call);
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const r = await s.mutate(call, d.editing ? `edit the engrave: ${d.depth} deep` : `engrave ${d.depth} deep`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+  // As the browser names them (Sketch2), or by the name given.
+  const features = featureList(useStore.getState().snapshot!);
+  const sketchName = (k: SketchView) => features.find((f) => f.step === k.stepId)?.name ?? k.stepId;
+  return (
+    <Frame title={d.editing ? "EDIT ENGRAVE" : "ENGRAVE"} ok={ok}>
+      <span className="lbl">Sketch</span>
+      <select value={d.sketch ?? ""} disabled={d.editing !== undefined} aria-label="Sketch" onChange={(e) => s.patchDialog({ sketch: e.target.value || null, curves: [] })}>
+        {d.sketch === null && <option value="">none</option>}
+        {sketches.map((k) => (
+          <option key={k.stepId} value={k.stepId}>{sketchName(k)}</option>
+        ))}
+      </select>
+      <span className="lbl">Curves</span>
+      <Chip
+        text={d.curves.length ? `${d.curves.length} selected` : "All curves"}
+        filled
+        active={!d.pickFace}
+        title="click curves of the sketch in the viewport to engrave only those (click again to remove); none picked: every drawn curve"
+        onClear={() => s.patchDialog({ curves: [] })}
+        onActivate={() => s.patchDialog({ pickFace: false })}
+      />
+      <span className="lbl">Target Face</span>
+      <Chip
+        text={d.face ? d.face.label : "Select"}
+        filled={d.face !== null}
+        active={d.pickFace === true}
+        title="a flat face to cut into (optional): click a face in the viewport. Left empty, the groove is cut from the sketch's plane into the bodies below it. Curved faces are not supported yet."
+        onClear={() => s.patchDialog({ face: null })}
+        onActivate={() => s.patchDialog({ pickFace: true })}
+      />
+      <span className="lbl">Tool</span>
+      <select value={d.shape} aria-label="Tool" onChange={(e) => s.patchDialog({ shape: e.target.value as typeof d.shape })}>
+        <option value="v">V bit</option>
+        <option value="ball">Ball end</option>
+        <option value="flat">Flat end</option>
+      </select>
+      <span className="lbl full">
+        <ToolSectionPicture tool={tool} />
+      </span>
+      {d.shape === "v" ? (
+        <>
+          <span className="lbl">Angle</span>
+          <input type="text" aria-label="Angle" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} onFocus={(e) => e.target.select()} />
+          <span className="lbl">Tip Diameter</span>
+          <input type="text" aria-label="Tip Diameter" placeholder="0 mm" value={d.tip} onChange={(e) => s.patchDialog({ tip: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      ) : (
+        <>
+          <span className="lbl">Diameter</span>
+          <input type="text" aria-label="Diameter" value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+      <span className="lbl">Depth</span>
+      <input type="text" aria-label="Depth" autoFocus value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
+      <span className="lbl">Width</span>
+      <span className="engrave-width" aria-live="polite">{tool ? `${Number(grooveWidth(tool).toFixed(4))} mm` : "–"}</span>
+    </Frame>
+  );
+}
+
 // ---- FILLET (dialogs.rs:552, 2638-2787, 3973-4038) ---------------------------------------------------------------------
 
 function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
@@ -673,6 +798,7 @@ export function DialogDock() {
     case "fillet": return <FilletDialog key={gen} d={d} />;
     case "combine": return <CombineDialog key={gen} d={d} />;
     case "emboss": return <EmbossDialog key={gen} d={d} />;
+    case "engrave": return <EngraveDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;

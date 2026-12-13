@@ -15,6 +15,9 @@ replace. A vendored master of the same name always wins (`src/ui/icons/Icon.tsx`
 re-publishes a master under MIT OR Apache-2.0, the next run of the vendoring script brings it in, and the drawing here
 becomes dead: delete it (`tests/ui.test.ts` fails while both exist).
 
+NuoCAD's own commands (`src/ops/own-commands.ts`, which upstream has no master for) draw their icon here too, named
+after the command (`engrave`); no vendoring run replaces those.
+
 Not yet reviewed visually by the owner (TODOS.md, "Review NuoCAD's own icons"). They were drawn to keep every in-scope
 command off the placeholder, not to be final.
 
@@ -38,3 +41,4 @@ command off the placeholder, not to be final.
 | `svg/flat/review_mark.svg` | `view.review` (Review) |
 | `svg/flat/isolate.svg` | `view.isolate_others` (Show Isolated-Away Parts) |
 | `svg/flat/unisolate.svg` | `browser.unisolate` (Exit Isolation) |
+| `svg/model/engrave.svg` | `solid.engrave` (Engrave, NuoCAD's own command: a V bit cutting a groove into a block's top) |

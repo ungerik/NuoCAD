@@ -5,6 +5,7 @@ import type { OpCall } from "../../runtime/protocol";
 import { parseAngle, parseLength } from "../sketch/snap";
 import type { Dialog } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
+import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
   const distance = parseLength(d.distance);
@@ -73,6 +74,35 @@ export function embossCall(d: Extract<Dialog, { kind: "emboss" }>): OpCall | str
   if (!d.profiles.length) return d.sketch ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   return { op: "execute", id: "solid.emboss", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles: profilePicks(d.profiles) }) } };
+}
+
+/** The Engrave dialog's call (NuoCAD's own solid.engrave): the sketch, its picked curves (none: every drawn curve, the
+ *  key left out), the tool as its shape takes it (a V's empty Tip Diameter left out), and the face when one is picked. */
+export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | string {
+  const depth = parseLength(d.depth);
+  if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
+  let tool: Record<string, unknown>;
+  if (d.shape === "v") {
+    const angle = parseAngle(d.angle);
+    if (angle === null || angle < V_ANGLE_MIN || angle > V_ANGLE_MAX) return `Angle must be the V's included angle, from ${V_ANGLE_MIN} to ${V_ANGLE_MAX} deg`;
+    tool = { shape: "v", angle, depth };
+    if (d.tip.trim()) {
+      const tip = parseLength(d.tip);
+      if (tip === null || tip < 0) return "Tip Diameter must be a length such as 0.2 or 0.2 mm, or empty";
+      if (tip > 0) tool["tip_diameter"] = tip;
+    }
+  } else {
+    const diameter = parseLength(d.diameter);
+    if (diameter === null || diameter <= 0) return "Diameter must be a positive length such as 2 or 2 mm";
+    tool = { shape: d.shape, diameter, depth };
+  }
+  const params: Record<string, unknown> = { tool };
+  if (d.curves.length) params["curves"] = [...d.curves];
+  if (d.face) params["face"] = { step: d.face.ref.step, role: d.face.ref.role };
+  // Keys that go away are set to null (DocumentLog.fold removes them).
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { curves: null, face: null, ...params } };
+  if (!d.sketch) return "select curves: finish a sketch with the lines to engrave first";
+  return { op: "execute", id: "solid.engrave", params: { sketch: d.sketch, ...params } };
 }
 
 /** Region picks as the commands take them. */

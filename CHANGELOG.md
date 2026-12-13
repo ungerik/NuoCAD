@@ -161,6 +161,29 @@ these units took from it.
   of the body in its plane. SOLID › CREATE › Emboss opens upstream's EMBOSS dialog (Profiles, Target Face, Depth 1 mm,
   Type, Offset X, Offset Y, Angle, empty meaning none) with a live preview, and Edit Feature opens it again. Tests port
   upstream's planar emboss cases with their volumes; `tests/sessions/emboss` records an emboss and a deboss.
+- **P9, engrave.** `solid.engrave` is NuoCAD's own command (upstream solidcraft has none at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the pin). It cuts a groove along a sketch's curves (open or closed: lines,
+  arcs, circles, splines, ellipses; `curves` by id, by default every drawn curve) with a tool that turns about the
+  sketch's normal: `tool: {shape: "v", angle, depth, tip_diameter?} | {shape: "ball", diameter, depth} | {shape: "flat",
+  diameter, depth}`, plain numbers in mm and degrees (the V's included angle 10 to 170). The tool's section is swept
+  along each curve with its up held on the normal (`BRepOffsetAPI_MakePipeShell` in binormal mode) and united with the
+  tool's solid of revolution where a curve starts, ends or turns a sharp corner (no extra solid where curves meet
+  tangent, none on a closed curve), then cut as an extrude's cut is; with no `face` it cuts from the sketch's plane into
+  the bodies below (or the `targets`), with `face` into that flat face along the sketch's normal. The reply's `width` is
+  the groove's width at the face. Refused before anything lands: a curve bending tighter than the groove's half width
+  (`BadParams` at `/tool`, naming the curve, the place and the radius the tool needs), a tool as deep as a body it meets
+  is thick, curves off the picked face, a sketch not parallel to it, and a curved face or a sketch tangent to a cylinder
+  wall (cause `not_ported`, TODOS). The kernel seam gains two generic methods, `sweep(section, path, binormal)` and
+  `revolve(section, frame, axis, angle)`, for `solid.sweep` and `solid.revolve` later. NuoCAD's own commands get a
+  convention (porting guide §4 rule 11): no overlay entry or ledger row, the id allowlisted for the docs, and
+  `src/ops/own-commands.ts` giving the toolbar place, icon, sentence and JSON Schema `describe_command` shows. SOLID ›
+  CREATE › Engrave (after Emboss, its own icon) opens an ENGRAVE dialog: Sketch, Curves (all, or clicked in the
+  viewport), Target Face, Tool (V bit, Ball end, Flat end) with a cross-section picture, Angle and Tip Diameter or
+  Diameter, Depth, and the groove's Width, with a live preview; Edit Feature opens it again. Tests check each tool's
+  groove against its closed form (straight V, V with a tip, ball below, at and past its radius, flat end, circle by
+  Pappus, closed rectangle, arc, corner, ellipse and spline by their length); `tests/sessions/engrave` engraves with
+  each tool shape. A face's outline is now read with its edges in any order (a second groove on a face the first one
+  cut).
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

@@ -10,6 +10,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { OWN_COMMANDS } from "../src/ops/own-commands.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
@@ -512,7 +513,8 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
-    expect(COMMANDS.length).toBe(540); // the in-scope ids of the vendored registry at 0d753a90, canvas.* included
+    // The in-scope ids of the vendored registry at 0d753a90, canvas.* included, and NuoCAD's own (src/ops/own-commands.ts).
+    expect(COMMANDS.length).toBe(540 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
@@ -642,13 +644,14 @@ describe("icons", () => {
     expect(COMMANDS.filter((c) => c.icon === "placeholder").map((c) => c.id)).toEqual([]);
   });
 
-  // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out, are drawing
-  // only, and each is used; fails_when=a vendoring run brings in a master NuoCAD also draws (delete NuoCAD's), or a
-  // drawing goes unused or carries markup beyond drawing; why_new=NuoCAD draws its own icons; seam=none;
-  // no_claim=how the drawings look (TODOS "Review NuoCAD's own icons").
-  it("draws NuoCAD's own icons only for masters the brand licence keeps out", () => {
+  // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out or for NuoCAD's
+  // own commands (src/ops/own-commands.ts), are drawing only, and each is used; fails_when=a vendoring run brings in a
+  // master NuoCAD also draws (delete NuoCAD's), or a drawing goes unused or carries markup beyond drawing; why_new=NuoCAD
+  // draws its own icons; seam=none; no_claim=how the drawings look (TODOS "Review NuoCAD's own icons").
+  it("draws NuoCAD's own icons only for masters the brand licence keeps out, and for its own commands", () => {
     const notVendored = /not vendored, \d+ masters[^:]*:([^]*)$/.exec(fs.readFileSync(path.join(ICONS, "SOURCE.md"), "utf8"))![1]!;
-    const listed = new Set([...notVendored.matchAll(/`([a-z]+\/[a-z0-9_]+)`/g)].map((m) => m[1]!));
+    // NuoCAD's own commands draw their own icon too: upstream has no master for them.
+    const listed = new Set([...[...notVendored.matchAll(/`([a-z]+\/[a-z0-9_]+)`/g)].map((m) => m[1]!), ...OWN_COMMANDS.map((c) => `model/${c.icon}`)]);
     const own = fs.readdirSync(path.join(OWN_ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(OWN_ICONS, "svg", d)).map((f) => `${d}/${f.replace(/\.svg$/, "")}`));
     expect(own.length).toBeGreaterThan(0);
     expect(own.filter((m) => !listed.has(m))).toEqual([]);

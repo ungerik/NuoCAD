@@ -177,6 +177,19 @@ export type FaceSurface =
   | { readonly kind: "cylinder"; readonly origin: Vec3; readonly axis: Vec3; readonly radius: number; readonly convex: boolean; readonly along: readonly [number, number] }
   | { readonly kind: "other"; readonly type: string };
 
+/** A path on a frame's plane: pieces end to end in the frame's coordinates (a sketch's curves), each piece starting where
+ *  the one before it ends. Open, or closed when the last piece ends where the first starts (a circle alone is closed). */
+export interface PlanarPath {
+  readonly frame: Frame;
+  readonly segments: readonly ProfileSegment[];
+}
+
+/** An axis in a frame's plane, in the frame's coordinates: a point on it and its direction. */
+export interface PlanarAxis {
+  readonly origin: Vec2;
+  readonly direction: Vec2;
+}
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -222,6 +235,18 @@ export interface GeometryKernel {
    *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
    *  is a KernelFailure. */
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology };
+  /** A closed section swept along a path into a solid, its y axis held on `binormal` (OCCT BRepOffsetAPI_MakePipeShell in
+   *  binormal mode): along a path in a plane square to `binormal` the section stays upright, as a tool held square to a
+   *  face does. The section is in its own coordinates at the path's start: x along the path's tangent × binormal (the
+   *  right-hand side, seen from the binormal's tip), y along the binormal. Faces: `side:<curveId>` for the face each section
+   *  piece sweeps (`#2`, `#3`… along a path of several pieces), `start` and `end` for the caps of an open path. A sweep
+   *  that crosses itself (a path bending tighter than the section is wide) is a KernelFailure, never an invalid body. */
+  sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology };
+  /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
+   *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the
+   *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and
+   *  `end` for the caps of a turn short of 360. */
+  revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology };
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the

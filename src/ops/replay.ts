@@ -31,6 +31,8 @@ import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef } from "./sketchplane.js";
 import { onFrame, outlinePoints, placeProfiles, tangentWalls } from "./emboss.js";
+import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
+import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
 import { isCanvasCommand, runCanvasStep } from "./canvasops.js";
@@ -353,7 +355,8 @@ export class Replayer {
       }
       case "solid.combine":
         return bodyStepsBefore(step, folded);
-      case "solid.emboss": {
+      case "solid.emboss":
+      case "solid.engrave": {
         // The sketch and its last finish, the bodies as they stand at its place in the log, and the face's step (after its
         // resolution: a rebind may name a later one).
         if (typeof p["sketch"] !== "string") return bodyStepsBefore(step, folded);
@@ -578,6 +581,8 @@ export class Replayer {
       }
       case "solid.emboss":
         return this.emboss(step, folded, ctx, noSketch);
+      case "solid.engrave":
+        return this.engrave(step, folded, ctx, noSketch);
       case "solid.fillet": {
         const radius = p["radius"];
         if (!(typeof radius === "number" && Number.isFinite(radius) && radius >= MIN_LENGTH_MM)) return { result: { ...base, status: "failed", error: `radius must be a finite number of at least ${MIN_LENGTH_MM} mm`, memoHit: false } };
@@ -1330,7 +1335,7 @@ export class Replayer {
    *  intersection is an error. The tool's faces are named `<body maker>:<extrude step>:<role>` on each body they land on
    *  (upstream `F<feature>:<role>`, with the body: a cut across two bodies names each pocket's faces apart), so no face
    *  of the result takes the name of one of the body's own faces. */
-  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss"): Outcome {
+  private applyTool(ctx: Ctx, step: FoldedStep, operation: BooleanOperation, tool: { body: Body; topology: Topology }, targets: readonly ResolvedBody[], named: boolean, emboss?: "emboss" | "deboss" | "engrave"): Outcome {
     const toolOn = (t: ResolvedBody): RoledBody => {
       const faceRoles: string[] = [];
       for (const f of tool.topology.faces) faceRoles[f.index] = `${t.maker}:${step.stepId}:${f.role}`;
@@ -1364,7 +1369,7 @@ export class Replayer {
     // the wrong direction) changes nothing, and says so.
     const kept = (c: Outcome["changes"][number]) => c.body !== null && this.sameVolume(targets.find((t) => t.maker === c.maker)!.body, c.body);
     // Upstream #10940: a deboss whose tool lies clear of the body says so in its own words.
-    if (operation === "cut" && changes.every(kept)) warnings.push(emboss ? `the ${emboss} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth` : "the cut removes no material; check where its profile lies, the direction and the distance");
+    if (operation === "cut" && changes.every(kept)) warnings.push(emboss === "engrave" ? "the engrave removes no material; check where its curves lie, which side of the face the sketch is on, and the targets" : emboss ? `the ${emboss} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth` : "the cut removes no material; check where its profile lies, the direction and the distance");
     const primary = changes.find((c) => c.body)?.name;
     return { changes, ...(primary ? { primary } : {}), ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
   }
@@ -1483,6 +1488,171 @@ export class Replayer {
       ...(this.sameVolume(body.body, made.body) ? [`the ${deboss ? "deboss" : "emboss"} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`] : []),
     ];
     return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+  }
+
+  /**
+   * solid.engrave (NuoCAD's own; upstream has none): a groove along sketch curves, cut by a tool rotationally symmetric
+   * about the face normal, as a CNC engraving bit cuts. The tool's section is swept along each curve with its up held on
+   * the normal and united with the tool's solid of revolution where it plunges, turns a sharp corner and lifts
+   * (engraveTool), then cut from the targets as an extrude's cut applies its tool (applyTool). With `face` (a flat face of
+   * a step's body) the curves are laid on that face along the sketch's normal and must lie on it; without one the groove
+   * runs on the sketch's plane into the bodies below it. A curved face, or a sketch tangent to a cylinder wall the curves
+   * reach, is refused as not ported.
+   */
+  private engrave(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const failed = (error: string): { result: StepResult } => ({ result: { ...base, status: "failed", error, memoHit: false } });
+    const target = ctx.sketches.get(String(p["sketch"]));
+    if (!target) return noSketch();
+    if (!target.finished) return { result: { ...base, status: "skipped", error: "sketch is not finished or did not solve", memoHit: false } };
+    const bad = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
+    if (bad) return failed(`tool${bad.pointer.slice("/tool".length)}: ${bad.expected}`);
+    const tool = p["tool"] as EngraveTool;
+    const ids = Array.isArray(p["curves"]) ? p["curves"].map(String) : null;
+    const curves = [];
+    for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
+      const c = target.model.curves.find((x) => x.id === id);
+      if (!c) return failed(`curve ${id} is not in sketch ${target.stepId}`);
+      curves.push(c);
+    }
+    if (!curves.length) return failed(`sketch ${target.stepId} has no drawn curves to engrave`);
+    const pieces: PathPiece[] = curves.flatMap((c) => curvePieces(target.model, c).map((segment) => ({ curveId: c.id, segment })));
+    const shape = [step.stepId, tool, ids ?? "all", ctx.stepHash.get(target.stepId) ?? ""];
+    const face = parseFaceRef(p["face"]);
+    if (p["face"] !== undefined && !face) return failed("face must be {step, role} or {step, index}");
+    if (face) {
+      const located = this.locateFace(step, face, folded, ctx);
+      if ("retracted" in located) {
+        ctx.onPath.delete(step.stepId);
+        return { result: { ...base, status: "retracted", memoHit: false } };
+      }
+      if ("result" in located) return located;
+      const body = this.namedBody(ctx, located.part.maker, located.part.name, step.stepId);
+      if ("error" in body) return failed(`the face's body: ${body.error}`);
+      // As an emboss on a picked face: the face's body is the one target.
+      const decided = step.decided?.["targets"];
+      const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
+      if (Array.isArray(decided) ? decided.length !== 1 || decided[0] !== body.maker : names !== undefined && (names.length !== 1 || names[0] !== body.name)) {
+        return failed(`an engrave on a face keeps the face's body, ${body.name}, as its one target`);
+      }
+      const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
+      const role = located.info.role;
+      return this.buildBodies(step, ctx, key, [body.name], () => {
+        const geometry = this.reads.faceGeometry(body.body, located.at);
+        if (!geometry) throw new RangeError(`face ${role} is not on ${body.name}`);
+        if (!geometry.plane) throw new NotPorted(`face ${role} is curved: an engrave on a curved face (a cylinder wall, a round, a ring of faces tangent to each other) is not ported yet; pick a flat face, or leave out face to cut from the sketch's plane`);
+        const n = unitVec(geometry.plane.normal);
+        const along = n[0] * target.frame.normal[0] + n[1] * target.frame.normal[1] + n[2] * target.frame.normal[2];
+        if (Math.abs(along) < 1 - 1e-9) throw new RangeError(`the sketch is not parallel to face ${role}: an engrave lays the curves on the face along the sketch's normal, so the sketch's plane must be parallel to the face`);
+        const frame = frameOnPlane(target.frame, geometry.plane.origin);
+        const polys = facePolygons(geometry, frame);
+        const off = pathSamples(pieces).find((q) => !onFacePolygons(polys, q.at, 1e-5));
+        if (off) throw new RangeError(`curve ${off.curveId} runs off face ${role} at (${mm(off.at[0])}, ${mm(off.at[1])}) in the sketch: the curves of an engrave on a face must lie on it`);
+        return this.engraveInto(ctx, step, frame, n, pieces, tool, [body], true);
+      });
+    }
+    const scope = this.extrudeScope(step, folded, ctx, "cut", false);
+    if ("result" in scope) return scope;
+    if (!scope.targets.length) return failed("there is no body to engrave: the design has no body before this step");
+    const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
+      this.refuseEngraveOnWalls(scope.targets, target.frame, pieces);
+      return this.engraveInto(ctx, step, target.frame, target.frame.normal, pieces, tool, scope.targets, scope.named);
+    });
+  }
+
+  /** The groove cut from the targets: refused where a curve bends tighter than the groove's half width (the swept section
+   *  would cross itself), or where the tool would cut through a target it meets (as deep as the target is thick below the
+   *  face, measured along the normal over its bounding box). */
+  private engraveInto(ctx: Ctx, step: FoldedStep, frame: Frame, normal: Vec3, pieces: readonly PathPiece[], tool: EngraveTool, targets: readonly ResolvedBody[], named: boolean): Outcome {
+    const w = grooveWidth(tool) / 2;
+    const tight = tightBend(pieces, w * (1 + 1e-9));
+    if (tight) {
+      throw new RangeError(`curve ${tight.curveId} bends with a radius of ${mm(tight.radius)} mm at (${mm(tight.at[0])}, ${mm(tight.at[1])}) in the sketch, tighter than the groove's half width: the tool needs a radius of more than ${mm(w)} mm there (a narrower tool, a shallower V, or a wider curve)`);
+    }
+    const made = this.engraveTool(frame, normal, pieces, tool);
+    for (const t of targets) {
+      if (!this.kernel.meets(t.body, made.body)) continue;
+      const { min, max } = this.measure(t.body).bbox;
+      let below = -Infinity;
+      for (let k = 0; k < 8; k++) {
+        const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
+        below = Math.max(below, (frame.origin[0] - c[0]) * normal[0] + (frame.origin[1] - c[1]) * normal[1] + (frame.origin[2] - c[2]) * normal[2]);
+      }
+      if (tool.depth >= below - 1e-9) throw new RangeError(`the tool cuts ${mm(tool.depth)} mm deep, through \`${t.name}\`, which is ${mm(Math.max(0, below))} mm thick below the face: an engrave cuts a groove into a body, not through it; make the depth less than ${mm(Math.max(0, below))} mm`);
+    }
+    return this.applyTool(ctx, step, "cut", made, targets, named, "engrave");
+  }
+
+  /**
+   * The engraving tool's solid: the section swept along each path piece (its up on `normal`), and the tool's solid of
+   * revolution (axis on the normal) at each stop toolStops names. Faces are named by the curve and the section piece they
+   * come from (`<curve>:wall`, `<curve>:floor`; `<curve end>:wall` for a stop's solid, as `l2.end:wall`), which applyTool
+   * qualifies with the body and the step. A free-form piece whose sweep the kernel refuses (a bend that folds the section
+   * over itself) is cut in halves and swept again, down to sixteenths, the halves united as the stops are.
+   */
+  private engraveTool(frame: Frame, normal: Vec3, pieces: readonly PathPiece[], tool: EngraveTool): { body: Body; topology: Topology } {
+    const section = toolSection(tool, false), half = toolSection(tool, true);
+    const renamed = (made: { body: Body; topology: Topology }, name: string): RoledBody => {
+      const faceRoles: string[] = [];
+      for (const f of made.topology.faces) faceRoles[f.index] = `${name}:${f.role.replace(/^side:/, "")}`;
+      return { body: made.body, faceRoles };
+    };
+    const sweep = (segment: PathPiece["segment"], depth: number): { body: Body; topology: Topology }[] => {
+      try {
+        return [this.kernel.sweep(section, { frame, segments: [segment] }, normal)];
+      } catch (e) {
+        if (!(e instanceof KernelFailure) || segment.kind !== "bezier" || depth >= 4) throw e;
+        return splitBezier(segment).flatMap((s) => sweep(s, depth + 1));
+      }
+    };
+    const parts: RoledBody[] = [];
+    for (const p of pieces) for (const made of sweep(p.segment, 0)) parts.push(renamed(made, p.curveId));
+    // Points closer than this are one stop (the sketch's own join tolerance is far finer).
+    const { min, max } = boundsOf(pieces);
+    const tol = Math.max(1e-6, Math.hypot(max[0] - min[0], max[1] - min[1]) * 1e-9);
+    const x = frame.xDir;
+    const side: Vec3 = [x[1] * normal[2] - x[2] * normal[1], x[2] * normal[0] - x[0] * normal[2], x[0] * normal[1] - x[1] * normal[0]];
+    for (const stop of toolStops(pieces, tol)) {
+      const at = onFrame(frame, stop.at);
+      const made = this.kernel.revolve(half, { origin: at, xDir: x, yDir: normal, normal: side }, { origin: [0, 0], direction: [0, 1] }, 360);
+      parts.push(renamed(made, stop.name));
+    }
+    const [first, ...rest] = parts as [RoledBody, ...RoledBody[]];
+    if (!rest.length) {
+      const topology = this.kernel.topology(first.body);
+      return { body: first.body, topology: { ...topology, faces: topology.faces.map((f) => ({ ...f, role: first.faceRoles[f.index] ?? f.role })) } };
+    }
+    const joined = this.kernel.boolean("join", first, rest);
+    if (!joined.body) throw new KernelFailure("boolean", "the engraving tool's pieces did not unite into a solid", "solid.engrave");
+    return { body: joined.body, topology: joined.topology };
+  }
+
+  /** As refuseTangentWalls for an emboss: a sketch tangent to a cylinder wall of a target that the curves reach is a groove
+   *  on a curved face, which is not ported, unless a flat face of that body in the sketch's plane holds every curve (a flat
+   *  top whose edges are rounded). */
+  private refuseEngraveOnWalls(targets: readonly ResolvedBody[], frame: Frame, pieces: readonly PathPiece[]): void {
+    const samples = pathSamples(pieces);
+    const points = samples.map((q) => onFrame(frame, q.at));
+    for (const t of targets) {
+      const surfaces = this.kernel.faceSurfaces(t.body);
+      const { min, max } = this.measure(t.body).bbox;
+      const tol = Math.max(1e-6, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 1e-7);
+      if (!tangentWalls(surfaces, frame, points, tol).length) continue;
+      const holds = surfaces.some((s, k) => {
+        if (s.kind !== "plane" || Math.abs(Math.abs(s.normal[0] * frame.normal[0] + s.normal[1] * frame.normal[1] + s.normal[2] * frame.normal[2]) - 1) > 1e-9) return false;
+        const off = (s.origin[0] - frame.origin[0]) * frame.normal[0] + (s.origin[1] - frame.origin[1]) * frame.normal[1] + (s.origin[2] - frame.origin[2]) * frame.normal[2];
+        if (Math.abs(off) > tol) return false;
+        const at = this.reads.faceInside(t.body, k);
+        const geometry = at ? this.reads.faceGeometry(t.body, at) : null;
+        if (!geometry) return false;
+        const polys = facePolygons(geometry, frame);
+        return samples.every((q) => onFacePolygons(polys, q.at, 1e-5));
+      });
+      if (holds) continue;
+      throw new NotPorted(`the sketch is tangent to a cylinder wall of ${t.name} that the curves reach: an engrave on a curved face is not ported yet; pick a flat face with face, or move the sketch off the wall`);
+    }
   }
 
   /**
@@ -1700,7 +1870,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (s.command === "solid.extrude" || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss") out.push(s.stepId);
+    if (s.command === "solid.extrude" || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave") out.push(s.stepId);
   }
   return out;
 }
@@ -1942,4 +2112,17 @@ function probeCached<T>(cache: Map<string, T | null>, key: string, probe: () => 
   cache.set(key, found);
   if (cache.size > DISPLAY_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
   return found;
+}
+
+/** A vector of length 1 along `v`. */
+function unitVec(v: Vec3): Vec3 {
+  const l = Math.hypot(v[0], v[1], v[2]);
+  return l > 0 ? [v[0] / l, v[1] / l, v[2] / l] : [0, 0, 0];
+}
+
+/** The bounds of path pieces in sketch coordinates (their samples'). */
+function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
+  let min: [number, number] = [Infinity, Infinity], max: [number, number] = [-Infinity, -Infinity];
+  for (const { at } of pathSamples(pieces)) min = [Math.min(min[0], at[0]), Math.min(min[1], at[1])], max = [Math.max(max[0], at[0]), Math.max(max[1], at[1])];
+  return { min, max };
 }
