@@ -16,7 +16,7 @@ import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
-import { featureFolder } from "./features";
+import { featureFolder, sketchNames } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/replay";
@@ -207,6 +207,7 @@ export function Browser() {
     if (sketches.length) {
       rows.push(<Row key="sketches" depth={1} icon="folder" label="Sketches" open={open["sketches"]} onFold={() => fold("sketches")} />);
       if (open["sketches"]) {
+        const names = sketchNames(snap!);
         sketches.forEach((k, i) => {
           const editing = snap?.state.activeSketch === k.stepId;
           const sel: Sel = { kind: "sketch", step: k.stepId };
@@ -214,7 +215,7 @@ export function Browser() {
             <Row key={`sk-${k.stepId}`}
               depth={2}
               icon="sketch"
-              label={`Sketch${i + 1}${editing ? "  (editing)" : ""}`}
+              label={`${names.get(k.stepId) ?? `Sketch${i + 1}`}${editing ? "  (editing)" : ""}`}
               editing={editing}
               selected={editing || isSel(sel)}
               onClick={click(sel)}

@@ -1,7 +1,8 @@
 // INSERT CANVAS, EDIT CANVAS, CALIBRATE, STRAIGHTEN and TRACE REGION (dialogs/canvas.ts; upstream's canvas card, ui-egui
-// browser_canvas.rs at 54dafd856a4c). Each draws what OK would land as the canvas's ghost in the viewport (the core's own
-// transition run on a copy, so a locked or anchored canvas's refusal shows before OK), docks as the other dialogs do,
-// and takes Enter and Esc as they do. Calibrate and Straighten take clicks on the image (viewport/canvasPick.ts).
+// browser_canvas.rs at 54dafd856a4c, Trace Region's region rows and shared tolerance slider at 0d753a90). Each draws
+// what OK would land as the canvas's ghost in the viewport (the core's own transition run on a copy, so a locked or
+// anchored canvas's refusal shows before OK), docks as the other dialogs do, and takes Enter and Esc as they do.
+// Calibrate, Straighten and Trace Region take clicks on the image (viewport/canvasPick.ts).
 
 import { useEffect, useMemo, type ReactNode } from "react";
 import { canvasImage, shownPixels, type CanvasView } from "../../ops/canvas";
@@ -32,12 +33,16 @@ import {
   type InsertCanvasState,
   type InsertImage,
   type StraightenCanvasState,
+  removeTraceRegion,
   traceHint,
   traceParams,
+  traceTolerance,
   type TraceCanvasState,
 } from "./canvas";
-import { clearTracePreview, updateTracePreview, useTracePreview } from "../canvasTracePreview";
+import { clearTracePreview, traceRegionColor, updateTracePreview, useTracePreview } from "../canvasTracePreview";
+import { DEFAULT_TRACE_TOLERANCE } from "../../ops/canvasTrace";
 import { MAX_SIDE } from "../canvasSvg";
+import { sketchName } from "../shell/features";
 
 // The picked image goes when the dialog closes; so does any ghost a canvas dialog left.
 useStore.subscribe((s, prev) => {
@@ -189,8 +194,8 @@ export function InsertCanvasDialog({ d }: { d: InsertCanvasState }) {
 export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
   const s = useStore.getState();
   const v = useStore((x) => x.snapshot?.state.canvases.find((c) => c.id === d.canvas) ?? null);
-  // The sketch as the browser names it (SketchN, by its place in the Sketches folder).
-  const sketchIndex = useStore((x) => (v?.anchor ? (x.snapshot?.sketches.findIndex((k) => k.stepId === v.anchor!.sketch) ?? -1) : -1));
+  // The sketch as the browser names it (its given name, else SketchN by its place in the Sketches folder).
+  const anchorSketch = useStore((x) => (v?.anchor && x.snapshot ? sketchName(x.snapshot, v.anchor.sketch) : null));
   // The canvas went (an undo took its insert back): the dialog closes.
   useEffect(() => {
     if (!v) s.openDialog(null);
@@ -219,7 +224,7 @@ export function EditCanvasDialog({ d }: { d: EditCanvasState }) {
   const ok = { enabled: typeof calls !== "string" && !problem && (calls.edit !== null || calls.frame), run: () => void apply() };
   const patch = (p: Partial<EditCanvasState>) => s.patchDialog(p);
   const moves = placementOpen(d) ? null : d.locked ? "locked: untick Locked to move it" : "its frame in the sketch places it: untick Follow to place it here";
-  const anchorName = sketchIndex >= 0 ? `Sketch${sketchIndex + 1}` : "its sketch";
+  const anchorName = anchorSketch ?? "its sketch";
   return (
     <Frame title={`EDIT CANVAS: ${v?.name ?? ""}`} className="canvas-dialog" ok={ok}>
       <Check label="Follow a frame" checked={d.follow} onChange={(follow) => patch({ follow })} title="ties the image's corners to a construction rectangle in a sketch (Frame Sketch), so its dimensions place and size it" disabled={d.locked && !v?.anchor ? "locked: untick Locked first" : null} />
@@ -322,25 +327,42 @@ export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
     if (!v || typeof params === "string" || problem || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
     const n = d.points.length;
-    const r = await s.mutate({ op: "execute", id: "canvas.to_sketch", params }, `trace ${n === 1 ? "a shape" : `${n} shapes`} of ${v.name} into a sketch`);
+    const r = await s.mutate({ op: "execute", id: "canvas.to_sketch", params }, `trace ${n === 1 ? "a region" : `${n} regions`} of ${v.name} into a sketch`);
     if (!r.ok) return useStore.getState().dialogGen === gen ? s.setDialogError(r.error.what) : undefined;
     if (useStore.getState().dialogGen === gen) s.openDialog(null);
   };
   const ok = { enabled: typeof params !== "string" && !problem && v !== null, run: () => void apply() };
+  const patch = (p: Partial<TraceCanvasState>) => s.patchDialog(p);
+  const tolerance = traceTolerance(d);
+  const shown = tolerance === null ? "—" : `${tolerance.toFixed(2)} %`;
   const found = preview.state === "ready" ? `${preview.outlines} outline${preview.outlines === 1 ? "" : "s"}${preview.holes ? `, ${preview.holes} hole${preview.holes === 1 ? "" : "s"}` : ""}, ${preview.curves} curves` : preview.state === "loading" ? "reading the image…" : "—";
   return (
     <Frame title={`TRACE REGION: ${v?.name ?? ""}`} className="canvas-dialog" ok={ok} okLabel="Trace">
       <span className="hint full" role="status">{traceHint(d)}</span>
-      <span className="lbl">Shapes</span>
-      <span>
-        {d.points.length}
-        {d.points.length > 0 && (
-          <button type="button" className="btn" style={{ marginLeft: 8 }} title="forget the shapes picked" onClick={() => s.patchDialog({ points: [] } as Partial<TraceCanvasState>)}>
-            Clear
-          </button>
-        )}
-      </span>
-      <Field label="Tolerance" value={d.tolerance} onChange={(tolerance) => s.patchDialog({ tolerance } as Partial<TraceCanvasState>)} title="how far a pixel's colour may differ from the colour clicked and still join the shape: 0 (the same colour) to 100 (any)" />
+      {d.points.length > 0 && (
+        <ul className="trace-regions full" aria-label="Regions">
+          {d.points.map((_, i) => (
+            <li key={i}>
+              <span className="dot" style={{ background: traceRegionColor(i) }} aria-hidden="true" />
+              <button type="button" className="btn" aria-pressed={d.active === i} title="highlight this region in the view" onClick={() => patch({ active: i })}>
+                {`Region ${i + 1}`}
+              </button>
+              <span className="tol" title="the region's tolerance: the slider sets every region's">{shown}</span>
+              <button type="button" className="btn remove" aria-label={`Remove Region ${i + 1}`} title="take this region out of the trace" onClick={() => {
+                const next = removeTraceRegion(d, i);
+                if (next) patch(next);
+              }}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <span className="lbl">Tolerance</span>
+      <div className="trace-tolerance">
+        <input type="range" min={0} max={100} step={0.01} aria-label="Tolerance slider" value={tolerance ?? DEFAULT_TRACE_TOLERANCE} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onChange={(e) => patch({ tolerance: e.target.value })} />
+        <input type="text" aria-label="Tolerance" value={d.tolerance} title="how far a pixel's colour may differ from the colour clicked and still join the region, for every region: 0 (the same colour) to 100 (any)" onFocus={(e) => e.target.select()} onChange={(e) => patch({ tolerance: e.target.value })} />
+      </div>
       <span className="lbl">Traces</span>
       <span title="what Trace would add to a new sketch">{found}</span>
       {problem && <div className="error full" role="alert">{problem}</div>}

@@ -466,7 +466,7 @@ export function Viewport() {
     if (e.button === 1) kind = e.shiftKey ? "orbit" : "pan";
     else if (e.button === 2) kind = "orbit";
     else if (e.button === 0 && mode) kind = mode;
-    // Ctrl/Cmd + left drag orbits (navigation.rs:384-387); in Trace Region a Ctrl/Cmd+click adds a shape (#20798).
+    // Ctrl/Cmd + left drag orbits (navigation.rs:384-387); in Trace Region a Ctrl/Cmd+click adds or removes a region (#20798).
     else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool && s.dialog?.kind !== "traceCanvas") kind = "orbit";
     drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
@@ -560,8 +560,9 @@ export function Viewport() {
       if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
       dragCancel(); // a press that did not move is a click: it selects below
       canvasDragCancel();
-      // Calibrate and Straighten take clicks on the image.
-      if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey)) return;
+      // Calibrate and Straighten take clicks on the image; so does Trace Region, Ctrl/Cmd or Shift adding or removing a
+      // region as they add to or take from a selection.
+      if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey || e.shiftKey)) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;

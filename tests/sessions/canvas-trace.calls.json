@@ -1,5 +1,5 @@
 {
-  "description": "Plan scans to sketches, P5 (the canvas tracer): a drawing inserted as a PNG canvas and traced whole, by one picked colour region at tolerance 0 (a ring with a hole), and by two regions at once into a named sketch; a pick off the image, a tolerance that takes the whole picture, an amend of a traced step and a trace while a sketch is open refused; the traced disc and square extruded; the drawing framed and a region traced where the frame shows it; a JPEG canvas on the front plane traced, the trace undone and redone.",
+  "description": "Plan scans to sketches, P5 (the canvas tracer): a drawing inserted as a PNG canvas and traced whole, by one picked colour region at tolerance 0 (a ring with a hole), and by two regions at once into a named sketch; a pick off the image, a tolerance that takes the whole picture, an amend of a traced step and a trace while a sketch is open refused; the traced disc and square extruded; the drawing framed and a region traced where the frame shows it; a JPEG canvas on the front plane traced, the trace undone and redone; two regions with one tolerance each, as the Trace Region card sends them; the extruded sketch renamed.",
   "assets": [
     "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"
@@ -198,6 +198,42 @@
       "intent": "redo it",
       "call": {
         "op": "redo"
+      }
+    },
+    {
+      "intent": "the disc and the square picked in Trace Region, each region with the card's shared tolerance",
+      "call": {
+        "op": "execute",
+        "id": "canvas.to_sketch",
+        "params": {
+          "canvas": "Shapes",
+          "regions": [
+            {
+              "at": [
+                -2.5,
+                5
+              ],
+              "tolerance": 12.5
+            },
+            {
+              "at": [
+                35,
+                5
+              ],
+              "tolerance": 12.5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the extruded disc and square's sketch renamed; the extrude holds it by step id",
+      "call": {
+        "op": "amend",
+        "stepId": "$3.sketch",
+        "params": {
+          "name": "Disc and square outline"
+        }
       }
     }
   ]

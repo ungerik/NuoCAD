@@ -533,6 +533,18 @@ export interface TraceRegion {
 /** The regions of `at` points that share one `tolerance` (upstream region_params' legacy form). */
 export const sharedTolerance = (points: readonly Vec2[], tolerance: number): TraceRegion[] => points.map((at) => ({ at, tolerance }));
 
+/** The working picture's pixel under a point of the plane (upstream TracePlacement::pixel), or null off the image. */
+function pixelOf(inv: (q: Vec2) => Vec2 | null, w: number, h: number, at: Vec2): [number, number] | null {
+  const px = inv(at);
+  const x = px ? Math.floor(px[0]) : NaN, y = px ? Math.floor(px[1]) : NaN;
+  return x >= 0 && y >= 0 && x < w && y < h ? [x, y] : null;
+}
+
+/** The pixel a region floods from: the one under `at` on a w × h working picture placed by `pl`, or null off it. */
+export function regionPixel(pl: TracePlacement, w: number, h: number, at: Vec2): [number, number] | null {
+  return pixelOf(placementMaps(pl, w, h).inv, w, h, at);
+}
+
 /** The ink a trace reads: the picture's own (Otsu's threshold), or the picked regions (pixels joined to each point within
  *  its tolerance of the point's colour, all of them together) at 0.5. An error names why a point picks no region
  *  (upstream TracePlacement::pixel: off the image, or no point of it). */
@@ -542,10 +554,9 @@ export function traceInk(img: TraceImage, pl: TracePlacement, regions: readonly 
   const { inv } = placementMaps(pl, w, h);
   const mask = new Float64Array(w * h);
   for (const { at, tolerance } of regions) {
-    const px = inv(at);
-    const x = px ? Math.floor(px[0]) : NaN, y = px ? Math.floor(px[1]) : NaN;
-    if (!(x >= 0 && y >= 0 && x < w && y < h)) return { error: "`at` is outside the canvas image" };
-    const f = flood(img.rgb, w, h, [x, y], tolerance);
+    const seed = pixelOf(inv, w, h, at);
+    if (!seed) return { error: "`at` is outside the canvas image" };
+    const f = flood(img.rgb, w, h, seed, tolerance);
     for (let i = 0; i < mask.length; i++) if (f[i]! > mask[i]!) mask[i] = f[i]!;
   }
   let count = 0;

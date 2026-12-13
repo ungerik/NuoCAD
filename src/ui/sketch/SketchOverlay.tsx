@@ -26,6 +26,7 @@ import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
 import { parseAngle, parseLength } from "./snap";
 import { activeSketch, hidesLinked, projector, useTool } from "./tools";
+import { sketchName } from "../shell/features";
 
 /** The inline dimension editor: the dimension, the text typed, and the text it opened with (Enter on it changes nothing). */
 export const useDimEdit = create<{ id: string | null; text: string; opened?: string; freed?: boolean }>()(() => ({ id: null, text: "" }));
@@ -397,7 +398,7 @@ export function SketchOverlay() {
   // Points a conflicting constraint holds, in the conflict colour (#7244).
   const held = conflictHeld(sk).points;
   const redundant = new Set(sk.report.redundant);
-  const name = `Sketch${snap.sketches.findIndex((k) => k.stepId === sk.stepId) + 1}`;
+  const name = sketchName(snap, sk.stepId) ?? "the sketch";
   const editing = dims.find((d) => d.id === edit.id);
   const draft = liveDim ? draftView(liveDim, p, mmPerPx(), liveDim.typed && preview ? sk : undefined) : null;
   const editorAt = editing ? dimensionBoxAt(editing.at, false, view) : null;
