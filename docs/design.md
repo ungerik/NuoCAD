@@ -2200,3 +2200,9 @@ workflow commands (repeat, fit, timeline folders, copy and paste); components an
 mesh bodies; and part metadata. That is 469 of 1017 upstream ids at `54dafd85`, against 189 before.
 Surfaces came in on 2026-12-07 (zero-thickness bodies, and a thicken command that makes a solid of one; 493 ids). Scope rows are not work commitments: the order stays the guide's
 roadmap and the TODOS priorities.
+
+Canvases came in on 2026-12-13 (500 ids): a reference image placed on a plane behind a sketch, calibrated and
+straightened, and traced into curves (`canvas.*` but `canvas.decal`, which waits for appearances). They are the first
+log entries that name a project asset (`assets/<sha256>.<ext>`), and the base of plan-scan conversion
+(`docs/plans/2026-12-13-plan-scans.md`), whose compute bridge gives the local MCP bridge of *Local MCP in browser and
+Electron* a second role: host for software too heavy for the browser (a vision model, aerodynamic solvers).

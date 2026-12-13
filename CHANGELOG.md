@@ -4,6 +4,17 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: plan scans to sketches (2026-12-13)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Steps of
+`docs/plans/2026-12-13-plan-scans.md`.
+
+- **P0, canvases in scope.** The owner took `canvas.*` into the port's scope: six placement commands and
+  `canvas.to_sketch` (500 ids, from 493); `canvas.decal` stays out until appearances. The plan covers SVG import
+  with a filter set, SVG fuzzing, canvases, the tracer, a compute bridge for heavy local software (Unlimited-SVG,
+  later Wingwright's aerodynamics), booleans, emboss, NuoCAD's own engrave, and a three-view-to-solid mode. TODOS
+  gains the idea of calibrating a canvas from its dimension text.
+
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 
 **solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged. Stage 1 of

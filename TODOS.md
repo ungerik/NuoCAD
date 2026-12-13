@@ -417,7 +417,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Landed:** `src/project/container.ts` reads and writes the zip with upstream's bounds and refusals (`E_PROJECT_*` codes), keeps files it does not know, checks asset hashes; File › New, Open, Save and Save As in the app (`src/ui/file.ts`), extension `.nuocad`. Still open: entries that reference assets (the canvases item below is the first), autosave to OPFS or IndexedDB.
 
 
-## P2 — Reference image behind a sketch (upstream's canvases)
+## P1 — Reference image behind a sketch (upstream's canvases): now steps P3 to P5 of the plan-scans plan
+
+- **Moved (2026-12-13):** the owner took `canvas.*` into scope and asked for the port; `docs/plans/2026-12-13-plan-scans.md` P3 (core), P4 (placing it in the UI) and P5 (`canvas.to_sketch`). The item below is kept for its context and the agent note.
+
 
 - **What:** Place a scanned or downloaded 2D image on a plane as a see-through background and sketch over it. Upstream has this as the `canvas.*` namespace (`crates/engine/src/cmd/sketch_canvas.rs`, seen at `122f1135`): `canvas.insert` (PNG or JPEG; plane, centre, width in mm, angle, opacity, flip, name), `canvas.edit` (the same keys plus visible and locked), `canvas.calibrate` (two points on the image and their true distance: scales it about the first), `canvas.straighten` (two points along a line of the image: turns it level or upright) and `canvas.delete`. First slice: those five, the image drawn in the viewport under the sketch overlay, and a Browser row to hide, lock and delete it. Not in the first slice: `canvas.decal` (an image on a body's face) and `canvas.to_sketch` (tracing the image into curves).
 - **Why:** Re-sketching a shape from a drawing is a common way to start a part. The owner's case (2026-11-18): an aircraft three-view as the background for its outline sketches, one view per plane, calibrated by the wingspan.
@@ -426,6 +429,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Owner request, 2026-11-18. The image is an asset of the project file (the item above): a file named by its content hash that the `canvas.insert` entry references, so one three-view placed on three planes is stored once and no entry carries megabytes. Upstream does the same in its container (`image_blob`) and embeds base64, at most 16 MiB, only in its plain JSON format. Canvas steps build no geometry, so replay skips them and a geometry fingerprint ignores them; a replayed session still shows the image.
 - **Later, for agents (owner note, 2026-11-18):** sketching over a reference is also work an agent can do by looking at the image: read the calibrated canvas, find the outline, and draw it with the same sketch commands a person uses, each step with its intent. The MCP surface as planned (`docs/cad-api.md` §6) answers in JSON only; the one picture foreseen is upstream's `screenshot` as `view_screenshot` (guide §4), a perspective picture from the viewport's camera, which is not enough here. It needs a read tool of its own, a picture of one sketch plane: orthographic and square to the plane, drawn off screen so the person's viewport does not move, with the millimetre position of its corner and the millimetres per pixel in the reply, so a pixel converts to sketch coordinates; layers to choose from (the image alone at full opacity, the sketch alone, both, a millimetre grid, the ids of points and curves); and a region in millimetres to ask for, so the agent zooms into a wing tip instead of reading it off the whole sheet. It is 2D drawing, no 3D renderer, and it serves any sketch, with or without an image. The second half is a number to correct against: upstream's `compare_picture` (`docs/mcp.md` at `122f1135`) overlays the model's outline on a reference picture and reports the overlap and the gaps in mm at stations; the sketch form reports how far the drawn curves lie from the image's edges. Upstream's `canvas.to_sketch` is the non-AI form: it traces a clean dark-on-light drawing into lines and splines with no understanding of what the views show; an agent can tell the top view from the side view, skip dimension lines and lettering, and use symmetry. This follows the hand-usable feature (the owner's order: a human-usable app before any AI workflow).
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the project file (the item above), and adding `canvas.*` to the ledger's scope.
+
+## P1 — Plan scans to sketches (the plan)
+
+- **What:** `docs/plans/2026-12-13-plan-scans.md`: SVG import with a filter set, SVG fuzzing, canvases and their
+  placement, the canvas tracer, a compute bridge for heavy local software (Unlimited-SVG now, Wingwright's
+  aerodynamic analyses later), booleans, `solid.emboss`, NuoCAD's own `solid.engrave`, and a planned three-view-to-solid
+  mode (P10).
+- **Context:** Owner request, 2026-12-13. Decisions: HF Endpoint and HF Space routes for Unlimited-SVG (not fal.ai),
+  booleans before emboss and engrave, one commit per step.
+
+## P3 — Idea: calibrate a canvas's scale from its dimension text
+
+- **What:** A plan or part drawing carries its own scale: dimension values ("3.50", "1200", "Ø 40") beside dimension
+  lines. Read them and the lines they label, and calibrate the canvas from them instead of asking for two points and a
+  distance (`canvas.calibrate`). With several dimensions the scale is a fit, and the residual says whether the drawing
+  is to scale at all (a drawing marked "not to scale", or a scan stretched by the scanner, shows up as disagreeing
+  dimensions). The same pairs can be offered as driving dimensions on the traced or vectorised sketch.
+- **Why:** Calibration is the step a person most often gets wrong (two points picked a few pixels off on a long plan
+  give a scale off by a percent); the drawing already says what its lengths are.
+- **How it could work:** Unlimited-SVG's output keeps lettering as `<text>` with positions (plan-scans P6), which the
+  Insert SVG filter drops from the geometry anyway: pair each number with the nearest dimension line (a line with
+  arrowheads or ticks at both ends, P1's "arrowheads and ticks" class), read units from the title block or the
+  numbers' size (mm vs m), then a least-squares scale. Without the model, an OCR pass over the canvas image would do
+  the reading.
+- **Context:** Owner idea, 2026-12-13, from the Unlimited-SVG discussion. Waits for P1, P3 and P6.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 

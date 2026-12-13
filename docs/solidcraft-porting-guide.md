@@ -59,7 +59,7 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 493 of upstream's 1017
+scope, including the ones upstream adds later. That is 500 of upstream's 1017
 command ids at `54dafd85` and 73 of its 101 `FeatureKind`
 variants. In scope:
 
@@ -77,13 +77,14 @@ variants. In scope:
 | View and browser: named views, fit, home, visibility, isolate | `view` 47, `browser` 16 |
 | Inspect and analysis | `inspect` 30 |
 | Files, recovery and part metadata | `file` 15, `doc` 5, `document` 6, `engine` 2 |
+| Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13; `canvas.decal` stays out until appearances) | `canvas` 7 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
 exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, and the
 two fastener analyses. Out of scope by design (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
 features and joints (after components), motion, explode, contact sets, configurations, drawings,
-render and appearances, canvases, point clouds and scans, libraries and standard parts, generators
+render and appearances, decals, point clouds and scans, libraries and standard parts, generators
 (pulley, shaft spline), notes, plugins, tabs, and window chrome. Every upstream namespace is in
 one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
 neither, so a new namespace upstream gets a decision instead of falling out of scope unseen. A

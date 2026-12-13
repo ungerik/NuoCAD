@@ -11,7 +11,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1017 commands at the pin)
-filtered by the ledger's `scope` block (493 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (500 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-four (`sketch`,
@@ -202,11 +202,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-07 with `--dry-run`
-at the `54dafd85` pin (no API key was available in the implementation session): 499 tools (493 catalogue
-+ 6 non-catalogue), 73 params schemas (67 authored, 6 generated from the command registry), 420 of 493 fell
-back to a draft from the params doc (658 params were opaque and carry only a description; every draft
-validates as JSON Schema), 518,642 bytes of serialised tool definitions (482,521 on 2026-12-04 at the same pin, before
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-13 with `--dry-run`
+at the `54dafd85` pin (no API key was available in the implementation session): 506 tools (500 catalogue
++ 6 non-catalogue), 73 params schemas (67 authored, 6 generated from the command registry), 427 of 500 fell
+back to a draft from the params doc (666 params were opaque and carry only a description; every draft
+validates as JSON Schema), 525,263 bytes of serialised tool definitions (518,642 on 2026-12-07 at the same pin, before
+`canvas.*` came into scope; 482,521 on 2026-12-04 at the same pin, before
 `surface.*` came into scope; 239,755 on 2026-12-01, before the scope became one rule per namespace and grew
 from 189 to 469 ids; 228,796 on 2026-11-24 at
 `578451de`, before upstream's params docs grew and five ids came into scope; 228,548 on 2026-11-23, before

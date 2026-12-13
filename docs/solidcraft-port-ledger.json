@@ -44,7 +44,8 @@
       "component.",
       "occurrence.",
       "material.",
-      "mesh."
+      "mesh.",
+      "canvas."
     ],
     "exclude": [
       "sketch.brush_3d",
@@ -86,7 +87,8 @@
       "file.move",
       "file.trash",
       "file.locks",
-      "file.import"
+      "file.import",
+      "canvas.decal"
     ],
     "excludePrefixes": [
       "form.",
@@ -103,7 +105,6 @@
       "drawing.",
       "render.",
       "appearance.",
-      "canvas.",
       "pointcloud.",
       "scan.",
       "library.",
@@ -175,7 +176,7 @@
       "drawing.": "2D drawings",
       "render.": "rendering",
       "appearance.": "render looks (materials are in)",
-      "canvas.": "reference images",
+      "canvas.decal": "an image on a body's face is part of the model's look; waits for appearances",
       "pointcloud.": "point clouds",
       "scan.": "scans",
       "library.": "libraries",
@@ -521,6 +522,76 @@
       "id": "browser.visibility",
       "kind": "command",
       "source": "crates/engine/src/cmd/browser.rs:179",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.calibrate",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_canvas.rs:55",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.delete",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_canvas.rs:65",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.edit",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_canvas.rs:44",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.frame_sketch",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_canvas.rs:50",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.insert",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_canvas.rs:32",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.straighten",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/sketch_canvas.rs:60",
+      "target": null,
+      "status": "not_started",
+      "lastReconciled": null,
+      "workflowTag": "unresolved",
+      "notes": ""
+    },
+    {
+      "id": "canvas.to_sketch",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/canvas_sketch.rs:26",
       "target": null,
       "status": "not_started",
       "lastReconciled": null,
