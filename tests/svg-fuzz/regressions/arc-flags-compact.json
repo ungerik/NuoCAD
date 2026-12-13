@@ -1,0 +1,6 @@
+{
+  "what": "spelling: an arc's flags written with nothing after them (\"a1 1 0 011 1\", SVG's path grammar; svgo writes them so) were read as one number, so the arc was dropped",
+  "found": "SVG fuzz seed 20261213, grammar case 7",
+  "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 20\"><path d=\"M 0 0 a 1 1 0 0 1 1 1 A 2 2 0 1 0 5 5 a 3 3 0 1 1 2 -2 l 1 1\"/></svg>",
+  "variant": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 20\"><path d=\"M0 0a1 1 0 011 1A2 2 0 105 5a3 3 0 1 12-2l1 1\"/></svg>"
+}

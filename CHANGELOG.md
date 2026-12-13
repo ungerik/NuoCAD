@@ -26,6 +26,20 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the solver's are refused before anything is added: 2000 unknowns, 600 in one connected outline, and a bound on
   the dense diagnosis, where each Fix adds two equations. The parser `readSvgDrawing` (`src/sketch/svg.ts`) gives
   each piece with its source element and each element with its span, for the import dialog to reuse.
+- **P2, SVG fuzzing.** `tests/svg-fuzz.test.ts` sends generated SVGs (a grammar of every element, attribute and path
+  command the reader takes, each document in two spellings that must read the same) and mutated ones (a seed corpus
+  of an Inkscape plan, a logo, a CAD export and the reader tests' inputs, broken, truncated, nested thousands deep,
+  given huge paths, reference bombs and hostile numbers) through the reader, the planner, `sketch.insert_svg` and
+  `sketch.drawing_bounds`. Each case must be a drawing or a typed refusal that commits nothing, give the same answer
+  twice, replay to the same sketch, insert inside the box `drawing_bounds` gives, take `fit`'s `auto_simplify`, and
+  stay within a time budget; reading must grow linearly with the input. The default run is 300 cases with a fixed
+  seed; `SVG_FUZZ_ITERATIONS` and `SVG_FUZZ_SEED` run longer, and every input that failed is kept under
+  `tests/svg-fuzz/regressions/`. Fixed: an arc's flags written with nothing after them (`a1 1 0 011 1`, as svgo
+  writes them) dropped the arc, and text read through references was not counted as reference work (a 35 KB file
+  took over half a minute), both as upstream has them (to be filed upstream); the tokenizer searched for `&` from each piece of
+  text to the end of the file (quadratic); a drawing placed far outside the modelling range compared every point
+  with every other before it was refused; `sketch.drawing_bounds` refused `dpi: null`, which the insert and
+  upstream read as the default. Finding profiles among many overlapping curves takes seconds (TODOS).
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 

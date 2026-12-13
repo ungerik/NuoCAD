@@ -177,15 +177,22 @@ export interface DrawingPlan {
   readonly texts: number;
 }
 
+/** Why a drawing placed reaches `p`, outside the modelling range. */
+const outsideRange = (p: Vec2) =>
+  `the drawing placed reaches (${p[0]}, ${p[1]}), outside the modelling range of ±${MODEL_RANGE_MM} mm: give it a smaller width, height or scale, or place it nearer the origin`;
+
 /** The plan of `geom` placed by `f` (`k` its scale, for radii): ends closer than `q` mm become one point, found on a grid
  *  of cells `q` wide, and a piece that would make no curve (its ends on one point, a radius out of range) is left out
  *  with the points it made, as upstream's add_geometry skips a curve the sketch refuses. A control spline past
- *  MAX_SPLINE_POINTS keeps every n-th point and always its last. */
+ *  MAX_SPLINE_POINTS keeps every n-th point and always its last. A point placed outside the modelling range refuses the
+ *  plan there (DrawingError), as upstream's add_point refuses it: the grid's cells are not told apart that far out, so
+ *  going on would compare every point with every other (found by the SVG fuzzer). */
 export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, k: number, q: number): DrawingPlan {
   const points: Vec2[] = [];
   const grid = new Map<string, number[]>();
   const pt = (p0: Vec2): number => {
     const p = f(p0);
+    if (!(Math.abs(p[0]) <= MODEL_RANGE_MM && Math.abs(p[1]) <= MODEL_RANGE_MM)) refuse(outsideRange(p));
     const kx = Math.floor(p[0] / q), ky = Math.floor(p[1] / q);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -417,8 +424,6 @@ export function planSvgInsert(p: SvgInsertParams): SvgInsertPlan {
   const plan = planDrawing(geom, f, k, tol);
   // Upstream adds the text, so a drawing of text only lands; NuoCAD would land an empty step.
   if (plan.curves.length === 0) refuse(plan.texts ? "the drawing has only text, and sketch text is not ported yet: nothing to insert" : "the drawing has no piece large enough to make a curve at this size: nothing to insert");
-  const outside = plan.points.find((q) => !(Math.abs(q[0]) <= MODEL_RANGE_MM && Math.abs(q[1]) <= MODEL_RANGE_MM));
-  if (outside) refuse(`the drawing placed reaches (${outside[0]}, ${outside[1]}), outside the modelling range of ±${MODEL_RANGE_MM} mm: give it a smaller width, height or scale, or place it nearer the origin`);
   if (plan.texts) warnings.push(`the drawing's ${plan.texts === 1 ? "text was" : `${plan.texts} texts were`} left out: sketch text is not ported yet`);
   return { ...plan, fixed: p.fixed === true, warnings };
 }
@@ -451,8 +456,8 @@ export function addDrawing(m: SketchModel, plan: SvgInsertPlan): void {
 /** Upstream fit_simplify: the smallest Simplify distance (mm on the drawing, to 0.01) at which the insert would add
  *  `geom` to an empty sketch, 0 when it fits as drawn, null when no distance up to the cap (a hundredth of its span, and
  *  MAX_SIMPLIFY_MM) does. Counted as the insert adds it, with the join tolerance it uses by default: points and curves
- *  past MAX_ENTITIES (the sketch's origin is one) do not fit, nor (NuoCAD's) more unknowns than the solver takes
- *  (solverLoad), which `fixed` does not change. */
+ *  past MAX_ENTITIES (the sketch's origin is one) do not fit, nor a point outside the modelling range as drawn, nor
+ *  (NuoCAD's) more unknowns than the solver takes (solverLoad), which `fixed` does not change. */
 export function fitSimplify(geom: readonly DrawingGeom[], span: number): number | null {
   const cap = Math.min(MAX_SIMPLIFY_MM, span * 0.01);
   if (!(cap > 0 && Number.isFinite(cap))) return null;
@@ -460,7 +465,14 @@ export function fitSimplify(geom: readonly DrawingGeom[], span: number): number 
   const fits = (d: number) => {
     const cut = d > 0 ? simplifyLines(geom, d, DEFAULT_TOLERANCE_MM).geom : geom;
     if (cut.length > MAX_ENTITIES) return false;
-    const plan = planDrawing(cut, same, 1, DEFAULT_TOLERANCE_MM);
+    let plan: DrawingPlan;
+    try {
+      plan = planDrawing(cut, same, 1, DEFAULT_TOLERANCE_MM);
+    } catch (e) {
+      // A point outside the modelling range, as drawn: upstream's add_geometry fails there too, so nothing fits.
+      if (e instanceof DrawingError) return false;
+      throw e;
+    }
     return 1 + plan.points.length + plan.curves.length <= MAX_ENTITIES && solverRefusal(plan, false, { unknowns: 0, equations: 0 }) === null;
   };
   if (fits(0)) return 0;

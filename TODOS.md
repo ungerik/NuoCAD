@@ -451,6 +451,18 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** Found by the SVG import port (plan-scans P1), 2026-12-13. Related: "planegcs runs out of memory far
   below MAX_ENTITIES".
 
+## P2 — Finding profiles among many overlapping curves takes seconds
+
+- **What:** `findProfiles` (`src/sketch/profiles.ts`, run by every change report) spends seconds inside its work cap
+  when a sketch holds many curves drawn over one another: an SVG of 1400 repeated small shapes (cubics and lines on
+  a handful of points) takes 9 s to insert, nearly all of it in `cutPair` (`freeNearest`, `segmentCrossings`); 2000
+  repeated rectangles take 2 s. The work cap (`PROFILE_WORK`) counts a spline piece as one unit, as cheap as a line pair.
+- **Fix:** weigh the cap by what a unit costs (a spline pair's nearest-point search is far dearer than a line pair), or
+  find coincident curves (the same kind on the same points) once and cut one of them.
+- **Context:** Found by the SVG fuzzer (plan-scans P2, `tests/svg-fuzz.test.ts`), 2026-12-13: the `many` and
+  `use-bomb` mutations; a long run (`SVG_FUZZ_ITERATIONS` in the thousands) reports such cases as `slow`. Outside the
+  importer, so not fixed there.
+
 ## P3 — Idea: calibrate a canvas's scale from its dimension text
 
 - **What:** A plan or part drawing carries its own scale: dimension values ("3.50", "1200", "Ø 40") beside dimension
@@ -469,7 +481,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
-- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both). Receipts: `docs/solidcraft-investigation.md` §16.
+- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both); the SVG reader (`crates/io/src/svg.rs` at `54dafd85`, found by NuoCAD's SVG fuzzer, 2026-12-13) reads an arc's flags written with nothing after them (`a1 1 0 011 1`, SVG's path grammar, as svgo writes them) as one number `011`, so the arc is dropped; and its reference work cap (`MAX_USE_WORK`) counts elements only, so a fan of references to a group holding much text (or, upstream, comments, which it parses again on every read) runs for minutes while the element count stays under the cap (NuoCAD counts text pieces too). Receipts: `docs/solidcraft-investigation.md` §16.
 - **Why:** Good citizenship toward the project whose code NuoCAD takes; fixes flow back into the vocabulary NuoCAD ports.
 - **Pros:** Cheap; builds a relationship with upstream.
 - **Cons:** Outward-facing; the owner decides tone and timing.

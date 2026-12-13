@@ -17,7 +17,10 @@
 // Differences from upstream: a cubic the kernel's curve check would refuse is kept whole without a warning (NuoCAD's
 // kernel has no such check, so upstream's split at its parameter halves and its CurveWarning are not ported; a cubic
 // within the zone tolerance of its chord is that line, as upstream); a full ellipse under a transform that is not a
-// uniform scale gets its exact axes (upstream samples 720 points for them).
+// uniform scale gets its exact axes (upstream samples 720 points for them); an arc's flags need nothing after them ("a1 1
+// 0 011 1", as SVG's path grammar has it; upstream reads "011" as one number); text read through a reference counts
+// towards the reference work cap (upstream counts elements only, and a fan of references to a group holding much text
+// ran for minutes); the tokenizer looks for a text's next `&` once, not from each piece of text to the end of the file.
 
 import type { Vec2 } from "../kernel/types.js";
 
@@ -31,8 +34,8 @@ export const MAX_DRAWING_ITEMS = 1_000_000;
 const MAX_DEPTH = 256;
 /** The deepest chain of references (`use` inside `use`) read (#15538). */
 const MAX_USE_DEPTH = 16;
-/** Elements read while following references (#15538): a reference to a group that holds more references draws the same
- *  element many times over. */
+/** Elements and pieces of text read while following references (#15538): a reference to a group that holds more
+ *  references draws the same element many times over. */
 const MAX_USE_WORK = 4 * MAX_DRAWING_ITEMS;
 /** The model's zone tolerance (mm): a cubic whose inner control points lie this close to its chord is that line. */
 export const ZONE_TOL_MM = 1e-5;
@@ -167,6 +170,16 @@ function tokenize(text: string): Tokens {
     for (const o of open) elements[o.el]!.end = n;
     return { events, elements, error };
   };
+  // The next `&` at or after `from` (n when none), searched again only once passed: each piece of text searching to
+  // the end of the file for one made reading a file of many text pieces and no `&` quadratic (found by the SVG fuzzer).
+  let amp = -1;
+  const ampFrom = (from: number) => {
+    if (amp < from) {
+      amp = text.indexOf("&", from);
+      if (amp < 0) amp = n;
+    }
+    return amp;
+  };
   while (i < n) {
     if (text[i] !== "<") {
       let j = text.indexOf("<", i);
@@ -174,14 +187,16 @@ function tokenize(text: string): Tokens {
       // Text, split at its references (quick-xml's GeneralRef events), each piece trimmed and dropped when empty.
       let from = i;
       for (;;) {
-        const amp = text.indexOf("&", from);
-        const upTo = amp < 0 || amp >= j ? j : amp;
+        const at = ampFrom(from);
+        const upTo = at >= j ? j : at;
         const piece = text.slice(from, upTo).trim();
         if (piece) events.push({ t: "text", text: piece });
         if (upTo === j) break;
-        const semi = text.indexOf(";", amp + 1);
-        const next = text.indexOf("&", amp + 1);
-        if (semi < 0 || semi >= j || (next >= 0 && next < semi)) return stop("ill-formed document: entity or character reference not closed: `;` not found before end of input");
+        // Within this piece of text: a `;` past the next `<` or the next `&` leaves the reference open.
+        const end = Math.min(j, ampFrom(at + 1));
+        let semi = at + 1;
+        while (semi < end && text[semi] !== ";") semi++;
+        if (semi >= end) return stop("ill-formed document: entity or character reference not closed: `;` not found before end of input");
         from = semi + 1;
       }
       i = j;
@@ -283,26 +298,42 @@ const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const isNumStart = (c: string) => c === "-" || c === "+" || c === "." || (c >= "0" && c <= "9");
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
 
-/** The numbers of `s`, separated by commas or spaces, also in the "1-2" and "1.5.5" forms (upstream numbers()). */
-export function numbers(s: string): number[] {
+/** Where the number starting at `st` ends: a sign, digits with at most one dot, an exponent. */
+function numberEnd(s: string, st: number): number {
+  const n = s.length;
+  let i = st, dot = false, exp = false;
+  if (i < n && (s[i] === "-" || s[i] === "+")) i++;
+  while (i < n) {
+    const c = s[i]!;
+    if (isDigit(c)) i++;
+    else if (c === "." && !dot && !exp) (dot = true), i++;
+    else if ((c === "e" || c === "E") && !exp) {
+      exp = true;
+      i++;
+      if (i < n && (s[i] === "-" || s[i] === "+")) i++;
+    } else break;
+  }
+  return i;
+}
+
+/** The numbers of `s`, separated by commas or spaces, also in the "1-2" and "1.5.5" forms (upstream numbers()). With
+ *  `arcFlags`, the fourth and fifth of every seven (an arc's flags) are a single `0` or `1` that needs nothing after it,
+ *  as SVG's path grammar has them ("a1 1 0 011 1"; NuoCAD's, found by the SVG fuzzer: upstream reads "011" as one
+ *  number, so a minified path loses its arcs). */
+export function numbers(s: string, arcFlags = false): number[] {
   const out: number[] = [];
   const n = s.length;
   let i = 0;
   while (i < n && out.length < MAX_DRAWING_ITEMS) {
     while (i < n && !isNumStart(s[i]!)) i++;
-    const st = i;
-    let dot = false, exp = false;
-    if (i < n && (s[i] === "-" || s[i] === "+")) i++;
-    while (i < n) {
-      const c = s[i]!;
-      if (isDigit(c)) i++;
-      else if (c === "." && !dot && !exp) (dot = true), i++;
-      else if ((c === "e" || c === "E") && !exp) {
-        exp = true;
-        i++;
-        if (i < n && (s[i] === "-" || s[i] === "+")) i++;
-      } else break;
+    const slot = out.length % 7;
+    if (arcFlags && (slot === 3 || slot === 4) && (s[i] === "0" || s[i] === "1")) {
+      out.push(s[i] === "1" ? 1 : 0);
+      i++;
+      continue;
     }
+    const st = i;
+    i = numberEnd(s, st);
     const t = s.slice(st, i);
     const x = NUMBER.test(t) ? Number(t) : NaN;
     if (Number.isFinite(x)) out.push(x);
@@ -625,7 +656,7 @@ function path(out: Out, t: Tf, d: string, o: Origin): void {
     const ch = d[i];
     const isCmd = ch !== undefined && ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) && ch !== "e" && ch !== "E";
     if (isCmd || ch === undefined) {
-      if (cur !== null) cmds.push([cur, numbers(d.slice(from, i))]);
+      if (cur !== null) cmds.push([cur, numbers(d.slice(from, i), cur === "A" || cur === "a")]);
       if (isCmd) (cur = ch), (from = i + 1);
     }
   }
@@ -756,6 +787,10 @@ class SvgReader {
         continue;
       }
       if (ev.t === "text") {
+        // Text read through a reference is work too: a referenced group of a few elements and many pieces of text,
+        // drawn through a fan of references, took minutes while the elements stayed under the cap (found by the SVG
+        // fuzzer; upstream counts elements only).
+        if (depth > 0 && ++this.work > MAX_USE_WORK) throw new DrawingError("the drawing is too complex");
         if (pending) {
           const { tf, at, size, o } = pending;
           pending = null;

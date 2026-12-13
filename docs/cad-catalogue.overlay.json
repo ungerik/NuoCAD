@@ -8021,23 +8021,47 @@
             "description": "refused unless null: NuoCAD's core reads no files; the app sends the file's text as `text`"
           },
           "format": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 200,
-            "x-kind": "text",
-            "description": "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream); \"dxf\" in any case is refused until sketch.insert_dxf is ported"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream); \"dxf\" in any case is refused until sketch.insert_dxf is ported; null is the default"
           },
           "dpi": {
-            "type": "number",
-            "x-kind": "number",
-            "description": "the dots per inch the SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96)",
-            "minimum": 1,
-            "maximum": 10000
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the dots per inch the SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96; null is the default)"
           },
           "fit": {
-            "type": "boolean",
-            "x-kind": "flag",
-            "description": "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg adds it to a sketch within the sketch's and the solver's limits"
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg adds it to a sketch within the sketch's and the solver's limits (null: false)"
           }
         },
         "required": [

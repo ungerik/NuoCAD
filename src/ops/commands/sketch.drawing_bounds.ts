@@ -11,10 +11,10 @@ import { DrawingError, MAX_DRAWING_CHARS, svgSheetAt } from "../../sketch/svg.js
 import { fitSimplify, MAX_DPI, MIN_DPI, readSvgForInsert } from "../../sketch/drawing.js";
 import { badParams, fail, ok } from "../errors.js";
 import { defineCommand } from "../registry.js";
-import { flag, integer, literal, number, object, optional, point2, text, type Infer, type Schema } from "../schema.js";
+import { flag, integer, literal, nullable, number, object, optional, point2, text, type Infer, type Schema } from "../schema.js";
 
 /** A number from `min` to `max` (the schema builder has no ranged number). */
-function between(min: number, max: number, description: string): Schema<number> {
+function between(min: number, max: number, description?: string): Schema<number> {
   const base = number(description);
   const expected = `a number from ${min} to ${max} (dots per inch)`;
   return {
@@ -38,9 +38,10 @@ const box = (description: string) =>
 const params = object({
   text: text(MAX_DRAWING_CHARS, "the SVG file's text (the app reads the file and sends its text)"),
   path: optional(literal(null, "refused unless null: NuoCAD's core reads no files; the app sends the file's text as `text`")),
-  format: optional(text(200, "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream); \"dxf\" in any case is refused until sketch.insert_dxf is ported")),
-  dpi: optional(between(MIN_DPI, MAX_DPI, "the dots per inch the SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96)")),
-  fit: optional(flag("also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg adds it to a sketch within the sketch's and the solver's limits")),
+  // Null reads as the key left out, as upstream (dpi_of, str_, bool_) and sketch.insert_svg read it.
+  format: optional(nullable(text(200), "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream); \"dxf\" in any case is refused until sketch.insert_dxf is ported; null is the default")),
+  dpi: optional(nullable(between(MIN_DPI, MAX_DPI), "the dots per inch the SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96; null is the default)")),
+  fit: optional(nullable(flag(), "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg adds it to a sketch within the sketch's and the solver's limits (null: false)")),
 });
 
 const result = object({
