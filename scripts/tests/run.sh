@@ -835,6 +835,14 @@ printf '{"description":"x","calls":[{"intent":"finish nothing","call":{"op":"ske
 expect "project: a refused call in a calls file → E_RECORD_CALL" 1 "E_RECORD_CALL" -- bun "$S/project.ts" record "$P/bad.calls.json"
 printf '{"description":"x","calls":[{"intent":"a sketch","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/unmet.calls.json"
 expect "project: a call that lands where the file says refused → E_RECORD_CALL" 1 "landed; the file says it is refused" -- bun "$S/project.ts" record "$P/unmet.calls.json"
+# Value: protects=a demo (a calls file with a title) shows only what works and captions every step, so `record` refuses
+# one with a refused call or a call without `say`; fails_when=the recorder writes a demo that a viewer would see refuse
+# a step or play without a caption; why_new=the demo corpus (demos/, owner 2026-12-13); seam=scripts/project.ts record,
+# src/runtime/record.ts demoProblem; no_claim=the demo checks in tests/sessions.test.ts.
+printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"a sketch","say":"s","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-refused.calls.json"
+expect "project: a demo with a refused call → E_RECORD_CALL" 1 "a demo shows only what works" -- bun "$S/project.ts" record "$P/demo-refused.calls.json"
+printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"a sketch","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-silent.calls.json"
+expect "project: a demo step without a caption → E_RECORD_CALL" 1 "a demo captions every step" -- bun "$S/project.ts" record "$P/demo-silent.calls.json"
 cp "$ROOT/tests/sessions/plate.nuocad" "$P/plate.nuocad"
 sed 's/"volume":19585\.[0-9]*/"volume":19000/' "$ROOT/tests/sessions/plate.golden.json" > "$P/plate.golden.json"
 expect "project: a moved golden → E_REPLAY_DIFFERS naming the entry" 1 'entry 7 (op, "extrude 10 mm")' -- bun "$S/project.ts" replay "$P/plate.nuocad"

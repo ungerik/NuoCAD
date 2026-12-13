@@ -110,6 +110,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** A person learns each feature group by watching it and then trying it on the result (owner, 2026-12-13); the demos double as regression tests.
 - **Cons:** Nine demos to script, caption and keep current; a new command's demo is one more thing a port unit lands with.
 - **Context:** The replay's paces, view-only lock, voice notes and session track are built (same plan, 2026-11-18); no recording has a track yet, and nothing hands a watched design over.
+- **Done 2026-12-13, D1 (the demo corpus):** `demos/` with its README and the first demo, `sketch-basics`; a calls file with a `title` is a demo (group, order, a `say` per call, no refused call), checked by `tests/sessions.test.ts`. Next: D2 (the generated track and the caption card).
 - **Effort:** CC L in all (D1 to D4 CC S to M each, D5 CC L). **Priority:** P1. **Depends on:** nothing.
 
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope

@@ -1,6 +1,6 @@
 // The recorded-session lane (docs/plans/2026-11-18-construction-replay.md step 2), run by `scripts/test.sh` and CI on
-// every change. Every project file under tests/sessions/ gets the same checks, so a recording added for one feature
-// guards every later change (tests/sessions/README.md says how to add one):
+// every change. Every project file under tests/sessions/ and demos/ gets the same checks, so a recording added for one
+// feature guards every later change (tests/sessions/README.md and demos/README.md say how to add one):
 //
 //   golden       replayed entry by entry, each entry builds what its golden file recorded (bodies' measures within
 //                tolerances, step statuses, sketch ids and freedom, open conflicts); a failure names the first entry
@@ -13,7 +13,8 @@
 //   re-record    a session written from a calls file (<name>.calls.json) records the same log again: what the app
 //                decides when a step lands (snaps, ids, picked regions) has not changed
 //
-// Below that, a coverage gate: every command a log can name appears in some recording, and the player itself.
+// Below that, the demos' own checks (a title, a group, a caption per step, no refusal, no failed step), a coverage gate
+// (every command a log can name appears in some recording), and the player itself.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -23,20 +24,26 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
 import { newProject, readProject, writeProject } from "../src/project/container.js";
-import { recordCalls, type CallsFile } from "../src/runtime/record.js";
+import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 
 const SESSIONS = path.resolve(import.meta.dirname, "sessions");
-const recordings = fs.readdirSync(SESSIONS).filter((f) => f.endsWith(".nuocad")).sort();
+const DEMOS = path.resolve(import.meta.dirname, "..", "demos");
+const projectsIn = (dir: string) => fs.readdirSync(dir).filter((f) => f.endsWith(".nuocad")).sort().map((f) => path.join(dir, f));
+const demos = projectsIn(DEMOS);
+/** Every recording, by path: the sessions, then the demos. */
+const recordings = [...projectsIn(SESSIONS), ...demos];
+/** A recording's name in the test titles: its file name, a demo's under demos/. */
+const nameOf = (file: string) => path.relative(SESSIONS, file).startsWith("..") ? path.relative(path.dirname(DEMOS), file) : path.basename(file);
 
-/** A recording: its log text, the parsed records and its golden file. */
+/** A recording, by path: its log text, the parsed records and its golden file. */
 function load(file: string) {
-  const r = readProject(new Uint8Array(fs.readFileSync(path.join(SESSIONS, file))));
+  const r = readProject(new Uint8Array(fs.readFileSync(file)));
   if (!r.ok) throw new Error(`${r.error.code}: ${r.error.what}`);
   const parsed = parseLog(r.project.log, COMMAND_IDS, loadedParamsError);
   if (!parsed.ok) throw new Error(`${parsed.error.code}: ${parsed.error.what}`);
-  const golden = JSON.parse(fs.readFileSync(path.join(SESSIONS, file.replace(/\.nuocad$/, ".golden.json")), "utf8")) as Golden;
+  const golden = JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".golden.json"), "utf8")) as Golden;
   return { project: r.project, log: parsed.log, entries: parsed.log.entries.map((x) => x.entry), golden };
 }
 
@@ -61,7 +68,7 @@ describe("recorded sessions", () => {
   // CadRuntime, recordCalls; no_claim=re-deciding a hand-made recording's steps (its calls are not kept: "Not in this plan").
   it("has recordings", () => expect(recordings.length).toBeGreaterThan(0));
   for (const file of recordings) {
-    describe(file, () => {
+    describe(nameOf(file), () => {
       it("builds what it recorded, entry by entry", () => {
         const { entries, golden } = load(file);
         const failed = checkGolden(new LogPlayer(kernel, solver), entries, golden);
@@ -113,7 +120,7 @@ describe("recorded sessions", () => {
         if (r.kind === "opened" && r.ok) expect(r.snapshot.bodies.map((b) => b.name)).toEqual(golden.entries.at(-1)!.fingerprint.bodies.map((b) => b.name));
       });
 
-      const calls = path.join(SESSIONS, file.replace(/\.nuocad$/, ".calls.json"));
+      const calls = file.replace(/\.nuocad$/, ".calls.json");
       if (fs.existsSync(calls)) {
         it("records the same log again from its calls", () => {
           const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(calls, "utf8")) as CallsFile);
@@ -129,6 +136,42 @@ describe("recorded sessions", () => {
       }
     });
   }
+});
+
+describe("demos", () => {
+  const callsOf = (file: string) => JSON.parse(fs.readFileSync(file.replace(/\.nuocad$/, ".calls.json"), "utf8")) as CallsFile;
+
+  // Value: protects=every demo in demos/ is scripted, named for the gallery, captioned step by step, and shows only what
+  // works, at every entry and at its end; and demos/README.md lists each one; fails_when=a demo loses its calls file,
+  // title, group, order or a caption, gains a refused call, ends with a failed step or an open conflict, or is missing
+  // from the README; why_new=the demo corpus is new (owner, 2026-12-13: one demo per feature group, each also a test);
+  // seam=demos/*.calls.json, the golden files, demos/README.md; no_claim=how a demo plays in the app (steps D2 to D4).
+  it("has demos", () => expect(demos.length).toBeGreaterThan(0));
+  for (const file of demos) {
+    it(`${nameOf(file)} is a scripted demo that shows only what works`, () => {
+      expect(fs.existsSync(file.replace(/\.nuocad$/, ".calls.json")), "a demo is recorded from its calls file").toBe(true);
+      const calls = callsOf(file);
+      expect(isDemo(calls), "a demo's calls file has a title").toBe(true);
+      expect(demoProblem(calls)).toBeNull();
+      const { golden } = load(file);
+      for (const [i, e] of golden.entries.entries()) {
+        // A retracted step is history a demo may show (an amend taken back); failed, conflict and skipped are not.
+        const failed = e.fingerprint.steps.filter((x) => x.status !== "ok" && x.status !== "retracted");
+        expect(failed, `entry ${i}: every step builds`).toEqual([]);
+      }
+      expect(golden.entries.at(-1)!.fingerprint.conflicts).toEqual([]);
+    });
+  }
+
+  it("has one calls file per demo, unique titles and orders, and a README line for each", () => {
+    const scripts = fs.readdirSync(DEMOS).filter((f) => f.endsWith(".calls.json")).map((f) => f.replace(/\.calls\.json$/, ""));
+    expect(scripts.sort()).toEqual(demos.map((f) => path.basename(f, ".nuocad")).sort());
+    const all = demos.map(callsOf);
+    expect(new Set(all.map((c) => c.title)).size).toBe(all.length);
+    expect(new Set(all.map((c) => c.order)).size).toBe(all.length);
+    const readme = fs.readFileSync(path.join(DEMOS, "README.md"), "utf8");
+    for (const f of demos) expect(readme, `demos/README.md lists ${path.basename(f)}`).toContain(`\`${path.basename(f, ".nuocad")}\``);
+  });
 });
 
 /** Commands a log never names: the queries, undo and redo (head entries) and Cancel Sketch (a retract of its opener). */

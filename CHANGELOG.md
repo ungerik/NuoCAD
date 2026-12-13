@@ -4,6 +4,22 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: feature demos, D1 the demo corpus (2026-12-13)
+
+NuoCAD's own feature, not a port unit (no ledger row). The plan is "Feature demos" in
+`docs/plans/2026-11-18-construction-replay.md`, which also gains the two owner requests it came from;
+`docs/plans/README.md` now indexes every plan, `AGENTS.md` points agents at it before they plan, and
+`scripts/check-port-docs.sh` fails while a plan has no line there.
+
+- **`demos/`**: one scripted demo per feature group, each also a regression test. The first, `sketch-basics`, builds a
+  mounting plate (Line, Tangent Arc, the three circle tools, a slot, a hexagon, Extrude; 21,297.8 mm³). Watch it with
+  File › Watch Recording…; the gallery, the pointer track and Take over follow (D2 to D4).
+- **A calls file with a `title` is a demo** (`src/runtime/record.ts`): it names its `group` and `order`, gives every
+  call a `say` caption, and refuses no call; `bun scripts/project.ts record` refuses an unfit demo (`E_RECORD_CALL`).
+- **`tests/sessions.test.ts` runs over `tests/sessions/` and `demos/`**, and checks every demo for its calls file,
+  captions, no failed step or open conflict, unique titles and orders, and a line in `demos/README.md`.
+  `tests/record.test.ts` covers the demo rules, `scripts/tests/run.sh` the CLI refusals.
+
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin. Small *adapt* decisions of the

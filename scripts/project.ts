@@ -10,6 +10,7 @@
 //   record <name>.calls.json
 //                    sends the calls through the runtime as the app does (src/runtime/record.ts) and writes
 //                    <name>.nuocad and <name>.golden.json beside it: how a script adds a session to tests/sessions/
+//                    or a demo to demos/ (a calls file with a title: demos/README.md)
 //   audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]
 //                    adds a voice note to a project (src/project/audio.ts addAudio): the clip (webm, ogg, m4a, mp3,
 //                    wav, aac, flac) as an asset, played by a replay once it shows <revision>, before the step after
