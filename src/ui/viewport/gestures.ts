@@ -43,8 +43,9 @@ export const STANDARD_VIEWS = [
   { id: "view.isometric", label: "Isometric", yaw: -Math.PI / 4, pitch: 0.6154797086703874 },
 ] as const;
 
-/** The camera turned to standard view `i` (0 Front … 6 Isometric), its target and distance kept. */
+/** The camera turned to standard view `i` (0 Front … 6 Isometric), upright (camera.rs set_view levels the roll), its
+ *  target and distance kept. */
 export function standardView(c: OrbitCamera, i: number): OrbitCamera {
   const v = STANDARD_VIEWS[i]!;
-  return { ...c, yaw: v.yaw, pitch: v.pitch };
+  return { ...c, yaw: v.yaw, pitch: v.pitch, roll: 0 };
 }

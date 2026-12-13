@@ -70,11 +70,18 @@ export interface Prefs {
   readonly dimension_colour: Rgb | null;
   readonly extrude_view_isometric: boolean;
   readonly extrude_view_return: boolean;
+  readonly arcball_orbit: boolean;
+  readonly arcball_sensitivity: number;
+  readonly free_orbit: boolean;
+  readonly free_orbit_key: FreeOrbitKey;
+  readonly free_orbit_upright: boolean;
+  readonly nav_drag_keeps_mode: boolean;
+  readonly upright_orbit_unrolls: boolean;
   readonly sketch_keys_only: boolean;
 }
 
 /** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here). */
-export type PageId = "Appearance" | "Design" | "Sketch" | "Tools" | "Shortcuts" | "Compute";
+export type PageId = "Appearance" | "Design" | "Sketch" | "Tools" | "Navigation" | "Shortcuts" | "Compute";
 
 /** What a stored value must be to be taken (anything else falls back to the field's default). */
 type Check<T> = (v: unknown) => v is T;
@@ -98,6 +105,11 @@ const combo: Check<ModifierCombo> = (v): v is ModifierCombo => {
   return typeof o === "object" && o !== null && !Array.isArray(o) && bool(o["shift"]) && bool(o["ctrl"]) && bool(o["alt"]) && SNAP_SUPPRESS_CHOICES.some((c) => c.shift === o["shift"] && c.ctrl === o["ctrl"] && c.alt === o["alt"]);
 };
 const rgbOrNull: Check<Rgb | null> = (v): v is Rgb | null => v === null || (Array.isArray(v) && v.length === 3 && v.every((c) => wholeIn(0, 255)(c)));
+
+/** The key that, held at an orbit drag's press, flips its orbit style (prefs.rs FreeOrbitKey; navigation.ts). */
+export type FreeOrbitKey = "none" | "alt" | "ctrl";
+/** The Rounded Arcball's angle multiplier range (prefs/fields/navigation.rs arcball_sensitivity). */
+export const ARCBALL_SENSITIVITY = { min: 0.25, max: 4 } as const;
 
 /** How far a sketch dimension's text may be scaled (prefs.rs DIMENSION_TEXT_SCALE). */
 export const DIMENSION_TEXT_SCALE = { min: 0.5, max: 2.5 } as const;
@@ -133,6 +145,14 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   dimension_colour: { default: null, page: "Sketch", check: rgbOrNull },
   extrude_view_isometric: { default: false, page: "Tools", check: bool },
   extrude_view_return: { default: false, page: "Tools", check: bool },
+  // Navigation (prefs/fields/navigation.rs): upstream's defaults, the turntable orbit with no flip key.
+  arcball_orbit: { default: false, page: "Navigation", check: bool },
+  arcball_sensitivity: { default: 2, page: "Navigation", check: numberIn(ARCBALL_SENSITIVITY.min, ARCBALL_SENSITIVITY.max) },
+  free_orbit: { default: false, page: "Navigation", check: bool },
+  free_orbit_key: { default: "none", page: "Navigation", check: oneOf("none", "alt", "ctrl") },
+  free_orbit_upright: { default: false, page: "Navigation", check: bool },
+  nav_drag_keeps_mode: { default: true, page: "Navigation", check: bool },
+  upright_orbit_unrolls: { default: true, page: "Navigation", check: bool },
   sketch_keys_only: { default: false, page: "Shortcuts", check: bool },
 };
 

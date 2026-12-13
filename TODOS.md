@@ -18,6 +18,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The view settings stored with the Preferences: perspective, visual style, grid, field of view and auto-ortho
     reset on every reload; `src/ui/viewport/viewSettings.ts`'s load/store seam into `src/ui/prefs.ts` under
     upstream's top-level keys ("Continue the UI port" (4)), S.
+  - The rest of upstream's navigation around the free orbit (CHANGELOG "Free orbit and roll"): Orbit around (the
+    origin, the point under the cursor, the selection) with its mark, the Roll key and Level View, the navigator's
+    orbit and roll arrows, and the trackpad twist; `src/ui/viewport/navigation.ts` and `Viewport.tsx`, M.
   - "Continue the UI port" (3): box selection, Select Other, the selection filter, rename (F2) and the remaining
     context-menu items (`context_menu.rs`, `select_other.rs`), M to L; splits into box selection with Select Other,
     and the filter with rename and the menu (both touch `src/ui/viewport/pick.ts` and `menus.ts`: one after the

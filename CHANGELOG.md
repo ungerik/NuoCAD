@@ -11,6 +11,27 @@ merged into this branch. The nine units plan scans ported at `54dafd85` (`sketch
 the seven `canvas.*` commands) were read again at the new pin; each row's ledger note says what changed upstream and
 what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (533 at `0d753a90` plus `canvas.*`).
 
+- **Free orbit and roll** (upstream `crates/viewport/src/camera.rs`, `arcball.rs` and `crates/ui-egui/src/navigation.rs`
+  at `0d753a90`): the owner wanted to turn the model "as if grabbing a ball", relative to how they look at it, where a
+  drag recomputed from its start made the axes feel locked. Every orbit is now a step per pointer move applied to the
+  camera as it is. Preferences gain a Navigation page (Input > Navigation) with upstream's settings and defaults:
+  Orbit Turntable | Free (`free_orbit`; Free turns about the screen's own axes through both poles), Rounded Arcball
+  (FreeCAD) and its sensitivity, Turn around the vertical axis, Free orbit while holding (`free_orbit_key`: none, Alt,
+  Ctrl/Cmd, read at the press only and only where the binding does not need the key), Orbiting stands a rolled view
+  upright and A drag keeps the navigation it started with. The camera has a `roll` (absent in older recordings, which
+  load as upright): it is drawn and picked through, standard views, Home and Look At level it, Fit keeps it, a
+  rolled glide turns the shortest way, the compass turns the shortest way and squares to an axis (`turned_to`), the
+  arrow keys follow the screen through it, and "When a sketch ends: unless turned" counts it. Shift during an orbit
+  drag (not Shift+middle) snaps to the nearest axis or diagonal, and a free orbit's roll to a quarter turn. The
+  turntable's horizontal direction now matches upstream (`yaw + dx`; a Shift+swipe on the trackpad turns the other
+  way than before too). A Ctrl/Cmd+left press orbits only from empty space without Shift or Alt, as upstream's: a
+  Ctrl+click on geometry toggles the selection again. Differences from upstream: the turntable steps per move instead of
+  summing the drag from its start (a pitch held at a pole tilts back at once); Up and Down on an upright view stop at
+  the pole (upstream's step flips the view round there on every frame of a held arrow); with "A drag keeps the
+  navigation" off only Shift+middle changes mode mid-drag, the free-orbit key still being read at the press; no orbit
+  point, Roll key, Level View, navigator arrows or 3D mouse (`orbit_on_screen`), which NuoCAD does not have yet. Tests:
+  `tests/orbit.test.ts` (upstream's camera, arcball and navigation tests, the owner's case, the bindings) and the
+  Navigation page in `tests/preferences-window.test.ts`.
 - **`canvas.to_sketch` `regions`, `resolution` and `keep_small_contours`** (upstream 6117143f04, d06ad3b3f7, 3637f78718):
   `regions` traces 1 to 64 picked regions together, each with its own colour tolerance (not with `at` or `tolerance`);
   `resolution` sets the working picture's longest side (1 to 40,000,000 pixels, default 512, a smaller picture never
