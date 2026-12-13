@@ -11,7 +11,7 @@
 //   undo/redo    undoing every step empties the design and redoing them all brings it back
 //   runtime      the app's Open of the log shows the recorded design
 //   re-record    a session written from a calls file (<name>.calls.json) records the same log again: what the app
-//                decides when a step lands (snaps, ids, picked regions) has not changed
+//                decides when a step lands (snaps, ids, picked regions) has not changed; a demo, the same track too
 //
 // Below that, the demos' own checks (a title, a group, a caption per step, no refusal, no failed step), a coverage gate
 // (every command a log can name appears in some recording), and the player itself.
@@ -24,6 +24,8 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
 import { newProject, readProject, writeProject } from "../src/project/container.js";
+import { logIdOf } from "../src/project/track-file.js";
+import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
@@ -132,6 +134,8 @@ describe("recorded sessions", () => {
           const first = want.findIndex((l, i) => l !== got[i]);
           expect(first, first < 0 ? "" : `line ${first + 1} differs:\n  recorded ${want[first]}\n  now      ${got[first]}`).toBe(-1);
           expect(got.length).toBe(want.length);
+          // A demo's generated track (src/runtime/demo-track.ts) comes out the same too.
+          if (r.track !== undefined) expect(new TextDecoder().decode(project.files.get(`sessions/${DEMO_TRACK_ID}.jsonl`))).toBe(r.track);
         });
       }
     });
@@ -145,7 +149,8 @@ describe("demos", () => {
   // works, at every entry and at its end; and demos/README.md lists each one; fails_when=a demo loses its calls file,
   // title, group, order or a caption, gains a refused call, ends with a failed step or an open conflict, or is missing
   // from the README; why_new=the demo corpus is new (owner, 2026-12-13: one demo per feature group, each also a test);
-  // seam=demos/*.calls.json, the golden files, demos/README.md; no_claim=how a demo plays in the app (steps D2 to D4).
+  // seam=demos/*.calls.json, the golden files, the generated track, demos/README.md; no_claim=how a demo plays in the app
+// (tests/ui.test.ts, the replay's presentation).
   it("has demos", () => expect(demos.length).toBeGreaterThan(0));
   for (const file of demos) {
     it(`${nameOf(file)} is a scripted demo that shows only what works`, () => {
@@ -160,6 +165,12 @@ describe("demos", () => {
         expect(failed, `entry ${i}: every step builds`).toEqual([]);
       }
       expect(golden.entries.at(-1)!.fingerprint.conflicts).toEqual([]);
+      // Its project holds the track a replay of it follows (captions, tools, dialogs, clicks), made for this log.
+      const { project } = load(file);
+      const track = project.files.get(`sessions/${DEMO_TRACK_ID}.jsonl`);
+      expect(track, "a demo's project holds its generated track: record it again").toBeDefined();
+      const header = JSON.parse(new TextDecoder().decode(track).split("\n")[0]!) as { log: { first: string; to: number } };
+      expect(header.log).toMatchObject({ first: logIdOf(project.log).first, to: golden.entries.length });
     });
   }
 

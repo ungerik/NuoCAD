@@ -4752,6 +4752,38 @@ describe("the replay's presentation", () => {
     expect(stateAt([{ rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: [] } }], 1).dialog?.dialog?.kind).toBe("measure");
   });
 
+  // Value: protects=a demo watched from its project shows each step's caption and the dialog it was made in, from the
+  // track recorded with it, and names the tool out at each point; fails_when=the overlay drops the caption, shows it a
+  // step early or late, or the generated track is refused against its log; why_new=feature demos D2 (a caption per step
+  // over the viewport); seam=startReplay of a watched project → ReplayOverlay; no_claim=the caption's layout and the
+  // pointer's motion (covered above).
+  it("shows a demo's caption and dialog card for the step playing", async () => {
+    const { readProject, sessionsOf } = await import("../src/project/container.js");
+    const { seek, shownRevision, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { overlayCards } = await import("../src/ui/viewport/ReplayOverlay.js");
+    const { outLabel } = await import("../src/ui/shell/ReplayBar.js");
+    const { stateAt } = await import("../src/ui/track.js");
+    const r = readProject(new Uint8Array(fs.readFileSync(path.resolve(import.meta.dirname, "..", "demos", "sketch-basics.nuocad"))));
+    if (!r.ok) throw new Error(r.error.what);
+    await connected();
+    expect(await startReplay({ text: r.project.log, source: "sketch-basics.nuocad", tracks: [...sessionsOf(r.project).values()], project: r.project })).toBe(true);
+    const shown = async (rev: number) => {
+      await seek(rev);
+      const rp = useStore.getState().replay!;
+      return { ...overlayCards(rp.track, shownRevision(rp)), out: outLabel(stateAt(rp.track, shownRevision(rp))) };
+    };
+    // The bar's "then:" names what was out once the step landed: the tool of the step after it.
+    expect(await shown(1)).toMatchObject({ card: { title: "Create Sketch" }, caption: expect.stringContaining("Every part starts with a sketch"), out: commandLabel("sketch.line") });
+    expect(await shown(2)).toMatchObject({ card: null, caption: expect.stringContaining("The Line tool draws a chain"), out: commandLabel("sketch.arc.tangent") });
+    expect(await shown(11)).toEqual({
+      card: { title: "Extrude", fields: [["Distance", "5 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]] },
+      caption: expect.stringContaining("Extrude turns the profile into a solid"),
+      out: null,
+    });
+    expect(await shown(0)).toMatchObject({ card: null, caption: null });
+    await stopReplay();
+  });
+
   // Value: protects=with no camera recorded, the view turns to what each step made: onto a sketch that opened, else onto
   // the bodies the step made or changed; fails_when=the camera stays put, or turns to bodies that did not change;
   // why_new=plan step 4 ("a camera that turns to each new feature"); seam=the store over an in-process runtime;
@@ -4853,6 +4885,14 @@ describe("the replay's presentation", () => {
     const refused = await exportReplayVideo({ source: null, makeCanvas: () => canvas, supported: () => false, makeRecorder: () => { throw new Error("no"); }, frame: () => 0, cancelFrame: () => undefined, afterRender: () => () => undefined, invalidate: () => undefined, download: () => undefined });
     expect([refused, useStore.getState().status?.error]).toEqual([false, true]);
     await stopReplay();
+    // Value (extension): protects=a demo's caption is wrapped to the card's width in the video (a canvas draws one line
+    // per fillText); fails_when=a long caption runs off the frame, or a word is dropped or split; why_new=feature demos D2
+    // (the caption card in the video export); seam=wrapText with a stand-in measure; no_claim=the font's real widths.
+    const { wrapText } = await import("../src/ui/video.js");
+    const mono = { measureText: (t: string) => ({ width: 10 * t.length }) as TextMetrics };
+    expect(wrapText(mono, "Every part starts  with a sketch", 120)).toEqual(["Every part", "starts with", "a sketch"]);
+    expect(wrapText(mono, "Unbreakablewordhere ok", 50)).toEqual(["Unbreakablewordhere", "ok"]);
+    expect(wrapText(mono, "", 50)).toEqual([]);
   });
 });
 

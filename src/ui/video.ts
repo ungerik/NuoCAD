@@ -100,7 +100,7 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
   const stopPainting = deps.afterRender(() => {
     ctx.clearRect(0, 0, out.width, out.height);
     ctx.drawImage(src, 0, 0, out.width, out.height);
-    drawOverlay(ctx, scale, out.height);
+    drawOverlay(ctx, scale, out.width, out.height);
   });
   // The cap: past MAX_VIDEO_MS the play is paused and what was recorded is saved.
   let capped = false;
@@ -159,7 +159,7 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
 }
 
 /** The overlay as the replay shows it, drawn onto the video frame (CSS pixels times `scale`). */
-function drawOverlay(ctx: CanvasRenderingContext2D, scale: number, height: number): void {
+function drawOverlay(ctx: CanvasRenderingContext2D, scale: number, width: number, height: number): void {
   ctx.save();
   ctx.scale(scale, scale);
   const t = overlayFrame.trail;
@@ -196,6 +196,16 @@ function drawOverlay(ctx: CanvasRenderingContext2D, scale: number, height: numbe
     ctx.fillStyle = "#fff";
     lines.forEach((l, i) => ctx.fillText(l, 22, 30 + 18 * i));
   }
+  const caption = overlayFrame.caption;
+  if (caption) {
+    const w = Math.min(520, Math.max(200, width / scale - 420));
+    const lines = wrapText(ctx, caption, w - 24);
+    const x = (width / scale - w) / 2;
+    ctx.fillStyle = "rgba(20,22,28,0.8)";
+    ctx.fillRect(x, 12, w, 12 + 18 * lines.length);
+    ctx.fillStyle = "#fff";
+    lines.forEach((l, i) => ctx.fillText(l, x + 12, 30 + 18 * i));
+  }
   const rp = useStore.getState().replay;
   const e = rp && rp.at > 0 ? rp.histories[rp.history][rp.at - 1] : null;
   if (rp) {
@@ -206,4 +216,19 @@ function drawOverlay(ctx: CanvasRenderingContext2D, scale: number, height: numbe
     ctx.fillText(text, 22, height / scale - 18);
   }
   ctx.restore();
+}
+
+/** `text` broken into lines no wider than `max` pixels in the context's font (a word longer than a line keeps its own). */
+export function wrapText(ctx: Pick<CanvasRenderingContext2D, "measureText">, text: string, max: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > max) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
 }

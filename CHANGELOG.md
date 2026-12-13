@@ -4,6 +4,26 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: feature demos, D2 the generated track (2026-12-13)
+
+NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D2 in
+`docs/plans/2026-11-18-construction-replay.md`.
+
+- **A demo plays with a pointer, its tools, dialog cards and captions.** `bun scripts/project.ts record` writes a
+  session track generated from the demo's calls into its project (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`):
+  per step its caption, the sketch tool, the dialog it is made in (Create Sketch, Extrude, Fillet, Combine) and a
+  click at every point it places, in model coordinates on the sketch's plane. No camera: the replay turns to each new
+  feature. `demos/sketch-basics.nuocad` is recorded again with it.
+- **A `caption` track event**, shown as a card at the top centre of the viewport while its step plays, and drawn into
+  Export Video (wrapped to the card's width).
+- **Re-recording a demo keeps its voice notes** while the log comes out the same, and refuses with `E_AUDIO` when the
+  log changed under them.
+- The session track's file shape (header, `serializeTrack`, `logIdOf`) moved to `src/project/track-file.ts`, so a
+  script writes a track without loading the UI; `src/ui/track.ts` re-exports it.
+- Tests: `tests/demo-track.test.ts` (clicks, dialogs, event revisions, a non-XY plane), the sessions lane compares each
+  demo's stored track with a fresh one, `tests/ui.test.ts` checks the caption and card over the replay and the video's
+  wrapping, `scripts/tests/run.sh` the voice-note rule.
+
 ## Unreleased: feature demos, D1 the demo corpus (2026-12-13)
 
 NuoCAD's own feature, not a port unit (no ledger row). The plan is "Feature demos" in

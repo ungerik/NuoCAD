@@ -10,7 +10,10 @@
 //   record <name>.calls.json
 //                    sends the calls through the runtime as the app does (src/runtime/record.ts) and writes
 //                    <name>.nuocad and <name>.golden.json beside it: how a script adds a session to tests/sessions/
-//                    or a demo to demos/ (a calls file with a title: demos/README.md)
+//                    or a demo to demos/ (a calls file with a title: demos/README.md). A demo's project also holds
+//                    the session track generated for it (sessions/demo.jsonl: captions, tools, dialogs, clicks); its
+//                    voice notes are kept when the log comes out the same, and a changed log refuses (E_AUDIO) until
+//                    they are removed, since they are keyed to the old revisions
 //   audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]
 //                    adds a voice note to a project (src/project/audio.ts addAudio): the clip (webm, ogg, m4a, mp3,
 //                    wav, aac, flac) as an asset, played by a replay once it shows <revision>, before the step after
@@ -26,7 +29,8 @@ import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
-import { addAudio, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
+import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
+import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 
 const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]\n";
 
@@ -72,7 +76,7 @@ if (cmd === "record") {
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
-  fs.writeFileSync(out, writeProject(newProject(r.log)));
+  fs.writeFileSync(out, writeProject(recordedProject(out, r.log, r.track)));
   const parsed = parseLog(r.log, COMMAND_IDS);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);
@@ -91,6 +95,19 @@ const audio = zip ? audioOf(project, parsed.log.entries.length) : null;
 if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf(project).size} session tracks, ${audio!.clips.length} voice notes`);
 process.stdout.write("\n");
 for (const w of [...parsed.log.warnings, ...(audio?.warnings ?? [])]) process.stderr.write(`warning: ${w}\n`);
+
+/** The project `record` writes: the log, and a demo's generated track. A demo recorded before keeps its other files
+ *  (voice notes) while its log comes out the same; a changed log with voice notes is refused, as they would play at the
+ *  wrong steps. */
+function recordedProject(out: string, log: string, track: string | undefined): Project {
+  const fresh = newProject(log);
+  if (track === undefined) return fresh;
+  const before = fs.existsSync(out) ? readFile(out).project : null;
+  const files = new Map(before?.log === log ? before.files : []);
+  if (before && before.log !== log && before.files.has(AUDIO_INDEX)) refuse("E_AUDIO", `${out} has voice notes for the log as it was, and the calls now record another: remove ${out} (or its ${AUDIO_INDEX}) and add the notes again`);
+  files.set(`sessions/${DEMO_TRACK_ID}.jsonl`, new TextEncoder().encode(track));
+  return { ...fresh, ...(before?.log === log ? { manifest: before.manifest } : {}), files };
+}
 
 /** `audio`: adds a voice note to a project file, in place. */
 function addAudioCommand(file: string | undefined, args: readonly string[]): never {

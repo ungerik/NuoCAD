@@ -6,14 +6,16 @@
 //
 // A demo (demos/, "Feature demos" in that plan) is a calls file with a `title`: it also names its `group` and `order`
 // for the gallery, gives every call a `say` (the caption shown while the step plays), and shows only what works, so no
-// call is `refused`.
+// call is `refused`. Recording a demo also writes the session track a replay of it follows (demo-track.ts): its
+// captions, tools, dialogs and clicks.
 
 import type { GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { serializeLog } from "../log/file.js";
 import { substituteRefs } from "../ops/refs.js";
-import type { OpCall } from "./protocol.js";
+import { demoTrack, type DemoStep } from "./demo-track.js";
+import type { OpCall, Snapshot } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
 
 export interface CallsFile {
@@ -66,7 +68,8 @@ export function recordingOptions(): OpsOptions {
 /** The time a recorded log's header names. */
 const SAVED = "2026-01-01T00:00:00.000Z";
 
-export type Recorded = { readonly ok: true; readonly log: string } | { readonly ok: false; readonly what: string };
+/** `track`: a demo's generated session track (demo-track.ts), for its project's `sessions/demo.jsonl`. */
+export type Recorded = { readonly ok: true; readonly log: string; readonly track?: string } | { readonly ok: false; readonly what: string };
 
 /** Sends the calls through a fresh runtime and answers the log they wrote, or the first call that did not do what the
  *  file says (refused when it should land, landed when it should be refused, or built a failed step), or what makes a
@@ -76,6 +79,13 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
   if (unfit) return { ok: false, what: unfit };
   const rt = new CadRuntime(kernel, solver, recordingOptions());
   const results: (OpResult | null)[] = [];
+  const demo = isDemo(file);
+  const steps: DemoStep[] = [];
+  let shown: Snapshot | null = null;
+  if (demo) {
+    const r = rt.handle({ kind: "snapshot" });
+    if (r.kind === "snapshot") shown = r.snapshot;
+  }
   for (const [i, c] of file.calls.entries()) {
     let call: OpCall;
     try {
@@ -83,7 +93,9 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     } catch (e) {
       return { ok: false, what: `call ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
     }
-    const r = rt.handle({ kind: "mutate", mutation: { call, intent: c.intent, expectedRevision: rt.ops.getState().revision } });
+    const rev = rt.ops.getState().revision;
+    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown) });
+    const r = rt.handle({ kind: "mutate", mutation: { call, intent: c.intent, expectedRevision: rev } });
     if (r.kind !== "mutated") return { ok: false, what: `call ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
     if (c.refused) {
       if (r.ok) return { ok: false, what: `call ${i} ("${c.intent}") landed; the file says it is refused with ${c.refused}` };
@@ -95,6 +107,17 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     const ev = r.result.evaluation;
     if (ev.status === "failed") return { ok: false, what: `call ${i} ("${c.intent}") landed a failed step: ${ev.error?.what ?? ""}` };
     results.push(r.result);
+    shown = r.snapshot;
   }
-  return { ok: true, log: serializeLog(rt.ops.entries(), SAVED) };
+  const log = serializeLog(rt.ops.entries(), SAVED);
+  return demo ? { ok: true, log, track: demoTrack(steps, log) } : { ok: true, log };
+}
+
+/** The sketch a call draws on, as the design stood before it: the one a sketch command names (its step id or name),
+ *  else the open one; null for any other call. */
+function drawnOn(call: OpCall, before: Snapshot | null): DemoStep["sketch"] {
+  if (call.op !== "sketch.edit" || !before) return null;
+  const key = (call.params as { sketch?: string }).sketch;
+  const id = key === undefined ? before.state.activeSketch : (before.steps.find((s) => s.stepId === key || s.params["name"] === key)?.stepId ?? key);
+  return before.sketches.find((s) => s.stepId === id) ?? null;
 }

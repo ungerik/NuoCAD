@@ -13,18 +13,9 @@ import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
+import { serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
 
-export const TRACK_SCHEMA = 1;
-
-export interface TrackHeader {
-  readonly kind: "track";
-  readonly schema: number;
-  readonly id: string;
-  /** When recording started (ISO). */
-  readonly started: string;
-  /** The log it belongs to: the operationId of its first entry, and the revisions the events span. */
-  readonly log: { readonly first: string; readonly from: number; readonly to: number };
-}
+export { logIdOf, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
 
 export type TrackEvent = { readonly rev: number; /** ms since the track started */ readonly t: number } & (
   | { readonly kind: "camera"; readonly camera: OrbitCamera }
@@ -37,6 +28,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
   | { readonly kind: "refused"; readonly text: string }
+  /** What a demo says about the step it is about to make (its calls file's `say`): a replay shows it while that step
+   *  plays. */
+  | { readonly kind: "caption"; readonly text: string }
   /** A press released where it was made, in model coordinates: on the open sketch's plane, else on the plane through
    *  the camera's target facing the view (so the same camera puts it back on the same pixel). */
   | { readonly kind: "click"; readonly at: V3 }
@@ -58,6 +52,11 @@ export function worldAt(x: number, y: number): V3 | null {
 /** The presses and drags that made the entry shown at revision `rev` (they happened at the revision before it). */
 export function picksFor(events: readonly TrackEvent[], rev: number): (Extract<TrackEvent, { kind: "click" }> | Extract<TrackEvent, { kind: "drag" }>)[] {
   return events.filter((e): e is Extract<TrackEvent, { kind: "click" | "drag" }> => (e.kind === "click" || e.kind === "drag") && e.rev === rev - 1);
+}
+
+/** The caption of the step shown at revision `rev` (said at the revision before it), or null. */
+export function captionFor(events: readonly TrackEvent[], rev: number): string | null {
+  return events.find((e): e is Extract<TrackEvent, { kind: "caption" }> => e.kind === "caption" && e.rev === rev - 1)?.text ?? null;
 }
 
 /** A recorded dialog as label and value pairs, for the card a replay shows: what the step was made with. */
@@ -122,29 +121,7 @@ type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "r
 /** At most this many events in one track: past it, recording stops (a day of orbiting is not a design). */
 export const MAX_TRACK_EVENTS = 100_000;
 
-export function serializeTrack(header: TrackHeader, events: readonly TrackEvent[]): string {
-  return [JSON.stringify(header), ...events.map((e) => JSON.stringify(e))].join("\n") + "\n";
-}
-
 export type TrackParse = { readonly ok: true; readonly header: TrackHeader; readonly events: TrackEvent[] } | { readonly ok: false; readonly what: string };
-
-/** Which log a track belongs to: the operationId of its first entry, and its revision. */
-export interface LogId {
-  readonly first: string | undefined;
-  readonly revision: number;
-}
-
-/** A log file's LogId, read from its text (line 2 is the first entry; a log has one line per revision after its header). */
-export function logIdOf(log: string): LogId {
-  const lines = log.split("\n").filter((l) => l.trim() !== "");
-  let first: string | undefined;
-  try {
-    first = (JSON.parse(lines[1] ?? "null") as { entry?: { operationId?: string } } | null)?.entry?.operationId;
-  } catch {
-    first = undefined;
-  }
-  return { first, revision: Math.max(0, lines.length - 1) };
-}
 
 /** Reads a track for a log: refused when it belongs to another log or names revisions the log does not have. */
 export function parseTrack(text: string, log: LogId): TrackParse {
@@ -211,6 +188,7 @@ export function eventShapeOk(e: TrackEvent): boolean {
         && (x["construction"] === undefined || typeof x["construction"] === "boolean")
         && (x["report"] === undefined || x["report"] === null || str(x["report"]));
     case "refused":
+    case "caption":
       return str(x["text"]);
     case "click":
       return v3(x["at"]);

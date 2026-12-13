@@ -1,12 +1,14 @@
 // What a replay draws over the viewport from the session track (docs/plans/2026-11-18-construction-replay.md step 4):
 // a pointer that moves to each recorded click and traces each recorded drag before the step they made, and a card with
 // the dialog the step was made with and its field values. The pointer lives in model coordinates and is projected every
-// frame, so it stays on its pick while the view turns. `overlayFrame` holds what is on screen for the video export.
+// frame, so it stays on its pick while the view turns. A demo's track also carries a caption per step (its calls file's
+// `say`, "Feature demos" in the plan): shown while that step plays. `overlayFrame` holds what is on screen for the video
+// export.
 
 import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
-import { DIALOG_TITLES, dialogFields, picksFor, stateAt, type TrackEvent } from "../track";
+import { captionFor, DIALOG_TITLES, dialogFields, picksFor, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
 
@@ -55,7 +57,14 @@ const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const mix = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
 /** What the overlay shows this frame, in viewport pixels (read by the video export). */
-export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean } | null; trail: { x: number; y: number }[]; card: { title: string; fields: [string, string][] } | null } = { pointer: null, trail: [], card: null };
+export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean } | null; trail: { x: number; y: number }[]; card: { title: string; fields: [string, string][] } | null; caption: string | null } = { pointer: null, trail: [], card: null, caption: null };
+
+/** The cards over the entry shown at revision `rev`: the dialog its step was made in, and a demo's caption for it. */
+export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<typeof overlayFrame, "card" | "caption"> {
+  if (!track.length || rev <= 0) return { card: null, caption: null };
+  const made = stateAt(track, rev - 1).dialog?.dialog;
+  return { card: made ? { title: DIALOG_TITLES[made.kind], fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
+}
 
 export function ReplayOverlay() {
   const rp = useStore((s) => s.replay);
@@ -96,11 +105,17 @@ export function ReplayOverlay() {
     };
   }, [track, rev, pace.mode, pace.speed]);
 
-  const made = track?.length ? stateAt(track, rev - 1).dialog?.dialog : null;
-  overlayFrame.card = made && rev > 0 ? { title: DIALOG_TITLES[made.kind], fields: dialogFields(made) } : null;
+  const cards = overlayCards(track ?? [], rev);
+  overlayFrame.card = cards.card;
+  overlayFrame.caption = cards.caption;
   if (!rp) return null;
   return (
     <>
+      {overlayFrame.caption && (
+        <div className="replay-caption" onPointerDown={(e) => e.stopPropagation()}>
+          {overlayFrame.caption}
+        </div>
+      )}
       {overlayFrame.card && (
         <div className="replay-card" onPointerDown={(e) => e.stopPropagation()}>
           <div className="title">{overlayFrame.card.title}</div>

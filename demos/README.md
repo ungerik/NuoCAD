@@ -6,9 +6,9 @@ step by step and then taken over as an editable design. The plan is "Feature dem
 File › Watch Recording… on its `.nuocad`.
 
 Every demo is also a test. `tests/sessions.test.ts` gives each one the recorded sessions' checks (golden, file round
-trip, backwards, cold, path, undo/redo, the app's Open, re-record from its calls) and the demos' own: a title, a group
-and an order, a caption on every step, no refused call, no failed step and no open conflict at any entry, and a line in
-the table below.
+trip, backwards, cold, path, undo/redo, the app's Open, re-record from its calls and the same generated track) and the
+demos' own: a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict
+at any entry, a track made for its log, and a line in the table below.
 
 ## A demo against a session
 
@@ -37,7 +37,11 @@ makes it a demo:
 }
 ```
 
-Then record it, which writes `<name>.nuocad` and `<name>.golden.json` beside it:
+Then record it, which writes `<name>.nuocad` and `<name>.golden.json` beside it. The project also gets a session track
+generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
+card (Create Sketch, Extrude, Fillet, Combine) and a click at every point a sketch command places, so the replay shows
+the pointer as it does for a recording made by hand. Recording again keeps voice notes added with
+`bun scripts/project.ts audio` while the log comes out the same, and refuses (`E_AUDIO`) when it changed.
 
 ```sh
 bun scripts/project.ts record demos/<name>.calls.json
