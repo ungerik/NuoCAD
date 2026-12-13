@@ -425,4 +425,67 @@ describe("booleans after review", () => {
     expect(cutBoth.evaluation.status).toBe("ok");
     expect(latestOf(ops2, cut.feature)).toMatchObject({ decided: { targets: [a2, c2.feature] } });
   });
+
+  // Value: protects=an amend cannot name a body a later step makes (replay reads each body at the step's place, where it
+  // does not exist yet); fails_when=the amend lands and the step fails with a message that the body is not in the design;
+  // why_new=/gstack-ship review (testing specialist); seam=cadops madeAfterError; no_claim=hand-written logs (replay's
+  // namedBody still fails such a step).
+  it("refuses an amend that names a body made after the step", () => {
+    const { ops } = twoBodies();
+    const comb = must(ops.solid.combine({ target: "A", tools: ["B"], keep_tools: true }, meta(ops, "join B")));
+    box(ops, { p0: [0, 30], p1: [20, 50], distance: 20, name: "C" });
+    expect(refused(ops.amend(comb.feature, { tools: ["C"] }, meta(ops, "a later body")), "BadParams").context["pointer"]).toBe("/tools/0");
+    expect(refused(ops.amend(comb.feature, { target: "C", tools: ["B"] }, meta(ops, "a later target")), "BadParams").context["pointer"]).toBe("/target");
+  });
+
+  // Value: protects=a sketch on a face, or a projection, of a body a boolean consumed before it is a conflict naming the
+  // step that removed the body, as a fillet of it fails, instead of geometry read from the shape it had; fails_when=the
+  // sketch builds on the consumed body's old face or the projection adds its outline; why_new=/gstack-ship review (red
+  // team); seam=replay removedBefore, links producer; no_claim=the rebind that answers it, and the refusal's wording.
+  it("conflicts on a face of a body a combine consumed", () => {
+    const { ops, b } = twoBodies();
+    must(ops.solid.combine({ target: "A", tools: ["B"], operation: "cut" }, meta(ops, "cut B away")));
+    // Called after the combine: B's step exposes no faces to a new sketch, and a projection names the step that removed B.
+    refused(ops.sketch.create({ plane: { face: { step: b.feature, role: "top" } } }, meta(ops, "on B's old top")), "UnresolvedReference");
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const p = refused(ops.sketch.project({ refs: [{ face: { step: b.feature, role: "top" } }] }, meta(ops, "B's old top")), "BadParams");
+    expect(p.what).toContain(`is on B, which step`);
+    // A combine before the sketch that kept B, amended to consume it: the sketch on B's face becomes the conflict.
+    const early = twoBodies();
+    const c = must(early.ops.solid.combine({ target: "A", tools: ["B"], operation: "cut", keep_tools: true }, meta(early.ops, "cut, keeping B")));
+    const s = must(early.ops.sketch.create({ plane: { face: { step: early.b.feature, role: "top" } } }, meta(early.ops, "on B's top")));
+    must(early.ops.sketch.circleCenter({ center: [0, 0], radius: 2 }, meta(early.ops, "a pin")));
+    must(early.ops.sketch.finish({}, meta(early.ops, "done")));
+    must(early.ops.amend(c.feature, { keep_tools: false }, meta(early.ops, "B goes")));
+    expect(early.ops.getState().steps.find((x) => x.stepId === s.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`is on B, which step ${c.feature} removed`) });
+  });
+
+  // Value: protects=a reference to a boolean's face that comes from a filleted operand's positional face:<k> is refused, as
+  // one to the fillet's own faces is; fails_when=a sketch lands on it and moves to another face when the fillet is
+  // amended; why_new=/gstack-ship review (testing specialist); seam=cadops numberedRole; no_claim=fillets on such edges.
+  it("refuses a sketch on a combine face numbered by a fillet", () => {
+    const { ops, a } = twoBodies();
+    must(ops.solid.fillet({ edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 2 }, meta(ops, "round a corner")));
+    const c = must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join")));
+    const f = c.faces!.find((x) => /:face:\d+$/.test(x.role))!;
+    expect(f).toBeDefined();
+    expect(refused(ops.sketch.create({ plane: { face: { step: c.feature, role: f.role } } }, meta(ops, "on a numbered face")), "BadParams").context["pointer"]).toBe("/plane/face");
+  });
+
+  // Value: protects=a join that landed while the design had bodies, and makes one on replay once they are gone, takes a
+  // name no later extrude on the path holds; fails_when=it mints Body<n> that a later extrude was given, and that extrude
+  // fails; why_new=/gstack-ship review (red team); seam=replay freshName; no_claim=the minted name itself.
+  it("names a body a join makes on replay without taking a later extrude's name", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const base = box(ops, { p1: [40, 40], distance: 20, name: "Box" }).extrude;
+    rectOnXY(ops, [10, 10], [20, 20]);
+    must(ops.solid.extrude({ distance: 30, operation: "join" }, meta(ops, "a boss on Box")));
+    rectOnXY(ops, [100, 0], [110, 10]);
+    const later = must(ops.solid.extrude({ distance: 5 }, meta(ops, "a body of its own")));
+    expect(later).toMatchObject({ created_bodies: ["Body1"] });
+    must(ops.retract(base.feature, meta(ops, "no Box")));
+    expect(ops.getState().steps.find((x) => x.stepId === later.feature)!.status).toBe("ok");
+    expect(Object.keys(volumes(ops))).toContain("Body1");
+    expect(Object.keys(volumes(ops))).toHaveLength(2);
+  });
 });

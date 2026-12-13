@@ -500,7 +500,7 @@ export class Replayer {
         if (!scope || (operation === "join" && !scope.targets.length)) {
           // Names are minted when the op is appended and amends are validated, so the fallback only serves a log
           // written by hand.
-          const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx);
+          const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
           const holder = ctx.bodies.get(name);
           if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
           return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
@@ -847,6 +847,9 @@ export class Replayer {
       if (!info) return conflictOf(producer.topology.faces.map((f) => f.role), `face ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
       // The body of the step the face is on (a cut across two bodies changed both), and the face's own number on it.
       const part = partOf(producer, "faces", ref);
+      // A body a boolean took away before the sketch is gone with its faces, as a face a fillet removed is.
+      const removedBy = removedBefore(ctx, part.name, part.maker, step.stepId);
+      if (removedBy) return conflictOf([], `face ${info.role} of step ${ref.step} is on ${part.name}, which step ${removedBy} removed: name a face of that step's result`);
       const now = bodyAt(ctx, part.name, step.stepId) ?? part.body;
       const at = this.reads.faceInside(part.body, info.index - part.faceOffset) ?? info.center;
       // Read from the body as it stands: a face a step before the sketch removed is gone, and so is the sketch's plane.
@@ -899,6 +902,7 @@ export class Replayer {
         return b ? (kind && ref ? partOf(b, kind, ref) : b.parts[0]!) : undefined;
       },
       current: (name) => bodyAt(ctx, name, step.stepId),
+      removedBy: (name, maker) => removedBefore(ctx, name, maker, step.stepId),
       sketchOf: (key) => {
         const named = ctx.sketches.get(key) ? key : folded.steps.find((s) => s.command === "sketch.create" && s.params["name"] === key && ctx.sketches.has(s.stepId))?.stepId;
         const sk = named ? ctx.sketches.get(named) : undefined;
@@ -1387,6 +1391,13 @@ function bodyAt(ctx: Ctx, name: string, at: string): Body | undefined {
   return bodyEntryAt(ctx, name, at)?.body ?? undefined;
 }
 
+/** The step that removed body `name` (made by `maker`) before `at`, or undefined while it stands there (or before it is
+ *  built). */
+function removedBefore(ctx: Ctx, name: string, maker: string, at: string): string | undefined {
+  const e = bodyEntryAt(ctx, name, at);
+  return e && e.body === null && e.maker === maker ? e.step : undefined;
+}
+
 /** bodyAt with the step that built the shape and the body's maker; `body` null where a step before `at` removed it,
  *  undefined where no step before `at` built it. */
 function bodyEntryAt(ctx: Ctx, name: string, at: string): BodyAt | undefined {
@@ -1492,8 +1503,11 @@ function piecesWarning(name: string, pieces: number): string {
 }
 
 /** `BodyN` with the smallest N no body on this pass has (a log written by hand names no body). */
-function freshName(ctx: Ctx): string {
-  for (let n = ctx.bodyOfStep.size + 1; ; n++) if (!ctx.bodies.has(`Body${n}`) && !ctx.consumed.has(`Body${n}`)) return `Body${n}`;
+function freshName(ctx: Ctx, folded: Folded): string {
+  // A join that landed while the design had bodies records no name; when they go, it makes a body here. Its name must
+  // not take one a later extrude on the path holds, or that extrude would fail on a name it was given.
+  const held = new Set(folded.steps.filter((s) => s.command === "solid.extrude" && !folded.retracted.has(s.stepId) && typeof s.params["name"] === "string").map((s) => s.params["name"] as string));
+  for (let n = ctx.bodyOfStep.size + 1; ; n++) if (!ctx.bodies.has(`Body${n}`) && !ctx.consumed.has(`Body${n}`) && !held.has(`Body${n}`)) return `Body${n}`;
 }
 
 /** Whether a sketch step belongs to an Edit Sketch session whose opening was retracted. */
