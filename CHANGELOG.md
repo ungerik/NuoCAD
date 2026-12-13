@@ -184,6 +184,13 @@ these units took from it.
   Pappus, closed rectangle, arc, corner, ellipse and spline by their length); `tests/sessions/engrave` engraves with
   each tool shape. A face's outline is now read with its edges in any order (a second groove on a face the first one
   cut).
+- **Insert SVG with no sketch open makes its sketch in the same step** (upstream `sketch_import.rs` at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223`). `sketch.insert_svg` takes upstream's `plane` (default XY; sketch.create's
+  forms, a body's flat face included) and `name`: with no sketch open it makes a sketch there and reports
+  `created_sketch`. The log keeps a `sketch.create` step and the insert step naming it, appended as one unit, so one
+  undo takes both and a refused insert leaves no empty sketch behind; an amend of `plane` or `name` on the insert is
+  refused (amend the `sketch.create` step). With a sketch open both are ignored, as upstream. The Insert SVG dialog sends
+  one call instead of `sketch.create` and then the insert. `tests/sessions/svg-insert-plane` records it.
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

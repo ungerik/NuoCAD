@@ -4,9 +4,9 @@
 // cadops.ts paramsError does for every sketch edit, and words its reply.
 //
 // Where NuoCAD differs from upstream: the core reads no files, so `path` is refused and the file's text comes as `text`
-// (the app reads the file); the insert goes into the open sketch, so `plane` and `name` (upstream's new sketch when none
-// is open) are refused and `created_sketch` is always null; every key given is checked, where upstream leaves `height`
-// next to a `width` and `scale` next to either unread.
+// (the app reads the file); every key given is checked, where upstream leaves `height` next to a `width` and `scale` next
+// to either unread. `plane` and `name` (the new sketch made when none is open) are checked by cadops.ts newSketchError,
+// as sketch.create checks them, and insertDrawing makes the sketch.
 
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { MAX_DPI, MIN_DPI, planSvgInsert, type SvgInsertParams } from "../sketch/drawing.js";
@@ -28,9 +28,6 @@ export function insertSvgParamsError(id: string, p: Record<string, unknown>): Er
   const text = p["text"];
   if (typeof text !== "string" || !text || text.length > MAX_DRAWING_CHARS) return badParams(id, "/text", `the SVG file's text: a non-empty string of at most ${MAX_DRAWING_CHARS} characters`, brief(text));
   if (given(p["path"])) return badParams(id, "/path", "absent or null: NuoCAD's core reads no files, so the app sends the file's text as `text`", brief(p["path"]));
-  for (const k of ["plane", "name"]) {
-    if (given(p[k])) return badParams(id, `/${k}`, "absent: the drawing goes into the open sketch (create one with sketch.create first), never a new one", brief(p[k]));
-  }
   const at = p["at"];
   if (given(at) && !(Array.isArray(at) && at.length === 2 && at.every((x) => finiteIn(x, -MODEL_RANGE_MM, MODEL_RANGE_MM)))) return badParams(id, "/at", `[x, y] in mm within ±${MODEL_RANGE_MM}`, at);
   for (const k of ["width", "height"]) {
@@ -61,7 +58,7 @@ export function svgInsertParams(p: Record<string, unknown>): SvgInsertParams {
 }
 
 /** The reply's fields (upstream DrawingInserted) of an insert that landed: `sketch` the sketch's step id, `created_sketch`
- *  null (NuoCAD inserts into the open sketch), the curves added, the texts added (none: sketch text is not ported), the
+ *  null (cadops.ts insertDrawing sets it when it made the sketch), the curves added, the texts added (none: sketch text is not ported), the
  *  points fixed (with `fixed: true`), and the sketch's solve afterwards (null when the solver did not run). */
 export function insertSvgReply(params: Record<string, unknown>, created: Created, report: SolveReport | undefined): {
   sketch: string;

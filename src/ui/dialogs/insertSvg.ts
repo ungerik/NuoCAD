@@ -230,22 +230,18 @@ export function insertParams(d: InsertSvgState, text: string, m: Measure | null)
   };
 }
 
-/** The call OK sends into the open sketch. */
-export function insertCall(p: SvgInsertParams): OpCall {
-  return { op: "sketch.edit", command: "sketch.insert_svg", params: { ...p, at: p.at ? [p.at[0], p.at[1]] : undefined } as never };
+/** The call OK sends: into the open sketch, or with `plane` (no sketch open) into a new sketch the insert makes there,
+ *  in the same undo step (upstream's `plane`). */
+export function insertCall(p: SvgInsertParams, plane: InsertPlane | null = null): OpCall {
+  return { op: "sketch.edit", command: "sketch.insert_svg", params: { ...p, at: p.at ? [p.at[0], p.at[1]] : undefined, ...(plane ? { plane } : {}) } as never };
 }
 
 /** The intent the insert is logged with. */
 export const insertIntent = (d: Pick<InsertSvgState, "file">) => `Insert SVG ${d.file}`;
 
-/** With no sketch open, the call OK sends first: a new sketch on the plane picked, as Create Sketch makes it. */
+/** A dry run of the sketch a face plane would give, for the ghost's frame (the dialog asks the runtime where it is). */
 export function createCall(plane: InsertPlane): OpCall {
   return { op: "sketch.create", params: { plane } };
-}
-
-/** The intent the new sketch is logged with (actions.ts createSketchOn's words). */
-export function createIntent(plane: InsertPlane, label: string | null): string {
-  return typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${label ?? (isExplicitPlane(plane) ? "a plane" : "a face")}`;
 }
 
 /** What the insert would do, worked out here before anything is sent: the plan with its warnings (planSvgInsert), or

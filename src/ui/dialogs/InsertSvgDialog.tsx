@@ -2,8 +2,8 @@
 // rows, the plane of a new sketch when none is open, the filter (classes, stroke colours, layers, picks) with a preview
 // of the file in which what the filter leaves out is ghosted, and a ghost of the placed result on the sketch plane. The
 // insert is worked out here (planSvgInsert, drawingRefusal) on every change, so its warnings and size refusals show
-// before OK; the runtime's preview shows one step, and with no sketch open the insert is two (sketch.create, then
-// sketch.insert_svg). OK sends the filtered text, so the log holds what was inserted; Cancel changes nothing.
+// before OK. With no sketch open OK sends the plane picked, and the insert makes its sketch there in the same undo step
+// (upstream's `plane`). OK sends the filtered text, so the log holds what was inserted; Cancel changes nothing.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NAMED_FRAMES } from "../../ops/replay";
@@ -19,7 +19,6 @@ import {
   afterMeasure,
   checkInsert,
   createCall,
-  createIntent,
   geomPolyline,
   insertCall,
   insertIntent,
@@ -87,15 +86,12 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
     if (typeof params === "string" || !check || "error" in check || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
     const still = () => useStore.getState().dialogGen === gen;
-    if (!useStore.getState().snapshot?.state.activeSketch) {
-      if (!d.plane) return s.setDialogError("pick an origin plane or a flat face for the new sketch");
-      const made = await s.mutate(createCall(d.plane), createIntent(d.plane, d.planeLabel));
-      if (!made.ok || !still()) return;
-      const id = useStore.getState().snapshot?.state.activeSketch;
-      if (id) lookAtOpenedSketch(id);
-    }
-    const r = await s.mutate(insertCall(params), insertIntent(d));
+    // With no sketch open the insert makes one on the plane picked (upstream's `plane`): one call, one undo step.
+    const open = !!useStore.getState().snapshot?.state.activeSketch;
+    if (!open && !d.plane) return s.setDialogError("pick an origin plane or a flat face for the new sketch");
+    const r = await s.mutate(insertCall(params, open ? null : d.plane), insertIntent(d));
     if (!r.ok || !still()) return;
+    if (r.result.created_sketch) lookAtOpenedSketch(r.result.created_sketch);
     s.openDialog(null);
     const w = r.result.warnings;
     if (w.length) s.say(`Insert SVG: imported with ${w.length} warning${w.length === 1 ? "" : "s"}: ${w[0]}`);

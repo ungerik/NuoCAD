@@ -10509,11 +10509,11 @@
         "at, scale, width, height, angle, align",
         "dpi, size_from",
         "tolerance, simplify",
-        "fixed"
+        "fixed",
+        "plane, name (with no sketch open: a new sketch on `plane`, default XY, named `name`, made in the same step; reports `created_sketch`)"
       ],
       "rejectedModes": [
         "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
-        "plane and name (the drawing goes into the open sketch; upstream opens a new sketch when none is)",
         "text elements (sketch text is not ported: left out with a warning, `texts` is 0)",
         "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
       ],
@@ -10602,14 +10602,54 @@
             "description": "every point it adds gets a Fix constraint, so the drawing stays where it is put"
           },
           "plane": {
-            "const": null,
-            "x-kind": "literal",
-            "description": "refused unless null: the drawing goes into the open sketch (sketch.create first)"
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "$ref": "#/$defs/point3"
+                  },
+                  "x_dir": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "y_dir": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/entity",
+                    "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  }
+                }
+              }
+            ],
+            "description": "with no sketch open, the plane of the sketch the insert makes (default XY; sketch.create's forms, a body's flat face included); ignored when a sketch is open"
           },
           "name": {
-            "const": null,
-            "x-kind": "literal",
-            "description": "refused unless null: the drawing goes into the open sketch, which keeps its name"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with no sketch open, the name of the sketch the insert makes (unique among sketches); ignored when a sketch is open"
           },
           "sketch": {
             "type": "string",
@@ -10629,6 +10669,63 @@
             "minItems": 2,
             "maxItems": 2,
             "description": "[x, y] in mm, within the modelling range"
+          },
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "mm, within the modelling range"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
           }
         }
       },

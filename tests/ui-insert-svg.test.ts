@@ -2,7 +2,7 @@
 // The Insert SVG dialog (src/ui/dialogs/insertSvg.ts and InsertSvgDialog.tsx; upstream ui-egui
 // dialogs_insert_drawing.rs at 54dafd856a4c): its state, the params it sends and the checks it makes before OK, then the
 // dialog rendered over an in-process runtime: opened from SKETCH › INSERT › Insert SVG with a stand-in file picker,
-// filtered, previewed, and applied as one or two steps, or cancelled.
+// filtered, previewed, and applied as one undo step (with no sketch open the insert makes its own), or cancelled.
 
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -13,7 +13,6 @@ import { DialogDock } from "../src/ui/dialogs/Dialogs";
 import {
   afterMeasure,
   checkInsert,
-  createIntent,
   decodeSvgBytes,
   insertCall,
   insertIntent,
@@ -86,8 +85,9 @@ describe("the Insert SVG dialog's state", () => {
     const call = insertCall(insertParams(d, PLAN, null) as never);
     expect(call).toMatchObject({ op: "sketch.edit", command: "sketch.insert_svg", params: { text: PLAN, at: [0, 0] } });
     expect(insertIntent(d)).toBe("Insert SVG plan.svg");
-    expect(createIntent("XZ", "XZ plane")).toBe("sketch on the XZ plane");
-    expect(createIntent({ face: { step: "s", role: "top" } }, "top face of Box")).toBe("sketch on top face of Box");
+    // With no sketch open, the plane goes with the insert: one call, one step.
+    expect(insertCall(insertParams(d, PLAN, null) as never, "XZ")).toMatchObject({ params: { plane: "XZ" } });
+    expect(insertCall(insertParams(d, PLAN, null) as never)).not.toHaveProperty("params.plane");
   });
 
   it("measures before Auto is decided, then turns Auto on only for a drawing that needs simplifying", () => {
@@ -162,7 +162,7 @@ const dialog = () => useStore.getState().dialog as InsertSvgState | null;
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
 
 describe("the Insert SVG dialog", () => {
-  it("opens from the picked file, filters it, and with no sketch open adds the sketch and the drawing as two steps", async () => {
+  it("opens from the picked file, filters it, and with no sketch open sends one insert that makes the sketch", async () => {
     const rt = await connected();
     standInPicker("plan.svg", PLAN);
     await start("sketch.insert_svg");
@@ -188,8 +188,8 @@ describe("the Insert SVG dialog", () => {
     const steps = rt.ops.foldedSteps();
     expect(rt.ops.getState().revision).toBe(before + 2);
     expect(steps.map((s) => s.command)).toEqual(["sketch.create", "sketch.insert_svg"]);
-    expect(steps[0]!.intent).toBe("sketch on the XY plane");
-    expect(steps[1]!.intent).toBe("Insert SVG plan.svg");
+    // One call: the sketch it made and the drawing share the insert's intent and its undo.
+    expect(steps.map((s) => s.intent)).toEqual(["Insert SVG plan.svg", "Insert SVG plan.svg"]);
     const sent = String(steps[1]!.params["text"]);
     expect(sent).not.toContain('id="red"');
     expect(sent).not.toContain("<text");
