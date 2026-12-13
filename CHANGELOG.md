@@ -40,6 +40,18 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   text to the end of the file (quadratic); a drawing placed far outside the modelling range compared every point
   with every other before it was refused; `sketch.drawing_bounds` refused `dpi: null`, which the insert and
   upstream read as the default. Finding profiles among many overlapping curves takes seconds (TODOS).
+- **P1, the Insert SVG dialog and its filter set.** SKETCH › INSERT › Insert SVG (upstream's place and `svg` icon)
+  picks an `.svg` or `.svgz` file and opens INSERT SVG, ported from ui-egui `dialogs_insert_drawing.rs` at
+  `54dafd856a4c`: Place by (Middle or File origin), X, Y, Resolution, Width and Height (typing one sets Scale), Scale,
+  Angle, and Simplify with Auto from `sketch.drawing_bounds`' `fit`. NuoCAD adds Size from, Tolerance and Fixed, and,
+  with no sketch open, the plane of a new one (XY, XZ, YZ, or a plane or face picked in the view or the browser): OK
+  then logs two steps, `sketch.create` and the insert. A filter (`src/sketch/svgFilter.ts`) sorts the file's elements
+  into Text, Images (always left out), Hidden, Fill only, Hatching, Arrowheads and ticks and Tiny (under 0.5% of the
+  diagonal, editable), and into one row per stroke colour and per top-level group; an element any switched-off row
+  holds is left out, and a click on it in the dialog's preview keeps or removes it whatever the rows say. OK sends
+  the file's text with those elements cut out (a kept `<use>` of a removed element gets an untouched copy), logged as
+  "Insert SVG <file name>". The preview ghosts what is left out; a ghost of the placed drawing lies on the sketch
+  plane; the insert's warnings and the sketch's and solver's size refusals, with what fixes them, show before OK.
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 

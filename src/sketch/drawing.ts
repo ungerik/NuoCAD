@@ -428,17 +428,23 @@ export function planSvgInsert(p: SvgInsertParams): SvgInsertPlan {
   return { ...plan, fixed: p.fixed === true, warnings };
 }
 
+/** Why the sketch `m` could not take `plan`, null when it can (addDrawing's refusals, which the Insert SVG dialog shows
+ *  before anything is sent): more entities than MAX_ENTITIES, or more unknowns than the solver takes (solverRefusal). */
+export function drawingRefusal(m: SketchModel, plan: SvgInsertPlan): string | null {
+  const adds = plan.points.length + plan.curves.length + (plan.fixed ? plan.points.length : 0);
+  const has = m.points.length + m.curves.length + m.constraints.length;
+  if (has + adds > MAX_ENTITIES) {
+    return `the drawing adds ${plan.points.length} points and ${plan.curves.length} curves${plan.fixed ? `, and as many Fix constraints as points` : ""}; with the ${has} the sketch has that is more than the ${MAX_ENTITIES} a sketch takes: insert it with \`simplify\` (mm) so it has fewer edges, or into a sketch of its own`;
+  }
+  return solverRefusal(plan, plan.fixed, sizeOf(m));
+}
+
 /** Adds an insert's plan to the open sketch `m` (upstream add_geometry, then a Fix on every point it added with `fixed`).
  *  Refused before anything is added when the sketch could not hold it: more entities than MAX_ENTITIES, or more unknowns
  *  than the solver takes in all or in one connected outline (solverLoad). */
 export function addDrawing(m: SketchModel, plan: SvgInsertPlan): void {
-  const adds = plan.points.length + plan.curves.length + (plan.fixed ? plan.points.length : 0);
-  const has = m.points.length + m.curves.length + m.constraints.length;
-  if (has + adds > MAX_ENTITIES) {
-    refuse(`the drawing adds ${plan.points.length} points and ${plan.curves.length} curves${plan.fixed ? `, and as many Fix constraints as points` : ""}; with the ${has} the sketch has that is more than the ${MAX_ENTITIES} a sketch takes: insert it with \`simplify\` (mm) so it has fewer edges, or into a sketch of its own`);
-  }
-  const solver = solverRefusal(plan, plan.fixed, sizeOf(m));
-  if (solver) refuse(solver);
+  const why = drawingRefusal(m, plan);
+  if (why) refuse(why);
   const ids = plan.points.map((q) => addPoint(m, q).id);
   const arg = (i: number) => ({ pos: plan.points[i]!, ref: ids[i]! });
   for (const c of plan.curves) {

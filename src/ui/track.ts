@@ -95,6 +95,15 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Items", d.items.map((i) => i.label).join(", ") || "none"],
         ...(d.projectionLink ? [] : ([["Projection Link", "off"]] as [string, string][])),
       ];
+    case "insertSvg":
+      return [
+        ["File", d.file],
+        ["Place by", d.align === "center" ? "Middle" : "File origin"],
+        ["At", `${d.x}, ${d.y}`],
+        ["Scale", d.scale],
+        ["Angle", d.angle],
+        ["Simplify", d.auto ? "Auto" : d.simplify],
+      ];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
@@ -103,7 +112,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -221,6 +230,15 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
       return list(d["items"]);
+    case "insertSvg": {
+      const f = d["filter"];
+      const flags = (v: unknown) => obj(v) && Object.keys(v).length <= 10_000 && Object.values(v).every((x) => typeof x === "boolean");
+      return ["file", "x", "y", "dpi", "scale", "angle", "simplify", "tolerance"].every((k) => str(d[k]) && (d[k] as string).length <= 500)
+        && (d["align"] === "center" || d["align"] === "origin") && (d["sizeFrom"] === "geometry" || d["sizeFrom"] === "viewbox")
+        && (d["auto"] === null || typeof d["auto"] === "boolean") && typeof d["fixed"] === "boolean"
+        && (d["planeLabel"] === null || str(d["planeLabel"]))
+        && obj(f) && flags(f["classes"]) && flags(f["colours"]) && flags(f["layers"]) && flags(f["picks"]) && num(f["tiny"]);
+    }
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":

@@ -13,6 +13,7 @@ import type { OpCall } from "../../runtime/protocol";
 import { extrudeCall, filletCall, offsetCall } from "./calls";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
+import { InsertSvgDialog } from "./InsertSvgDialog";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus } from "../shell/focus";
@@ -53,7 +54,7 @@ export function missingPick(error: string): boolean {
   return /^(select|pick) /i.test(e);
 }
 
-export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string }) {
+export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; cancelLabel?: string; className?: string }) {
   const [collapsed, setCollapsed] = useState(false);
   // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
   const left = useStore((s) => s.snapshot?.state.activeSketch != null);
@@ -77,7 +78,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
     return () => removeEventListener("keydown", key);
   }, [props.ok, okEnabled]);
   return (
-    <div ref={ref} className={`dialog ${left ? "left" : ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`dialog ${left ? "left" : ""} ${props.className ?? ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
         <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
         <span id={titleId}>{props.title}</span>
@@ -555,5 +556,6 @@ export function DialogDock() {
     case "intersect": return <IntersectDialog key={gen} d={d} />;
     case "sketchPattern": return <PatternDialog key={gen} d={d} />;
     case "offset": return <OffsetDialog key={gen} d={d} />;
+    case "insertSvg": return <InsertSvgDialog key={gen} d={d} />;
   }
 }

@@ -18,10 +18,17 @@ export interface PickedFile {
   readonly handle?: unknown;
 }
 
+/** The kind of file a picker asks for (Insert SVG's drawings); without one it asks for a design. */
+export interface FileAccept {
+  readonly description: string;
+  readonly mime: string;
+  readonly extensions: readonly string[];
+}
+
 /** The browser's part, replaceable in tests. */
 export interface FileIO {
-  /** Asks for a file to open; null when the user cancels. */
-  pick(): Promise<PickedFile | null>;
+  /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
+  pick(accept?: FileAccept): Promise<PickedFile | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
    *  the user cancels. */
   save(suggestedName: string, bytes: Uint8Array, handle: unknown): Promise<{ name: string; handle: unknown } | null>;
@@ -50,6 +57,11 @@ function fileIO(): FileIO {
 function readPicked(bytes: Uint8Array): Promise<DesignRead> {
   const io = fileIO();
   return io.read ? io.read(bytes) : Promise.resolve(readDesignFile(bytes));
+}
+
+/** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
+export function pickFile(accept: FileAccept): Promise<PickedFile | null> {
+  return fileIO().pick(accept);
 }
 
 /** A design's name from its file name: the extension goes. */
@@ -210,10 +222,11 @@ function aborted(e: unknown): boolean {
 function browserIO(): FileIO {
   const w = globalThis as unknown as FsWindow;
   return {
-    async pick() {
+    async pick(accept) {
       if (w.showOpenFilePicker) {
         try {
-          const [h] = await w.showOpenFilePicker({ types: [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }] });
+          const types = accept ? [{ description: accept.description, accept: { [accept.mime]: [...accept.extensions] } }] : [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }];
+          const [h] = await w.showOpenFilePicker({ types });
           if (!h) return null;
           const f = await h.getFile();
           return { name: h.name, bytes: new Uint8Array(await f.arrayBuffer()), handle: h };
@@ -225,7 +238,7 @@ function browserIO(): FileIO {
       return new Promise((resolve) => {
         const input = document.createElement("input");
         input.type = "file";
-        input.accept = `${PROJECT_EXTENSION},.jsonl,.zip`;
+        input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`;
         input.onchange = async () => {
           const f = input.files?.[0];
           resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);

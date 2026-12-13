@@ -20,7 +20,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -285,6 +285,8 @@ export async function start(id: string): Promise<void> {
       if (!linked.length) return s.say("Select projected geometry first: what Project, Intersect or Include 3D Geometry made");
       return breakLinks(linked);
     }
+    case "sketch.insert_svg":
+      return openInsertSvg();
     case "sketch.export_dxf": {
       // The selected sketch (its browser row or timeline item), else the open one, else the only one (the timeline's
       // Export DXF…, context_menu.rs ui.exportDxf).
@@ -424,4 +426,20 @@ export function escapeSketch(): Promise<void> {
     }
   })();
   return escaping;
+}
+
+/** Insert SVG (upstream's file picker for "svg", then the window): asks for a drawing and opens the dialog for it, on the
+ *  open sketch or, with none open, a new one on the plane the dialog picks. Cancelled: nothing changes. */
+async function openInsertSvg(): Promise<void> {
+  const { pickFile } = await import("./file");
+  const picked = await pickFile({ description: "SVG drawing", mime: "image/svg+xml", extensions: [".svg", ".svgz"] });
+  if (!picked) return;
+  const { decodeSvgBytes, newInsertSvgDialog } = await import("./dialogs/insertSvg");
+  let text: string;
+  try {
+    text = decodeSvgBytes(picked.bytes);
+  } catch {
+    return useStore.getState().say(`Insert SVG: ${picked.name} is not a readable SVG file (a damaged .svgz?)`, true);
+  }
+  useStore.getState().openDialog(newInsertSvgDialog(picked.name, text));
 }

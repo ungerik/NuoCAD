@@ -93,6 +93,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.delete",
   "sketch.break_link",
   "sketch.export_dxf",
+  "sketch.insert_svg",
   "edit.undo",
   "edit.redo",
 ]);

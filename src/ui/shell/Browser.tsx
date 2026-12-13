@@ -154,7 +154,7 @@ export function Browser() {
               // A plane click feeds an open Create Sketch dialog (browser.rs:1562-1576), else selects it.
               const d = useStore.getState().dialog;
               if (d?.kind === "createSketch") void createSketchOn(p);
-              else if (d?.kind === "redefine") useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
+              else if (d?.kind === "redefine" || (d?.kind === "insertSvg" && !useStore.getState().snapshot?.state.activeSketch)) useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
               else void referenceBrowserPick({ kind: "plane", name: p }).then((taken) => taken || click({ kind: "plane", name: p })(e));
             }}
           />,

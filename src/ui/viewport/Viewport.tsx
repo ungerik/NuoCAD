@@ -24,6 +24,7 @@ import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity 
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
+import { InsertSvgGhost } from "./InsertSvgGhost";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, referenceAt } from "../sketch/reference";
@@ -75,17 +76,23 @@ function Sync() {
   return null;
 }
 
+/** Insert SVG with no sketch open takes the plane of the sketch it makes, as Create Sketch does. */
+function insertChoosesPlane(): boolean {
+  const s = useStore.getState();
+  return s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch;
+}
+
 function pickInput(): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
-    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" ? ["plane", "face"]
+    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "face"]
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog ? []
     : ["edge", "face", "plane"];
-  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine";
+  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane();
   const showPlanes = s.showOrigin || choosesPlane;
   return {
     bodies: s.snapshot.bodies,
@@ -118,6 +125,16 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (!found) return;
     if ("refused" in found) return s.say(found.refused, true);
     toggleIntersectItem(found);
+    return;
+  }
+  if (d?.kind === "insertSvg") {
+    if (!insertChoosesPlane()) return;
+    if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
+    if (p?.sel.kind === "face") {
+      const face = faceRef(p.sel.body, p.sel.index);
+      if (!face) return s.say("Insert SVG: this face has no stable reference yet (it was not made by an extrude)", true);
+      s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
+    }
     return;
   }
   if (d?.kind === "redefine") {
@@ -270,6 +287,7 @@ export function Viewport() {
   const preview = useStore((s) => s.preview);
   const meshes = useStore((s) => s.meshes);
   const dialog = useStore((s) => s.dialog);
+  const insertPlane = useStore((s) => s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch);
   const hover = useStore((s) => s.hover);
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
@@ -654,7 +672,7 @@ export function Viewport() {
         <CameraAnimator />
         {/* An open sketch has its grid whatever the Grid switch says (viewport.rs build_sketch_scene). */}
         {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine") && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine"} hover={hover} />}
+        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane} hover={hover} />}
         {bodies.map(({ view: b, tint }) => {
           const m = meshOf(b.meshId);
           return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
@@ -667,6 +685,7 @@ export function Viewport() {
           return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;
         })}
         <ToolPreview />
+        {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
       </Canvas>
       <Compass />
       <NavBar mode={mode} setMode={setMode} />

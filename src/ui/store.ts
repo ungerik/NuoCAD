@@ -18,6 +18,7 @@ import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
+import type { InsertSvgState } from "./dialogs/insertSvg";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -107,7 +108,10 @@ export type Dialog =
   | PatternDialogState
   /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
    *  distances as typed, Flip and Chain. */
-  | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean };
+  | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean }
+  /** Insert SVG (dialogs_insert_drawing.rs, with NuoCAD's filter set): the file, its placement and the filter's settings
+   *  (dialogs/insertSvg.ts). */
+  | InsertSvgState;
 
 export interface Status {
   readonly text: string;
@@ -231,6 +235,9 @@ export interface AppState {
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
   replaceDocument(req: { kind: "open"; log: string } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
+   *  behind the mutations: what it reads does not depend on the design. */
+  read(id: string, params: Record<string, unknown>): Promise<Result<unknown>>;
   /** sketch.inspect of a sketch, after the mutations queued so far (the Sketch Report window). */
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
@@ -587,6 +594,14 @@ export const useStore = create<AppState>()((set, get) => {
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };
       return enqueue(run);
+    },
+
+    async read(id, params) {
+      const c = client;
+      if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
+      const r = await c.request({ kind: "read", id, params });
+      if (r.kind === "read") return r.ok ? { ok: true as const, value: r.value } : { ok: false as const, error: r.error };
+      return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
     },
 
     inspectSketch(sketch) {

@@ -1,0 +1,336 @@
+// INSERT SVG's state and the calls it makes, ported from ui-egui dialogs_insert_drawing.rs (Place, rows, commands) at
+// 54dafd856a4ca349dfce7ece7446447405a3a761, with NuoCAD's filter set (src/sketch/svgFilter.ts) and the plane of a new
+// sketch. The fields are upstream's: File, Place by (the drawing's middle or the file's origin), X and Y, Resolution
+// (dpi), Width and Height (natural size × Scale, typing one sets Scale), Scale, Angle and Simplify with Auto (the
+// smallest distance at which the drawing fits, from sketch.drawing_bounds' `fit`). NuoCAD adds the command's other
+// placement params: Size from, Tolerance and Fixed. The dialog never changes the design until OK, which sends the file's
+// text minus what the filter leaves out, so the log holds exactly what was inserted.
+//
+// Pure apart from the ghost store: InsertSvgDialog.tsx draws it, tests/ui-insert-svg.test.ts tests it.
+
+import { gunzipSync } from "fflate";
+import { create } from "zustand";
+import type { Frame, Vec2 } from "../../kernel/types";
+import type { EntityRef } from "../../log/document";
+import type { SketchView } from "../../ops/cadops";
+import type { DrawingBounds } from "../../ops/commands/sketch.drawing_bounds";
+import type { OpCall } from "../../runtime/protocol";
+import { drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, planSvgInsert, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
+import { splinePolyline } from "../../sketch/curves";
+import { emptySketch, MODEL_RANGE_MM } from "../../sketch/model";
+import { DrawingError, SVG_DEFAULT_DPI, type DrawingGeom } from "../../sketch/svg";
+import { classifySvg, DEFAULT_FILTER, type FilterSettings, type SvgClassified } from "../../sketch/svgFilter";
+import { asModel } from "../sketch/geom";
+import { formatBare, parseAngle, parseLength } from "../sketch/snap";
+import { useStore } from "../store";
+
+/** Largest scale the window takes (upstream MAX_SCALE). */
+export const MAX_SCALE = 1e5;
+
+/** The plane a new sketch is made on when none is open: an origin plane or a flat face, as Create Sketch takes them. */
+export type InsertPlane = "XY" | "XZ" | "YZ" | { readonly face: EntityRef };
+
+export interface InsertSvgState {
+  readonly kind: "insertSvg";
+  /** The file's name, for the File row and the intent. Its text is in useInsertSvgSource, not here: a session track
+   *  records every state of the dialog, and a drawing can be megabytes. */
+  readonly file: string;
+  /** With no sketch open: where the new sketch goes. */
+  readonly plane: InsertPlane | null;
+  readonly planeLabel: string | null;
+  /** Place by: the drawing's middle ("center") or the file's own origin ("origin"), as `align`. */
+  readonly align: "center" | "origin";
+  /** The fields as typed. */
+  readonly x: string;
+  readonly y: string;
+  readonly dpi: string;
+  readonly scale: string;
+  readonly angle: string;
+  readonly simplify: string;
+  /** Simplify is Auto (upstream Place::auto): the engine's fit distance. Null until the drawing is first measured, which
+   *  turns it on when the drawing needs simplifying to fit (upstream open_with_bounds). */
+  readonly auto: boolean | null;
+  readonly sizeFrom: "geometry" | "viewbox";
+  /** The join tolerance (mm) as typed; empty: the command's default. */
+  readonly tolerance: string;
+  readonly fixed: boolean;
+  readonly filter: FilterSettings;
+}
+
+/** The file the dialog inserts: its name, its text and what the filter knows of it (classifySvg, read once). */
+export interface InsertSvgSource {
+  readonly file: string;
+  readonly text: string;
+  readonly classified: SvgClassified;
+}
+
+export const useInsertSvgSource = create<{ source: InsertSvgSource | null }>(() => ({ source: null }));
+
+// The file goes when the dialog closes (another file's dialog opening in its place has set its own source already).
+useStore.subscribe((s, prev) => {
+  if (prev.dialog?.kind === "insertSvg" && s.dialog?.kind !== "insertSvg") useInsertSvgSource.setState({ source: null });
+});
+
+/** The dialog for a picked file (upstream open_with_bounds): at the origin, scale 1, angle 0, placed by its middle, at
+ *  96 dpi, Simplify waiting for the first measure; a new sketch goes on XY unless another plane is picked. Sets the
+ *  source the dialog reads. */
+export function newInsertSvgDialog(file: string, text: string): InsertSvgState {
+  useInsertSvgSource.setState({ source: { file, text, classified: classifySvg(text) } });
+  return {
+    kind: "insertSvg",
+    file,
+    plane: "XY",
+    planeLabel: "XY plane",
+    align: "center",
+    x: "0",
+    y: "0",
+    dpi: String(SVG_DEFAULT_DPI),
+    scale: "1",
+    angle: "0",
+    simplify: "0",
+    auto: null,
+    sizeFrom: "geometry",
+    tolerance: "",
+    fixed: false,
+    filter: DEFAULT_FILTER,
+  };
+}
+
+/** A picked file's text: gzip (an .svgz) unpacked, a UTF-8 or UTF-16 byte order mark followed, else the encoding the XML
+ *  declaration names, else UTF-8. */
+export function decodeSvgBytes(bytes: Uint8Array): string {
+  let b = bytes;
+  if (b.length > 2 && b[0] === 0x1f && b[1] === 0x8b) b = gunzipSync(b);
+  if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return new TextDecoder("utf-8").decode(b.subarray(3));
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b.subarray(2));
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b.subarray(2));
+  const head = new TextDecoder("latin1").decode(b.subarray(0, 200));
+  const named = /^<\?xml[^>]*encoding\s*=\s*["']([A-Za-z0-9._-]+)["']/.exec(head)?.[1];
+  if (named) {
+    try {
+      return new TextDecoder(named).decode(b);
+    } catch {
+      // An encoding the browser does not know: read as UTF-8.
+    }
+  }
+  return new TextDecoder("utf-8").decode(b);
+}
+
+/** What sketch.drawing_bounds answered for a text at a dpi: the box, the sheet, the edge count and Auto's distance. */
+export interface Measure {
+  readonly text: string;
+  readonly dpi: number;
+  readonly bounds: DrawingBounds | null;
+  readonly error: string | null;
+}
+
+/** The Resolution field, or null when it is not 1 to 10000 dpi. */
+export function dpiOf(d: InsertSvgState): number | null {
+  const v = Number(d.dpi.trim());
+  return d.dpi.trim() && Number.isFinite(v) && v >= MIN_DPI && v <= MAX_DPI ? v : null;
+}
+
+/** The Scale field, or null when it is not above 0 and at most MAX_SCALE. */
+export function scaleOf(d: InsertSvgState): number | null {
+  const v = Number(d.scale.trim());
+  return d.scale.trim() && Number.isFinite(v) && v > 1e-9 && v <= MAX_SCALE ? v : null;
+}
+
+/** Whether `m` answers for this text and dpi. */
+export function measured(m: Measure | null, text: string, dpi: number | null): m is Measure {
+  return m !== null && dpi !== null && m.dpi === dpi && m.text === text;
+}
+
+/** The drawing's own width and height at its dpi: its box, or its sheet with Size from Sheet; null until measured. */
+export function naturalSize(d: InsertSvgState, m: Measure | null): readonly [number, number] | null {
+  const b = m?.bounds;
+  if (!b) return null;
+  const box = d.sizeFrom === "viewbox" ? b.sheet : b;
+  return box && box.width > 1e-9 && box.height > 1e-9 ? [box.width, box.height] : null;
+}
+
+/** The Scale text a typed Width or Height (mm) of a drawing `natural` mm across sets; null for a size that is not one. */
+export function scaleForSize(text: string, natural: number): string | null {
+  const mm = parseLength(text);
+  if (mm === null || !(mm > 0) || !(natural > 0)) return null;
+  return String(Number(Math.min(MAX_SCALE, Math.max(1e-4, mm / natural)).toPrecision(9)));
+}
+
+/** The size a Width or Height field shows: the natural size at the scale. */
+export function sizeText(natural: number, scale: number | null): string {
+  return scale === null ? "" : formatBare(natural * scale);
+}
+
+/** What the first measure of a drawing, or a later one with Auto on, does to the fields (upstream open_with_bounds and
+ *  take_measure): Auto turns on when the drawing needs simplifying to fit, and off when no distance fits it. */
+export function afterMeasure(d: InsertSvgState, m: Measure): Partial<InsertSvgState> | null {
+  const fit = m.bounds?.auto_simplify;
+  if (d.auto === null) return fit !== undefined && fit > 0 ? { auto: true, simplify: String(fit) } : { auto: false };
+  if (d.auto && fit === undefined) return { auto: false };
+  return null;
+}
+
+/** The Simplify distance the call sends: Auto's (once measured), else the field's. A string says what is missing. */
+export function simplifyOf(d: InsertSvgState, m: Measure | null, text: string): number | string {
+  if (d.auto !== false) {
+    if (!measured(m, text, dpiOf(d))) return "measuring the drawing…";
+    return m.bounds?.auto_simplify ?? 0;
+  }
+  const v = parseLength(d.simplify);
+  return v !== null && v >= 0 && v <= MAX_SIMPLIFY_MM ? v : `Simplify must be from 0 to ${MAX_SIMPLIFY_MM} mm`;
+}
+
+/** sketch.insert_svg's params for the fields and `text` (the filtered file), or what is wrong (upstream commands):
+ *  `at`, `scale`, `angle`, `align` and `simplify` always, `dpi` when it is not 96, and NuoCAD's `size_from`, `tolerance`
+ *  and `fixed` when they are not the command's defaults. */
+export function insertParams(d: InsertSvgState, text: string, m: Measure | null): SvgInsertParams | string {
+  const x = parseLength(d.x), y = parseLength(d.y);
+  if (x === null || y === null || Math.abs(x) > MODEL_RANGE_MM || Math.abs(y) > MODEL_RANGE_MM) return "the position must be a number of mm";
+  const scale = scaleOf(d);
+  if (scale === null) return `the scale must be above 0 and at most ${MAX_SCALE}`;
+  const angle = parseAngle(d.angle);
+  if (angle === null || Math.abs(angle) > MODEL_RANGE_MM) return "the angle must be a number of degrees";
+  const dpi = dpiOf(d);
+  if (dpi === null) return `the resolution must be from ${MIN_DPI} to ${MAX_DPI} dpi`;
+  let tolerance: number | null = null;
+  if (d.tolerance.trim()) {
+    tolerance = parseLength(d.tolerance);
+    if (tolerance === null || !(tolerance > 0) || tolerance > 10) return "the tolerance must be above 0 and at most 10 mm";
+  }
+  const simplify = simplifyOf(d, m, text);
+  if (typeof simplify === "string") return simplify;
+  return {
+    text,
+    at: [x, y],
+    scale,
+    angle,
+    align: d.align,
+    simplify,
+    ...(dpi !== SVG_DEFAULT_DPI ? { dpi } : {}),
+    ...(d.sizeFrom === "viewbox" ? { size_from: "viewbox" as const } : {}),
+    ...(tolerance !== null ? { tolerance } : {}),
+    ...(d.fixed ? { fixed: true } : {}),
+  };
+}
+
+/** The call OK sends into the open sketch. */
+export function insertCall(p: SvgInsertParams): OpCall {
+  return { op: "sketch.edit", command: "sketch.insert_svg", params: { ...p, at: p.at ? [p.at[0], p.at[1]] : undefined } as never };
+}
+
+/** The intent the insert is logged with. */
+export const insertIntent = (d: Pick<InsertSvgState, "file">) => `Insert SVG ${d.file}`;
+
+/** With no sketch open, the call OK sends first: a new sketch on the plane picked, as Create Sketch makes it. */
+export function createCall(plane: InsertPlane): OpCall {
+  return { op: "sketch.create", params: { plane } };
+}
+
+/** The intent the new sketch is logged with (actions.ts createSketchOn's words). */
+export function createIntent(plane: InsertPlane, label: string | null): string {
+  return typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${label ?? "a face"}`;
+}
+
+/** What the insert would do, worked out here before anything is sent: the plan with its warnings (planSvgInsert), or
+ *  why it is refused, including the sketch's and the solver's size limits against the open sketch or an empty new one
+ *  (drawingRefusal). `limit`: a size refusal, which simplifying, filtering or splitting fixes. */
+export type InsertCheck = { readonly plan: SvgInsertPlan } | { readonly error: string; readonly limit: boolean };
+
+export function checkInsert(p: SvgInsertParams, sketch: SketchView | null): InsertCheck {
+  let plan: SvgInsertPlan;
+  try {
+    plan = planSvgInsert(p);
+  } catch (e) {
+    if (!(e instanceof DrawingError)) throw e;
+    return { error: e.message, limit: /takes at most|more than the/.test(e.message) };
+  }
+  const why = drawingRefusal(sketch ? asModel(sketch) : emptySketch(), plan);
+  return why ? { error: why, limit: true } : { plan };
+}
+
+/** The fix said under a size refusal (the plan's "the size-limit refusals with their fix"). */
+export const LIMIT_FIX = "Raise Simplify (or turn Auto on), switch off more of the drawing in the filter below, or split the drawing across sketches.";
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Drawing it: the dialog's preview (the file as read, mm, y up) and the ghost on the sketch plane (the plan placed).
+
+const TAU = 2 * Math.PI;
+
+function arcPoints(c: Vec2, a: Vec2, b: Vec2): Vec2[] {
+  const r = Math.hypot(a[0] - c[0], a[1] - c[1]);
+  const a0 = Math.atan2(a[1] - c[1], a[0] - c[0]);
+  let a1 = Math.atan2(b[1] - c[1], b[0] - c[0]);
+  while (a1 <= a0) a1 += TAU;
+  const n = Math.max(4, Math.ceil(((a1 - a0) / TAU) * 48));
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = a0 + ((a1 - a0) * i) / n;
+    return [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)] as const;
+  });
+}
+
+function ellipsePoints(c: Vec2, major: Vec2, minor: number): Vec2[] {
+  const ux = major[0] - c[0], uy = major[1] - c[1], ra = Math.hypot(ux, uy);
+  const u: Vec2 = ra > 0 ? [ux / ra, uy / ra] : [1, 0], v: Vec2 = [-u[1], u[0]];
+  return Array.from({ length: 49 }, (_, i) => {
+    const t = (TAU * i) / 48;
+    return [c[0] + u[0] * ra * Math.cos(t) + v[0] * minor * Math.sin(t), c[1] + u[1] * ra * Math.cos(t) + v[1] * minor * Math.sin(t)] as const;
+  });
+}
+
+/** A control polygon as cubic Bézier pieces (every three points one piece), sampled; else the polygon itself. */
+function bezierPoints(pts: readonly Vec2[]): Vec2[] {
+  if (pts.length < 4 || (pts.length - 1) % 3 !== 0) return [...pts];
+  const out: Vec2[] = [pts[0]!];
+  for (let k = 0; k + 3 < pts.length; k += 3) {
+    const [p0, p1, p2, p3] = [pts[k]!, pts[k + 1]!, pts[k + 2]!, pts[k + 3]!];
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16, s = 1 - t;
+      const w = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t] as const;
+      out.push([w[0] * p0[0] + w[1] * p1[0] + w[2] * p2[0] + w[3] * p3[0], w[0] * p0[1] + w[1] * p1[1] + w[2] * p2[1] + w[3] * p3[1]]);
+    }
+  }
+  return out;
+}
+
+/** A piece of the drawing as a polyline (mm, y up); a text as a stroke along its baseline, as long as it is roughly. */
+export function geomPolyline(g: DrawingGeom): Vec2[] {
+  switch (g.kind) {
+    case "line": return [g.a, g.b];
+    case "circle": return arcPoints(g.c, [g.c[0] + g.r, g.c[1]], [g.c[0] + g.r, g.c[1] - 1e-12 * Math.max(1, g.r)]);
+    case "arc": return arcPoints(g.c, g.a, g.b);
+    case "ellipse": return ellipsePoints(g.c, g.major, g.minor);
+    case "spline": return splinePolyline(g.pts, g.control, g.degree, false);
+    case "conic": return bezierPoints([g.a, [g.a[0] + (2 / 3) * (g.apex[0] - g.a[0]), g.a[1] + (2 / 3) * (g.apex[1] - g.a[1])], [g.b[0] + (2 / 3) * (g.apex[0] - g.b[0]), g.b[1] + (2 / 3) * (g.apex[1] - g.b[1])], g.b]);
+    case "text": {
+      const len = 0.6 * g.height * Math.max(1, g.text.length);
+      return [g.at, [g.at[0] + len * Math.cos(g.angle), g.at[1] + len * Math.sin(g.angle)]];
+    }
+  }
+}
+
+/** A planned curve (sketch coordinates, placed) as a polyline. */
+export function plannedPolyline(plan: Pick<SvgInsertPlan, "points">, c: PlannedCurve): Vec2[] {
+  const p = (i: number) => plan.points[i]!;
+  switch (c.kind) {
+    case "line": return [p(c.a), p(c.b)];
+    case "circle": return arcPoints(p(c.c), [p(c.c)[0] + c.r, p(c.c)[1]], [p(c.c)[0] + c.r, p(c.c)[1] - 1e-12 * Math.max(1, c.r)]);
+    case "arc": return arcPoints(p(c.c), p(c.a), p(c.b));
+    case "ellipse": return ellipsePoints(p(c.c), p(c.m), c.r);
+    case "spline": return splinePolyline(c.pts.map(p), true, c.degree, false);
+  }
+}
+
+/** An SVG path's data for polylines (mm, rounded to a micrometre). */
+export function pathData(polys: readonly (readonly Vec2[])[]): string {
+  const f = (v: number) => String(Math.round(v * 1000) / 1000);
+  return polys.map((poly) => poly.map((q, i) => `${i ? "L" : "M"}${f(q[0])} ${f(q[1])}`).join("")).join("");
+}
+
+/** The placed drawing the viewport draws as a ghost on the sketch plane while the dialog is open (InsertSvgGhost.tsx):
+ *  its frame and its polylines in sketch coordinates; null when there is nothing to draw. */
+export interface InsertGhost {
+  readonly frame: Frame;
+  readonly polylines: readonly (readonly Vec2[])[];
+}
+
+export const useInsertGhost = create<{ ghost: InsertGhost | null }>(() => ({ ghost: null }));
