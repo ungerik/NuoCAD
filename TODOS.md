@@ -515,14 +515,12 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   (2) `QUIET_MS` (250 ms of still inputs before a new check starts while one runs) is not ported: NuoCAD's preview is
   also the live feedback of the handle drags (the extrude arrow, the emboss marker, ring and depth arrow), which a quiet
   time would hold still for the whole drag; it needs a cheap tool-only preview beside the boolean, as upstream draws.
-  (3) After OK lands, the closing dialog still asks one preview at the new revision (its effect runs on the revision
-  before `openDialog(null)`), which builds the feature once more on top of the committed one for nothing: every dialog
-  does it. (4) Revolve, Loft, Sweep and the primitives, which upstream also evaluates ahead, are not ported.
+  (3) Revolve, Loft, Sweep and the primitives, which upstream also evaluates ahead, are not ported.
 - **Why:** A Join on a heavy body costs seconds; OK should not pay for it twice, and typing a value should not queue
   builds nobody sees.
 - **Context:** 2026-12-13, the plan-scans P8 follow-up. `tests/emboss.test.ts` ("lands under the build its preview
   made") and `tests/ui-emboss-ok.test.ts` pin what is ported.
-- **Effort:** human M / CC S for (3); human L / CC M for (1) and (2). **Priority:** P3. **Depends on:** nothing.
+- **Effort:** human L / CC M for (1) and (2). **Priority:** P3. **Depends on:** nothing.
 
 ## P3 — Engrave: curved faces, tool libraries, tighter bends
 

@@ -76,8 +76,7 @@ describe("Emboss OK", () => {
   // Value: protects=T-4536: OK after the preview of the same fields lands the preview's build (its step id) and the kernel
   // runs no boolean for OK; fails_when=OK builds the emboss again, or lands under another step than the preview showed;
   // why_new=new port; seam=Dialogs.tsx EmbossDialog and useApply over the runtime's preview and mutate, cadops mintStep;
-  // no_claim=the worker thread (the in-process runtime answers on a later tick, as a worker would), and the preview the
-  // closing dialog still asks at the new revision (TODOS.md).
+  // no_claim=the worker thread (the in-process runtime answers on a later tick, as a worker would).
   it("lands the build its preview made", async () => {
     const { host, booleans } = await open();
     await until(() => useStore.getState().preview !== null);
@@ -86,6 +85,9 @@ describe("Emboss OK", () => {
     act(() => okButton(host).click());
     await until(() => useStore.getState().dialog === null && !useStore.getState().busy);
     expect(booleans["mutate"]).toBeUndefined();
+    // The closing dialog asks no preview at the new revision: that would build the emboss again on top of itself.
+    await act(() => new Promise<void>((r) => setTimeout(r, 50)));
+    expect(booleans["preview"]).toBe(1);
     expect(useStore.getState().snapshot!.steps.at(-1)).toMatchObject({ stepId: seen, command: "solid.emboss" });
     expect(volume("Block")).toBeCloseTo(12000 + 100, 6);
   });

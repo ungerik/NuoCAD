@@ -395,7 +395,12 @@ export const useStore = create<AppState>()((set, get) => {
     queued++;
     set({ busy: true });
     const done = queue.then(run, run).finally(() => {
-      if (--queued === 0) set({ busy: false });
+      if (--queued === 0) {
+        set({ busy: false });
+        // A preview asked for while the edit was out runs now, after the caller's own continuation: an OK that closes its
+        // dialog drops it there (openDialog), so the feature just committed is not built again on top of itself.
+        setTimeout(flushPreview, 0);
+      }
     });
     queue = done.catch(() => undefined);
     return done;
@@ -425,12 +430,16 @@ export const useStore = create<AppState>()((set, get) => {
           set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
         } else failed(r.error.what);
       } else if (r.kind === "failed" && current()) failed(r.error.what);
-      if (previewPending !== undefined) {
-        const next = previewPending;
-        previewPending = undefined;
-        runPreview(next);
-      }
+      flushPreview();
     });
+  };
+
+  /** Runs the preview asked for while another was out or an edit was in flight, once neither is. */
+  const flushPreview = (): void => {
+    if (previewInFlight || get().busy || previewPending === undefined) return;
+    const next = previewPending;
+    previewPending = undefined;
+    runPreview(next);
   };
 
   return {
@@ -540,8 +549,13 @@ export const useStore = create<AppState>()((set, get) => {
 
     requestPreview(call) {
       if (call && get().replay) return;
-      if (previewInFlight) previewPending = call;
-      else runPreview(call);
+      // While an edit is in flight the design is about to change: a preview now would build on a revision about to go.
+      if (previewInFlight || get().busy) previewPending = call;
+      else {
+        // This request is newer than any still waiting for an edit to land.
+        previewPending = undefined;
+        runPreview(call);
+      }
     },
 
     setTheme(t) {

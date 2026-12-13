@@ -938,9 +938,10 @@ describe("app state and sketch tools", () => {
     const landingUnderDialog = dragRelease();
     useStore.getState().openDialog({ kind: "createSketch" });
     const dialogCall: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
-    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision); // the revision the dialog asked at
     useStore.getState().requestPreview(dialogCall);
     await landingUnderDialog;
+    // A preview asked while an edit is in flight waits for it to land and is built on the design as it then stands.
+    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision);
     // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
     for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().previewFor).toBe(asked);
