@@ -104,6 +104,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
 
+## P1 — Feature demos (the construction-replay plan's next part)
+
+- **What:** "Feature demos" in `docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5). One scripted demo per feature group in `demos/` (sketch drawing, constraints, sketch modify, offset and patterns, curves, reference geometry, solid features, booleans, history), recorded from a calls file with a caption per step and a generated session track (pointer, tool, dialog card); Help › Demos… plays one over the construction replay with the viewport free to orbit; **Take over**, at the end or mid-replay, opens it as an unsaved design whose undo walks back through the demo. Every demo also runs through the recorded-session checks of `tests/sessions.test.ts`.
+- **Why:** A person learns each feature group by watching it and then trying it on the result (owner, 2026-12-13); the demos double as regression tests.
+- **Cons:** Nine demos to script, caption and keep current; a new command's demo is one more thing a port unit lands with.
+- **Context:** The replay's paces, view-only lock, voice notes and session track are built (same plan, 2026-11-18); no recording has a track yet, and nothing hands a watched design over.
+- **Effort:** CC L in all (D1 to D4 CC S to M each, D5 CC L). **Priority:** P1. **Depends on:** nothing.
+
 ## P2 — The scope by category (owner, 2026-12-04): what came into scope
 
 - **What:** The ledger's scope is one rule per upstream namespace (porting guide §1); it grew from 189 to 469 ids and from 35 to 50 `FeatureKind` variants at `54dafd85`. The 280 new rows are `not_started`. What the owner named: every sketch primitive and construction line (`sketch.construction_line.*`, `sketch.centerline`, the tangent circles, conics, spline editing, 3D sketches), sketch file import (`sketch.insert_dxf`, `sketch.insert_svg`, `sketch.insert_airfoil`), selection (`select.*`, `selection.*`), the workflow commands (`edit.repeat`, `view.fit`, `view.home`, timeline folders, copy and paste), every solid primitive, operation and alignment (`solid.cone`, `solid.emboss`, `solid.align`, `solid.dome` and the rest), components and occurrences, physical materials (`material.*`), and part metadata (`document.metadata*`, `component.metadata*`). With them, by the same rule: `browser.*` (visibility, isolate, groups), `mesh.*` (the extensions plan's M4), `file.save_as`, `doc.recover` and the rest of `inspect.*`.

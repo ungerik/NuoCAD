@@ -1,11 +1,31 @@
-# Plan: construction replay (play a design's recorded steps back)
+# Plan: construction replay, voice notes and feature demos (play a design's recorded steps back)
 
 Written 2026-11-18 from an investigation of the code at `7f8922a` and of solidcraft at
 `122f11357011` (the pin). Status: steps 1 to 4 built 2026-11-18, step 4's follow-ups included (see "Built"), and voice notes on top (see "Voice notes"). It is NuoCAD's own feature, not a port
 unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside milestone 4
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
-test.
+test. Its next part, feature demos (one scripted demo per feature group, played from a gallery and handed over as an
+editable design), is planned below in "Feature demos" (2026-12-13, not built).
+
+## Where it came from (owner, 2026-11-18)
+
+Two requests, made in Conductor workspaces whose chats survive only as Claude Code session logs (Conductor no longer
+lists the repository); quoted here so the plan keeps them:
+
+- **The replay** (workspace kathmandu, 10:41): "I want to be able to record all construction actions and replay them.
+  Not by simulating mouse clicks and keystrokes, but to replay them as logical steps. Either as fast as possible for
+  testing if the same series of logical construction steps still produces the same result, or with recorded timecodes
+  from a user session to replay it in realtime, or make every action equally time spaced for a nice demo of
+  construction that was done by hand, but is replayed in a human consumable speed without all the waiting of the
+  original construction actions." Later in the same chat: the session track as a sidecar, the zip as the file format,
+  re-deciding replay built later, selection and Measure allowed during a replay (the decisions below).
+- **The voice notes** (workspace hangzhou, 15:59): "I want to be able to add audio recordings to the history.
+  Configurable keyboard and mouse keys for either hold to speak, or record on/off, and an SDK add function for an audio
+  asset, saved with the other assets in the zip file. Then the history replay has an option to also replay audio. Used
+  to comment what one has done, also to record tutorials. When replaying construction with audio, the steps have to
+  last at least the duration of the step's audio, else the replay would cut the audio off when too fast." Built as
+  "Voice notes" below (PR #17).
 
 ## What it is
 
@@ -275,15 +295,196 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   and of a replay that would not begin stay out of the track (they can name other files); Export Video says the video
   stays on this machine until it is shared (the last risk above); a project entry named `__proto__` is refused.
 
+## Feature demos (planned 2026-12-13, not built)
+
+**What, and why.** For every feature group (sketch drawing, constraints and dimensions, sketch modify, offset and
+patterns, curves, reference geometry, solid features, booleans, history) one **demo**: a short, clean construction of a
+sensible part that uses the group's commands. A person picks it from a gallery, watches it build step by step with the
+paces, the view-only lock and the voice notes above (the camera free to orbit while it runs), and when it ends, or at
+any step they press **Take over**, the design becomes theirs to edit, with its history. Every demo is also a test: it
+goes through the checks of `tests/sessions.test.ts` (step 2) on every change, so a demo that no longer builds what it
+showed fails CI. It serves milestone 5 ("Human testing"): a person learns each feature group from a demo and tries it
+on the result at once. Written from the code at `a734ba4` (#45, booleans, merged).
+
+### Demos: decisions (owner, 2026-12-13)
+
+1. **Demos are their own corpus, `demos/`,** not the recordings in `tests/sessions/`. Those are regression tests,
+   full of refused calls, undo dead ends and edge cases, and stay as they are; a demo shows only what works.
+2. **A demo is scripted:** a calls file (the format `tests/sessions/README.md` describes) with a caption per step, from
+   which the project file, its golden file and a session track are recorded. Re-recording after a port iteration is
+   one command, as for the sessions.
+3. **The end of a demo is an editable copy with its history:** the design opens as an unsaved, untitled design; undo
+   goes back through the demo's steps; Save never writes over the bundled demo. **Take over** does the same at the step
+   shown, mid-replay.
+4. **Planned in this file,** as the next part of the construction replay, before any code.
+
+### Demos: what is missing
+
+Everything above is built; what a demo needs beyond it:
+
+- **No recording has a session track.** Every `.nuocad` under `tests/sessions/` holds only `manifest.json` and
+  `log.jsonl`, `plate` included: a calls file records no pointer, tool or dialog, so their replay shows geometry
+  appearing and nothing of how it was made.
+- **Nothing hands a watched design over.** File › Watch Recording… replays a file without replacing the open design;
+  Esc returns to the person's own design, and the watched one is gone.
+- **Nowhere to find demos** in the app.
+- **No caption beyond the `intent`,** which the replay bar shows as `<command>: <intent>`, one line.
+
+### Demos: design
+
+#### The demo files
+
+```
+demos/
+  README.md                       how to write and record one; the table of demos and the commands each covers
+  sketch-basics.calls.json        the script: title, group, description, calls
+  sketch-basics.nuocad            recorded: manifest, log.jsonl, sessions/demo.jsonl (generated), audio.jsonl (optional)
+  sketch-basics.golden.json       recorded: the design after every entry
+```
+
+The calls file gains three header fields beside `description`: `title` (the gallery's name, "Sketch basics"),
+`group` (the feature group, for ordering) and `order`. Each call gains an optional `say`: a sentence or two explaining
+the step, shown as a caption card over the viewport while the step plays (the `intent` stays the short line in the
+replay bar). A demo has no `refused` calls; the recorder rejects one in `demos/`.
+
+`bun scripts/project.ts record demos/<name>.calls.json` records it as it does a session, and also writes the generated
+track (below). Recording again keeps the project's `audio.jsonl` and its assets when every note's revision still
+exists in the new log and the entries up to it are unchanged; otherwise it refuses and names the notes to re-place, so
+narration recorded by hand is never dropped without a word.
+
+#### The generated track
+
+A track made from the calls, so a scripted demo shows the pointer, the tool and the dialog as a hand recording does.
+Per call, at the revision before it lands: a `tool` event (the toolbar tool that sends the command;
+`src/ui/commands.ts` lists them), a `dialog` event for a command that has a dialog, holding the `Dialog` state the UI
+would have had when it sent the call (a new mapping from a call's values per dialog kind: Create Sketch, Extrude,
+Fillet, Combine, Sketch Pattern, Offset, Redefine Sketch Plane, Intersect; `dialogFields` in `track.ts` then shows it
+on the replay card as it shows a recorded one), and `click` events at the call's picks: sketch points mapped through
+the sketch's frame into model coordinates, a face or edge pick at its centre. No `camera` events: the replay's own
+"turn to the new feature" frames each step, and the viewer orbits freely. The track is deterministic, so the test
+generates it again and compares it with the stored one.
+
+#### The gallery
+
+**Help › Demos…** (beside About NuoCAD) opens a dialog listing the demos by group: title, description, the number of
+steps and the commands it shows. The empty design's viewport shows a link to it too. The demo files are bundled with
+the app (`import.meta.glob("../../demos/*.nuocad", { query: "?url" })`, fetched when picked), not with the library
+build.
+
+Picking one starts the replay as Watch Recording does (`startReplay({ text, source, tracks, project })`), with the
+demo's own pace: evenly spaced, about 1.5 s a step plus the pointer's glide, slower when a step has notes. The person's
+own pace setting is put back when the demo ends.
+
+#### The hand-over
+
+When the replay reaches its last entry, the replay bar shows **Take over** and **Watch again**; Take over is also there
+during the replay, at the entry shown. Take over:
+
+1. ends the replay;
+2. asks before dropping unsaved changes to the open design, as Open does (`dropChanges`);
+3. opens the log truncated after the entry shown (`replaceDocument({ kind: "open", log })`), so the design is what was
+   on the screen and every entry before it is history that undo walks back through;
+4. names the design `<title> (from demo)`, with no file handle, so Save asks where to write, and counts it as saved at
+   that revision, so leaving an untouched demo does not ask;
+5. keeps the demo's voice notes up to that revision and its track, so Replay Construction of the copy still narrates.
+
+The entries after the one shown are not kept as redo: the shown entry may lie on a branch the rest of the log undoes,
+and a later entry may need what was undone. "Branch from a replay point" stays out ("Not in this plan" above).
+
+#### The checks
+
+- `tests/sessions.test.ts` takes its recordings from `tests/sessions/` and `demos/`, so every demo gets the golden,
+  file, backwards, cold, path, undo/redo, runtime and re-record checks.
+- Demo-only checks: no `refused` call and no failed step; the generated track re-generates the same; for a few
+  positions (first step, middle, last) the hand-over's truncated log opens to the fingerprint the replay showed there.
+- A demo coverage gate beside the sessions' one: every command the toolbar offers appears in some demo, less a listed
+  set that may only shrink (reads such as `sketch.inspect`, `sketch.solve` and `inspect.measure`; file actions such
+  as `sketch.export_dxf`).
+- A UI test: open the gallery, play a demo as fast as possible, orbit during it (the camera detaches, the replay goes
+  on), Take over at the end, then edit and undo.
+
+#### The demos
+
+A first cut; `demos/README.md` keeps the real table. Each builds one part a person would recognise and ends with a
+solid where the group allows.
+
+| Demo | Group | Shows |
+|---|---|---|
+| `sketch-basics` | sketch drawing | create, every line, rectangle, circle, arc, polygon and slot tool, point, finish, extrude |
+| `constraints` | constraints and dimensions | every constraint, dimension with its orientation, driven toggle, construction, AutoConstrain, a drag, a dimensioned draw |
+| `sketch-modify` | sketch modify | trim and trim along a path, break, extend, sketch fillet, the three chamfers, rounded rectangle, mirror, move, delete |
+| `offset-patterns` | offset and patterns | an offset ring, a bolt circle, a grid, each following an amended dimension |
+| `curves` | curves | fit and control point splines, ellipse, tangent arc, curvature |
+| `reference-geometry` | reference geometry | a sketch on a face, project, intersect, include 3D geometry, break link, redefine plane |
+| `solid-features` | solid features | extrude (distance, symmetric), solid fillet, Edit Feature and Edit Sketch amending the part |
+| `booleans` | booleans | combine, extrude join, cut and intersect |
+| `history` | history | undo, redo, an amend and a retract, the timeline after each |
+
+### Demos: open, with a recommendation each
+
+- **Who writes the `say` captions, and in whose voice.** Recommended: written with the demo, plain and short, one
+  idea per step; spoken narration recorded by the owner over Replay Construction later, kept on re-record as above.
+  Text to speech through `addAudio` (the seam the voice-notes section names) is not in this plan.
+- **Demos in the library build** (`src/lib/`, for an embedding app such as Wingwright Studio). Recommended: app only for
+  now; a `mount` option that adds an embedder's own demo list later. Studio plans nothing like it (checked 2026-12-13:
+  every branch's docs and the gstack design records), and its `DESIGN.md` rules out "an onboarding tour or coach marks"
+  ("the first-run welcome is the onboarding"), so the gallery must stay out of an embedder's shell unless it asks for
+  it. Studio's nearest piece is `assets/model-construction.html`, a static illustrated walkthrough of its airplane
+  model with interactive 3D, linked from its README and the app.
+- **A new command and its demo.** Recommended: add to `AGENTS.md` "Testing" that a new user-facing command lands with a
+  demo that uses it, or with its calls added to the demo of its group, as it lands with a recorded session today; the
+  demo coverage gate enforces it. This changes how every port iteration works, so it waits for the owner's word.
+- **The demo pace.** Recommended: evenly spaced at about 1.5 s per step by default, changeable in the replay bar like
+  any replay; a demo does not carry a pace of its own.
+
+### Demos: steps, in order
+
+Numbered D1 to D5 so they are not confused with steps 1 to 4 above. Each lands with its tests and ends with
+something a person can try.
+
+- **D1. The demo corpus.** `demos/` and its README; the calls file's `title`, `group`, `order` and `say`; the recorder's
+   rule against `refused`; `tests/sessions.test.ts` over both folders plus the demo-only checks; the first demo,
+   `sketch-basics`. Try it: File › Watch Recording… on `demos/sketch-basics.nuocad`.
+- **D2. The generated track.** Tool, dialog and click events from the calls, written by `record`, re-generated by the
+   test; the `say` caption card in the replay overlay. Try it: the same demo now shows the pointer, the tool and
+   the dialog cards.
+- **D3. The gallery.** Help › Demos…, the bundled files, the demo pace, the empty design's link. Try it: pick a demo
+   from the gallery and orbit while it plays.
+- **D4. The hand-over.** Take over and Watch again in the replay bar, the truncated open, the name and saved state, the
+   notes and track carried over, the UI test. Try it: take over mid-demo, change a dimension, undo back to the start.
+- **D5. The other demos** from the table, the demo coverage gate, and (if the owner agrees) the `AGENTS.md` rule.
+
+### Demos: done when
+
+- Every demo in `demos/` plays from Help › Demos… with the pointer, the tool, the dialog card and its caption, the
+  viewport orbits during it, and Take over at its end or mid-replay gives an editable design whose undo walks back
+  through the demo.
+- `scripts/test.sh --all` runs every demo through the sessions' checks and the demo-only ones, and the demo coverage
+  gate lists only the agreed exceptions.
+
+### Demos: not in this plan
+
+- **The interactive tutorial** (a step played, the learner does the next, their entry checked against the recorded
+  one): "What else the recording is good for" below, built on these demos later.
+- **Build instructions** generated from the captions and a picture per step.
+- **Text to speech** for the captions.
+- **Keeping the rest of the demo as redo** after Take over, and branching a variant from a replay point.
+
+### Demos: effort
+
+D1: CC M. D2: CC M. D3: CC S. D4: CC M. D5: CC L (nine demos to script and caption; human review
+of each as a viewer).
+
 ## What else the recording is good for
 
-Kept here so the ideas are not lost; none is planned.
+Kept here so the ideas are not lost; none is planned unless it names its plan.
 
 - **Testing:** a "copy session" button that makes a bug report one file, and a shrinker that cuts a failing
   log to the smallest one that still fails; the same recording through two kernels or two solvers; per-step
   timings from real sessions as a benchmark; recorded parameters perturbed as a fuzzer that expects typed
   errors; a migrated log checked against its fingerprint.
-- **Product:** a tutorial that plays a step, waits for the learner to do the next, and checks their entry
+- **Product:** one demo per feature group, watched from a gallery and then taken over as an editable design
+  (planned 2026-12-13: "Feature demos" above); a tutorial that plays a step, waits for the learner to do the next, and checks their entry
   against the recorded one; build instructions made of the `intent` sentences and a picture per step, drawn
   again later at any size or theme; a recorded span turned into a macro by lifting its numbers into
   parameters; a session exported as TypeScript, batch JSON or an MCP transcript (the three surfaces of

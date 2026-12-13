@@ -96,6 +96,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 ### Planned / in progress
 
+Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
+
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, booleans, hole, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
@@ -106,6 +108,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
+- **Feature demos**: one scripted demo per feature group, watched in the app and then taken over as an editable
+  design, each also a regression test ("Feature demos" in
+  [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)).
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).

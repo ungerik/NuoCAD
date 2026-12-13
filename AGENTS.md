@@ -1,5 +1,10 @@
 # AGENTS.md
 
+# Plans
+
+Before planning or designing a feature, read `docs/plans/README.md`: the index of every plan, in the words a request
+would use. An idea is often the next part of an existing plan; extend that plan rather than start a new file.
+
 # Porting solidcraft
 
 Start every port iteration with upstream's roadmap diff since the ledger pin (`ROADMAP.md` and
