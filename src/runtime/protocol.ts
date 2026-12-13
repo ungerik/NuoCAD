@@ -10,6 +10,7 @@ import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
 import type { SketchInspected } from "../ops/commands/sketch.inspect.js";
 import type { Effects } from "../ops/registry.js";
+import type { ImageAsset } from "../ops/assets.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
 export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.edit"; readonly command: C; readonly params: SketchEditParams[C] } }[SketchEditCommand];
@@ -111,10 +112,19 @@ export type Request =
   /** A read-only command of the registry (src/ops/commands/: sketch.inspect, sketch.solve, inspect.measure,
    *  sketch.export_dxf) by id; during the client's own replay it answers for the prefix shown. */
   | { readonly kind: "read"; readonly id: string; readonly params: unknown }
-  /** The document's log as a file (src/log/file.ts), for Save. */
+  /** The document's log as a file (src/log/file.ts), for Save, with the assets its entries name (a project file keeps
+   *  them beside the log). */
   | { readonly kind: "log" }
-  /** Replaces the document with the one a log file holds (Open); the document stays as it was when the file is refused. */
-  | { readonly kind: "open"; readonly log: string }
+  /** Replaces the document with the one a log file holds (Open), with the project file's assets (`assets/<sha256>.<ext>`
+   *  by name; a bare log has none); the document stays as it was when the file is refused. An asset the log names that is
+   *  not given opens with a warning (E_ASSET_MISSING): its canvas shows no image. */
+  | { readonly kind: "open"; readonly log: string; readonly assets?: Readonly<Record<string, Uint8Array>> }
+  /** An image's bytes into the open document's assets (src/ops/assets.ts), checked as a canvas image (PNG or JPEG; the
+   *  app draws an SVG into a PNG first, src/ui/canvasSvg.ts): its asset name, for canvas.insert's `path`. Held once per
+   *  hash; saved only once a step names it. Not a mutation: the revision does not move. */
+  | { readonly kind: "asset.add"; readonly bytes: Uint8Array }
+  /** An asset's bytes by name, for the viewport to draw a canvas's image. */
+  | { readonly kind: "asset"; readonly name: string }
   /** Replaces the document with an empty one (New Design). */
   | { readonly kind: "new" }
   /** Starts a replay (docs/plans/2026-11-18-construction-replay.md step 3) of the open document's log, or of a log file
@@ -193,7 +203,11 @@ export type Response =
   /** `revision`: the open document's revision (also while the client's own replay shows it a prefix). */
   | { readonly kind: "read"; readonly ok: true; readonly value: unknown; readonly revision: number }
   | { readonly kind: "read"; readonly ok: false; readonly error: ErrorBase }
-  | { readonly kind: "log"; readonly log: string; readonly revision: number }
+  | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> }
+  | { readonly kind: "asset.added"; readonly ok: true; readonly asset: ImageAsset }
+  | { readonly kind: "asset.added"; readonly ok: false; readonly error: ErrorBase }
+  | { readonly kind: "asset"; readonly ok: true; readonly name: string; readonly bytes: Uint8Array }
+  | { readonly kind: "asset"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "opened"; readonly ok: true; readonly snapshot: Snapshot; readonly warnings: readonly string[] }
   | { readonly kind: "opened"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "replay.begun"; readonly ok: true; readonly histories: Readonly<Record<History, readonly ReplayEntry[]>>; readonly warnings: readonly string[] }

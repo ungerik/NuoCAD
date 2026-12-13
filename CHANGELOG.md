@@ -52,6 +52,24 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   the file's text with those elements cut out (a kept `<use>` of a removed element gets an untouched copy), logged as
   "Insert SVG <file name>". The preview ghosts what is left out; a ghost of the placed drawing lies on the sketch
   plane; the insert's warnings and the sketch's and solver's size refusals, with what fixes them, show before OK.
+- **P3, canvases (core).** `canvas.insert`, `canvas.edit`, `canvas.frame_sketch`, `canvas.calibrate`,
+  `canvas.straighten` and `canvas.delete` are ported (upstream's `crates/doc/src/canvas.rs` and
+  `crates/engine/src/cmd/sketch_canvas.rs` at `54dafd856a4ca349dfce7ece7446447405a3a761`): a reference image on a
+  plane, with upstream's defaults (width 100 mm, opacity 0.5), refusals (locked, anchored), Calibrate scaling about
+  `a`, Straighten turning the shorter way about `a`, `frame` (true, or `"auto"` in the open sketch's plane) and the
+  16 MiB cap. The image is a project asset, `assets/<sha256>.png|jpg`, stored once per hash and saved and reopened
+  with the `.nuocad` file; the core reads no files. The app adds bytes with the runtime's `asset.add`
+  (`store.addAsset`), and the MCP server, given a file path, reads it and inserts the canvas in one call. PNG and
+  JPEG are sniffed from their headers as upstream's `image_info` does, and a declared size over 2^27 pixels is
+  refused. An SVG is drawn into a PNG by the browser first (`src/ui/canvasSvg.ts`: longest side 1024 by default,
+  4096 at most, scripts, handlers, `foreignObject` and outside references taken out), for the Insert Canvas dialog
+  of P4. Canvas steps build no geometry; the snapshot, `get_state` and the session fingerprint list the canvases
+  with their world corners, and an anchored canvas follows its sketch's points after every solve, bound by step
+  and point ids so a rename keeps it. Frame Sketch lands its sketch, construction rectangle and anchor as one undo
+  step. Differences from upstream (the ledger rows' notes): `path` names an asset, `data` and `resolution` are
+  refused; planes are origin or explicit ones with a numeric offset (no faces or construction planes); no
+  components or decals; references are step ids or names. A recorded session (`tests/sessions/canvases`) uses every
+  command; calls files can carry assets.
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 

@@ -22,7 +22,7 @@ import type { Entry } from "../src/log/document.js";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
-import { newProject, readProject, writeProject } from "../src/project/container.js";
+import { assetsOf, newProject, readProject, writeProject } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
@@ -107,8 +107,9 @@ describe("recorded sessions", () => {
       it("opens in the app's runtime as the recorded design", () => {
         const { project, golden } = load(file);
         const rt = new CadRuntime(kernel, solver);
-        const r = rt.handle({ kind: "open", log: project.log });
+        const r = rt.handle({ kind: "open", log: project.log, assets: assetsOf(project) });
         expect(r.kind === "opened" && r.ok).toBe(true);
+        expect(r.kind === "opened" && r.ok && r.warnings.filter((w) => w.startsWith("E_ASSET"))).toEqual([]);
         expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, fingerprint(rt.ops), golden.tolerances)).toEqual([]);
         if (r.kind === "opened" && r.ok) expect(r.snapshot.bodies.map((b) => b.name)).toEqual(golden.entries.at(-1)!.fingerprint.bodies.map((b) => b.name));
       });
@@ -119,6 +120,8 @@ describe("recorded sessions", () => {
           const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(calls, "utf8")) as CallsFile);
           if (!r.ok) throw new Error(r.what);
           const { project } = load(file);
+          // The images its canvases show are saved beside the log, and only those.
+          expect(Object.keys(r.assets).sort()).toEqual(Object.keys(assetsOf(project)).sort());
           // A difference is what the app now decides when a step lands; if it is meant, record the session again
           // (`bun scripts/project.ts record <calls>`) and review the golden diff.
           const want = project.log.split("\n"), got = r.log.split("\n");

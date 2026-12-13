@@ -9,6 +9,7 @@ import type { EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
+import type { ImageAsset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
@@ -234,14 +235,17 @@ export interface AppState {
   requestFit(): void;
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
-  replaceDocument(req: { kind: "open"; log: string } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
+   *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it. */
+  addAsset(bytes: Uint8Array): Promise<Result<ImageAsset>>;
   /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
    *  behind the mutations: what it reads does not depend on the design. */
   read(id: string, params: Record<string, unknown>): Promise<Result<unknown>>;
   /** sketch.inspect of a sketch, after the mutations queued so far (the Sketch Report window). */
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
-  fetchLog(): Promise<{ ok: true; log: string; revision: number } | { ok: false; error: ErrorBase }>;
+  fetchLog(): Promise<{ ok: true; log: string; revision: number; assets: Readonly<Record<string, Uint8Array>> } | { ok: false; error: ErrorBase }>;
   setDoc(doc: DocFile): void;
   /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
   beginReplay(log?: { text: string; source: string }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
@@ -596,6 +600,16 @@ export const useStore = create<AppState>()((set, get) => {
       return enqueue(run);
     },
 
+    addAsset(bytes) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      return enqueue(async () => {
+        const r = await c.request({ kind: "asset.add", bytes });
+        if (r.kind === "asset.added") return r.ok ? { ok: true as const, value: r.asset } : { ok: false as const, error: r.error };
+        return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+      });
+    },
+
     async read(id, params) {
       const c = client;
       if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
@@ -619,7 +633,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
         const r = await c.request({ kind: "log" });
-        if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision };
+        if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision, assets: r.assets ?? {} };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
       });
     },

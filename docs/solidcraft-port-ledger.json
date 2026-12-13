@@ -532,61 +532,61 @@
       "id": "canvas.calibrate",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:55",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/canvasops.ts#calibrateCanvas",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same scaling about a and refusals (locked, anchored, equal points, distance)."
     },
     {
       "id": "canvas.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:65",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/canvasops.ts#runCanvasStep",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same locked refusal; selection.delete of a canvas not ported."
     },
     {
       "id": "canvas.edit",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:44",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/canvasops.ts#editCanvas",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: anchor.sketch is a sketch's name or step id (upstream: its numeric id) and is recorded as the sketch.create step id, so a rename keeps it."
     },
     {
       "id": "canvas.frame_sketch",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:50",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#frameInSketch",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: lands as one undo unit of ordinary steps (sketch.create on an explicit plane, sketch.rectangle.three_point construction, sketch.finish) plus the canvas step recording its anchor; refused in preview and in an amend; the rectangle's sketch is named '<canvas> frame' with ' (2)', ' (3)' for a free name."
     },
     {
       "id": "canvas.insert",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:32",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/canvasops.ts#placeCanvas",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Differs: path names a project asset (assets/<sha256>.png|jpg, added with asset.add or the MCP server's file read), never a file the core reads; data and resolution refused, SVG refused in the core (the app draws it into a PNG, src/ui/canvasSvg.ts; the MCP server refuses it); the step records the image's format and pixels (decided) so replay needs no bytes; a declared size over 2^27 pixels refused; plane is an origin plane or an explicit one (no faces, construction planes or expressions), offset a number; no components; a free insert leaves the open sketch open; frame true/auto as upstream, frame and resolution refused in an amend."
     },
     {
       "id": "canvas.straighten",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_canvas.rs:60",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/canvasops.ts#straightenCanvas",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P3 (canvases, core): model and maths in src/ops/canvas.ts, steps in src/ops/canvasops.ts (replayed by replay.ts, no geometry; the fingerprint lists canvases), cadops.ts canvas.*; refs to a canvas or sketch are step ids or names (no numeric ids); out-of-range numbers are refused, not ignored; param_warnings not ported. Same shorter-way turn about a, its turned reply in degrees, and refusals."
     },
     {
       "id": "canvas.to_sketch",

@@ -20,7 +20,8 @@ fails when a command the core implements is in no recording.
 ## How
 
 **From a script** (an agent's usual way). Write `<name>.calls.json`: a `description` and a list of calls, each the
-`OpCall` the UI sends (`src/runtime/protocol.ts`) with its `intent`. A string `$<n>` stands for the step id call `n`
+`OpCall` the UI sends (`src/runtime/protocol.ts`) with its `intent`. Images a canvas shows go in `assets` (base64 PNG or JPEG bytes): they enter the design's asset store
+before the first call, a call names one as `assets/<sha256>.<ext>`, and recording saves them in the project file. A string `$<n>` stands for the step id call `n`
 made, `$<n>.<path>` for a value of its result (`$1.created.points.0`). A call with `"refused": "<ErrorCode>"` must be
 refused with that code. Then:
 
@@ -74,3 +75,4 @@ reads it without replaying.
 | `edit-feature-all` | calls | Edit Feature's OK on whole-sketch and whole-body selections: an `"all"` extrude amended with `"all"` kept, Edit Sketch adding a region the extrude takes too, a corner fillet, an `{all}` fillet after it amended with `{all}` kept, undo, redo |
 | `extrude-arrow` | calls | the Extrude dialog's arrow on the canvas (`tests/extrude-arrow.test.ts` drags it and checks each extrude here is what the dialog sends): a stem drag from 10 to 15 mm, a drag through the profile plane, Symmetric's half arrow, a double-click reversal, and an edit by the arrow amending the step |
 | `svg-import` | calls | sketch.insert_svg (plan scans P1): an SVG plate with holes and a text inserted into the open sketch (the text left out), a pixel drawing read at 72 dpi, sized by width, turned about its middle and fixed, a cubic and quadratic outline placed by its middle; a path, a bad dpi and a file with no shapes refused; the plate's place amended, its ids kept; undo, redo; every region extruded |
+| `canvases` | calls | canvas commands (plan scans P3) on an image asset the calls file carries (`assets`): insert, calibrate, straighten, edit (opacity, lock, a hand placement), a calibrate of a locked image and a move of an anchored one refused, Frame Sketch into a new sketch that is then renamed (the anchor kept), an insert on the front plane framed as it lands, an amend, delete, undo, redo, an insert framed into the open sketch |

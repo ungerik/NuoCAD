@@ -14,6 +14,7 @@ import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { agentCall } from "./agent-call.js";
 import { SKETCH_EDIT_KEYS } from "../src/ops/sketchops.js";
 import { box, kernel, must, solver } from "./support.js";
+import { sha256Bytes } from "../src/ops/sha256.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 interface Entry { effects: string; paramsSchema: { properties?: Record<string, unknown> } | null }
@@ -50,6 +51,10 @@ const design = (ops: PilotCadOps) => {
 /** One call, as an agent sends it (agent-call.ts): through execute, a read through the method execute names. */
 const call = (ops: PilotCadOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
 
+/** A 40 × 20 PNG's header (the canvas seeds' image) and the asset name its bytes get. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+const PIC = `assets/${sha256Bytes(PNG)}.png`;
+
 /** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
  *  an arc, two free lines meeting at an end (for the curvature constraint), and last the YZ plane's trace projected as
  *  construction geometry (link j1, for sketch.break_link; last, so no other seed's ids move). */
@@ -61,6 +66,9 @@ function richer(): { ops: PilotCadOps; dimension: string } {
   must(ops.sketch.line({ points: [[120, 0], [130, 0], [138, 6]] }, meta(ops, "two free lines meeting at an end, l6 and l7")));
   const d = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 2 }, meta(ops, "R2")));
   must(ops.sketch.project({ refs: [{ plane: "YZ" }], construction: true }, meta(ops, "the YZ trace, link j1")));
+  // A canvas, Pic, on the open sketch's plane, away from its outlines (plan scans P3).
+  must(ops.addAsset(PNG));
+  must(ops.canvas.insert({ path: PIC, plane: "XY", center: [100, 100], width: 20, name: "Pic" }, meta(ops, "a reference image, Pic")));
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -136,6 +144,13 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   // Plan scans to sketches, P1 (docs/plans/2026-12-13-plan-scans.md): a drawing's text in, and a read of its box.
   "sketch.insert_svg": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/><circle cx="5" cy="5" r="2"/></svg>', at: [200, 200] }),
   "sketch.drawing_bounds": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>', fit: true }),
+  // Plan scans P3: canvases, on the canvas Pic and its image asset.
+  "canvas.insert": () => ({ path: PIC, plane: "XY", center: [150, 150], width: 20, angle: 10, opacity: 0.4, frame: "auto" }),
+  "canvas.edit": () => ({ canvas: "Pic", opacity: 0.8, center: [101, 101], width: 25 }),
+  "canvas.frame_sketch": () => ({ canvas: "Pic" }),
+  "canvas.calibrate": () => ({ canvas: "Pic", a: [100, 100], b: [110, 100], distance: 20 }),
+  "canvas.straighten": () => ({ canvas: "Pic", a: [100, 100], b: [110, 101], angle: 0 }),
+  "canvas.delete": () => ({ canvas: "Pic" }),
 };
 
 /** Implemented sketch commands without an authored schema: NuoCAD's own (no upstream id, so no catalogue entry), or an

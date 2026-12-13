@@ -317,12 +317,109 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a, b, distance: scaled about a"
+      ],
+      "rejectedModes": [
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas",
+          "a",
+          "b",
+          "distance"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "a point on the canvas's plane, mm: the one the image is scaled about"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "another point on the plane, mm, not the same as a"
+          },
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 1e-9,
+            "exclusiveMaximum": 1000000000,
+            "description": "what the distance from a to b really is, mm"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "canvas.delete": {
       "canonicalId": "canvas.delete",
@@ -331,12 +428,45 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "canvas"
+      ],
+      "rejectedModes": [
+        "several canvases at once (selection.delete is not ported)",
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "canvas.edit": {
       "canonicalId": "canvas.edit",
@@ -345,12 +475,194 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "center, width, angle, opacity, flip, visible, name, locked",
+        "anchor: {sketch, bottom_left, bottom_right, top_left?} or null"
+      ],
+      "rejectedModes": [
+        "a canvas or sketch by number (NuoCAD's ids are step ids; names work too)",
+        "an angle or opacity of 1e9 or more (refused, where upstream ignores it)",
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new centre on its plane, mm"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.000001,
+                "exclusiveMaximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new width, mm; its height follows the image"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new rotation, degrees"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new opacity, 0 to 1 (clamped)"
+          },
+          "flip": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "mirror it left to right, or not"
+          },
+          "visible": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "show it or hide it"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new name; blank keeps the name"
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "lock or unlock it: a locked canvas refuses center, width, angle, flip, an anchor, Calibrate, Straighten and Delete"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "bottom_left",
+                  "bottom_right"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "sketch-ref",
+                    "description": "the sketch: its sketch.create step id or its name"
+                  },
+                  "bottom_left": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "bottom_right": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "top_left": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                }
+              }
+            ],
+            "description": "the sketch points the image's corners follow (without top_left its height follows the image), or null to let its own centre, width and angle place it again; an anchored canvas refuses center, width, angle, Calibrate and Straighten"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "canvas.frame_sketch": {
       "canonicalId": "canvas.frame_sketch",
@@ -359,12 +671,58 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "in the sketch being edited, filling a closed outline of four lines there, or in a new sketch on the canvas's plane",
+        "name"
+      ],
+      "rejectedModes": [
+        "components",
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the new sketch's name when no sketch is being edited; default `<canvas> frame`"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "canvas.insert": {
       "canonicalId": "canvas.insert",
@@ -373,12 +731,232 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "path (an image asset of the design: PNG or JPEG)",
+        "plane (XY, XZ, YZ and their aliases, or {origin?, x_dir, y_dir}), offset",
+        "center, at, width, angle, flip, name, opacity",
+        "frame: true, false or \"auto\""
+      ],
+      "rejectedModes": [
+        "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
+        "resolution and SVG images (the app draws an SVG into a PNG first)",
+        "a picked face, a construction plane or an expression as the plane or offset",
+        "finishing the open sketch on a free insert (the sketch stays open)",
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^assets/[0-9a-f]{64}\\.(png|jpg)$",
+            "x-kind": "text",
+            "description": "the image: an asset of this design, assets/<sha256>.png or .jpg (the runtime's asset.add puts an image's bytes in and names it; the MCP server takes a file path here and does that itself)"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "XY, XZ or YZ (or Top, Front, Right; any case)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "x_dir": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "y_dir": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the plane the image lies on; default XY. An XZ canvas is saved upright, facing Front view"
+          },
+          "offset": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: the plane moved this far along its normal (XZ's own, +y)"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's centre on the plane, in mm; default `at` projected, else the plane's origin"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[x, y, z] in mm, projected onto the plane, for the centre when `center` is not given"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.000001,
+                "exclusiveMaximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's width on the plane in mm (above 1e-6, below 1e7); its height follows the image; default 100"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its rotation on the plane, degrees; default 0"
+          },
+          "flip": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "mirror it left to right; default false"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its name; default Canvas and the first number no canvas's name has"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 (clear) to 1 (opaque), a value outside clamped; default 0.5"
+          },
+          "resolution": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: an SVG is drawn into a PNG by the app before it becomes an asset"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "const": "auto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true ties the image to a construction rectangle around it (in the sketch being edited, which it must lie on, else in a new sketch), as canvas.frame_sketch does; \"auto\" frames it in the sketch being edited only when it lies on its plane"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "canvas.straighten": {
       "canonicalId": "canvas.straighten",
@@ -387,12 +965,115 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "a, b, angle: turned about a, the shorter way"
+      ],
+      "rejectedModes": [
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas",
+          "a",
+          "b"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "a point on the canvas's plane, mm, on the line: the one the image turns about"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "another point on the line, mm, not the same as a"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the direction the line should have, degrees from the plane's x axis, counter-clockwise: 0 horizontal (default), 90 vertical"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "canvas.to_sketch": {
       "canonicalId": "canvas.to_sketch",

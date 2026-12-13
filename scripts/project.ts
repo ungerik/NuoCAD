@@ -71,7 +71,7 @@ if (cmd === "record") {
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
-  fs.writeFileSync(out, writeProject(newProject(r.log)));
+  fs.writeFileSync(out, writeProject({ ...newProject(r.log), files: new Map(Object.entries(r.assets)) }));
   const parsed = parseLog(r.log, COMMAND_IDS);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);

@@ -4,7 +4,7 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import { assetsOf, newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
@@ -79,6 +79,8 @@ export async function saveDesign(as = false): Promise<boolean> {
   const doc = useStore.getState().doc;
   // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
   const files = new Map(doc.project?.files ?? []);
+  // The images the canvases show (assets/<sha256>.<ext>), beside the log.
+  for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const track = recorder.text(logIdOf(r.log).first);
   if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
@@ -110,6 +112,7 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
   if (!r.ok) return s.say(`Save a Copy: ${r.error.what}`, true), false;
   const doc = useStore.getState().doc;
   const files = new Map([...(doc.project?.files ?? [])].filter(([name]) => !name.startsWith("sessions/")));
+  for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
   let written: { name: string; handle: unknown } | null;
   try {
@@ -150,7 +153,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
   if (changed && !(await dropChanges("Open"))) return false;
   endTool();
-  const r = await s.replaceDocument({ kind: "open", log: read.project.log });
+  const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   replaced++;
   dropVoice(); // a note under way belongs to the design that closed (a refused file leaves it recording)

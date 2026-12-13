@@ -22,6 +22,8 @@ import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, read
 import { faceFrame, flipAxis, flipFrame, parseFacePlane } from "./sketchplane.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
+import { isCanvasCommand, runCanvasStep } from "./canvasops.js";
+import type { CanvasState } from "./canvas.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
   XY: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
@@ -68,6 +70,8 @@ export interface StepResult {
    *  `report` is the solve after the step; `created` on edits; `scaled` when a first dimension scaled the sketch; `dragged`
    *  on a sketch.drag; `trimmedPath` on a sketch.trim.path, without its removed pieces (ReplayState.removed). */
   readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade };
+  /** canvas.straighten: the turn it made, in radians. */
+  readonly turned?: number;
   readonly memoHit: boolean;
 }
 
@@ -84,6 +88,9 @@ export interface ReplayState {
   /** Per sketch.trim.path step that trimmed on this pass, the pieces it removed as polylines: its reply only
    *  (OpResult.removed), kept out of the steps so a document's state does not carry every past path's polylines. */
   readonly removed: ReadonlyMap<string, TrimmedPath["removed"]>;
+  /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
+   *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
+  readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
 }
 
 export interface SketchState {
@@ -146,6 +153,8 @@ interface Ctx {
   /** Per Break Link step, the Project steps that kept geometry because it frees their links (detachedRefs), and what each
    *  would have been without it: should the Break Link not succeed, they are that instead (replay's run loop). */
   relied: Map<string, { step: string; result: StepResult }[]>;
+  /** ReplayState.canvases. */
+  canvases: Map<string, CanvasState>;
 }
 
 export class Replayer {
@@ -205,7 +214,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map() };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -264,7 +273,7 @@ export class Replayer {
     }
     for (const step of waiting) run(step);
     this.evictStale();
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed };
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -375,6 +384,12 @@ export class Replayer {
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
     // steps in the log"). Opening never runs a builder.
     if (step.command.includes("/")) return { result: { ...base, status: "ok", memoHit: false } };
+    // A canvas step changes the canvases (canvasops.ts) and builds no geometry: nothing waits for it, and it reads nothing
+    // a memo keys. A canvas it names that is gone (deleted, undone, retracted) fails it, as a refusal would have.
+    if (isCanvasCommand(step.command)) {
+      const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases);
+      return { result: "error" in r ? { ...base, status: "failed", error: r.error, memoHit: false } : { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
+    }
     switch (step.command) {
       case "sketch.edit": {
         // Upstream edit_sketch: a finished sketch opens again for editing. Its consumers wait for its next finish

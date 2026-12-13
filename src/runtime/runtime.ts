@@ -10,6 +10,7 @@ import type { Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
+import { AssetStore } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 
@@ -191,16 +192,29 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision, assets: Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+      case "asset.add": {
+        const r = this._ops.addAsset(req.bytes);
+        return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
+      }
+      case "asset": {
+        const bytes = typeof req.name === "string" ? this._ops.assets.get(req.name) : undefined;
+        if (!bytes) return { kind: "asset", ok: false, error: badParams("asset", "/name", "an asset of the open design (a canvas's `asset`)", req.name) };
+        return { kind: "asset", ok: true, name: req.name, bytes };
+      }
       case "open": {
         const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
+        const assets = new AssetStore();
+        const given = req.assets !== null && typeof req.assets === "object" ? Object.entries(req.assets) : [];
+        const warnings = [...parsed.log.warnings, ...assets.load(given).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
-        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
+        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
+        for (const name of missingAssets(parsed.log.entries.map((r) => r.entry), assets)) warnings.push(`E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
         this._ops = ops;
         this.documents++;
         session.held.clear();
-        return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings: parsed.log.warnings };
+        return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings };
       }
       case "new":
         this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
@@ -252,7 +266,7 @@ export class CadRuntime {
         this.disconnect(session);
         return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -443,4 +457,15 @@ export function onPolyline(p: Vec3, lines: Float32Array, start: number, count: n
     if (Math.hypot(cx, cy, cz) <= tol + 1e-6 * Math.max(1, Math.hypot(p[0], p[1], p[2]))) return true;
   }
   return false;
+}
+
+/** The assets a log's canvas steps name (as sent or amended) that `assets` does not hold. */
+function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] {
+  const out = new Set<string>();
+  for (const e of entries) {
+    if (!((e.kind === "op" && e.command === "canvas.insert") || e.kind === "amend")) continue;
+    const path = e.params["path"];
+    if (typeof path === "string" && path.startsWith("assets/") && !assets.has(path)) out.add(path);
+  }
+  return [...out].sort();
 }
