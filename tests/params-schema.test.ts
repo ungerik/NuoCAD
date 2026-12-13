@@ -78,7 +78,9 @@ describe("the overlay's paramsSchema", () => {
       return r.log.split("\n").filter(Boolean).flatMap((line) => {
         const e = (JSON.parse(line) as { entry?: { kind: string; command?: string; params?: unknown } }).entry;
         if (e?.kind !== "op" || !e.command) return [];
-        const bad = misfit(e.command, e.params ?? {});
+        // canvas.to_sketch's step records the sketch it made beside the keys a call sends (cadops.ts loadedParamsError).
+        const { sketch: _made, ...sent } = (e.params ?? {}) as Record<string, unknown>;
+        const bad = misfit(e.command, e.command === "canvas.to_sketch" ? sent : (e.params ?? {}));
         return bad ? [`${f}: ${bad}`] : [];
       });
     });

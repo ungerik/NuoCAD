@@ -121,6 +121,8 @@ export function disabledReason(id: string): string | null {
     case "canvas.straighten":
     case "canvas.delete":
       return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
+    case "canvas.to_sketch":
+      return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
     default:
       return null;
   }
@@ -302,12 +304,14 @@ export async function start(id: string): Promise<void> {
     case "canvas.calibrate":
     case "canvas.straighten":
     case "canvas.frame_sketch":
+    case "canvas.to_sketch":
     case "canvas.delete": {
       const c = await import("./canvasActions");
       const v = c.targetCanvas();
       if (!v) return s.say(`${label(id)}: there is no canvas yet (Insert Canvas places one)`, true);
       if (id === "canvas.edit") return c.editCanvas(v.id);
       if (id === "canvas.frame_sketch") return c.frameCanvas(v.id);
+      if (id === "canvas.to_sketch") return c.traceCanvas(v.id);
       if (id === "canvas.delete") return c.deleteCanvases(c.selectedCanvases().length ? c.selectedCanvases().map((x) => x.id) : [v.id]);
       return c.pickCanvasPoints(id, v.id);
     }

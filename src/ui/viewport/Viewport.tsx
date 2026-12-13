@@ -27,6 +27,7 @@ import { ExtrudeArrow } from "./ExtrudeArrow";
 import { InsertSvgGhost } from "./InsertSvgGhost";
 import { CanvasImages } from "./CanvasImages";
 import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
+import { TraceRegionOverlay } from "./TraceRegionOverlay";
 import { canvasAt, canvasDragCancel, canvasDragging, canvasDragMove, canvasDragPress, canvasDragRelease, canvasInFront, canvasPointsClick, canvasPointsMove } from "./canvasPick";
 import { canvasById, canvasMenuItems } from "../canvasActions";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
@@ -430,7 +431,8 @@ export function Viewport() {
     if (e.button === 1) kind = e.shiftKey ? "orbit" : "pan";
     else if (e.button === 2) kind = "orbit";
     else if (e.button === 0 && mode) kind = mode;
-    else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
+    // Ctrl/Cmd + left drag orbits (navigation.rs:384-387); in Trace Region a Ctrl/Cmd+click adds a shape (#20798).
+    else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool && s.dialog?.kind !== "traceCanvas") kind = "orbit";
     drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
@@ -517,7 +519,7 @@ export function Viewport() {
       dragCancel(); // a press that did not move is a click: it selects below
       canvasDragCancel();
       // Calibrate and Straighten take clicks on the image.
-      if (canvasPointsClick(x, y)) return;
+      if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey)) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
@@ -743,6 +745,7 @@ export function Viewport() {
       <DragSnapOverlay />
       <ReferenceOverlay />
       <CanvasPointsOverlay />
+      <TraceRegionOverlay />
       <ExtrudeArrow />
       <SketchPalette />
       <DialogDock />

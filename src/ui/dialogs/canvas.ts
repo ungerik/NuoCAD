@@ -11,6 +11,9 @@
 //   runs canvas.frame_sketch after it, unticking it clears `anchor`.
 // - CALIBRATE and STRAIGHTEN take two points on the image (typed, or clicked: canvases.ts canvasHit, snapped to a sketch
 //   point) and the true distance or the edge's direction, with upstream's defaults and hints.
+// - TRACE REGION (P5; upstream's card with `trace`, browser_canvas.rs:181-290) takes clicks on the image: a click picks
+//   the shape there, Ctrl or Cmd+click adds another (at most 64), and Tolerance; OK (Trace) runs canvas.to_sketch with
+//   them. It previews the outlines the trace would make (canvasTrace.ts on the image's bytes, as the core runs it).
 //
 // Each previews its result with the core's own transition (canvases.ts previewStep), so a locked or anchored canvas's
 // refusal shows before OK. Pure apart from the stores; tests/ui-canvases.test.ts tests it.
@@ -18,7 +21,8 @@
 import { create } from "zustand";
 import type { Frame, Vec2, Vec3 } from "../../kernel/types";
 import { canvasFrame, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, toLocal, type CanvasView, type ImageFormat } from "../../ops/canvas";
-import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH } from "../../ops/canvasops";
+import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH, MAX_TRACE_REGIONS } from "../../ops/canvasops";
+import { DEFAULT_TRACE_TOLERANCE, type TracePlacement } from "../../ops/canvasTrace";
 import { NAMED_FRAMES } from "../../ops/replay";
 import type { OpCall } from "../../runtime/protocol";
 import { MODEL_RANGE_MM } from "../../sketch/model";
@@ -345,4 +349,56 @@ export function canvasOf(canvases: readonly CanvasView[] | undefined, id: string
 export function planeWorld(v: Pick<CanvasView, "plane">, p: Vec2): Vec3 {
   const f = v.plane;
   return [f.origin[0] + p[0] * f.xDir[0] + p[1] * f.yDir[0], f.origin[1] + p[0] * f.xDir[1] + p[1] * f.yDir[1], f.origin[2] + p[0] * f.xDir[2] + p[1] * f.yDir[2]];
+}
+
+// ---- TRACE REGION ---------------------------------------------------------------------------------------------------
+
+export interface TraceCanvasState {
+  readonly kind: "traceCanvas";
+  /** The canvas (its canvas.insert step id). */
+  readonly canvas: string;
+  /** The points picked, on the plane the image is traced into (its anchor sketch's while a frame places it), in mm. */
+  readonly points: readonly (readonly [number, number])[];
+  /** How far a colour may differ from the picked one (percent), as typed. */
+  readonly tolerance: string;
+}
+
+export function newTraceDialog(v: Pick<CanvasView, "id">): TraceCanvasState {
+  return { kind: "traceCanvas", canvas: v.id, points: [], tolerance: String(DEFAULT_TRACE_TOLERANCE) };
+}
+
+/** A click on the image (upstream browser_canvas.rs click): a plain click picks that shape alone, Ctrl or Cmd+click adds
+ *  one more, up to what canvas.to_sketch takes; past that the click is refused (null). */
+export function takeTracePoint(d: TraceCanvasState, at: Vec2, add: boolean): Pick<TraceCanvasState, "points"> | null {
+  const p = [at[0], at[1]] as const;
+  if (!add || !d.points.length) return { points: [p] };
+  if (d.points.length >= MAX_TRACE_REGIONS) return null;
+  return { points: [...d.points, p] };
+}
+
+/** Upstream's hint (browser.trace_click, browser.trace_picked). */
+export function traceHint(d: TraceCanvasState): string {
+  if (!d.points.length) return "Click the shape to trace on the image.";
+  const n = d.points.length;
+  return `${n} shape${n === 1 ? "" : "s"} picked: Ctrl+click adds another, a click picks again; set the tolerance, then press Trace.`;
+}
+
+/** The tolerance typed, or null when it is not a number from 0 to 100. */
+export function traceTolerance(d: TraceCanvasState): number | null {
+  const t = Number(d.tolerance.trim().replace(/%$/, ""));
+  return d.tolerance.trim() !== "" && Number.isFinite(t) && t >= 0 && t <= 100 ? t : null;
+}
+
+/** canvas.to_sketch's params for the dialog, or what is wrong. */
+export function traceParams(d: TraceCanvasState): Record<string, unknown> | string {
+  if (!d.points.length) return "click the shape to trace on the image first";
+  const tolerance = traceTolerance(d);
+  if (tolerance === null) return "the tolerance must be a number from 0 to 100";
+  return { canvas: d.canvas, at: d.points.map((p) => [p[0], p[1]]), tolerance };
+}
+
+/** Where the core traces a canvas (cadops.ts traceCanvas): through its corners as drawn, on the plane it is drawn in. */
+export function tracePlacement(v: Pick<CanvasView, "frame" | "corners">): TracePlacement {
+  const [bl, br, tr, tl] = v.corners.map((c) => toLocal(v.frame, c)) as [Vec2, Vec2, Vec2, Vec2];
+  return { kind: "frame", corners: [bl, br, tr, tl] };
 }

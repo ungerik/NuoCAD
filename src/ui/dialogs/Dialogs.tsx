@@ -14,7 +14,7 @@ import { extrudeCall, filletCall, offsetCall } from "./calls";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
-import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog } from "./CanvasDialogs";
+import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus } from "../shell/focus";
@@ -562,5 +562,6 @@ export function DialogDock() {
     case "editCanvas": return <EditCanvasDialog key={gen} d={d} />;
     case "calibrateCanvas":
     case "straightenCanvas": return <CanvasPointsDialog key={gen} d={d} />;
+    case "traceCanvas": return <TraceRegionDialog key={gen} d={d} />;
   }
 }

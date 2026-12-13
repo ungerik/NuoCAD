@@ -84,10 +84,25 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   and show A/B markers and the result before OK. A selected canvas can be dragged on its plane, landing one
   `canvas.edit` `center` step. A locked or anchored canvas refuses moves with upstream's reasons, and its fields and
   menu items are greyed. The browser has a Canvases folder: an eye per row, a lock badge, double-click to edit,
-  rename in place, and upstream's context menu in its order (Canvas to Sketch and Trace Region wait for P5).
+  rename in place, and upstream's context menu in its order (Canvas to Sketch and Trace Region came with P5).
   Keys: Delete, F2 to rename, V to show or hide. Differences from upstream: a dialog places the image instead of
   upstream's click-to-place tool; Edit, Calibrate and Straighten are dialogs with OK rather than a card that edits
   live; viewport picking, dragging, snapping and the missing-image placeholder are NuoCAD's.
+- **P5, the canvas tracer.** `canvas.to_sketch` is ported from upstream's `crates/engine/src/cmd/canvas_sketch.rs`
+  and `schema/canvas.rs` at `54dafd856a4c` (`src/ops/canvasTrace.ts`). It reduces the canvas image to at most 512
+  pixels, tells the drawing from the background (Otsu, inverted on a dark border) or floods the regions at up to 64
+  picked `at` points within a colour `tolerance`, follows their outlines with marching squares, simplifies them,
+  sharpens corners and writes lines and G1 cubics on the canvas's plane, lying on the image. Images over 40
+  megapixels are refused from their header. The images are decoded by NuoCAD's own PNG and JPEG decoders
+  (`src/image`, no new dependency; PNG inflates with fflate), written to give the pixels upstream's `png` crate and
+  zune-jpeg give, with the `image` crate's Triangle resize: the same pixels in the browser, the worker and Node. The
+  trace lands as one undo step: a new sketch named `<canvas> sketch` on the canvas's plane (an anchored canvas's
+  sketch plane), the `canvas.to_sketch` step recording the curves it traced, and the sketch's finish, so replay and
+  reopen never decode or trace; an amend is refused (undo and trace again). Upstream's eleven tests are ported with
+  their tolerances. The browser's canvas menu enables Canvas to Sketch (the whole canvas) and Trace Region, a
+  dialog where a click on the canvas picks a region, Ctrl or Cmd+click adds one, with a Tolerance field and a live
+  preview of the outlines. Differences from upstream: the image is the canvas's asset; a JPEG cut off mid-scan can
+  differ from upstream's in its last blocks; NuoCAD's sketch and solver limits apply, as for an SVG insert.
 
 ## Unreleased: shell redesign stage 1, assets and tokens (2026-12-07)
 

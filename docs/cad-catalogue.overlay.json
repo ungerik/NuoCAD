@@ -1082,12 +1082,140 @@
       "namespace": "canvas",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "the whole picture (Otsu's threshold)",
+        "at: one point or a list of 1 to 64, the colour regions around them",
+        "tolerance",
+        "name",
+        "an anchored canvas, traced where its frame shows it"
+      ],
+      "rejectedModes": [
+        "param_warnings"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "canvas": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name; absent or null: the last canvas"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the new sketch's name; default `<canvas> sketch` (the first free one)"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/vec2"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": -1000000,
+                          "maximum": 1000000
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": -1000000,
+                          "maximum": 1000000
+                        }
+                      }
+                    }
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a point [x, y] on the canvas's plane (mm), or a list of 1 to 64: only the region joined to each point whose colour is within `tolerance` of the colour there is traced, all of them together into one sketch; absent: the whole picture"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `at`: how far a pixel's colour may differ from the colour at `at` and still join the region, 0 (the same colour) to 100 (any); default 20"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.activate": {
       "canonicalId": "component.activate",

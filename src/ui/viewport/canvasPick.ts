@@ -9,7 +9,8 @@ import type { Vec2 } from "../../kernel/types";
 import { toLocal, type CanvasView } from "../../ops/canvas";
 import { canvasById, canvasList } from "../canvasActions";
 import { canvasHit, canvasUnder, draggedCenter, PICK_MARGIN, placedCorners, placementRefusal, pointsOnPlane, rayOnPlane, roundTo, snapNear, stateOf, useCanvasGhost, useCanvasPointer, type CanvasHit, type Ray3 } from "../canvases";
-import { takePoint } from "../dialogs/canvas";
+import { takePoint, takeTracePoint } from "../dialogs/canvas";
+import { MAX_TRACE_REGIONS } from "../../ops/canvasops";
 import { useStore } from "../store";
 import { camera } from "./camera";
 import { pixelSize, rayAt, toScreen } from "./view";
@@ -147,10 +148,26 @@ export function canvasPointsMove(x: number, y: number): boolean {
   return true;
 }
 
-/** A click while the points dialog is open: the point it takes next. Whether the dialog took the click. */
-export function canvasPointsClick(x: number, y: number): boolean {
+/** A click while the points dialog is open: the point it takes next; while Trace Region is, the shape there (`add`, Ctrl
+ *  or Cmd held: one more shape). Whether the dialog took the click. */
+export function canvasPointsClick(x: number, y: number, add = false): boolean {
   const s = useStore.getState();
   const d = s.dialog;
+  if (d?.kind === "traceCanvas") {
+    const v = canvasById(d.canvas);
+    if (!v) return true;
+    // On the image itself, read on the plane it is traced into (its anchor sketch's while a frame places it), as
+    // canvas.to_sketch reads `at` (upstream browser_canvas.rs click).
+    const hit = canvasHit(v, rayOf(x, y));
+    if (!hit) {
+      s.say(`Click on ${v.name}'s image to pick the shape to trace`);
+      return true;
+    }
+    const taken = takeTracePoint(d, toLocal(v.frame, hit.world), add);
+    if (!taken) s.say(`Trace Region takes at most ${MAX_TRACE_REGIONS} shapes at once`, true);
+    else s.patchDialog(taken);
+    return true;
+  }
   if (d?.kind !== "calibrateCanvas" && d?.kind !== "straightenCanvas") return false;
   const v = canvasById(d.canvas);
   if (!v) return true;

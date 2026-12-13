@@ -40,9 +40,10 @@ import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
-import { CANVAS_KEYS, canvasParamsError, cloneCanvas, isCanvasCommand, point2, runCanvasStep, type CanvasCommand } from "./canvasops.js";
+import { CANVAS_KEYS, canvasParamsError, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
+import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, tracePicture, traceRefusal, type TracePlacement } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -103,6 +104,10 @@ export interface OpResult {
   readonly bottom_left?: string;
   readonly bottom_right?: string;
   readonly top_left?: string;
+  /** canvas.to_sketch (upstream CanvasTraced): with `sketch`, `name`, `canvas`, `curves` and `info`, how many outlines the
+   *  picture held and how many of them were holes. */
+  readonly outlines?: number;
+  readonly holes?: number;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -488,6 +493,7 @@ export interface CadOps {
     calibrate(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     straighten(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    toSketch(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
@@ -850,6 +856,7 @@ export class PilotCadOps implements CadOps {
     calibrate: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.calibrate", params, meta, () => this.changeCanvas("canvas.calibrate", params, meta)),
     straighten: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.straighten", params, meta, () => this.changeCanvas("canvas.straighten", params, meta)),
     delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.delete", params, meta, () => this.changeCanvas("canvas.delete", params, meta)),
+    toSketch: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.to_sketch", params, meta, () => this.traceCanvas(params, meta)),
   };
 
   /** An image's bytes into the design's assets (assets.ts), checked as a canvas image: the asset's name for
@@ -1066,6 +1073,7 @@ export class PilotCadOps implements CadOps {
    * would fail (a locked or anchored canvas, say). Frame Sketch is not amended: its rectangle is steps of its sketch.
    */
   private amendCanvas(command: CanvasCommand, stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    if (command === "canvas.to_sketch") return fail(badParams("amend", "/stepId", "a step with something to change: the curves Canvas to Sketch traced are what it recorded when it landed (undo it and trace again, or edit its sketch)", stepId));
     const bad = this.amendError(command, stepId, params);
     if (bad) return fail(bad);
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
@@ -1104,6 +1112,76 @@ export class PilotCadOps implements CadOps {
       this.draft = outer;
     }
     return this.appendEntry(entry, meta, stepId);
+  }
+
+  /**
+   * Upstream canvas.to_sketch (canvas_sketch.rs; canvasTrace.ts): the canvas's picture traced into a new sketch on the
+   * canvas's plane (an anchored canvas's: its anchor sketch's, where its frame shows it), lying exactly on the image, as
+   * lines and cubic control splines; with `at`, only the colour regions around those points. One undo step: the
+   * sketch.create, one canvas.to_sketch step that adds the curves, and the sketch.finish. The tracer runs once, here: the
+   * step records what it decided (its points and curves, a SketchDecision), so a replay or a reload never decodes or traces
+   * the picture again, and the sketch does not change when the canvas does later (as upstream: the curves are the sketch's).
+   */
+  private traceCanvas(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "canvas.to_sketch";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and Canvas to Sketch makes a sketch of its own", "canvas.to_sketch itself"));
+    if (this.state.openSketch) return fail(canvasRefused(id, "finish the sketch being edited first"));
+    const all = [...this.state.canvases.values()];
+    const key = params["canvas"];
+    const c = key == null ? all.at(-1) : (this.state.canvases.get(key as string) ?? all.find((x) => x.name === key));
+    if (!c) return fail(canvasRefused(id, all.length ? "no such canvas" : "the design has no canvas (Insert > Canvas first)"));
+    const bytes = this.assets.get(c.asset);
+    if (!bytes) return fail(canvasRefused(id, `the design does not hold ${c.name}'s image (${c.asset}): open the file with its assets, or insert the image again`));
+    const refused = traceRefusal(bytes);
+    if (refused) return fail(canvasRefused(id, refused));
+    const points = params["at"] == null ? null : tracePoints(params["at"])!;
+    const tolerance = typeof params["tolerance"] === "number" ? params["tolerance"] : DEFAULT_TRACE_TOLERANCE;
+    const img = loadTraceImage(bytes);
+    if (!img) return fail(canvasRefused(id, "the canvas image cannot be read"));
+    // An anchored canvas is traced where its frame shows it: into its sketch's plane, through the frame's corners.
+    let placement: TracePlacement = { kind: "own", center: c.center, width: c.width, angle: c.angle, flip: c.flip };
+    let frame: Frame = c.frame;
+    const anchor = c.anchor ? this.state.sketches.get(c.anchor.sketch) : undefined;
+    if (c.anchor && anchor) {
+      const corners = anchorFrame(c, c.anchor, anchor.model, this.sketchLabel(c.anchor.sketch));
+      if (Array.isArray(corners)) (placement = { kind: "frame", corners }), (frame = anchor.frame);
+    }
+    const traced = tracePicture(img, placement, points ? { points, tolerance } : null);
+    if ("error" in traced) return fail(canvasRefused(id, traced.error));
+    const given = typeof params["name"] === "string" ? params["name"] : undefined;
+    const name = given ?? this.freeSketchName(`${c.name} sketch`);
+    return this.inUnit(meta, (next) => {
+      const made = this.sketch.create({ plane: { origin: frame.origin, x_dir: frame.xDir, y_dir: frame.yDir }, name }, next());
+      if (!made.ok) return made;
+      const sketch = made.value.feature;
+      const recorded: Record<string, unknown> = { canvas: c.id, sketch, ...(given !== undefined ? { name: given } : {}), ...(points ? { at: points.length === 1 && point2(params["at"]) ? points[0] : points } : {}), ...(typeof params["tolerance"] === "number" ? { tolerance } : {}) };
+      const stepId = this.mintStep();
+      const m = next();
+      const tried = this.trial(id, () => this.appendOp(id, recorded, m, stepId, { traced: { curves: traced.curves, join: traced.join } }), stepId, false, sketch);
+      if ("error" in tried) return fail(tried.error);
+      const r = this.appendOp(id, recorded, m, stepId, tried.decided);
+      if (!r.ok) return r;
+      const notAdded = this.notBuilt(id, r.value);
+      if (notAdded) return fail(notAdded);
+      const finished = this.sketch.finish({}, next());
+      if (!finished.ok) return finished;
+      const report = r.value.evaluation.sketch;
+      return ok({
+        ...r.value,
+        sketch,
+        name,
+        canvas: c.id,
+        curves: r.value.created?.curves.length ?? 0,
+        outlines: traced.outlines,
+        holes: traced.holes,
+        info: report && report.solver !== "error" && report.dof >= 0 ? { solved: report.status === "ok", dof: report.dof } : null,
+        revision: finished.value.revision,
+        head: finished.value.head,
+        operationId: meta.operationId,
+      });
+    });
   }
 
   /** Upstream free_sketch_name: `name` if no sketch has it (ASCII case ignored), else the first free `name (2)`, … */
@@ -1203,7 +1281,7 @@ export class PilotCadOps implements CadOps {
         if (def?.build) return this.extensionStep(def, params, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         if (isCanvasCommand(id)) {
-          const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete" } as const;
+          const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
           return this.canvas[m[id]](params, meta);
         }
         return fail(unknownCommand(id, nearestCommand(id)));
@@ -2683,6 +2761,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "canvas.calibrate":
     case "canvas.straighten":
     case "canvas.delete":
+    case "canvas.to_sketch":
       return canvasParamsError(id, p);
   }
 }
@@ -2722,6 +2801,12 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
   const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));
   if (unknown !== undefined) return `amend: ${id} takes ${allowed.join(", ")}, not ${unknown}`;
+  // canvas.to_sketch records the sketch it made beside the keys a call sends (traceCanvas).
+  if (id === "canvas.to_sketch") {
+    const { sketch, ...sent } = params;
+    if (!(typeof sketch === "string" && sketch.length > 0 && sketch.length <= MAX_ID_CHARS)) return "canvas.to_sketch: its step records `sketch`, the sketch it adds to";
+    params = sent;
+  }
   const bad = paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
   const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;

@@ -592,11 +592,11 @@
       "id": "canvas.to_sketch",
       "kind": "command",
       "source": "crates/engine/src/cmd/canvas_sketch.rs:26",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#traceCanvas",
+      "status": "ported",
+      "lastReconciled": "54dafd856a4ca349dfce7ece7446447405a3a761",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "54dafd856a4c: Plan scans P5 (the canvas tracer): tracer in src/ops/canvasTrace.ts, same steps, constants, refusals and the eleven tests' expectations. Differs: the image is the canvas's project asset, decoded by NuoCAD's own PNG and JPEG decoders (src/image) written to give upstream's pixels (zune-jpeg 0.5.15, png 0.18, image 0.25.10 Triangle resize; a JPEG cut off mid-scan can differ in the last blocks); lands as one undo unit: sketch.create on the canvas's plane (an anchored canvas: its anchor sketch's plane, frozen as an explicit plane), the canvas.to_sketch step recording the traced curves (decided) so replay and reopen never decode or trace, sketch.finish; the sketch is named '<canvas> sketch' with ' (2)', ' (3)' for a free name unless name is given; curves added through the SVG insert's drawing path (NuoCAD's entity limits); canvas is a name or step id, optional (the last canvas); at points bounded by the modelling range; refused in preview, in an amend and while a sketch is open; param_warnings not ported."
     },
     {
       "id": "component.activate",

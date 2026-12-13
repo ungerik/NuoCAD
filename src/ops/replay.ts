@@ -15,7 +15,7 @@ import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
-import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
@@ -242,7 +242,7 @@ export class Replayer {
     // steps that build on the same body; what is left at the end (a cycle) runs as is.
     // A sketch's steps keep their order: one waits while an earlier step of its sketch waits (a sketch on a face, or a
     // projection, waiting for what it reads).
-    const sketchOf = (x: FoldedStep): string | null => (x.command === "sketch.create" ? x.stepId : (isSketchEdit(x.command) || x.command === "sketch.finish" || x.command === "sketch.edit") && typeof x.params["sketch"] === "string" ? x.params["sketch"] : null);
+    const sketchOf = (x: FoldedStep): string | null => (x.command === "sketch.create" ? x.stepId : (editsSketch(x.command) || x.command === "sketch.finish" || x.command === "sketch.edit") && typeof x.params["sketch"] === "string" ? x.params["sketch"] : null);
     const waits = (step: FoldedStep) => {
       if (this.producersOf(step, folded).some((p) => ctx.onPath.has(p) && !results.has(p))) return true;
       const own = sketchOf(step);
@@ -281,7 +281,7 @@ export class Replayer {
     const p = step.params;
     // A constraint or dimension on model geometry reads it as a projection does.
     if (isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, p))) return [...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.linkProducers(step, folded)];
-    if (isSketchEdit(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
+    if (editsSketch(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
     if (step.command === "sketch.create" || step.command === "sketch.edit") {
       // A session waits, as a whole, for what its projections read: a sketch's steps run in their order and only one sketch
       // is open at a time, so the step that opens it waits rather than the projection alone. A sketch on a face waits for
@@ -375,11 +375,11 @@ export class Replayer {
     };
     // A step of an Edit Sketch session whose opening was taken back (Cancel Sketch, Delete in the timeline) goes with it,
     // as the steps of a retracted sketch.create do.
-    if ((isSketchEdit(step.command) || step.command === "sketch.finish") && sessionRetracted(folded, step)) {
+    if ((editsSketch(step.command) || step.command === "sketch.finish") && sessionRetracted(folded, step)) {
       ctx.onPath.delete(step.stepId);
       return { result: { ...base, status: "retracted", memoHit: false } };
     }
-    if (isSketchEdit(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
+    if (editsSketch(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
     // An extension step builds nothing itself: the steps its builder generated are ordinary steps of the log, which
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
     // steps in the log"). Opening never runs a builder.
@@ -539,15 +539,17 @@ export class Replayer {
    * restores the solved model. An edit that throws, or a strict one (a constraint or dimension) that over-constrains the
    * sketch, fails and leaves the model as it was, so later edits still apply.
    */
-  private sketchEdit(step: FoldedStep, command: SketchEditCommand, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
+  private sketchEdit(step: FoldedStep, command: SketchStepCommand, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
+    // canvas.to_sketch's trial run (cadops.ts traceCanvas) records what it traced; the step keeps only the decision.
+    const traced = command === "canvas.to_sketch" && !step.decided?.["sketch"] ? (step.decided?.["traced"] ?? null) : undefined;
     const base = { stepId: step.stepId, command: step.command };
     const target = ctx.sketches.get(String(p["sketch"]));
     if (!target) return noSketch();
     if (target.closed) return { result: { ...base, status: "failed", error: `sketch ${target.stepId} is already finished`, memoHit: false } };
     // Project, Intersect and Include 3D read their references from the design as it stands: what they read keys the memo.
     let read: ReadRefs | undefined;
-    if (stepRefs(command, p)) {
+    if (command !== "canvas.to_sketch" && stepRefs(command, p)) {
       const r = this.readRefs(step, command, target, folded, ctx);
       if ("result" in r) return r;
       read = r.read;
@@ -564,7 +566,12 @@ export class Replayer {
     const freedRec = command === "sketch.break_link" && isFreed(step.decided?.["freed"]) ? step.decided["freed"] : undefined;
     const freedIds = command === "sketch.break_link" && !freedRec ? freedBy(target.model, p) : undefined;
     const sources = read ? read.geom.map((g) => (g instanceof Error ? { error: g.message } : g)) : freedRec ? [freedRec] : undefined;
-    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => hash(sources ? [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null), sources] : [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)]);
+    // What a trial traced keys its run as the floor does: the append that records the decision finds the trial's memo.
+    const tracedKey = traced === undefined ? undefined : hash(traced);
+    const keyOf = (d: SketchDecision | undefined, was: SketchDecision | undefined) => {
+      const base = [step.stepId, p, d ?? null, was ?? null, input, d ? null : (floor ?? null)];
+      return hash([...base, ...(sources ? [sources] : []), ...(tracedKey !== undefined && !d ? [tracedKey] : [])]);
+    };
     const key = keyOf(decided, prior);
     // The chain hash names what the step made: a step decided on this pass and its append replaying the record chain alike,
     // so the steps after an amended one find what the amend's dry run built.
@@ -625,7 +632,7 @@ export class Replayer {
       if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d, redundant) : applyDecision(command, params, target.model, d, read);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
-      const e = applySketchEdit(command, params, target.model, solve, read, redundant);
+      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : params, target.model, solve, read, redundant);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
       return kept;

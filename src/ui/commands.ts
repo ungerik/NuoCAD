@@ -100,6 +100,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "canvas.calibrate",
   "canvas.straighten",
   "canvas.delete",
+  "canvas.to_sketch",
   "edit.undo",
   "edit.redo",
 ]);

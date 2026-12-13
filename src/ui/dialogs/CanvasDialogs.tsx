@@ -1,4 +1,4 @@
-// INSERT CANVAS, EDIT CANVAS, CALIBRATE and STRAIGHTEN (dialogs/canvas.ts; upstream's canvas card, ui-egui
+// INSERT CANVAS, EDIT CANVAS, CALIBRATE, STRAIGHTEN and TRACE REGION (dialogs/canvas.ts; upstream's canvas card, ui-egui
 // browser_canvas.rs at 54dafd856a4c). Each draws what OK would land as the canvas's ghost in the viewport (the core's own
 // transition run on a copy, so a locked or anchored canvas's refusal shows before OK), docks as the other dialogs do,
 // and takes Enter and Esc as they do. Calibrate and Straighten take clicks on the image (viewport/canvasPick.ts).
@@ -32,7 +32,11 @@ import {
   type InsertCanvasState,
   type InsertImage,
   type StraightenCanvasState,
+  traceHint,
+  traceParams,
+  type TraceCanvasState,
 } from "./canvas";
+import { clearTracePreview, updateTracePreview, useTracePreview } from "../canvasTracePreview";
 import { MAX_SIDE } from "../canvasSvg";
 
 // The picked image goes when the dialog closes; so does any ghost a canvas dialog left.
@@ -293,6 +297,52 @@ export function CanvasPointsDialog({ d }: { d: CalibrateCanvasState | Straighten
       <PointRow label="B" value={d.b} next={d.next === "b"} onChange={(b) => patch({ b })} />
       {rows}
       {(typeof params === "string" ? params : problem) && <div className="error full" role="alert">{typeof params === "string" ? params : problem}</div>}
+    </Frame>
+  );
+}
+
+// ---- TRACE REGION ---------------------------------------------------------------------------------------------------
+
+export function TraceRegionDialog({ d }: { d: TraceCanvasState }) {
+  const s = useStore.getState();
+  const v = useStore((x) => x.snapshot?.state.canvases.find((c) => c.id === d.canvas) ?? null);
+  const preview = useTracePreview((p) => p.preview);
+  useEffect(() => {
+    if (!v) s.openDialog(null);
+  }, [v === null]);
+  const corners = JSON.stringify(v?.corners ?? null);
+  useEffect(() => {
+    if (v) void updateTracePreview(d, v);
+  }, [d.points, d.tolerance, corners]);
+  useEffect(() => () => clearTracePreview(), []);
+  const params = traceParams(d);
+  const problem = typeof params === "string" ? (d.points.length ? params : null) : preview.state === "error" ? preview.error : null;
+  const apply = async () => {
+    if (!v || typeof params === "string" || problem || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const n = d.points.length;
+    const r = await s.mutate({ op: "execute", id: "canvas.to_sketch", params }, `trace ${n === 1 ? "a shape" : `${n} shapes`} of ${v.name} into a sketch`);
+    if (!r.ok) return useStore.getState().dialogGen === gen ? s.setDialogError(r.error.what) : undefined;
+    if (useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = { enabled: typeof params !== "string" && !problem && v !== null, run: () => void apply() };
+  const found = preview.state === "ready" ? `${preview.outlines} outline${preview.outlines === 1 ? "" : "s"}${preview.holes ? `, ${preview.holes} hole${preview.holes === 1 ? "" : "s"}` : ""}, ${preview.curves} curves` : preview.state === "loading" ? "reading the image…" : "—";
+  return (
+    <Frame title={`TRACE REGION: ${v?.name ?? ""}`} className="canvas-dialog" ok={ok} okLabel="Trace">
+      <span className="hint full" role="status">{traceHint(d)}</span>
+      <span className="lbl">Shapes</span>
+      <span>
+        {d.points.length}
+        {d.points.length > 0 && (
+          <button type="button" className="btn" style={{ marginLeft: 8 }} title="forget the shapes picked" onClick={() => s.patchDialog({ points: [] } as Partial<TraceCanvasState>)}>
+            Clear
+          </button>
+        )}
+      </span>
+      <Field label="Tolerance" value={d.tolerance} onChange={(tolerance) => s.patchDialog({ tolerance } as Partial<TraceCanvasState>)} title="how far a pixel's colour may differ from the colour clicked and still join the shape: 0 (the same colour) to 100 (any)" />
+      <span className="lbl">Traces</span>
+      <span title="what Trace would add to a new sketch">{found}</span>
+      {problem && <div className="error full" role="alert">{problem}</div>}
     </Frame>
   );
 }

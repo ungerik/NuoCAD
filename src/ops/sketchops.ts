@@ -29,8 +29,9 @@ import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
 import { ellipseAxisLines } from "../sketch/ellipse.js";
-import { addDrawing, planSvgInsert } from "../sketch/drawing.js";
+import { addDrawing, planDrawing, planSvgInsert } from "../sketch/drawing.js";
 import { INSERT_SVG_KEYS, svgInsertParams } from "./svgops.js";
+import type { DrawingGeom } from "../sketch/svg.js";
 import {
   addArc,
   addCircle,
@@ -54,6 +55,7 @@ import {
   fresh,
   isDimension,
   lineEnds,
+  MAX_ENTITIES,
   measureDimension,
   mapConstraintRefs,
   MODEL_RANGE_MM,
@@ -203,6 +205,14 @@ export function isSketchEdit(command: string): command is SketchEditCommand {
   return Object.hasOwn(SKETCH_EDIT_KEYS, command);
 }
 
+/** The steps replay runs as edits of an open sketch: the sketch edits, and canvas.to_sketch, which adds the curves it
+ *  traced to the sketch it made (its `sketch`) in the same unit (cadops.ts traceCanvas). */
+export type SketchStepCommand = SketchEditCommand | "canvas.to_sketch";
+
+export function editsSketch(command: string): command is SketchStepCommand {
+  return isSketchEdit(command) || command === "canvas.to_sketch";
+}
+
 /** Points (and circle radii) a solve holds where they are. */
 export interface Hold {
   readonly points: readonly string[];
@@ -305,7 +315,7 @@ export const MAX_TYPED_VALUE = 1e9;
 export const MIN_TYPED_LENGTH = 1e-9;
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
-export function mints(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+export function mints(command: SketchStepCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.move") return p["copy"] === true;
   // A drag mints only the constraint of the snap it let go on.
   if (command === "sketch.drag") return p["constraint"] !== undefined && p["constraint"] !== null;
@@ -321,14 +331,14 @@ const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", 
  *  id the steps before them recorded. A drag moves again from where things stand on every replay; one with a snap
  *  records the constraints its snap added (applyDrag), so they keep their ids when an earlier step is amended and a later
  *  step that names one (a delete) still finds it. */
-function decides(command: SketchEditCommand, p: Record<string, unknown>): boolean {
+function decides(command: SketchStepCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.drag") return mints(command, p);
   if (RERUNS.has(command) || isPatternEdit(command, p)) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
 /** The decision a run of the edit took: what `after` has that `before` did not, in the order the model holds it. */
-export function decisionOf(command: SketchEditCommand, p: Record<string, unknown>, before: SketchModel, after: SketchModel, edit: SketchEdit): SketchDecision | undefined {
+export function decisionOf(command: SketchStepCommand, p: Record<string, unknown>, before: SketchModel, after: SketchModel, edit: SketchEdit): SketchDecision | undefined {
   if (!decides(command, p)) return undefined;
   const old = new Set([...before.points, ...before.curves, ...before.constraints].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
@@ -419,7 +429,7 @@ function withAxisLines(m: SketchModel, d: SketchDecision): SketchDecision {
  * point another fix held when it landed gets `<point>.fix`), so an earlier change moves what it pins instead of fighting
  * it.
  */
-export function applyDecision(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs): SketchEdit {
+export function applyDecision(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, recorded: SketchDecision, read?: ReadRefs): SketchEdit {
   const d = withAxisLines(m, recorded);
   const counters = countersOf(d);
   const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
@@ -730,7 +740,8 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
  *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
  *  reads, as replay read them. `redundant`: what the last solve of `m` named redundant, when it held (a drag then skips
  *  finding them again, dragEntity). */
-export function applySketchEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[]): SketchEdit {
+export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[]): SketchEdit {
+  if (command === "canvas.to_sketch") return applyTraced(p, m);
   const action = KEEPS_LINKS[command];
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
@@ -1383,6 +1394,28 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       return { created: created(), strict: false };
     }
   }
+}
+
+/**
+ * canvas.to_sketch's curves (upstream to_sketch's add_geometry): the lines and cubic control splines it traced, on the
+ * sketch's plane, their ends joined within `join` mm, as sketch.insert_svg adds a drawing (the same plan, the same
+ * limits). `traced` is what the tracer found when the step landed (replay.ts passes the step's record): the step is
+ * replayed from its decision afterwards, so a replay never decodes or traces the picture again. Non-strict: geometry, no
+ * constraint.
+ */
+function applyTraced(p: Record<string, unknown>, m: SketchModel): SketchEdit {
+  const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints] };
+  const t = p["traced"];
+  const rec = t !== null && typeof t === "object" && !Array.isArray(t) ? (t as Record<string, unknown>) : null;
+  const curves = rec?.["curves"], join = rec?.["join"];
+  const isCurve = (c: unknown): c is number[] => Array.isArray(c) && (c.length === 4 || c.length === 8) && c.every((x) => typeof x === "number" && Number.isFinite(x));
+  if (!Array.isArray(curves) || !curves.length || curves.length > MAX_ENTITIES || !curves.every(isCurve) || typeof join !== "number" || !(join > 0 && join < 1e6)) {
+    throw new RangeError("canvas.to_sketch records the curves it traced when it lands, and this step has none");
+  }
+  const at = (c: readonly number[], i: number): Vec2 => [c[2 * i]!, c[2 * i + 1]!];
+  const geom: DrawingGeom[] = curves.map((c) => (c.length === 4 ? { kind: "line", a: at(c, 0), b: at(c, 1), source: 0 } : { kind: "spline", pts: [0, 1, 2, 3].map((i) => at(c, i)), control: true, degree: 3, source: 0 }));
+  addDrawing(m, { ...planDrawing(geom, (q) => q, 1, join), fixed: false, warnings: [] });
+  return { created: createdBetween(before, m), strict: false };
 }
 
 /**

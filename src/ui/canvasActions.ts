@@ -1,12 +1,12 @@
-// What the canvas commands do in the app (docs/plans/2026-12-13-plan-scans.md, P4): Insert Canvas's file pick, the
+// What the canvas commands do in the app (docs/plans/2026-12-13-plan-scans.md, P4 and P5): Insert Canvas's file pick, the
 // canvas a command acts on, the dialogs each opens, and the steps that need none (Show/Hide, Lock/Unlock, Rename, Frame
-// Sketch, Delete), with the items of a canvas's context menu (ui-egui browser.rs:3587-3600 at 54dafd856a4c, in its order
+// Sketch, Canvas to Sketch, Delete), with the items of a canvas's context menu (ui-egui browser.rs:3587-3600 at 54dafd856a4c, in its order
 // and with its disabled reasons). Every change is a canvas step through the store, so Undo takes it back.
 
 import { create } from "zustand";
 import type { CanvasView } from "../ops/canvas";
 import { canvasImage, isSvg } from "../ops/canvas";
-import { newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, useInsertCanvasSource } from "./dialogs/canvas";
+import { newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, newTraceDialog, useInsertCanvasSource } from "./dialogs/canvas";
 import { ANCHORED_TIP, AssetCache, LOCKED_TIP } from "./canvases";
 import type { MenuItem } from "./shell/Menu";
 import { useStore } from "./store";
@@ -95,6 +95,32 @@ export async function frameCanvas(id: string): Promise<void> {
   await useStore.getState().mutate({ op: "execute", id: "canvas.frame_sketch", params: { canvas: id } }, `frame ${v.name} in a sketch`);
 }
 
+/** Why the tracer cannot run now (upstream to_sketch refuses while a sketch is being edited), or null. */
+export function traceDisabled(): string | null {
+  return useStore.getState().snapshot?.state.activeSketch != null ? "finish the sketch being edited first" : null;
+}
+
+/** Canvas to Sketch (browser.rs:2976): the whole picture traced into a new sketch on the canvas, one step. */
+export async function traceCanvas(id: string): Promise<void> {
+  const s = useStore.getState();
+  const v = canvasById(id);
+  if (!v) return;
+  const why = traceDisabled();
+  if (why) return s.say(`Canvas to Sketch: ${why}`, true);
+  await s.mutate({ op: "execute", id: "canvas.to_sketch", params: { canvas: id } }, `trace ${v.name} into a sketch`);
+}
+
+/** Trace Region (browser.rs:2977, ui.traceCanvasRegion): the card that takes clicks on the image, then traces there. */
+export function traceRegion(id: string): void {
+  const s = useStore.getState();
+  const v = canvasById(id);
+  if (!v) return;
+  const why = traceDisabled();
+  if (why) return s.say(`Trace Region: ${why}`, true);
+  s.openDialog(newTraceDialog(v));
+  s.say("Click the shape to trace on the image.");
+}
+
 /** Show/Hide (the browser's eye, upstream's V): canvas.edit `visible`, a step as upstream's is. */
 export async function setCanvasVisible(id: string, visible: boolean): Promise<void> {
   const v = canvasById(id);
@@ -134,8 +160,7 @@ export async function deleteCanvases(ids: readonly string[]): Promise<void> {
 /** The Rename request a browser row answers (it shows its name in a field): the canvas, or null. */
 export const useCanvasRename = create<{ id: string | null }>(() => ({ id: null }));
 
-/** A canvas's context menu (browser.rs:3587-3600), for `v` and the canvases picked with it. Canvas to Sketch and Trace
- *  Region are the tracer's (P5), shown disabled. */
+/** A canvas's context menu (browser.rs:3587-3600), for `v` and the canvases picked with it. */
 export function canvasMenuItems(v: CanvasView): MenuItem[] {
   const picked = selectedCanvases();
   const group = picked.some((c) => c.id === v.id) ? picked : [v];
@@ -147,8 +172,9 @@ export function canvasMenuItems(v: CanvasView): MenuItem[] {
     { label: "Calibrate", icon: "measure", disabled: moves, run: () => pickCanvasPoints("canvas.calibrate", v.id) },
     { label: "Straighten", icon: "canvas", disabled: moves, run: () => pickCanvasPoints("canvas.straighten", v.id) },
     { label: "Frame Sketch", icon: "canvas", disabled: moves, run: () => void frameCanvas(v.id) },
-    { label: "Canvas to Sketch", icon: "canvas", disabled: "the tracer is not ported to NuoCAD yet (plan-scans P5)" },
-    { label: "Trace Region...", icon: "canvas", disabled: "the tracer is not ported to NuoCAD yet (plan-scans P5)" },
+    // Never greyed, as upstream's: while a sketch is open they say why they do not run.
+    { label: "Canvas to Sketch", icon: "canvas", run: () => void traceCanvas(v.id) },
+    { label: "Trace Region...", icon: "canvas", run: () => traceRegion(v.id) },
     "sep",
     { label: "Delete", icon: "delete", key: "Del", disabled: deletable.length ? null : LOCKED_TIP, run: () => void deleteCanvases(deletable.map((c) => c.id)) },
     { label: "Rename", icon: "rename", key: "F2", run: () => useCanvasRename.setState({ id: v.id }) },

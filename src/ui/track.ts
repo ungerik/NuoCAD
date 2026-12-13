@@ -121,6 +121,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Distance", d.distance]];
     case "straightenCanvas":
       return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Edge direction", d.direction === "angle" ? `${d.angle}°` : d.direction === "vertical" ? "Vertical" : "Horizontal"]];
+    case "traceCanvas":
+      return [["Shapes", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
@@ -129,7 +131,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -267,6 +269,8 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["canvas"]) && pt(d["a"]) && pt(d["b"]) && (d["next"] === "a" || d["next"] === "b") && num(d["picked"])
         && (d["kind"] === "calibrateCanvas" ? str(d["distance"]) && (d["distance"] as string).length <= 200 : ["horizontal", "vertical", "angle"].includes(d["direction"] as string) && str(d["angle"]) && (d["angle"] as string).length <= 200);
     }
+    case "traceCanvas":
+      return str(d["canvas"]) && list(d["points"]) && (d["points"] as unknown[]).length <= 64 && (d["points"] as unknown[]).every((p) => Array.isArray(p) && p.length === 2 && p.every(num)) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 200;
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":

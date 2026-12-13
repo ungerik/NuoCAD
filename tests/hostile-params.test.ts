@@ -15,6 +15,7 @@ import { agentCall } from "./agent-call.js";
 import { SKETCH_EDIT_KEYS } from "../src/ops/sketchops.js";
 import { box, kernel, must, solver } from "./support.js";
 import { sha256Bytes } from "../src/ops/sha256.js";
+import { shapes } from "./image-fixtures.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 interface Entry { effects: string; paramsSchema: { properties?: Record<string, unknown> } | null }
@@ -225,6 +226,35 @@ describe("hostile params", () => {
       expect(problems).toEqual([]);
     });
   }
+});
+
+describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5)", () => {
+  // Value: protects=a hostile value reaching the tracer's own checks (the other keys valid, no sketch open, a picture
+  // with shapes) is a typed refusal or a trace that undoes; fails_when=a point list, a tolerance or a name past the
+  // params' checks throws in the tracer or the sketch it fills; why_new=richer()'s open sketch refuses every trace before
+  // its params are read; seam=cadops.ts traceCanvas; no_claim=what a landed trace draws.
+  const traced = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    const path = must(ops.addAsset(shapes())).asset;
+    must(ops.canvas.insert({ path, plane: "XY", center: [10, 5], width: 100, name: "Pic" }, meta(ops, "a drawing to trace")));
+    return ops;
+  };
+  const seed = { canvas: "Pic", at: [[-2.5, 5], [40, 5]], tolerance: 10, name: "Traced" };
+  it("the seed lands", () => {
+    const r = call(traced(), "canvas.to_sketch", seed);
+    expect(r.ok ? null : r.error.what).toBeNull();
+  });
+  it("canvas.to_sketch: a landing call with one key hostile at a time: a typed result", () => {
+    const keys = Object.keys(OVERLAY.entries["canvas.to_sketch"]!.paramsSchema!.properties ?? {});
+    expect(keys.sort()).toEqual(["at", "canvas", "name", "tolerance"]);
+    const problems = sendAll("canvas.to_sketch", traced, (send) => {
+      for (const v of HOSTILE) for (const k of keys) send({ ...seed, [k]: v });
+      // Points at the image's edges and corners, and the regions upstream's test feeds (hostile_region_params_never_panic).
+      for (const at of [[-40, -20], [60, 30], [60, -20], [-40, 30], [-40.000001, 0], [1e-320, -1e-320], [-40, 30.5]]) send({ at, tolerance: 0 });
+      for (const tolerance of [0, 1e-300, 99.999, 100]) send({ at: [-2.5, 5], tolerance });
+    });
+    expect(problems).toEqual([]);
+  });
 });
 
 /** Sends each call of `calls` to a session from `fresh` and lists what is not a typed result: a throw, Internal, an

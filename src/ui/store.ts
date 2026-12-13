@@ -20,7 +20,7 @@ import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { InsertSvgState } from "./dialogs/insertSvg";
-import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState } from "./dialogs/canvas";
+import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -116,11 +116,12 @@ export type Dialog =
   /** Insert SVG (dialogs_insert_drawing.rs, with NuoCAD's filter set): the file, its placement and the filter's settings
    *  (dialogs/insertSvg.ts). */
   | InsertSvgState
-  /** The canvas dialogs (dialogs/canvas.ts): Insert Canvas, Edit Canvas, Calibrate and Straighten. */
+  /** The canvas dialogs (dialogs/canvas.ts): Insert Canvas, Edit Canvas, Calibrate, Straighten and Trace Region. */
   | InsertCanvasState
   | EditCanvasState
   | CalibrateCanvasState
-  | StraightenCanvasState;
+  | StraightenCanvasState
+  | TraceCanvasState;
 
 export interface Status {
   readonly text: string;

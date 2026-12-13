@@ -3,7 +3,7 @@
 // sketch_tools.rs at 54dafd856a4c): the pure parts first (previews by the core's own transitions, rays onto a canvas,
 // drags, snaps, the dialogs' params, the texture and asset books), then the dialogs and the viewport's picks over an
 // in-process runtime: Insert Canvas from a stand-in file picker (a PNG, and an SVG drawn by a stand-in rasteriser),
-// Edit, Calibrate and Straighten, a drag on the canvas's plane, the refusals of a locked canvas, the browser's rows and
+// Edit, Calibrate and Straighten, Canvas to Sketch and Trace Region (P5), a drag on the canvas's plane, the refusals of a locked canvas, the browser's rows and
 // context menu, and the steps that need no dialog.
 
 import { act, createElement } from "react";
@@ -12,7 +12,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Vec3 } from "../src/kernel/types";
 import type { CanvasView } from "../src/ops/canvas";
 import { start } from "../src/ui/actions";
-import { canvasAssets, canvasById, canvasMenuItems, deleteCanvases, editCanvas, frameCanvas, pickCanvasPoints, renameCanvas, setCanvasesLocked, setCanvasVisible, useCanvasRename } from "../src/ui/canvasActions";
+import { canvasAssets, canvasById, canvasMenuItems, deleteCanvases, editCanvas, frameCanvas, pickCanvasPoints, renameCanvas, setCanvasesLocked, setCanvasVisible, traceCanvas, traceRegion, useCanvasRename } from "../src/ui/canvasActions";
+import { useTracePreview } from "../src/ui/canvasTracePreview";
+import { shapes } from "./image-fixtures";
 import { AssetCache, canvasHit, draggedCenter, imageUv, LOCKED_TIP, placementRefusal, pointsOnPlane, previewStep, roundTo, snapNear, stateOf, TextureBook, useCanvasGhost, type Ray3 } from "../src/ui/canvases";
 import {
   calibrateParams,
@@ -29,11 +31,15 @@ import {
   straightenParams,
   svgRasterizer,
   takePoint,
+  takeTracePoint,
+  traceHint,
+  traceParams,
   useInsertCanvasSource,
   type CalibrateCanvasState,
   type EditCanvasState,
   type InsertCanvasState,
   type StraightenCanvasState,
+  type TraceCanvasState,
 } from "../src/ui/dialogs/canvas";
 import { DialogDock } from "../src/ui/dialogs/Dialogs";
 import { setFileIO } from "../src/ui/file";
@@ -508,8 +514,8 @@ describe("the steps with no dialog, and the browser's canvas rows", () => {
     const rows = [...document.querySelectorAll(".menu .row")] as HTMLElement[];
     const label = (r: HTMLElement) => r.textContent!.replace(/(Del|F2|V)$/, "").trim();
     expect(rows.map(label)).toEqual(["Edit Canvas", "Calibrate", "Straighten", "Frame Sketch", "Canvas to Sketch", "Trace Region...", "Delete", "Rename", "Unlock", "Show"]);
-    // Locked: everything that moves or removes it is greyed, the tracer's two wait for P5.
-    expect(rows.filter((r) => r.classList.contains("disabled")).map(label)).toEqual(["Edit Canvas", "Calibrate", "Straighten", "Frame Sketch", "Canvas to Sketch", "Trace Region...", "Delete"]);
+    // Locked: everything that moves or removes it is greyed; tracing it is not (upstream's canvas_items).
+    expect(rows.filter((r) => r.classList.contains("disabled")).map(label)).toEqual(["Edit Canvas", "Calibrate", "Straighten", "Frame Sketch", "Delete"]);
     expect(store().selection).toEqual([{ kind: "canvas", id: v.id }]);
     act(() => rows.find((r) => label(r) === "Rename")!.click());
     expect(document.querySelector(".menu")).toBeNull();
@@ -519,5 +525,94 @@ describe("the steps with no dialog, and the browser's canvas rows", () => {
     act(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     await until(() => canvasById(v.id)!.name === "Ground floor", "the rename");
     expect(el.querySelector('input[aria-label="Canvas name"]')).toBeNull();
+  });
+});
+
+describe("Canvas to Sketch and Trace Region (P5)", () => {
+  /** upstream's shapes() picture as a canvas: 100 mm wide, centred at [10, 5] (half a millimetre a pixel). */
+  async function drawing(): Promise<CanvasView> {
+    const added = await store().addAsset(shapes());
+    if (!added.ok) throw new Error(added.error.what);
+    const r = await mutated({ op: "execute", id: "canvas.insert", params: { path: added.value.asset, plane: "XY", width: 100, center: [10, 5], name: "Shapes" } }, "a drawing");
+    return canvasById(r.canvas!)!;
+  }
+  const at = (x: number, y: number): Vec3 => [10 + x * 0.5 - 50, 5 + 25 - y * 0.5, 0];
+
+  // Value: protects=the dialog's picks and params are what canvas.to_sketch takes; fails_when=Ctrl+click replaces, a
+  // plain click adds, or the 64-point cap is not kept; why_new=the dialog is NuoCAD's; seam=dialogs/canvas.ts;
+  // no_claim=the tracer (canvas-trace.test.ts).
+  it("picks one shape with a click and more with Ctrl+click, at most 64, and sends them with the tolerance", () => {
+    const d0: TraceCanvasState = { kind: "traceCanvas", canvas: "c", points: [], tolerance: "20" };
+    expect(traceParams(d0)).toContain("click the shape");
+    expect(traceHint(d0)).toContain("Click the shape");
+    const one = { ...d0, ...takeTracePoint(d0, [1, 2], true)! };
+    expect(one.points).toEqual([[1, 2]]);
+    const two = { ...one, ...takeTracePoint(one, [3, 4], true)! };
+    expect(two.points).toEqual([[1, 2], [3, 4]]);
+    expect({ ...two, ...takeTracePoint(two, [5, 6], false)! }.points).toEqual([[5, 6]]);
+    expect(traceParams(two)).toEqual({ canvas: "c", at: [[1, 2], [3, 4]], tolerance: 20 });
+    expect(traceParams({ ...two, tolerance: "101" })).toContain("0 to 100");
+    expect(traceHint(two)).toContain("2 shapes picked");
+    const full = { ...d0, points: Array.from({ length: 64 }, (_, i) => [i, 0] as const) };
+    expect(takeTracePoint(full, [0, 1], true)).toBeNull();
+    // The shape a track records, and what a replay lists for it.
+    const ok = (dialog: unknown) => eventShapeOk({ kind: "dialog", dialog, rev: 0, t: 0 } as never);
+    expect(ok(two)).toBe(true);
+    expect(ok({ ...two, points: [[1, "2"]] })).toBe(false);
+    expect(dialogFields(two)).toEqual([["Shapes", "(1, 2) (3, 4)"], ["Tolerance", "20"]]);
+  });
+
+  it("traces the whole canvas from its menu as one step, and refuses while a sketch is open", async () => {
+    await connected();
+    const v = await drawing();
+    const item = canvasMenuItems(v).flatMap((i) => (typeof i === "object" && "label" in i && i.label === "Canvas to Sketch" ? [i] : []))[0];
+    expect(item).toBeTruthy();
+    expect(item!.disabled).toBeFalsy();
+    await act(() => traceCanvas(v.id));
+    expect(lastStep()).toMatchObject({ command: "sketch.finish" });
+    expect(store().snapshot!.steps.some((x) => x.command === "canvas.to_sketch")).toBe(true);
+    expect(store().snapshot!.sketches).toHaveLength(1);
+    await act(() => store().mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch"));
+    await act(() => traceCanvas(v.id));
+    expect(said()).toContain("Canvas to Sketch: finish the sketch being edited first");
+  });
+
+  it("traces the shapes clicked: the preview shows their outlines, Trace lands them", async () => {
+    await connected();
+    const v = await drawing();
+    traceRegion(v.id);
+    const el = render();
+    expect(el.textContent).toContain("Click the shape to trace");
+    // A click off the image is refused with where to click; the disc, then Ctrl+click the square.
+    const off = px([200, 200, 0]);
+    expect(canvasPointsClick(off.x, off.y)).toBe(true);
+    expect(said()).toContain("Click on Shapes's image");
+    const disc = px(at(75, 50)), square = px(at(150, 50));
+    act(() => void canvasPointsClick(disc.x, disc.y));
+    act(() => void canvasPointsClick(square.x, square.y, true));
+    expect(dialog<TraceCanvasState>()!.points).toHaveLength(2);
+    await until(() => useTracePreview.getState().preview.state === "ready", "the preview");
+    expect(useTracePreview.getState().preview).toMatchObject({ state: "ready", outlines: 2, holes: 0 });
+    expect(el.textContent).toContain("2 outlines");
+    await until(() => !button(el, "Trace").disabled, "Trace");
+    act(() => button(el, "Trace").click());
+    await until(() => dialog() === null, "Trace");
+    const step = store().snapshot!.steps.find((x) => x.command === "canvas.to_sketch")!;
+    expect(step.params).toMatchObject({ canvas: v.id, tolerance: 20 });
+    expect((step.params["at"] as number[][]).length).toBe(2);
+    expect(useTracePreview.getState().preview.state).toBe("none");
+  });
+
+  it("previews the core's refusal: a tolerance that takes the whole picture", async () => {
+    await connected();
+    const v = await drawing();
+    traceRegion(v.id);
+    const el = render();
+    const disc = px(at(75, 50));
+    act(() => void canvasPointsClick(disc.x, disc.y));
+    act(() => store().patchDialog({ tolerance: "100" } as Partial<TraceCanvasState>));
+    await until(() => useTracePreview.getState().preview.state === "error", "the refusal");
+    expect(el.textContent).toContain("whole picture");
+    expect(button(el, "Trace").disabled).toBe(true);
   });
 });

@@ -4,7 +4,8 @@
 // The canvas commands' params and what each does to a canvas (docs/plans/2026-12-13-plan-scans.md, P3): canvas.insert,
 // canvas.edit, canvas.frame_sketch, canvas.calibrate, canvas.straighten and canvas.delete. cadops.ts checks a call and
 // appends it; replay.ts runs the same transitions here on every replay, so a canvas is whatever its steps leave it. A
-// canvas step builds no geometry: it changes the canvases only.
+// canvas step builds no geometry: it changes the canvases only. canvas.to_sketch (P5, canvasTrace.ts) is the exception:
+// its params are checked here, but its step adds the curves it traced to a sketch and replays as a sketch edit.
 //
 // Where NuoCAD differs from upstream (each also in the port ledger's note): `path` names an image asset of the design
 // (canvas.ts CANVAS_ASSET), never a file; `resolution` is refused, since the app draws an SVG into a PNG before it becomes
@@ -27,6 +28,8 @@ export const CANVAS_KEYS = {
   "canvas.calibrate": ["a", "b", "canvas", "distance"],
   "canvas.straighten": ["a", "angle", "b", "canvas"],
   "canvas.delete": ["canvas"],
+  // Its step also records `sketch`, the sketch.create step id it adds to (cadops.ts traceCanvas, loadedParamsError).
+  "canvas.to_sketch": ["at", "canvas", "name", "tolerance"],
 } as const;
 export type CanvasCommand = keyof typeof CANVAS_KEYS;
 
@@ -123,7 +126,32 @@ export function canvasParamsError(id: CanvasCommand, p: Record<string, unknown>)
     }
     case "canvas.delete":
       return canvas();
+    case "canvas.to_sketch": {
+      // Upstream region_params and pick: `canvas` absent or null is the last canvas.
+      if (given(p["canvas"]) && !refString(p["canvas"])) return badParams(id, "/canvas", "a canvas: its canvas.insert step id or its name (absent: the last canvas)", p["canvas"]);
+      if (given(p["tolerance"]) && !(finite(p["tolerance"]) && p["tolerance"] >= 0 && p["tolerance"] <= 100)) return badParams(id, "/tolerance", "a number from 0 to 100", p["tolerance"]);
+      if (given(p["at"]) && !tracePoints(p["at"])) return badParams(id, "/at", `a point [x, y] on the canvas's plane in mm within ±${MODEL_RANGE_MM}, or a list of 1 to ${MAX_TRACE_REGIONS} such points`, Array.isArray(p["at"]) && p["at"].length > MAX_TRACE_REGIONS ? `${p["at"].length} points` : p["at"]);
+      return name(false);
+    }
   }
+}
+
+/** The most points canvas.to_sketch's `at` takes (upstream MAX_REGIONS; canvasTrace.ts). */
+export const MAX_TRACE_REGIONS = 64;
+
+/** canvas.to_sketch's `at`: one point [x, y] (or {x, y}), or a list of 1 to MAX_TRACE_REGIONS of them, as points; null
+ *  for anything else. */
+export function tracePoints(v: unknown): Vec2[] | null {
+  const one = point2(v);
+  if (one) return [one];
+  if (!Array.isArray(v) || v.length === 0 || v.length > MAX_TRACE_REGIONS) return null;
+  const out: Vec2[] = [];
+  for (const q of v) {
+    const xy = point2(q);
+    if (!xy) return null;
+    out.push(xy);
+  }
+  return out;
 }
 
 /** Upstream locked_reason. */
@@ -290,6 +318,9 @@ export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonl
     case "canvas.delete":
       if (c.locked) return { error: lockedReason(c) };
       canvases.delete(c.id);
+      return {};
+    case "canvas.to_sketch":
+      // Replayed as a sketch edit (replay.ts): it changes no canvas.
       return {};
   }
 }
