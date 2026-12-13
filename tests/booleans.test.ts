@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { box, kernel, meta, must, refused, solver } from "./support.js";
+import type { GeometryKernel } from "../src/kernel/types.js";
+import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 const HALF_IN = (Math.PI * 144 * 20) / 2; // the cylinder's half inside the box
 const BOX = 40 * 40 * 20;
@@ -436,6 +437,26 @@ describe("booleans after review", () => {
     box(ops, { p0: [0, 30], p1: [20, 50], distance: 20, name: "C" });
     expect(refused(ops.amend(comb.feature, { tools: ["C"] }, meta(ops, "a later body")), "BadParams").context["pointer"]).toBe("/tools/0");
     expect(refused(ops.amend(comb.feature, { target: "C", tools: ["B"] }, meta(ops, "a later target")), "BadParams").context["pointer"]).toBe("/target");
+    // An extrude's targets, the same.
+    rectOnXY(ops, [0, 0], [10, 45]);
+    const cut = must(ops.solid.extrude({ distance: 10, operation: "cut", targets: ["A"] }, meta(ops, "cut A")));
+    box(ops, { p0: [0, 60], p1: [20, 80], distance: 20, name: "D" });
+    expect(refused(ops.amend(cut.feature, { targets: ["A", "D"] }, meta(ops, "a later D")), "BadParams").context["pointer"]).toBe("/targets/1");
+  });
+
+  // Value: protects=an amend naming a body a step before it removed is refused as it is asked, not landed as a step that
+  // fails on replay; fails_when=the amend lands and the combine fails with "body B is gone"; why_new=/gstack-ship review
+  // (adversarial); seam=cadops madeAfterError, ReplayState.consumedBy; no_claim=bodies an extrude join removes.
+  it("refuses an amend that names a body a step before it removed", () => {
+    const { ops } = twoBodies();
+    const cut = must(ops.solid.combine({ target: "A", tools: ["B"], operation: "cut" }, meta(ops, "cut B away")));
+    box(ops, { p0: [0, 60], p1: [20, 80], distance: 20, name: "C" });
+    const join = must(ops.solid.combine({ target: "A", tools: ["C"] }, meta(ops, "join C")));
+    const e = refused(ops.amend(join.feature, { tools: ["B"] }, meta(ops, "B instead")), "BadParams");
+    expect(e.context["pointer"]).toBe("/tools/0");
+    expect(e.what).toContain(`step ${cut.feature} removed B before it`);
+    // The step that removed it may still be amended to name it.
+    must(ops.amend(cut.feature, { tools: ["B"], operation: "join" }, meta(ops, "join B instead")));
   });
 
   // Value: protects=a sketch on a face, or a projection, of a body a boolean consumed before it is a conflict naming the
@@ -460,16 +481,57 @@ describe("booleans after review", () => {
     expect(early.ops.getState().steps.find((x) => x.stepId === s.feature)).toMatchObject({ status: "conflict", error: expect.stringContaining(`is on B, which step ${c.feature} removed`) });
   });
 
-  // Value: protects=a reference to a boolean's face that comes from a filleted operand's positional face:<k> is refused, as
-  // one to the fillet's own faces is; fails_when=a sketch lands on it and moves to another face when the fillet is
-  // amended; why_new=/gstack-ship review (testing specialist); seam=cadops numberedRole; no_claim=fillets on such edges.
-  it("refuses a sketch on a combine face numbered by a fillet", () => {
+  // Value: protects=a fillet keeps the roles of the faces it trims and names each round after the edge it replaced and a
+  // corner patch after its corner (upstream F<feature>:blend(<edge>)), so a sketch on a filleted body's face stays on it
+  // when the fillet is amended, and a boolean keeps those names; fails_when=the fillet numbers its faces by position again
+  // (face:<k>), a sketch on it is refused or moves, or a combine renames a round; why_new=/gstack-ship review (red team:
+  // a filleted body had no stable face after a combine); seam=GeometryKernel.fillet names, replay's fillet; no_claim=the
+  // faces of a round that OCCT splits.
+  it("names a fillet's faces after what they came from, through an amend and a combine", () => {
     const { ops, a } = twoBodies();
-    must(ops.solid.fillet({ edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 2 }, meta(ops, "round a corner")));
+    const corner = ["side:l1|side:l2", "side:l1|top", "side:l2|top"].map((role) => ({ step: a.feature, role }));
+    const f = must(ops.solid.fillet({ edges: corner, radius: 3 }, meta(ops, "round a corner")));
+    const roles = f.faces!.map((x) => x.role);
+    expect(roles).toEqual(expect.arrayContaining(["top", "bottom", "side:l1", `${f.feature}:blend(side:l1|side:l2)`, `${f.feature}:blend(side:l1|top)`, `${f.feature}:blend(side:l1|side:l2|top)`]));
+    expect(roles.filter((r) => /face:\d/.test(r))).toEqual([]);
+    // A sketch on the fillet's top stays there when the fillet is amended.
+    const s = must(ops.sketch.create({ plane: { face: { step: f.feature, role: "top" } } }, meta(ops, "on the rounded box's top")));
+    must(ops.sketch.circleCenter({ center: [20, 20], radius: 2 }, meta(ops, "a pin")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(f.feature, { radius: 5 }, meta(ops, "a larger round")));
+    expect(ops.getState().steps.find((x) => x.stepId === s.feature)!.status).toBe("ok");
+    // A boolean keeps a round's name as it is (qualified by the fillet's step) and qualifies the rest by the body's maker.
     const c = must(ops.solid.combine({ target: "A", tools: ["B"] }, meta(ops, "join")));
-    const f = c.faces!.find((x) => /:face:\d+$/.test(x.role))!;
-    expect(f).toBeDefined();
-    expect(refused(ops.sketch.create({ plane: { face: { step: c.feature, role: f.role } } }, meta(ops, "on a numbered face")), "BadParams").context["pointer"]).toBe("/plane/face");
+    const joined = c.faces!.map((x) => x.role);
+    expect(joined).toEqual(expect.arrayContaining([`${f.feature}:blend(side:l1|side:l2)`, `${a.feature}:top`]));
+    expect(joined.filter((r) => /face:\d/.test(r))).toEqual([]);
+    must(ops.sketch.create({ plane: { face: { step: c.feature, role: `${a.feature}:top` } } }, meta(ops, "on the joined top")));
+  });
+
+  // Value: protects=an edge named by its position (`edge:<k>`: a cylinder's seam, one face on both sides) is refused to a
+  // fillet, a projection and a resolve rebind, on an extrude and on a combine; fails_when=one of the three paths takes it
+  // and the reference moves when an earlier step is amended; why_new=/gstack-ship review (adversarial, red team, testing);
+  // seam=cadops numberedRole in edgeRefError, the projection's refs and rebindError; no_claim=a face:<k> fallback, which
+  // no command makes now.
+  it("refuses an edge numbered by position to a fillet, a projection and a rebind", () => {
+    const { ops, b } = twoBodies();
+    const seam = b.edges!.find((e) => /^edge:\d+$/.test(e.role))!;
+    expect(seam).toBeDefined();
+    expect(refused(ops.solid.fillet({ edges: [{ step: b.feature, role: seam.role }], radius: 1 }, meta(ops, "round the seam")), "BadParams").what).toContain("by position");
+    const c = must(ops.solid.combine({ target: "A", tools: ["B"], keep_tools: true }, meta(ops, "join, keeping B")));
+    const joinedSeam = c.edges!.find((e) => /(^|[:|(])edge:\d+/.test(e.role))!;
+    expect(joinedSeam).toBeDefined();
+    expect(refused(ops.solid.fillet({ edges: [{ step: c.feature, role: joinedSeam.role }], radius: 1 }, meta(ops, "round the seam")), "BadParams").what).toContain("by position");
+    must(ops.sketch.create({ plane: { origin: [0, 0, 60], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "above")));
+    expect(refused(ops.sketch.project({ refs: [{ edge: { step: b.feature, role: seam.role } }] }, meta(ops, "the seam")), "BadParams").context["pointer"]).toBe("/refs/0/edge");
+    // A projection of B's top edge, orphaned when the combine consumes B, may not be rebound to the seam.
+    const top = b.edges!.find((e) => e.role.startsWith("side:") && e.role.endsWith("|top"))!;
+    must(ops.sketch.project({ refs: [{ edge: { step: b.feature, role: top.role } }] }, meta(ops, "B's top rim")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.amend(c.feature, { keep_tools: false }, meta(ops, "B goes")));
+    const conflict = ops.getState().conflicts[0]!;
+    expect(conflict).toBeDefined();
+    expect(refused(ops.resolve(conflict.conflictKey, { rebind: { step: b.feature, role: seam.role } }, meta(ops, "onto the seam")), "BadParams").what).toContain("by position");
   });
 
   // Value: protects=a join that landed while the design had bodies, and makes one on replay once they are gone, takes a
@@ -487,5 +549,34 @@ describe("booleans after review", () => {
     expect(ops.getState().steps.find((x) => x.stepId === later.feature)!.status).toBe("ok");
     expect(Object.keys(volumes(ops))).toContain("Body1");
     expect(Object.keys(volumes(ops))).toHaveLength(2);
+    // A cut that carries a name (a hand-written log: the call refuses one) holds none: the join takes Body2, not Body3.
+    rectOnXY(ops, [100, 0], [105, 5]);
+    const cut = must(ops.solid.extrude({ distance: 2, operation: "cut", targets: ["Body1"] }, meta(ops, "a notch")));
+    const entries = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === cut.feature ? { ...e, params: { ...e.params, name: "Body2" } } : e));
+    expect(Object.keys(volumes(PilotCadOps.fromEntries(kernel, solver, entries))).sort()).toEqual(["Body1", "Body2"]);
+  });
+
+  // Value: protects=a role holding a position number with more than one #n after it, or inside a round's name, is refused
+  // as one with a single #n is; fails_when=numberedRole's pattern takes one #n only and a sketch lands on `face:0#2#2`;
+  // why_new=/gstack-ship review (adversarial: numberDuplicateRoles can append #n twice); seam=cadops POSITIONAL_ROLE;
+  // no_claim=which faces a kernel leaves unexplained.
+  it("refuses a face whose role holds a position number with several #n", () => {
+    const unexplained: GeometryKernel = {
+      ...kernelReads(kernel),
+      extrude: (...a) => kernel.extrude(...a),
+      // The fillet's top as a kernel that could not explain it, numbered twice over, would name it.
+      fillet: (...a) => {
+        const r = kernel.fillet(...a);
+        return { ...r, topology: { ...r.topology, faces: r.topology.faces.map((f) => (f.role === "top" ? { ...f, role: `face:${f.index}#2#2` } : f)) } };
+      },
+      measure: (b) => kernel.measure(b),
+      topology: (b) => kernel.topology(b),
+      tessellate: (b, p, t) => kernel.tessellate(b, p, t),
+    };
+    const ops = new PilotCadOps(unexplained, solver);
+    const a = box(ops, { p1: [40, 40], distance: 20, name: "A" }).extrude;
+    const f = must(ops.solid.fillet({ edges: [{ step: a.feature, role: "side:l1|side:l2" }], radius: 3 }, meta(ops, "round a corner")));
+    const numbered = f.faces!.find((x) => x.role.endsWith("#2#2"))!;
+    expect(refused(ops.sketch.create({ plane: { face: { step: f.feature, role: numbered.role } } }, meta(ops, "on it")), "BadParams").what).toContain("by position");
   });
 });

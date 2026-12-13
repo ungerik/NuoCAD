@@ -330,14 +330,14 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   when the extent variants (to-object, two-sided) are ported.
 - **Corners** (2026-11-19, owner decision): an extrude names a vertex by the roles of the faces that meet there,
   sorted and joined with `|` as an edge's are, so the top corner between `side:l1` and `side:l2` is
-  `side:l1|side:l2|top` (`Topology.vertices`); any other body's corners are `vertex:<k>`, numbered by position, which
-  reference geometry refuses (below).
+  `side:l1|side:l2|top` (`Topology.vertices`); a fillet's and a boolean's corners are named the same way from their
+  faces' roles (below).
 - **Reference geometry** (`sketch.project`, `sketch.intersect`, `sketch.include_3d`; `src/ops/links.ts`): a model
   source is an extrude's `{edge|face|vertex: {step, role}}` or any step's `{body: {step}}`, an earlier sketch's
-  `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner of any
-  other step (a fillet's `face:<k>`, numbered by position, which an amend of the fillet moves) is refused (`BadParams`,
-  2026-11-21) as a source, as a sketch's face and as a rebind: name the extrude's role, which reads the body as it
-  stands after the fillet. Upstream's point-in-space lookup is not ported. A source whose step left the path, whose
+  `{sketch, curve}` or `{sketch, point}`; the origin, its axes and planes need no step. A face, edge or corner whose
+  role holds a number by position (`face:<k>`, `edge:<k>`, alone or inside another role, with any `#n`), which an amend
+  of an earlier step moves, is refused (`BadParams`, 2026-11-21) as a source, as a sketch's face, as a fillet's edge and
+  as a rebind of any of them. Upstream's point-in-space lookup is not ported. A source whose step left the path, whose
   role is gone, or which a step between its producer and the projection took off the body (a fillet that rounded the
   edge away; a live call is refused, saying so) makes the projecting step a `conflict` keyed `owner:producer:role` (a
   sketch curve's role is its curve id), answered by a rebind to the same kind of source or a retract, as a fillet's is.
@@ -368,9 +368,14 @@ The vocabulary below is what the pilot settled; the open points are listed at th
   away drops it. A body a boolean consumed is gone: a fillet of its edges by its own steps fails naming the step that removed
   it; name the edges of the boolean's step instead. Faces, edges and corners of a `solid.combine` step are references
   as an extrude's are.
-- **A fillet's output is not addressed yet.** Its faces and edges get `face:<k>`, `edge:<k>` from
-  `GeometryKernel.topology`, which is inspection-only. Upstream's `blend:<edge>` and `inner:<face>`
-  roles are the next unit to port.
+- **Roles a fillet exposes** (2026-12-13; `GeometryKernel.fillet` with `FilletNames`, from OCCT's
+  `BRepFilletAPI_MakeFillet` history): a face the fillet trims or leaves keeps its role, a round is
+  `<filletStep>:blend(<edgeRole>)` after the edge it replaced (upstream `F<feature>:blend(<edge>)`), and a corner patch
+  where rounds meet is `<filletStep>:blend(<cornerRole>)` after its corner (upstream names it after one of the edges
+  it joins, with the others as aliases; NuoCAD has no aliases). A face the history does not explain is `face:<k>`, which
+  references refuse. The round's role is qualified by the fillet's step, so a later boolean keeps it as it is. Faces,
+  edges and corners of a `solid.fillet` step are references as an extrude's are. Upstream's `inner:<face>` (a shell's
+  inner wall) waits for shell.
 - **No geometric fallback, measured.** A reference whose role does not exist on the producer at
   call time is refused with `UnresolvedReference` and the list of roles that do exist (nothing is
   appended). A reference that stops resolving on replay (the producer was retracted, or an
@@ -1083,8 +1088,7 @@ retry; undo and redo as head entries.
   suite (`tests/pilot.test.ts`), with every replay rebuilding from the log, runs in ≈0.4 s. Replays are cheap enough that
   the pilot rebuilds the whole path on every mutation and relies on the memo only for correctness.
 
-**Still open before the broad API is committed:** the `start|top|bottom` cap rule; roles for blend
-faces; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; imports whose
+**Still open before the broad API is committed:** the `start|top|bottom` cap rule; patterns and copies (`@F<k>.<i>` names); the rollback-marker semantics; imports whose
 original file is deleted before reload; the exposure-policy eval (`TODOS.md`).
 
 **The full acceptance scenario** the first implementation must pass before the broad API is

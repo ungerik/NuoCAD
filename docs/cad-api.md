@@ -136,9 +136,13 @@ its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, so
 reference geometry reads). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
 result face the role of the operand face it came from, qualified by the maker step of that face's body
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
-those roles (the guide, §6). Any other step's faces, edges and corners are numbered by position (a fillet's `face:<k>`),
-which an amend of that step moves, so a projection source, a sketch's face and a rebind of either refuse them
-(`BadParams`, 2026-11-21), as they refuse a boolean face whose role came from such a face. References resolve by `role` when given, else by `index`.
+those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
+the edge it replaced, `<filletStep>:blend(<edgeRole>)`, and a corner patch after its corner,
+`<filletStep>:blend(<cornerRole>)` (upstream `F<feature>:blend(<edge>)`). A role that holds a number by position
+(`face:<k>` for a face the kernel's history did not explain, `edge:<k>` for an edge between other than two faces, as a
+cylinder's seam), alone or inside another role, moves when an earlier step is amended, so a fillet, a projection
+source, a sketch's face and a rebind of any of them refuse it (`BadParams`, 2026-11-21). References resolve by `role`
+when given, else by `index`.
 A reference that does not resolve at call time is refused (`UnresolvedReference`, with the roles
 that exist). A reference that stops resolving on replay is a **conflict** on the owning step, with a
 `conflictKey`, the owner's `intent` as `phrase` and the candidate roles; it is answered by

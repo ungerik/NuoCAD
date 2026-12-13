@@ -26,7 +26,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { canonical, NESTED, pointPick, edgeDecision, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { canonical, NESTED, pointPick, edgeDecision, extrudeMayName, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
@@ -535,7 +535,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
@@ -2029,13 +2029,11 @@ export class PilotCadOps implements CadOps {
     const producer = this.state.steps.find((s) => s.stepId === ref.step);
     if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
-    if (producer.command !== "solid.extrude" && producer.command !== "solid.combine") {
-      return badParams(id, pointer, `edges of a solid.extrude or solid.combine step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+    if (!NAMED_STEPS.has(producer.command)) {
+      return badParams(id, pointer, `edges of a solid.extrude, solid.fillet or solid.combine step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
     }
-    if (!producer.topology.edges.some((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index))) {
-      return unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
-    }
-    return null;
+    const hit = producer.topology.edges.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index));
+    return hit ? numberedRole(id, pointer, hit.role, "edge", ref.step) : unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
   }
 
   /** What a rebind of a projection's reference, or of a sketch's face, must name (`kind`, referenceKind): a body built
@@ -2126,8 +2124,9 @@ export class PilotCadOps implements CadOps {
     return this.state.bodies.has(name) || (id === "amend" && this.bodyMaker(name) !== undefined);
   }
 
-  /** A body an amend names for step `stepId` that a later step makes: the step cannot use it (replay reads each body as it
-   *  stands at the step's place in the log). `names`: one name or a list; a name the step already held (`kept`) passes. */
+  /** A body an amend names for step `stepId` that a later step makes, or that a step before it removed: the step cannot
+   *  use it (replay reads each body as it stands at the step's place in the log). `names`: one name or a list; a name the
+   *  step already held (`kept`) passes. */
   private madeAfterError(stepId: string, pointer: string, names: unknown, kept?: ReadonlyMap<string, string>): ErrorBase | null {
     const at = this.folded.steps.findIndex((s) => s.stepId === stepId);
     const list = Array.isArray(names) ? names : [names];
@@ -2136,6 +2135,10 @@ export class PilotCadOps implements CadOps {
       const maker = this.bodyMaker(String(n));
       const made = maker === undefined ? -1 : this.folded.steps.findIndex((s) => s.stepId === maker);
       if (made > at) return badParams("amend", Array.isArray(names) ? `${pointer}/${i}` : pointer, `a body made before step ${stepId} (step ${maker} makes ${String(n)} after it)`, n);
+      // A body a step before this one removed is not there for it to use (it would only fail on replay).
+      const by = maker === undefined ? undefined : this.state.consumedBy.get(maker);
+      const removed = by === undefined ? -1 : this.folded.steps.findIndex((s) => s.stepId === by);
+      if (removed >= 0 && removed < at) return badParams("amend", Array.isArray(names) ? `${pointer}/${i}` : pointer, `a body that stands at step ${stepId} (step ${by} removed ${String(n)} before it)`, n);
     }
     return null;
   }
@@ -2379,23 +2382,30 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
   return null;
 }
 
+/** The commands whose faces, edges and corners carry roles: an extrude's from its profiles, a fillet's kept from its input
+ *  and its rounds named after the edges they replaced, a boolean's from its operands' faces. */
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine"]);
+
 /**
- * A face, edge or corner of a step that names them only by position on its body (a fillet's `face:3`, upstream's blend
- * roles not ported yet) is refused as a reference: the numbering moves when the step is amended, and the sketch or
- * projection would silently move with it. An extrude's role still reads its body after a fillet where the item survives.
+ * A face, edge or corner of a step that names them only by position on its body is refused as a reference: the numbering
+ * moves when the step is amended, and the sketch or projection would silently move with it.
  */
 function positionalRoles(id: string, path: string, producer: { readonly command: string }, kind: "face" | "edge" | "vertex" | string, step: string): ErrorBase | null {
-  if (producer.command === "solid.extrude" || producer.command === "solid.combine") return null;
+  if (NAMED_STEPS.has(producer.command)) return null;
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} of an extrude step, by its role: step ${step} (${producer.command}) numbers its ${what}s by position, which moves when it is amended; name the extrude's ${what} instead (it reads the body as it stands)`, step);
 }
 
-/** A boolean's face, edge or corner named after a face a fillet numbered by position (`<maker>:face:<k>`): the number
- *  moves when the fillet is amended, so a reference to it is refused as one to the fillet's own faces is (positionalRoles). */
+/** A role that holds a position number (`face:<k>`: a face whose history the kernel did not report; `edge:<k>`: an edge
+ *  between other than two faces), alone or inside another role, with any `#n` after it: the number moves when an earlier
+ *  step is amended, so a reference to it is refused. */
+const POSITIONAL_ROLE = /(^|[:|(])(face|edge|vertex):\d+(?=$|[|)#])/;
+
+/** A face, edge or corner named after a position number (POSITIONAL_ROLE). */
 function numberedRole(id: string, path: string, role: string, kind: string, step: string): ErrorBase | null {
-  if (!/(^|[:|])face:\d+(#\d+)?($|\|)/.test(role)) return null;
+  if (!POSITIONAL_ROLE.test(role)) return null;
   const what = kind === "vertex" ? "corner" : kind;
-  return badParams(id, path, `a ${what} named by a stable role: ${role} on step ${step} comes from a face a fillet numbered by position, which moves when the fillet is amended; name a face, edge or corner an extrude made`, role);
+  return badParams(id, path, `a ${what} named by a stable role: ${role} on step ${step} holds a number by position, which moves when an earlier step is amended; name a face, edge or corner with a role (an extrude's, a fillet's round, a boolean's)`, role);
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
@@ -2869,13 +2879,6 @@ function isAlignPoint(v: unknown): boolean {
 
 function inRangeVec(v: unknown, n: number): boolean {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM);
-}
-
-/** Whether an extrude's params may name a body: a new body, or a join with no targets (which makes one when the design has
- *  none). A cut, an intersect and a join with targets change bodies that have names. */
-function extrudeMayName(params: Record<string, unknown>): boolean {
-  const operation = params["operation"] ?? "new";
-  return operation === "new" || (operation === "join" && !(Array.isArray(params["targets"]) && params["targets"].length > 0));
 }
 
 function optionalString(id: string, params: object, key: string): ErrorBase | null {

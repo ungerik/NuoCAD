@@ -314,7 +314,7 @@ export interface LinkWorld {
   current(name: string): Body | undefined;
   /** The step that removed body `name` (made by step `maker`) before this one (a combine that took it as a tool, a cut
    *  that cut it away), or undefined while it stands. */
-  removedBy?(name: string, maker: string): string | undefined;
+  removedBy(name: string, maker: string): string | undefined;
   /** A sketch by its sketch.create step id or its name, on the path. */
   sketchOf(key: string): { readonly stepId: string; readonly name: string; readonly frame: Frame; readonly model: SketchModel } | null;
   /** The position of a step on the path (its order in the log). */
@@ -531,7 +531,7 @@ function producer(w: LinkWorld, ref: EntityRef, what: "vertex" | "edge" | "face"
   if (!b) throw new LinkSkipped(`step ${ref.step} did not build`);
   // A body a boolean took away before this sketch is gone with all it had, as a face a fillet removed is: a conflict, not
   // geometry read from the shape it had before.
-  const by = w.removedBy?.(b.name, b.maker);
+  const by = w.removedBy(b.name, b.maker);
   if (by) throw new LinkConflict(ref, [], `the ${what} of step ${ref.step} is on ${b.name}, which step ${by} removed: name the ${what} of that step's result`);
   return b;
 }

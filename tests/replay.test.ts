@@ -178,7 +178,9 @@ describe("refusals that keep the log clean", () => {
     expect(refused(ops.resolve(second.conflictKey, { rebind: { step: other.feature, role: second.ref.role! } }, meta(ops, "onto another body")), "BadParams").what).toContain("other edges");
     must(ops.resolve(second.conflictKey, { rebind: { step: e2.feature, role: second.ref.role! } }, meta(ops, "the second edge onto e2")));
     expect(status(ops, f.feature)).toBe("ok");
-    expect(refused(ops.solid.fillet({ edges: [{ step: f.feature, index: 0 }], radius: 1 }, meta(ops, "an edge of the fillet result")), "BadParams").what).toContain("no stable roles");
+    // A fillet's edges carry roles (its rounds are named after the edges they replaced), so a fillet may name them.
+    const sharp = must(ops.solid.fillet({ edges: [{ step: f.feature, role: "bottom|side:l3" }], radius: 1 }, meta(ops, "an edge of the fillet result")));
+    expect(status(ops, sharp.feature)).toBe("ok");
     // Value: protects=a whole-body fillet may name a fillet's result (the only way to fillet a filleted body as a
     // whole); fails_when=the {all} exemption is narrowed to extrudes; why_new=untested; seam=none; no_claim=none.
     expect(must(ops.solid.fillet({ edges: { all: f.feature }, radius: 0.5 }, meta(ops, "then soften everything"))).revision).toBe(ops.getState().revision);
@@ -650,7 +652,7 @@ describe("memo keys and bound", () => {
     const stub: GeometryKernel = {
       ...kernelReads(kernel),
       extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
-      fillet: (b) => b,
+      fillet: (b) => ({ body: b, topology: { faces: [], edges: [] } }),
       measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
       topology: () => ({ faces: [], edges: [] }),
       // Only display meshes are asked for here (the runtime draws them), so the stub gives one for any purpose.

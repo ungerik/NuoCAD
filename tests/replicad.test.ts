@@ -77,10 +77,10 @@ describe("builds OCCT gets silently wrong", () => {
   it("refuses an edge the body no longer has", () => {
     const { body, topology } = kernel.extrude(rect(40, 30), XY, { type: "distance", distance: 20, direction: "positive" });
     const mid = (role: string) => topology.edges.find((e) => e.role === role)!.midpoint;
-    const once = kernel.fillet(body, [mid("side:l1|side:l2")], 5);
+    const once = kernel.fillet(body, [mid("side:l1|side:l2")], 5).body;
     const twice = failure(() => kernel.fillet(once, [mid("side:l3|side:l4"), mid("side:l1|side:l2")], 2));
     expect(twice.detail).toContain("reference 2 of 2");
-    expect(kernel.measure(kernel.fillet(once, [mid("side:l3|side:l4")], 2)).faces).toBe(8);
+    expect(kernel.measure(kernel.fillet(once, [mid("side:l3|side:l4")], 2).body).faces).toBe(8);
   });
 });
 
