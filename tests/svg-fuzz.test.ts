@@ -30,7 +30,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, type SketchView } from "../src/ops/cadops.js";
 import type { ErrorCode, Result } from "../src/ops/errors.js";
-import { insertSvgParamsError, svgInsertParams } from "../src/ops/svgops.js";
+import { insertDrawingParamsError, drawingInsertParams } from "../src/ops/svgops.js";
 import { DEFAULT_TOLERANCE_MM, MAX_DPI, MIN_DPI, planSvgInsert } from "../src/sketch/drawing.js";
 import { DrawingError, readSvgDrawing, svgElements, svgNothingToImport, svgSheetAt, type DrawingGeom } from "../src/sketch/svg.js";
 import type { Vec2 } from "../src/kernel/types.js";
@@ -151,8 +151,8 @@ function checkPure(c: Case, add: (kind: string, detail: string) => void): void {
     }
   }
   const params = { text: c.text, ...c.params };
-  if (insertSvgParamsError("sketch.insert_svg", params) === null) {
-    const plan = () => outcome("planSvgInsert", () => planSvgInsert(svgInsertParams(params)));
+  if (insertDrawingParamsError("sketch.insert_svg", params) === null) {
+    const plan = () => outcome("planSvgInsert", () => planSvgInsert(drawingInsertParams(params)));
     bust();
     const a = plan();
     bust();

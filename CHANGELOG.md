@@ -248,6 +248,44 @@ these units took from it.
   `Shapes sketch`, a renamed one), as upstream shows `feature.name`, and Sketch<n> by place only for a sketch with
   none; references keep holding the step id, so a rename moves nothing. `tests/sessions/canvas-trace` gains a
   `regions` trace and a rename of the extruded traced sketch.
+- **Insert SVG with no sketch open makes its sketch in the same step** (upstream `sketch_import.rs` at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223`). `sketch.insert_svg` takes upstream's `plane` (default XY; sketch.create's
+  forms, a body's flat face included) and `name`: with no sketch open it makes a sketch there and reports
+  `created_sketch`. The log keeps a `sketch.create` step and the insert step naming it, appended as one unit, so one
+  undo takes both and a refused insert leaves no empty sketch behind; an amend of `plane` or `name` on the insert is
+  refused (amend the `sketch.create` step). With a sketch open both are ignored, as upstream. The Insert SVG dialog sends
+  one call instead of `sketch.create` and then the insert. `tests/sessions/svg-insert-plane` records it.
+- **The Insert SVG dialog plans the drawing once** (upstream `dialogs_insert_drawing.rs` `preview_placement` at
+  `0d753a90`). The file is read and planned once for the filter and the fields that change what is inserted (Resolution,
+  Size from, Place by, Simplify, Tolerance), at the origin, scale 1 and angle 0; X, Y, Scale and Angle move that plan by
+  their similarity, checking each placed point against the modelling range, instead of planning the file again on every
+  keystroke. Upstream previews at a join tolerance of 1e-9 mm; NuoCAD plans at the command's tolerance, because the same
+  plan counts the sketch's and the solver's limits before OK and unjoined ends would count twice. At a scale other than 1
+  OK may join a gap the preview keeps, or keep one it joins; the core plans the insert itself on OK.
+- **`sketch.insert_dxf`, and `sketch.drawing_bounds` reads DXF** (upstream `crates/io/src/dxf.rs`, `dxf/binary.rs`,
+  `dxf/text_value.rs`, `sketch2d.rs` `bulge_arc` and `sketch_import.rs` at `0d753a903ace19a2d8c0ddee6f98d845df70b223`).
+  The new reader, `src/sketch/dxfRead.ts`, takes LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE and POLYLINE (bulges as arcs),
+  SPLINE, POINT and INSERT (blocks nested up to 16 deep), reads `$INSUNITS` into mm, follows a reversed extrusion
+  direction, leaves paper space out, and reads binary DXF. It refuses a DWG. The command takes sketch.insert_svg's
+  params (placement, tolerance, simplify, fixed, plane and name) except `dpi` and `size_from: viewbox`, which a DXF has
+  no use for. The core reads no files, so a binary DXF comes as base64 in `text`. A SPLINE with knots or weights becomes
+  Bézier pieces where upstream keeps a NURBS; elliptical arcs and conics are planned as cubic control splines; TEXT and
+  MTEXT are left out with a warning, as SVG text is. Upstream's reader and command tests are ported
+  (`tests/dxf-import.test.ts`); `tests/sessions/dxf-insert` records an ASCII and a base64 binary insert.
+- **SKETCH › INSERT › Insert DXF** (upstream's place and `sketch_dxf` icon; its window is `dialogs_insert_drawing.rs`'s
+  Place at `0d753a90`). The Insert SVG dialog opens for a picked `.dxf` (a binary one turned into its ASCII groups)
+  without the Resolution and Size from rows, as upstream's, and OK sends one `sketch.insert_dxf`. It keeps NuoCAD's
+  filter set where it applies (`src/sketch/dxfFilter.ts`): TEXT and MTEXT are Text, a layer that is off or frozen is
+  Hidden, a HATCH is Hatching (a solid one Fill only), DIMENSION and LEADER go with Arrowheads and ticks, and there is a
+  row per colour (ACI, BYLAYER from the LAYER table, or a true colour) and per layer. OK cuts the entities that are off
+  out of the text with the records they own.
+- **DXF fuzzing** (`tests/dxf-fuzz.test.ts`, after the SVG fuzzer). A corpus of DXFs (the other DXF tests' drawings,
+  the recorded session's, and seeds for knotted and weighted splines, elliptical arcs, a polyline mesh, block arrays,
+  MTEXT and a binary DXF in base64) is mutated: the pairing broken, groups swapped and repeated, hostile numbers and
+  codes, truncation, block bombs, counts far off, bytes of the binary file flipped. Every case must be a typed refusal
+  that commits nothing or a drawing that replays from its log, the same twice, inside its `drawing_bounds` box, with
+  the dialog's filter never throwing; 150 cases run by default (`DXF_FUZZ_ITERATIONS` and `DXF_FUZZ_SEED` for long
+  runs; 7500 cases over three seeds found nothing).
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

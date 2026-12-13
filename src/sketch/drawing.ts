@@ -1,19 +1,22 @@
 // Adapted from solidcraft crates/engine/src/cmd/sketch_import.rs at 54dafd856a4ca349dfce7ece7446447405a3a761
 // (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
-// An imported drawing (svg.ts) into a sketch: its box (bounds_of), simplified (simplify_lines, douglas_peucker), the
+// An imported drawing (svg.ts, dxfRead.ts) into a sketch: its box (bounds_of), simplified (simplify_lines, douglas_peucker), the
 // smallest Simplify distance at which it fits a sketch (fit_simplify), placed (placement: sized, turned and moved), its
 // ends joined within a tolerance (add_geometry's grid) and added as NuoCAD's own curve kinds: lines, circles, arcs,
-// ellipses and control splines. Upstream's insert, read as sketch.insert_svg's and sketch.drawing_bounds' handlers.
+// ellipses and control splines, a DXF POINT as a lone point. Upstream's insert, read as sketch.insert_svg's,
+// sketch.insert_dxf's (read again at 0d753a903ace19a2d8c0ddee6f98d845df70b223) and sketch.drawing_bounds' handlers.
 //
-// Where NuoCAD differs: a quadratic Bézier (upstream's conic, which NuoCAD's sketch has no kind for) comes in as the
-// cubic control spline that is the same curve; text is left out and counted (sketch text is not ported); the limits are
+// Where NuoCAD differs: a conic (upstream's, which NuoCAD's sketch has no kind for) comes in as a cubic control spline:
+// the same curve for an SVG's quadratic Bézier, within 2.7e-4 of the radius for a DXF elliptical arc's quarter-turn
+// pieces (conicCubic); text is left out and counted (sketch text is not ported); the limits are
 // NuoCAD's (MAX_ENTITIES counts points, curves and constraints together, and the solver takes 2000 unknowns in all and
 // 600 in one connected outline, which Simplify's fit counts too), each refused before anything is added, as upstream refuses its own; a placed point outside the modelling range is refused.
 
 import type { Vec2 } from "../kernel/types.js";
 import { MAX_SPLINE_POINTS } from "./curves.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLineAt, addPoint, addSpline, MAX_ENTITIES, MODEL_RANGE_MM, radiusInRange, type SketchModel } from "./model.js";
+import { DXF_NOTHING_TO_IMPORT, dxfTextOf, readDxfDrawing } from "./dxfRead.js";
 import { DrawingError, readSvgDrawing, segmentDistance, SVG_DEFAULT_DPI, svgNothingToImport, svgSheetAt, type DrawingGeom } from "./svg.js";
 
 /** The most a drawing may be simplified by, in mm: `simplify` is brought inside this. */
@@ -42,6 +45,7 @@ export function boundsOf(geom: readonly DrawingGeom[]): readonly [Vec2, Vec2] | 
   };
   for (const g of geom) {
     switch (g.kind) {
+      case "point": add(g.p); break;
       case "line": add(g.a), add(g.b); break;
       case "circle": add([g.c[0] + g.r, g.c[1] + g.r]), add([g.c[0] - g.r, g.c[1] - g.r]); break;
       case "arc": {
@@ -170,15 +174,30 @@ export type PlannedCurve =
   | { readonly kind: "ellipse"; readonly c: number; readonly m: number; readonly r: number }
   | { readonly kind: "spline"; readonly pts: readonly number[]; readonly degree: number };
 
-/** What the insert adds: its points (placed), its curves, and the texts it leaves out. */
+/** What the insert adds: its points (placed), its curves, the texts it leaves out, and how many of its pieces were lone
+ *  points (a DXF POINT: a point and no curve). */
 export interface DrawingPlan {
   readonly points: readonly Vec2[];
   readonly curves: readonly PlannedCurve[];
   readonly texts: number;
+  readonly lone: number;
 }
 
+/** The cubic control polygon for the conic from `a` to `b` about `apex` with shape `rho` (the rational quadratic Bézier
+ *  with middle weight w = rho / (1 − rho)): the inner points at λ = 4w / (3(1 + w)) of the way to the apex, which keeps
+ *  the conic's ends, its end tangents and its middle point. For rho 0.5 (a parabola, w = 1) λ is 2/3 and the cubic is
+ *  the quadratic exactly; for a quarter of a circle it is off the circle by 2.7e-4 of its radius at most. */
+export function conicCubic(a: Vec2, apex: Vec2, b: Vec2, rho: number): Vec2[] {
+  const w = rho > 0 && rho < 1 ? rho / (1 - rho) : 1;
+  const l = (4 * w) / (3 * (1 + w));
+  return [a, [a[0] + l * (apex[0] - a[0]), a[1] + l * (apex[1] - a[1])], [b[0] + l * (apex[0] - b[0]), b[1] + l * (apex[1] - b[1])], b];
+}
+
+/** How far from the origin a drawing planned before it is placed may reach (planDrawing's `inRange` false). */
+const UNPLACED_RANGE_MM = 1e12;
+
 /** Why a drawing placed reaches `p`, outside the modelling range. */
-const outsideRange = (p: Vec2) =>
+export const outsideRange = (p: Vec2) =>
   `the drawing placed reaches (${p[0]}, ${p[1]}), outside the modelling range of ±${MODEL_RANGE_MM} mm: give it a smaller width, height or scale, or place it nearer the origin`;
 
 /** The plan of `geom` placed by `f` (`k` its scale, for radii): ends closer than `q` mm become one point, found on a grid
@@ -186,13 +205,16 @@ const outsideRange = (p: Vec2) =>
  *  with the points it made, as upstream's add_geometry skips a curve the sketch refuses. A control spline past
  *  MAX_SPLINE_POINTS keeps every n-th point and always its last. A point placed outside the modelling range refuses the
  *  plan there (DrawingError), as upstream's add_point refuses it: the grid's cells are not told apart that far out, so
- *  going on would compare every point with every other (found by the SVG fuzzer). */
-export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, k: number, q: number): DrawingPlan {
+ *  going on would compare every point with every other (found by the SVG fuzzer). `inRange` false skips that check, for
+ *  a plan the Insert dialog places afterwards (src/ui/dialogs/insertSvg.ts placeCheck checks each placed point), up to
+ *  UNPLACED_RANGE_MM, past which the grid's cells would not be told apart either. */
+export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, k: number, q: number, inRange = true): DrawingPlan {
   const points: Vec2[] = [];
   const grid = new Map<string, number[]>();
   const pt = (p0: Vec2): number => {
     const p = f(p0);
-    if (!(Math.abs(p[0]) <= MODEL_RANGE_MM && Math.abs(p[1]) <= MODEL_RANGE_MM)) refuse(outsideRange(p));
+    const range = inRange ? MODEL_RANGE_MM : UNPLACED_RANGE_MM;
+    if (!(Math.abs(p[0]) <= range && Math.abs(p[1]) <= range)) refuse(outsideRange(p));
     const kx = Math.floor(p[0] / q), ky = Math.floor(p[1] / q);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -219,7 +241,8 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
     return idx.length >= 2 ? { kind: "spline", pts: idx, degree } : null;
   };
   const curves: PlannedCurve[] = [];
-  let texts = 0;
+  let texts = 0, lone = 0;
+  const lonePoints = new Set<number>();
   for (const g of geom) {
     let made: PlannedCurve | null = null;
     switch (g.kind) {
@@ -246,30 +269,32 @@ export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, 
       }
       case "spline": made = spline(g.pts, g.degree); break;
       case "conic": {
-        // The cubic control spline that is the same curve as the quadratic Bézier (rho 0.5; the only conic an SVG
-        // makes), upstream's conic apart: NuoCAD's sketch has no conic. Skipped as upstream skips a conic whose apex
-        // lands on an end.
+        // A cubic control spline, upstream's conic apart: NuoCAD's sketch has no conic. For an SVG's quadratic Bézier
+        // (rho 0.5) it is the same curve; for a DXF elliptical arc's pieces (another rho, each at most a quarter turn)
+        // the cubic that matches the conic's ends, tangents and middle (conicCubic). Skipped as upstream skips a conic
+        // whose apex lands on an end.
         const ends = [f(g.a), f(g.b)], apex = f(g.apex);
         if (ends.some((e) => Math.hypot(e[0] - apex[0], e[1] - apex[1]) <= q)) break;
-        const c1: Vec2 = [g.a[0] + (2 / 3) * (g.apex[0] - g.a[0]), g.a[1] + (2 / 3) * (g.apex[1] - g.a[1])];
-        const c2: Vec2 = [g.b[0] + (2 / 3) * (g.apex[0] - g.b[0]), g.b[1] + (2 / 3) * (g.apex[1] - g.b[1])];
-        const s = spline([g.a, c1, c2, g.b], 3);
+        const s = spline(conicCubic(g.a, g.apex, g.b, g.rho), 3);
         made = s && s.kind === "spline" && s.pts[0] !== s.pts[s.pts.length - 1] ? s : null;
         break;
       }
       case "text": texts++; break;
+      case "point": lonePoints.add(pt(g.p)), lone++; break;
     }
     if (made) curves.push(made);
   }
-  return keepCurvePoints(points, curves, texts);
+  return keepCurvePoints(points, curves, texts, lone, lonePoints);
 }
 
-/** The plan with only the points its curves name, renumbered in order: a piece left out made its points before it was
- *  found to make no curve, and those would land in the sketch as free points (upstream's add_geometry keeps them). */
-function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[], texts: number): DrawingPlan {
+/** The plan with only the points its curves name and its lone points (a DXF POINT), renumbered in order: a piece left out
+ *  made its points before it was found to make no curve, and those would land in the sketch as free points (upstream's
+ *  add_geometry keeps them). */
+function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[], texts: number, lone: number, lonePoints: ReadonlySet<number>): DrawingPlan {
   const used = new Array<boolean>(points.length).fill(false);
   for (const c of curves) for (const i of curvePoints(c)) used[i] = true;
-  if (used.every(Boolean)) return { points, curves, texts };
+  for (const i of lonePoints) used[i] = true;
+  if (used.every(Boolean)) return { points, curves, texts, lone };
   const to: number[] = [];
   const kept: Vec2[] = [];
   points.forEach((p, i) => {
@@ -285,7 +310,7 @@ function keepCurvePoints(points: readonly Vec2[], curves: readonly PlannedCurve[
       case "spline": return { ...c, pts: c.pts.map(n) };
     }
   });
-  return { points: kept, curves: moved, texts };
+  return { points: kept, curves: moved, texts, lone };
 }
 
 /** The plan points a curve names. */
@@ -417,10 +442,30 @@ export function readSvgForInsert(text: string, dpi: number): { geom: readonly Dr
   return { geom, bounds: bounds! };
 }
 
-/** Upstream `insert` up to the edit: read, sized, turned, placed, simplified, and checked against the sketch's limits. */
-export function planSvgInsert(p: SvgInsertParams): SvgInsertPlan {
+/** A DXF's geometry (src/sketch/dxfRead.ts; a binary DXF's bytes in base64 read too) and its box; a DXF with nothing to
+ *  import says so. */
+export function readDxfForInsert(text: string): { geom: readonly DrawingGeom[]; bounds: readonly [Vec2, Vec2] } {
+  const geom = readDxfDrawing(dxfTextOf(text)).geometry;
+  const bounds = boundsOf(geom);
+  if (!bounds) refuse(DXF_NOTHING_TO_IMPORT);
+  return { geom, bounds: bounds! };
+}
+
+/** The two drawing formats an insert reads: sketch.insert_svg's and sketch.insert_dxf's. */
+export type DrawingFormat = "svg" | "dxf";
+
+/** Upstream `insert` up to the edit for an SVG (planDrawingInsert). */
+export const planSvgInsert = (p: SvgInsertParams, inRange = true): SvgInsertPlan => planDrawingInsert(p, "svg", inRange);
+
+/** Upstream `insert` up to the edit: read (an SVG at `dpi`, or a DXF, which has neither pixels nor a sheet), sized,
+ *  turned, placed, simplified, and checked against the sketch's limits. `inRange` false leaves the modelling range
+ *  unchecked (planDrawing), for a plan that is placed afterwards. */
+export function planDrawingInsert(p: SvgInsertParams, format: DrawingFormat, inRange = true): SvgInsertPlan {
+  const svg = format === "svg";
+  if (!svg && p.dpi !== undefined && p.dpi !== null) refuse("`dpi` is for SVG drawings; a DXF has no pixels");
+  if (!svg && p.size_from === "viewbox") refuse("`size_from: viewbox` is for SVG drawings; a DXF has no sheet");
   const dpi = p.dpi ?? SVG_DEFAULT_DPI;
-  const { geom: drawn, bounds } = readSvgForInsert(p.text, dpi);
+  const { geom: drawn, bounds } = svg ? readSvgForInsert(p.text, dpi) : readDxfForInsert(p.text);
   const warnings: string[] = [];
   let [lo, hi] = bounds;
   // The drawing's own span, for `simplify`'s cap: `size_from` may replace the box with the sheet, which is not simplified.
@@ -456,9 +501,9 @@ export function planSvgInsert(p: SvgInsertParams): SvgInsertPlan {
   const tooMany = (n: number, what: string) =>
     `the drawing has ${n} ${what}, and a sketch takes at most ${MAX_ENTITIES} points, curves and constraints: insert it with \`simplify\` (mm) so it is followed with fewer edges, or split it across sketches; changing scale does not reduce how many curves it has`;
   if (geom.length > MAX_ENTITIES) refuse(tooMany(geom.length, "curves"));
-  const plan = planDrawing(geom, f, k, tol);
+  const plan = planDrawing(geom, f, k, tol, inRange);
   // Upstream adds the text, so a drawing of text only lands; NuoCAD would land an empty step.
-  if (plan.curves.length === 0) refuse(plan.texts ? "the drawing has only text, and sketch text is not ported yet: nothing to insert" : "the drawing has no piece large enough to make a curve at this size: nothing to insert");
+  if (plan.curves.length === 0 && plan.lone === 0) refuse(plan.texts ? "the drawing has only text, and sketch text is not ported yet: nothing to insert" : "the drawing has no piece large enough to make a curve at this size: nothing to insert");
   if (plan.texts) warnings.push(`the drawing's ${plan.texts === 1 ? "text was" : `${plan.texts} texts were`} left out: sketch text is not ported yet`);
   return { ...plan, fixed: p.fixed === true, warnings };
 }

@@ -56,6 +56,8 @@ export class DrawingError extends RangeError {}
 /** One piece of an imported drawing, in millimetres with y up (upstream Geom2, the kinds an SVG makes). `source` is the
  *  element that drew it (an index into SvgDrawing.elements); `via` the outermost reference (`use`) it was drawn through. */
 export type DrawingGeom = (
+  /** A lone point (a DXF POINT): the insert adds the point and no curve. */
+  | { readonly kind: "point"; readonly p: Vec2 }
   | { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 }
   | { readonly kind: "circle"; readonly c: Vec2; readonly r: number }
   /** Counter-clockwise about `c` from `a` to `b`. */
@@ -63,7 +65,8 @@ export type DrawingGeom = (
   /** About `c`, `major` the end of its major axis, `minor` its radius across. */
   | { readonly kind: "ellipse"; readonly c: Vec2; readonly major: Vec2; readonly minor: number }
   | { readonly kind: "spline"; readonly pts: readonly Vec2[]; readonly control: boolean; readonly degree: number }
-  /** A conic from `a` to `b` with its apex; an SVG quadratic Bézier is the one with rho 0.5. */
+  /** A conic from `a` to `b` with its apex; an SVG quadratic Bézier is the one with rho 0.5, a DXF elliptical arc's
+   *  pieces have others. */
   | { readonly kind: "conic"; readonly a: Vec2; readonly apex: Vec2; readonly b: Vec2; readonly rho: number }
   | { readonly kind: "text"; readonly text: string; readonly at: Vec2; readonly height: number; readonly angle: number }
 ) & { readonly source: number; readonly via?: number };
@@ -645,6 +648,7 @@ export function segmentDistance(q: Vec2, a: Vec2, b: Vec2): number {
 
 const geomFinite = (g: DrawingGeom): boolean => {
   switch (g.kind) {
+    case "point": return finite(g.p);
     case "line": return finite(g.a) && finite(g.b);
     case "circle": return finite(g.c) && Number.isFinite(g.r);
     case "arc": return finite(g.c) && finite(g.a) && finite(g.b);

@@ -542,8 +542,8 @@ describe("command model", () => {
     expect(ids("SKETCH", "FINISH SKETCH")).toEqual(["sketch.finish", "sketch.cancel"]);
     expect(ids("SOLID", "MODIFY")).toEqual(["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]);
     const unported = SKETCH_PANELS.flatMap((p) => ids("SKETCH", p)).filter((id) => !IMPLEMENTED.has(id));
-    // SKETCH › INSERT has Insert SVG ported, not Insert DXF; every other sketch panel promotes only working commands.
-    expect(unported).toEqual(["sketch.insert_dxf"]);
+    // Every sketch panel promotes only working commands (SKETCH › INSERT: Insert DXF and Insert SVG).
+    expect(unported).toEqual([]);
   });
 
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never

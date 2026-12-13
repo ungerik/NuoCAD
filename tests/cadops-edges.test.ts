@@ -170,7 +170,7 @@ describe("execute as the generic entry", () => {
       "sketch.constraint.horizontal_vertical", "sketch.constraint.coincident", "sketch.constraint.tangent", "sketch.constraint.equal",
       "sketch.constraint.parallel", "sketch.constraint.perpendicular", "sketch.constraint.concentric", "sketch.constraint.collinear", "sketch.constraint.curvature",
       "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.constraint.symmetry", "sketch.constraint.polygon", "sketch.auto_constrain", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.drag", "sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.mirror", "sketch.move",
-      "sketch.project", "sketch.intersect", "sketch.include_3d", "sketch.break_link", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.insert_svg", "sketch.redefine",
+      "sketch.project", "sketch.intersect", "sketch.include_3d", "sketch.break_link", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.insert_svg", "sketch.insert_dxf", "sketch.redefine",
       "sketch.finish", "sketch.cancel", "sketch.edit", "sketch.inspect", "sketch.solve", "solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.export_dxf", "edit.undo", "edit.redo",
       "canvas.insert", "canvas.edit", "canvas.frame_sketch", "canvas.calibrate", "canvas.straighten", "canvas.delete", "canvas.to_sketch", "selection.delete", "sketch.drawing_bounds",
     ]);

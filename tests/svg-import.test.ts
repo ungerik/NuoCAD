@@ -789,18 +789,72 @@ describe("sketch.insert_svg", () => {
     expect(must(insert(ops, { text: arcs(60), fixed: true })).info).toEqual({ solved: true, dof: 0 });
   });
 
-  // Value: protects=the params NuoCAD refuses where upstream reads them (path, plane, name) and an insert with no open
-  // sketch; fails_when=a path is taken as a file to read or a plane makes a sketch; why_new=NuoCAD's own; seam=none;
-  // no_claim=none.
-  it("refuses path, plane and name, and needs an open sketch", () => {
+  // Value: protects=the one param NuoCAD refuses where upstream reads it (path); fails_when=a path is taken as a file to
+  // read; why_new=NuoCAD's own; seam=none; no_claim=none.
+  it("refuses path", () => {
     const ops = open();
     expect(refused(insert(ops, { text: PLATE, path: "plate.svg" }), "BadParams").what).toContain("/path");
-    expect(refused(insert(ops, { text: PLATE, plane: "XY" }), "BadParams").what).toContain("open sketch");
-    expect(refused(insert(ops, { text: PLATE, name: "Plate" }), "BadParams").what).toContain("/name");
     expect(refused(insert(ops, { path: "plate.svg" }), "BadParams").what).toContain("/text");
     must(insert(ops, { text: PLATE, path: null, plane: null, name: null }));
-    must(ops.sketch.finish({}, meta(ops, "done")));
-    refused(insert(ops, { text: PLATE }), "Disabled");
+  });
+
+  // Value: protects=upstream's insert with no sketch open (insert: `s.active_sketch.is_none()` makes one on `plane`,
+  // named `name`, and replies `created_sketch`; dxf_and_svg_round_trip_into_sketches) as one undo step that replays and
+  // amends, and a refused insert leaving no empty sketch behind (a_drawing_with_too_many_entities_names_the_sketch_cap);
+  // fails_when=the new sketch lands as a step of its own undo, survives a refusal, or an amend moves it; why_new=port of
+  // upstream's plane and name (NuoCAD refused both before); seam=PilotCadOps.fromEntries; no_claim=a face plane's
+  // geometry (sketch.create's own tests).
+  it("makes a new sketch on plane, named name, when none is open: one undo step", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const before = ops.getState().revision;
+    const r = must(insert(ops, { text: PLATE, plane: "XZ", name: "Plate", at: [10, 0] }));
+    expect(r.created_sketch).toBeTruthy();
+    expect(r.sketch).toBe(r.created_sketch);
+    expect(r.curves).toBe(4);
+    const created = ops.entries().find((e) => e.entry.kind === "op" && e.entry.command === "sketch.create")!.entry as { params: Record<string, unknown>; stepId: string };
+    expect(created.params).toMatchObject({ plane: "XZ", name: "Plate" });
+    expect(created.stepId).toBe(r.created_sketch);
+    // The insert step names its sketch and records neither plane nor name.
+    const step = ops.entries().find((e) => e.entry.kind === "op" && e.entry.command === "sketch.insert_svg")!.entry as { params: Record<string, unknown> };
+    expect(step.params).toMatchObject({ sketch: r.created_sketch, at: [10, 0] });
+    expect(step.params).not.toHaveProperty("plane");
+    expect(step.params).not.toHaveProperty("name");
+    // The sketch stays open, as upstream leaves it active.
+    expect(ops.getState().activeSketch).toBe(r.created_sketch);
+    expect(ops.sketches().at(-1)!.frame.normal.map(Math.abs)).toEqual([0, 1, 0]);
+    // Replayed from the log, the same sketch.
+    const again = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(again.sketches().at(-1)!.points).toEqual(view(ops).points);
+    // An amend moves the drawing; the sketch's plane and name are its create step's, not the insert's.
+    must(ops.amend(r.feature, { at: [20, 0] }, meta(ops, "move the plate")));
+    expectClose(view(ops).points.find((p) => p.id === "p1")!.pos, [20, 0]);
+    expect(refused(ops.amend(r.feature, { plane: "XY" }, meta(ops, "another plane")), "BadParams").what).toContain("sketch.create");
+    expect(refused(ops.amend(r.feature, { name: "Other" }, meta(ops, "another name")), "BadParams").what).toContain("sketch.create");
+    must(ops.undo(meta(ops, "no amend")));
+    // One undo takes the sketch and the drawing back together.
+    must(ops.undo(meta(ops, "no plate")));
+    expect(ops.sketches()).toEqual([]);
+    expect(ops.getState().activeSketch).toBeNull();
+    must(ops.redo(meta(ops, "the plate again")));
+    expect(ops.sketches().length).toBe(1);
+    expect(view(ops).curves.length).toBe(4);
+    // A refused insert leaves no sketch behind and nothing in the log.
+    const fresh = new PilotCadOps(kernel, solver);
+    expect(refused(insert(fresh, { text: "<svg></svg>", plane: "XY" }), "BadParams").what).toContain("no shapes");
+    expect(fresh.sketches()).toEqual([]);
+    expect(fresh.getState().revision).toBe(before);
+    // A bad plane or name is refused before anything lands; a name in use is refused by the create it makes.
+    expect(refused(insert(fresh, { text: PLATE, plane: "XW" }), "BadParams").what).toContain("/plane");
+    expect(refused(insert(fresh, { text: PLATE, name: "" }), "BadParams").what).toContain("/name");
+    must(insert(fresh, { text: PLATE, name: "Taken" }));
+    must(fresh.sketch.finish({}, meta(fresh, "done")));
+    refused(insert(fresh, { text: PLATE, name: "Taken" }), "BadParams");
+    expect(fresh.sketches().length).toBe(1);
+    // With a sketch open, plane and name are left out, as upstream ignores them there.
+    const opened = open();
+    const into = must(insert(opened, { text: PLATE, plane: "YZ", name: "Ignored" }));
+    expect(into.created_sketch).toBeNull();
+    expect(opened.sketches().length).toBe(1);
   });
 
   // Value: protects=the step replays from its log as it landed, an amend re-reads the file and keeps the ids, and undo
@@ -833,7 +887,7 @@ describe("sketch.insert_svg", () => {
 describe("sketch.drawing_bounds", () => {
   // Value: protects=the read's box, sheet, edges and dpi (an_inserted_drawing_takes_a_width_a_height_and_an_angle,
   // an_svg_can_be_sized_by_its_sheet, an_svg_is_read_at_the_dpi_it_was_drawn_at); fails_when=the box or the sheet is
-  // read in other units than the insert; why_new=port; seam=agentCall (a registry read); no_claim=DXF (refused).
+  // read in other units than the insert; why_new=port; seam=agentCall (a registry read); no_claim=DXF (tests/dxf-import.test.ts reads it).
   it("reads a drawing's box, its sheet and its edges", () => {
     const ops = new PilotCadOps(kernel, solver);
     expect(must(bounds(ops, { text: PLATE, format: "svg" }))).toEqual({ min: [0, -10], max: [20, 0], width: 20, height: 10, sheet: { min: [0, -10], max: [20, 0], width: 20, height: 10 }, edges: 4 });
@@ -842,7 +896,7 @@ describe("sketch.drawing_bounds", () => {
     expect(must(bounds(ops, { text: '<svg><rect width="20" height="10"/></svg>' }))).not.toHaveProperty("sheet");
     const px = must(bounds(ops, { text: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 72"><rect x="0" y="0" width="72" height="36"/></svg>', dpi: 72 })) as { width: number; height: number; sheet: { width: number; height: number } };
     expectClose([px.width, px.height, px.sheet.width, px.sheet.height], [25.4, 12.7, 50.8, 25.4]);
-    expect(refused(bounds(ops, { text: PLATE, format: "DXF" }), "BadParams").what).toContain("insert_dxf");
+    expect(refused(bounds(ops, { text: PLATE, format: "DXF" }), "BadParams").what).toContain("ENTITIES");
     expect(refused(bounds(ops, { text: PLATE, path: "plate.svg" }), "BadParams").what).toContain("/path");
     expect(refused(bounds(ops, { text: PLATE, dpi: 0 }), "BadParams").what).toContain("dpi");
     const picture = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><image width="64" height="64" href="data:image/png;base64,iVBORw0KGgo="/></svg>';

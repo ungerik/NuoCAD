@@ -1,5 +1,7 @@
 // The Insert SVG dialog's filter set (plan scans P1, docs/plans/2026-12-13-plan-scans.md "P1: SVG import and its
-// filter set"). NuoCAD's own: upstream's dialog has no filter. Pure: no DOM, no runtime.
+// filter set"). NuoCAD's own: upstream's dialog has no filter. Pure: no DOM, no runtime. The rows, picks and the
+// geometric classes (geometricClasses) serve Insert DXF too: dxfFilter.ts sorts a DXF's entities into the same classes
+// (DrawingClassified) and cuts them out of its text.
 //
 // classifySvg reads a file once (svg.ts readSvgDrawing, which names the element behind every piece of geometry) and
 // sorts its drawable elements ("units") into classes: Text, Images, Hidden, Fill only, Hatching, Arrowheads and ticks,
@@ -66,6 +68,17 @@ export const FILTER_CLASSES: readonly FilterClassInfo[] = [
   { key: "tiny", label: "Tiny", on: false, switchable: true, help: "an element whose box is smaller than the size set (a share of the drawing's diagonal)" },
 ];
 
+/** The classes as a DXF's filter names them (dxfFilter.ts classifyDxf sorts its entities into the same classes). */
+export const DXF_CLASS_TEXT: Readonly<Record<FilterClass, { readonly label: string; readonly help: string }>> = {
+  text: { label: "Text", help: "TEXT, MTEXT, ATTRIB and ATTDEF: sketch text is not ported, so text never makes curves" },
+  images: { label: "Images", help: "IMAGE and WIPEOUT: a picture is never geometry (use a canvas and trace it instead)" },
+  hidden: { label: "Hidden", help: "on a layer that is off or frozen, made invisible, or in paper space (which the insert never reads)" },
+  fill: { label: "Fill only", help: "SOLID and TRACE, and a HATCH with a solid fill" },
+  hatching: { label: "Hatching", help: `HATCH, and runs of ${HATCH_MIN_RUN} or more short, parallel, evenly spaced lines` },
+  arrows: { label: "Dimensions, arrowheads and ticks", help: `DIMENSION, LEADER, MULTILEADER and TOLERANCE; closed triangles under ${ARROW_MAX_FRACTION * 100}% of the drawing, and lone short lines at another line's end` },
+  tiny: { label: "Tiny", help: "an entity whose box is smaller than the size set (a share of the drawing's diagonal)" },
+};
+
 /** What the dialog has set: the fixed classes (missing: as FILTER_CLASSES opens them), stroke colours and layers (missing:
  *  on), the Tiny size as a share of the drawing's diagonal, and the elements picked in the preview (element index: kept). */
 export interface FilterSettings {
@@ -102,9 +115,13 @@ export interface SvgLayer {
   readonly name: string;
 }
 
-export interface SvgClassified {
+/** A drawing read and sorted for the filter: an SVG's (classifySvg) or a DXF's (dxfFilter.ts classifyDxf). The rows,
+ *  picks and the preview read only this; cutting the file is the format's own (filteredSvg, filteredDxf). */
+export interface DrawingClassified {
+  readonly format: "svg" | "dxf";
   readonly text: string;
-  readonly elements: readonly SvgElement[];
+  /** The file's elements (an SVG's elements, a DXF's ENTITIES records), each with its name (`path`, `LINE`). */
+  readonly elements: readonly { readonly name: string }[];
   /** The drawing as read at 96 dpi (mm, y up); empty when it could not be read. */
   readonly geometry: readonly DrawingGeom[];
   readonly units: readonly SvgUnit[];
@@ -114,6 +131,14 @@ export interface SvgClassified {
   readonly layers: readonly SvgLayer[];
   /** Why the file could not be read, when it could not. */
   readonly error: string | null;
+  /** A colour key's row label and swatch where the key itself is not one (a DXF's `aci:1`, "1 red"). */
+  readonly colourLabels?: Readonly<Record<string, string>>;
+  readonly swatches?: Readonly<Record<string, string>>;
+}
+
+export interface SvgClassified extends DrawingClassified {
+  readonly format: "svg";
+  readonly elements: readonly SvgElement[];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -395,11 +420,66 @@ export function classifySvg(text: string): SvgClassified {
   const bounds = boundsOf(geometry);
   const diagonal = bounds ? dist(bounds[0], bounds[1]) : 0;
 
+  const shapes = geometricClasses(geometry, pieces, diagonal, unitEls.map((el) => {
+    const name = elements[el]!.name;
+    return name !== "image" && !TEXTS.has(name);
+  }));
+
+  // The layers: the groups directly under the root.
+  const layerOf = new Int32Array(elements.length).fill(-1);
+  const layers: SvgLayer[] = [];
+  elements.forEach((e, i) => {
+    if (e.parent < 0) return;
+    if (e.parent === root && e.name === "g") {
+      layerOf[i] = i;
+      layers.push({ el: i, name: e.attrs["label"]?.trim() || e.attrs["id"]?.trim() || e.attrs["class"]?.trim() || `Layer ${layers.length + 1}` });
+    } else layerOf[i] = layerOf[e.parent]!;
+  });
+
+  const units: SvgUnit[] = unitEls.map((el, u) => {
+    const e = elements[el]!;
+    const kind: UnitKind = e.name === "image" ? "image" : TEXTS.has(e.name) ? "text" : e.name === "use" ? "use" : "shape";
+    let st = styles[el]!;
+    // A `use` paints its target as the target declares itself, else as the `use` passes down.
+    const target = kind === "use" ? useTarget(e, ids) : null;
+    if (target !== null) st = styleOf(elements[target]!.attrs, { ...st, displayNone: false, transparent: false });
+    const stroked = !none(st.stroke) && !zero(st.strokeOpacity) && !zero(st.strokeWidth);
+    const filled = !none(st.fill) && !zero(st.fillOpacity);
+    const fillId = filled ? urlId(st.fill) : null;
+    const patternFill = fillId !== null && elements[ids.get(fillId) ?? -1]?.name === "pattern";
+    const size = shapes[u]!.size;
+    const classes: Exclude<FilterClass, "tiny">[] = [];
+    if (kind === "text") classes.push("text");
+    if (kind === "image") classes.push("images");
+    const invisible = styles[el]!.displayNone || styles[el]!.transparent || st.visibility === "hidden" || st.visibility === "collapse";
+    if (invisible || (defined[el] && !referenced[el])) classes.push("hidden");
+    if (kind !== "image" && filled && !stroked) classes.push("fill");
+    if (shapes[u]!.hatching || (patternFill && !stroked)) classes.push("hatching");
+    if (shapes[u]!.arrows) classes.push("arrows");
+    return {
+      el,
+      kind,
+      classes,
+      colour: stroked && kind !== "image" ? colourKey(st.stroke, st.color) : null,
+      layer: layerOf[el]! >= 0 ? layerOf[el]! : null,
+      size,
+      pieces: pieces[u]!,
+    };
+  });
+  return { format: "svg", text, elements, geometry, units, bounds, diagonal, layers, error };
+}
+
+/** What a unit's geometry says of it, whatever the format: the diagonal of its box (mm, 0 when it draws nothing), whether
+ *  it is hatching (every line of a line-only unit in a hatch run, hatchSegments) and, for a unit that may be one
+ *  (`arrowable`: not text, not a picture), whether it is an arrowhead (a closed triangle under ARROW_MAX_FRACTION of the
+ *  drawing) or a tick (a lone short line touching the end of a longer one of another unit). `pieces`: each unit's
+ *  geometry, indices into `geometry`. */
+export function geometricClasses(geometry: readonly DrawingGeom[], pieces: readonly (readonly number[])[], diagonal: number, arrowable: readonly boolean[]): { size: number; hatching: boolean; arrows: boolean }[] {
   // Line segments, for hatching and ticks.
   const segs: Seg[] = [];
-  const lineOnly: boolean[] = unitEls.map((_, u) => pieces[u]!.length > 0 && pieces[u]!.every((k) => geometry[k]!.kind === "line"));
-  unitEls.forEach((_, u) => {
-    for (const k of pieces[u]!) {
+  const lineOnly: boolean[] = pieces.map((ks) => ks.length > 0 && ks.every((k) => geometry[k]!.kind === "line"));
+  pieces.forEach((ks, u) => {
+    for (const k of ks) {
       const g = geometry[k]!;
       if (g.kind === "line") segs.push({ a: g.a, b: g.b, unit: u });
     }
@@ -442,40 +522,13 @@ export function classifySvg(text: string): SvgClassified {
     return false;
   };
 
-  // The layers: the groups directly under the root.
-  const layerOf = new Int32Array(elements.length).fill(-1);
-  const layers: SvgLayer[] = [];
-  elements.forEach((e, i) => {
-    if (e.parent < 0) return;
-    if (e.parent === root && e.name === "g") {
-      layerOf[i] = i;
-      layers.push({ el: i, name: e.attrs["label"]?.trim() || e.attrs["id"]?.trim() || e.attrs["class"]?.trim() || `Layer ${layers.length + 1}` });
-    } else layerOf[i] = layerOf[e.parent]!;
-  });
-
-  const units: SvgUnit[] = unitEls.map((el, u) => {
-    const e = elements[el]!;
-    const kind: UnitKind = e.name === "image" ? "image" : TEXTS.has(e.name) ? "text" : e.name === "use" ? "use" : "shape";
-    let st = styles[el]!;
-    // A `use` paints its target as the target declares itself, else as the `use` passes down.
-    const target = kind === "use" ? useTarget(e, ids) : null;
-    if (target !== null) st = styleOf(elements[target]!.attrs, { ...st, displayNone: false, transparent: false });
-    const stroked = !none(st.stroke) && !zero(st.strokeOpacity) && !zero(st.strokeWidth);
-    const filled = !none(st.fill) && !zero(st.fillOpacity);
-    const fillId = filled ? urlId(st.fill) : null;
-    const patternFill = fillId !== null && elements[ids.get(fillId) ?? -1]?.name === "pattern";
-    const own = pieces[u]!.map((k) => geometry[k]!);
+  return pieces.map((ks, u) => {
+    const own = ks.map((k) => geometry[k]!);
     const box = boundsOf(own);
     const size = box ? dist(box[0], box[1]) : 0;
-    const classes: Exclude<FilterClass, "tiny">[] = [];
-    if (kind === "text") classes.push("text");
-    if (kind === "image") classes.push("images");
-    const invisible = styles[el]!.displayNone || styles[el]!.transparent || st.visibility === "hidden" || st.visibility === "collapse";
-    if (invisible || (defined[el] && !referenced[el])) classes.push("hidden");
-    if (kind !== "image" && filled && !stroked) classes.push("fill");
     const h = hatchedUnits.get(u);
-    if ((h && h.in === h.all) || (patternFill && !stroked)) classes.push("hatching");
-    if (kind !== "image" && kind !== "text" && diagonal > 0) {
+    let arrows = false;
+    if (arrowable[u] && diagonal > 0) {
       const lines = own.flatMap((g) => (g.kind === "line" ? [g] : []));
       const arrow = lines.length === own.length && size <= ARROW_MAX_FRACTION * diagonal && closedTriangle(lines, 1e-6 * diagonal + 1e-12);
       let tick = false;
@@ -484,19 +537,10 @@ export function classifySvg(text: string): SvgClassified {
         const mid: Vec2 = [(l.a[0] + l.b[0]) / 2, (l.a[1] + l.b[1]) / 2];
         tick = len > 0 && len <= TICK_MAX_FRACTION * diagonal && [l.a, l.b, mid].some((q) => touchesLongerEnd(q, u, len));
       }
-      if (arrow || tick) classes.push("arrows");
+      arrows = arrow || tick;
     }
-    return {
-      el,
-      kind,
-      classes,
-      colour: stroked && kind !== "image" ? colourKey(st.stroke, st.color) : null,
-      layer: layerOf[el]! >= 0 ? layerOf[el]! : null,
-      size,
-      pieces: pieces[u]!,
-    };
+    return { size, hatching: !!h && h.in === h.all, arrows };
   });
-  return { text, elements, geometry, units, bounds, diagonal, layers, error };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -508,10 +552,10 @@ const classOn = (f: FilterSettings, k: FilterClass): boolean => {
 };
 
 /** Whether `u` is in the Tiny class at the size `f` sets. */
-export const isTiny = (c: SvgClassified, u: SvgUnit, f: FilterSettings): boolean => u.size > 0 && u.size < f.tiny * c.diagonal;
+export const isTiny = (c: DrawingClassified, u: SvgUnit, f: FilterSettings): boolean => u.size > 0 && u.size < f.tiny * c.diagonal;
 
 /** The class keys a unit is in: its fixed classes, Tiny, `colour:<key>` and `layer:<element>`. */
-export function unitClassKeys(c: SvgClassified, u: SvgUnit, f: FilterSettings): string[] {
+export function unitClassKeys(c: DrawingClassified, u: SvgUnit, f: FilterSettings): string[] {
   return [...u.classes, ...(isTiny(c, u, f) ? ["tiny"] : []), ...(u.colour !== null ? [`colour:${u.colour}`] : []), ...(u.layer !== null ? [`layer:${u.layer}`] : [])];
 }
 
@@ -523,13 +567,13 @@ export function rowOn(f: FilterSettings, key: string): boolean {
 }
 
 /** Whether the classes keep `u` (picks apart): no class it is in is off; an image never. */
-export function keptByClasses(c: SvgClassified, u: SvgUnit, f: FilterSettings): boolean {
+export function keptByClasses(c: DrawingClassified, u: SvgUnit, f: FilterSettings): boolean {
   if (u.kind === "image") return false;
   return unitClassKeys(c, u, f).every((k) => rowOn(f, k));
 }
 
 /** Whether `u` is kept: its pick, else its classes. An image is never kept. */
-export function unitKept(c: SvgClassified, u: SvgUnit, f: FilterSettings): boolean {
+export function unitKept(c: DrawingClassified, u: SvgUnit, f: FilterSettings): boolean {
   if (u.kind === "image") return false;
   return f.picks[u.el] ?? keptByClasses(c, u, f);
 }
@@ -550,18 +594,20 @@ export interface FilterRow {
 
 /** The dialog's rows: every fixed class, then one per stroke colour (most used first) and one per layer (in file order),
  *  each with the elements in it. */
-export function filterRows(c: SvgClassified, f: FilterSettings): FilterRow[] {
+export function filterRows(c: DrawingClassified, f: FilterSettings): FilterRow[] {
   const count = new Map<string, number>();
   for (const u of c.units) for (const k of unitClassKeys(c, u, f)) count.set(k, (count.get(k) ?? 0) + 1);
-  const rows: FilterRow[] = FILTER_CLASSES.map((k) => ({ key: k.key, label: k.label, group: "class", count: count.get(k.key) ?? 0, on: classOn(f, k.key), switchable: k.switchable, help: k.help }));
+  const dxf = c.format === "dxf";
+  const rows: FilterRow[] = FILTER_CLASSES.map((k) => ({ key: k.key, label: dxf ? DXF_CLASS_TEXT[k.key].label : k.label, group: "class", count: count.get(k.key) ?? 0, on: classOn(f, k.key), switchable: k.switchable, help: dxf ? DXF_CLASS_TEXT[k.key].help : k.help }));
   const colours = [...count.keys()].filter((k) => k.startsWith("colour:")).sort((a, b) => count.get(b)! - count.get(a)! || a.localeCompare(b));
   for (const k of colours) {
     const key = k.slice(7);
-    rows.push({ key: k, label: key, group: "colour", count: count.get(k)!, on: rowOn(f, k), switchable: true, swatch: /^#[0-9a-f]{6}$/.test(key) ? key : null, help: `elements stroked ${key}` });
+    const label = c.colourLabels?.[key] ?? key;
+    rows.push({ key: k, label, group: "colour", count: count.get(k)!, on: rowOn(f, k), switchable: true, swatch: c.swatches?.[key] ?? (/^#[0-9a-f]{6}$/.test(key) ? key : null), help: dxf ? `entities drawn in colour ${label}` : `elements stroked ${key}` });
   }
   for (const l of c.layers) {
     const k = `layer:${l.el}`;
-    rows.push({ key: k, label: l.name, group: "layer", count: count.get(k) ?? 0, on: rowOn(f, k), switchable: true, help: `the elements of the top-level group "${l.name}"` });
+    rows.push({ key: k, label: l.name, group: "layer", count: count.get(k) ?? 0, on: rowOn(f, k), switchable: true, help: dxf ? `the entities on layer "${l.name}"` : `the elements of the top-level group "${l.name}"` });
   }
   return rows;
 }
@@ -576,7 +622,7 @@ export function setRow(f: FilterSettings, key: string, on: boolean): FilterSetti
 
 /** `f` with element `el` picked the other way: kept when it was left out and the other way round. A pick that agrees
  *  with the classes is dropped, so the element follows them again. */
-export function togglePick(c: SvgClassified, f: FilterSettings, el: number): FilterSettings {
+export function togglePick(c: DrawingClassified, f: FilterSettings, el: number): FilterSettings {
   const u = c.units.find((x) => x.el === el);
   if (!u || u.kind === "image") return f;
   const next = !unitKept(c, u, f);
@@ -587,7 +633,7 @@ export function togglePick(c: SvgClassified, f: FilterSettings, el: number): Fil
 }
 
 /** The elements left out. */
-export function removedElements(c: SvgClassified, f: FilterSettings): number[] {
+export function removedElements(c: DrawingClassified, f: FilterSettings): number[] {
   return c.units.filter((u) => !unitKept(c, u, f)).map((u) => u.el);
 }
 

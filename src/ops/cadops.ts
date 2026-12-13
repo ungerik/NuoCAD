@@ -15,7 +15,7 @@
 
 import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
-import { insertSvgParamsError, insertSvgReply, insertSvgWarnings } from "./svgops.js";
+import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
@@ -92,11 +92,11 @@ export interface OpResult {
   /** sketch.offset (upstream OffsetResult.sides): each side's signed distance, its copies and the dimension driving it. */
   readonly sides?: readonly OffsetSide[];
   /** sketch.insert_svg (upstream DrawingInserted): the sketch the drawing went into (its sketch.create step id), the new
-   *  sketch made for it (always null: NuoCAD inserts into the open sketch), the curves and the sketch texts it added (none:
+   *  sketch made for it (its step id; null when it went into a sketch that was open), the curves and the sketch texts it added (none:
    *  sketch text is not ported, and `warnings` counts the texts left out), the points it fixed (with `fixed: true`), and
    *  the sketch's solve afterwards (null when the solver did not run). */
   readonly sketch?: string;
-  readonly created_sketch?: null;
+  readonly created_sketch?: string | null;
   readonly curves?: number;
   readonly texts?: number;
   readonly fixed?: number;
@@ -375,10 +375,19 @@ export interface SketchEditParams {
    *  text (`path` is refused: the core reads no files); sized by `width`, else `height`, else `scale` (the drawn geometry's
    *  box, or with `size_from: "viewbox"` the sheet's), turned by `angle` degrees about the file's origin (or with
    *  `align: "center"` its middle), placed at `at`; its pixels read at `dpi`; ends within `tolerance` mm joined; runs of
-   *  lines followed within `simplify` mm; every point it adds fixed with `fixed`. `plane` and `name` are refused. */
+   *  lines followed within `simplify` mm; every point it adds fixed with `fixed`. With no sketch open it goes into a new
+   *  sketch on `plane` (default XY) called `name`, made in the same undo step (cadops.ts insertDrawing). */
   "sketch.insert_svg": {
     text: string; path?: null; at?: [number, number]; scale?: number; width?: number; height?: number; dpi?: number; size_from?: "geometry" | "viewbox";
-    angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: null; name?: null; sketch?: string;
+    angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: unknown; name?: string; sketch?: string;
+  };
+  /** A DXF drawing's entities into the open sketch (upstream sketch.insert_dxf; src/sketch/dxfRead.ts): `text` the file's
+   *  text, or a binary DXF's bytes in base64 (`path` is refused: the core reads no files); its units by `$INSUNITS`,
+   *  blocks expanded; placed, joined, simplified and fixed as sketch.insert_svg is, with no `dpi` and no sheet (a DXF has
+   *  neither). With no sketch open it goes into a new sketch on `plane` called `name`, in the same undo step. */
+  "sketch.insert_dxf": {
+    text: string; path?: null; at?: [number, number]; scale?: number; width?: number; height?: number; dpi?: null; size_from?: "geometry";
+    angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: unknown; name?: string; sketch?: string;
   };
 }
 
@@ -481,6 +490,7 @@ export interface CadOps {
     patternCircular: Edit<"sketch.pattern.circular">;
     offset: Edit<"sketch.offset">;
     insertSvg: Edit<"sketch.insert_svg">;
+    insertDxf: Edit<"sketch.insert_dxf">;
     /** sketch.drawing_bounds, a read (src/ops/commands/sketch.drawing_bounds.ts): an SVG drawing's box, its sheet and its
      *  edges, before it is inserted. */
     drawingBounds(params: DrawingBoundsParams): Result<DrawingBounds>;
@@ -819,7 +829,8 @@ export class PilotCadOps implements CadOps {
     patternRectangular: this.editOp("sketch.pattern.rectangular"),
     patternCircular: this.editOp("sketch.pattern.circular"),
     offset: this.editOp("sketch.offset"),
-    insertSvg: this.editOp("sketch.insert_svg"),
+    insertSvg: this.insertDrawing("sketch.insert_svg"),
+    insertDxf: this.insertDrawing("sketch.insert_dxf"),
     drawingBounds: (params: DrawingBoundsParams): Result<DrawingBounds> => this.read("sketch.drawing_bounds", params) as Result<DrawingBounds>,
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => this.read("sketch.export_dxf", params) as Result<DxfExport>,
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
@@ -1542,6 +1553,7 @@ export class PilotCadOps implements CadOps {
         if (def?.effects === "file-io") return fail(badParams(id, "/", "a file command: the host runs it (the MCP file tool), since the runtime holds no files", undefined));
         if (def?.effects === "external") return fail(badParams(id, "/", "an external command: the host runs it (the MCP external tool); the runtime never does", undefined));
         if (def?.build) return this.extensionStep(def, params, meta);
+        if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         if (id === "selection.delete") return this.selection.delete(params, meta);
         if (isCanvasCommand(id)) {
@@ -1836,6 +1848,41 @@ export class PilotCadOps implements CadOps {
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided);
       });
+  }
+
+  /**
+   * A drawing insert (upstream sketch_import.rs insert): into the open sketch, or the sketch `sketch` names, as any sketch
+   * edit; with no sketch open and none named, into a new sketch on `plane` (default XY, any plane sketch.create takes)
+   * called `name`, and the reply's `created_sketch` names it. The new sketch is an ordinary sketch.create step and the
+   * insert an ordinary sketch edit on it, logged as one unit: one undo takes both back, a refused insert leaves no empty
+   * sketch, and replay and amend treat each as the step it is (canvas.to_sketch makes its sketch the same way). With a
+   * sketch open, `plane` and `name` are left out of the step, as upstream ignores them there.
+   */
+  private insertDrawing<C extends InsertDrawingCommand>(command: C): (params: SketchEditParams[C], meta: Meta) => Result<OpResult> {
+    const edit = this.editOp(command);
+    return (params, meta) => {
+      const p = params as unknown as Record<string, unknown>;
+      if (p === null || typeof p !== "object" || Array.isArray(p)) return edit(params, meta);
+      if (this.state.openSketch || (p["sketch"] !== undefined && p["sketch"] !== null)) {
+        const { plane: _plane, name: _name, ...rest } = p;
+        void _plane, void _name;
+        return edit(rest as never, meta);
+      }
+      return this.mutate(command, params, meta, () => {
+        const bad = paramsError(command, params);
+        if (bad) return fail(bad);
+        if (this.draft) return fail(disabled(command, "a preview shows one step, and with no sketch open the insert makes a sketch of its own", `sketch.create first, then ${command}`));
+        const { plane, name, ...rest } = p;
+        return this.inUnit(meta, (next) => {
+          const made = this.sketch.create({ plane: plane ?? "XY", ...(name !== undefined && name !== null ? { name: name as string } : {}) }, next());
+          if (!made.ok) return made;
+          const sketch = made.value.feature;
+          const r = edit({ ...rest, sketch } as never, next());
+          if (!r.ok) return r;
+          return ok({ ...r.value, created_sketch: sketch, operationId: meta.operationId });
+        });
+      });
+    };
   }
 
   /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail (or, with `solves`, when its
@@ -2611,6 +2658,11 @@ export class PilotCadOps implements CadOps {
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
     const bad = paramsError(command as KeyedCommand, merged);
     if (bad) return { ...bad, context: { ...bad.context, amend: stepId } };
+    if (command === "sketch.insert_svg" || command === "sketch.insert_dxf") {
+      for (const k of ["plane", "name"]) {
+        if (params[k] !== undefined && params[k] !== null) return badParams("amend", `/${k}`, "absent: the sketch an insert made with none open is a sketch.create step of its own; amend that step's plane or name", params[k]);
+      }
+    }
     if ((isSketchEdit(command) || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
       return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
     }
@@ -3080,9 +3132,9 @@ export class PilotCadOps implements CadOps {
       warnings.unshift(`no change report for this entry: ${e instanceof Error ? e.message : String(e)}`);
     }
     // An inserted drawing's own warnings (the texts it left out) come first, as upstream's DrawingInserted.warnings.
-    if (step?.status === "ok" && step.command === "sketch.insert_svg") {
+    if (step?.status === "ok" && (step.command === "sketch.insert_svg" || step.command === "sketch.insert_dxf")) {
       const params = folded.steps.find((s) => s.stepId === feature)?.params;
-      if (params) warnings.unshift(...insertSvgWarnings(params));
+      if (params) warnings.unshift(...insertDrawingWarnings(step.command, params));
     }
     // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
@@ -3110,7 +3162,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
       // The sides the step made, as it recorded them: a later step may have released them since.
       ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(sketchDecision(op) ?? { constraints: [] }, created.curves) } : {}),
-      ...(op?.command === "sketch.insert_svg" && step?.status === "ok" && created ? insertSvgReply(op.params, created, step.sketch?.report) : {}),
+      ...((op?.command === "sketch.insert_svg" || op?.command === "sketch.insert_dxf") && step?.status === "ok" && created ? insertDrawingReply(op.params, created, step.sketch?.report) : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -3222,18 +3274,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const plane = p["plane"];
       if (id === "sketch.redefine" && !(typeof p["sketch"] === "string" && p["sketch"].length > 0 && p["sketch"].length <= MAX_ID_CHARS)) return badParams(id, "/sketch", "a sketch: its sketch.create step id or its name", p["sketch"]);
       if (p["flip"] !== undefined && p["flip"] !== true && p["flip"] !== false && p["flip"] !== "x" && p["flip"] !== "y") return badParams(id, "/flip", "true, false, \"x\" or \"y\"", p["flip"]);
-      if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) {
-        if (!parseFacePlane(plane)) return badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
-        // Upstream flip_param: a face already faces outward.
-        if (p["flip"] !== undefined && p["flip"] !== false) return badParams(id, "/flip", "absent: flip is for origin and explicit planes; a face already faces outward", p["flip"]);
-        return id === "sketch.create" ? optionalString(id, p, "name") : null;
-      }
-      if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
-        for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
-        const origin = (plane as Record<string, unknown>)["origin"];
-        if (origin !== undefined && !inRangeVec(origin, 3)) return badParams(id, "/plane/origin", `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, origin);
-      }
-      if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} with non-zero perpendicular axes, or {face: {step, role}}", plane);
+      const bad = planeError(id, plane);
+      if (bad) return bad;
+      // Upstream flip_param: a face already faces outward.
+      if (isFacePlane(plane) && p["flip"] !== undefined && p["flip"] !== false) return badParams(id, "/flip", "absent: flip is for origin and explicit planes; a face already faces outward", p["flip"]);
       return id === "sketch.create" ? optionalString(id, p, "name") : null;
     }
     case "sketch.rectangle.two_point": {
@@ -3304,8 +3348,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.offset":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
     case "sketch.insert_svg":
+    case "sketch.insert_dxf":
       // The file's text is no short id (boundedValues): svgops.ts checks it, and every other key.
-      return optionalString(id, p, "sketch") ?? insertSvgParamsError(id, p);
+      return optionalString(id, p, "sketch") ?? insertDrawingParamsError(id, p) ?? newSketchError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
     case "sketch.cancel":
@@ -3664,7 +3709,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       return bad ? badParams(id, bad.path, bad.expected, p[bad.path.slice(1)]) : null;
     }
     case "sketch.insert_svg":
-      return insertSvgParamsError(id, p);
+    case "sketch.insert_dxf":
+      return insertDrawingParamsError(id, p) ?? newSketchError(id, p);
     case "sketch.offset": {
       const cs = p["curves"];
       if (!(Array.isArray(cs) && cs.length > 0 && cs.length <= MAX_OFFSET_CURVES && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", `1 to ${MAX_OFFSET_CURVES} curve ids`, brief(cs));
@@ -3717,6 +3763,31 @@ function isAlignPoint(v: unknown): boolean {
 
 function inRangeVec(v: unknown, n: number): boolean {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM);
+}
+
+const isFacePlane = (plane: unknown): boolean => plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane;
+
+/** What is wrong with a sketch plane as sketch.create takes it (an origin plane, {origin, x_dir, y_dir}, or a face by
+ *  {face: {step, role}}), or null. Whether the face exists is the create's to check (placedPlane). */
+function planeError(id: string, plane: unknown): ErrorBase | null {
+  if (isFacePlane(plane)) return parseFacePlane(plane) ? null : badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
+  if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
+    for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
+    const origin = (plane as Record<string, unknown>)["origin"];
+    if (origin !== undefined && !inRangeVec(origin, 3)) return badParams(id, "/plane/origin", `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, origin);
+  }
+  if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} with non-zero perpendicular axes, or {face: {step, role}}", plane);
+  return null;
+}
+
+/** A drawing insert's new sketch, made when none is open: `plane` as sketch.create takes it, `name` a short string (null
+ *  is the key left out). Whether the name is free, and the face there, sketch.create checks when it runs. */
+function newSketchError(id: string, p: Record<string, unknown>): ErrorBase | null {
+  if (p["plane"] !== undefined && p["plane"] !== null) {
+    const bad = planeError(id, p["plane"]);
+    if (bad) return bad;
+  }
+  return p["name"] === null ? null : optionalString(id, p, "name");
 }
 
 function optionalString(id: string, params: object, key: string): ErrorBase | null {
