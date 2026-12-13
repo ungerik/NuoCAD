@@ -67,6 +67,9 @@ export interface OpResult {
   /** sketch.extend: the point at the extension's stop (upstream ExtendResult.moved): the grown end, the far end of the
    *  line or arc it added, or the joined end of two curves. */
   readonly moved?: string;
+  /** sketch.constraint.coincident on two points curves are built on (upstream CoincidentMade::Merged): the point the two
+   *  became, the older one; the Coincident goes with the merge, so `created` names no constraint. */
+  readonly merged?: string;
   /** sketch.pattern.*: the pattern made or edited (its id names it in a later edit), and a circular pattern's centre point
    *  (upstream PatternResult). */
   readonly pattern?: string;
@@ -2226,6 +2229,7 @@ export class PilotCadOps implements CadOps {
         : step?.command.startsWith("solid.") ? { faces: [], edges: [] } : {}),
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
+      ...(step?.sketch?.merged ? { merged: step.sketch.merged } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),

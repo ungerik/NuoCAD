@@ -310,6 +310,18 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-13, solidcraft `0d753a90` (following upstream #20489, refined by #24862; the owner's decision of 2026-12-13):
+  a new point a drawing command places exactly on an existing point (`connect: true`, the default) is merged into it:
+  the new curve is built on the existing point, and no Coincident ties them. Where either point is the origin, fixed
+  (Fix), linked, or held by a pattern or an offset, a Coincident ties them as before. `sketch.constraint.coincident` on
+  two points that curves are built on merges them once the solve holds, the older point staying where the solve put
+  it: the reply's `merged` names it and `created` lists no constraint; a Coincident the sketch already holds
+  (redundant), or one on a protected point, is added as before. A curve's own point merged away is still found by
+  its role (`l2.start` names the point `l2` starts at), and Tangent at an end takes the curve its `<curve>.start` or
+  `.end` names (upstream end_owner). The step records each merge (`merged`, `coincidentMerge` in its decision): a
+  replay merges again where the point it joined is still there, ties it where a merge is no longer allowed, and keeps
+  the step's own point where the point it joined is gone. A step recorded before keeps the Coincident it recorded.
+
 - 2026-11-19, solidcraft `578451de` (following upstream 935fe72f8, #18281; the owner's decision of 2026-11-18):
   `sketch.constraint.coincident` on two lines makes them collinear (a `collinear` constraint; the second line moves
   onto the first one's line, the first staying) where it joined their closest end points before. Two lines a Collinear

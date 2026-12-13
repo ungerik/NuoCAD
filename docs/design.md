@@ -1166,8 +1166,8 @@ things an op chose to expose.
 ### Recorded decisions
 
 *(Added 2026-10-21.)* Replay re-derives some choices from the design as it stands: a sketch edit's
-entity ids are minted from counters in step order, a point drawn onto another is tied to it by
-where it lands, `infer` and two-line coincidence pick constraints by geometry, a dimension's
+entity ids are minted from counters in step order, a point drawn onto another is merged into it
+(or tied to it) by where it lands, `infer` and two-line coincidence pick constraints by geometry, a dimension's
 type and angle reading come from the picked entities' positions, and index references (an
 extrude's profile, a fillet's edge, a rebind) are positions in lists ordered by area or
 topology. An amend or retract of an earlier step changes those inputs, so the same later entry
