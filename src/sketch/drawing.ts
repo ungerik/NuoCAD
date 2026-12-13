@@ -177,8 +177,11 @@ export interface DrawingPlan {
   readonly texts: number;
 }
 
+/** How far from the origin a drawing planned before it is placed may reach (planDrawing's `inRange` false). */
+const UNPLACED_RANGE_MM = 1e12;
+
 /** Why a drawing placed reaches `p`, outside the modelling range. */
-const outsideRange = (p: Vec2) =>
+export const outsideRange = (p: Vec2) =>
   `the drawing placed reaches (${p[0]}, ${p[1]}), outside the modelling range of ±${MODEL_RANGE_MM} mm: give it a smaller width, height or scale, or place it nearer the origin`;
 
 /** The plan of `geom` placed by `f` (`k` its scale, for radii): ends closer than `q` mm become one point, found on a grid
@@ -186,13 +189,16 @@ const outsideRange = (p: Vec2) =>
  *  with the points it made, as upstream's add_geometry skips a curve the sketch refuses. A control spline past
  *  MAX_SPLINE_POINTS keeps every n-th point and always its last. A point placed outside the modelling range refuses the
  *  plan there (DrawingError), as upstream's add_point refuses it: the grid's cells are not told apart that far out, so
- *  going on would compare every point with every other (found by the SVG fuzzer). */
-export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, k: number, q: number): DrawingPlan {
+ *  going on would compare every point with every other (found by the SVG fuzzer). `inRange` false skips that check, for
+ *  a plan the Insert dialog places afterwards (src/ui/dialogs/insertSvg.ts placeCheck checks each placed point), up to
+ *  UNPLACED_RANGE_MM, past which the grid's cells would not be told apart either. */
+export function planDrawing(geom: readonly DrawingGeom[], f: (q: Vec2) => Vec2, k: number, q: number, inRange = true): DrawingPlan {
   const points: Vec2[] = [];
   const grid = new Map<string, number[]>();
   const pt = (p0: Vec2): number => {
     const p = f(p0);
-    if (!(Math.abs(p[0]) <= MODEL_RANGE_MM && Math.abs(p[1]) <= MODEL_RANGE_MM)) refuse(outsideRange(p));
+    const range = inRange ? MODEL_RANGE_MM : UNPLACED_RANGE_MM;
+    if (!(Math.abs(p[0]) <= range && Math.abs(p[1]) <= range)) refuse(outsideRange(p));
     const kx = Math.floor(p[0] / q), ky = Math.floor(p[1] / q);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -382,8 +388,9 @@ export function readSvgForInsert(text: string, dpi: number): { geom: readonly Dr
   return { geom, bounds: bounds! };
 }
 
-/** Upstream `insert` up to the edit: read, sized, turned, placed, simplified, and checked against the sketch's limits. */
-export function planSvgInsert(p: SvgInsertParams): SvgInsertPlan {
+/** Upstream `insert` up to the edit: read, sized, turned, placed, simplified, and checked against the sketch's limits.
+ *  `inRange` false leaves the modelling range unchecked (planDrawing), for a plan that is placed afterwards. */
+export function planSvgInsert(p: SvgInsertParams, inRange = true): SvgInsertPlan {
   const dpi = p.dpi ?? SVG_DEFAULT_DPI;
   const { geom: drawn, bounds } = readSvgForInsert(p.text, dpi);
   const warnings: string[] = [];
@@ -421,7 +428,7 @@ export function planSvgInsert(p: SvgInsertParams): SvgInsertPlan {
   const tooMany = (n: number, what: string) =>
     `the drawing has ${n} ${what}, and a sketch takes at most ${MAX_ENTITIES} points, curves and constraints: insert it with \`simplify\` (mm) so it is followed with fewer edges, or split it across sketches; changing scale does not reduce how many curves it has`;
   if (geom.length > MAX_ENTITIES) refuse(tooMany(geom.length, "curves"));
-  const plan = planDrawing(geom, f, k, tol);
+  const plan = planDrawing(geom, f, k, tol, inRange);
   // Upstream adds the text, so a drawing of text only lands; NuoCAD would land an empty step.
   if (plan.curves.length === 0) refuse(plan.texts ? "the drawing has only text, and sketch text is not ported yet: nothing to insert" : "the drawing has no piece large enough to make a curve at this size: nothing to insert");
   if (plan.texts) warnings.push(`the drawing's ${plan.texts === 1 ? "text was" : `${plan.texts} texts were`} left out: sketch text is not ported yet`);

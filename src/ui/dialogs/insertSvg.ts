@@ -15,9 +15,9 @@ import type { EntityRef } from "../../log/document";
 import type { SketchView } from "../../ops/cadops";
 import type { DrawingBounds } from "../../ops/commands/sketch.drawing_bounds";
 import type { OpCall } from "../../runtime/protocol";
-import { drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, planSvgInsert, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
+import { drawingRefusal, MAX_DPI, MAX_SIMPLIFY_MM, MIN_DPI, outsideRange, placement, planSvgInsert, type PlannedCurve, type SvgInsertParams, type SvgInsertPlan } from "../../sketch/drawing";
 import { splinePolyline } from "../../sketch/curves";
-import { emptySketch, MODEL_RANGE_MM } from "../../sketch/model";
+import { emptySketch, MODEL_RANGE_MM, radiusInRange } from "../../sketch/model";
 import { DrawingError, SVG_DEFAULT_DPI, type DrawingGeom } from "../../sketch/svg";
 import { classifySvg, DEFAULT_FILTER, type FilterSettings, type SvgClassified } from "../../sketch/svgFilter";
 import { asModel } from "../sketch/geom";
@@ -257,6 +257,53 @@ export function checkInsert(p: SvgInsertParams, sketch: SketchView | null): Inse
     if (!(e instanceof DrawingError)) throw e;
     return { error: e.message, limit: /takes at most|more than the/.test(e.message) };
   }
+  const why = drawingRefusal(sketch ? asModel(sketch) : emptySketch(), plan);
+  return why ? { error: why, limit: true } : { plan };
+}
+
+/** The placement-free part of an insert's params: what the dialog plans once (planUnplaced) and keys that plan on. X, Y,
+ *  Scale and Angle are left out, and so is Fixed, which planning does not read. */
+export function unplacedParams(p: SvgInsertParams): SvgInsertParams {
+  return { text: p.text, at: [0, 0], scale: 1, angle: 0, align: p.align ?? null, simplify: p.simplify ?? null, dpi: p.dpi ?? null, size_from: p.size_from ?? null, tolerance: p.tolerance ?? null };
+}
+
+/** The drawing planned once for the file as filtered and the fields that change what is inserted (Resolution, Size
+ *  from, Place by, Simplify, Tolerance), at the origin, scale 1 and angle 0 (upstream preview_placement): placeCheck then
+ *  moves it for X, Y, Scale and Angle instead of reading and planning the file again on every keystroke. The modelling
+ *  range is checked where the plan is placed. */
+export function planUnplaced(p: SvgInsertParams): InsertCheck {
+  try {
+    return { plan: planSvgInsert(unplacedParams(p), false) };
+  } catch (e) {
+    if (!(e instanceof DrawingError)) throw e;
+    return { error: e.message, limit: /takes at most|more than the/.test(e.message) };
+  }
+}
+
+/** The unplaced plan put where `p` says (upstream placed: the similarity of Scale, Angle and X, Y about the plan's
+ *  origin, which is the drawing's middle with Place by Middle), and checked as checkInsert checks it: a placed point
+ *  outside the modelling range, and the open sketch's (or an empty new one's) and the solver's limits. Ends are joined
+ *  at the tolerance in the drawing's own mm (the plan's, at scale 1), where the insert joins them in the sketch's: at
+ *  another scale OK may join a gap the preview keeps or the other way round, and the core decides then. A circle or an
+ *  ellipse whose scaled radius leaves the sketch's range is dropped, as the insert drops it. */
+export function placeCheck(unplaced: InsertCheck, p: SvgInsertParams, sketch: SketchView | null): InsertCheck {
+  if ("error" in unplaced) return unplaced;
+  const kGiven = p.scale ?? 1;
+  const k = kGiven > 1e-9 && kGiven < 1e6 ? kGiven : 1;
+  const f = placement([0, 0], k, ((p.angle ?? 0) * Math.PI) / 180, p.at ?? [0, 0]);
+  const points: Vec2[] = [];
+  for (const q of unplaced.plan.points) {
+    const r = f(q);
+    if (!(Math.abs(r[0]) <= MODEL_RANGE_MM && Math.abs(r[1]) <= MODEL_RANGE_MM)) return { error: outsideRange(r), limit: false };
+    points.push(r);
+  }
+  const curves: PlannedCurve[] = [];
+  for (const c of unplaced.plan.curves) {
+    if (c.kind === "circle" || c.kind === "ellipse") {
+      if (radiusInRange(c.r * k)) curves.push({ ...c, r: c.r * k });
+    } else curves.push(c);
+  }
+  const plan: SvgInsertPlan = { ...unplaced.plan, points, curves, fixed: p.fixed === true };
   const why = drawingRefusal(sketch ? asModel(sketch) : emptySketch(), plan);
   return why ? { error: why, limit: true } : { plan };
 }

@@ -191,6 +191,13 @@ these units took from it.
   undo takes both and a refused insert leaves no empty sketch behind; an amend of `plane` or `name` on the insert is
   refused (amend the `sketch.create` step). With a sketch open both are ignored, as upstream. The Insert SVG dialog sends
   one call instead of `sketch.create` and then the insert. `tests/sessions/svg-insert-plane` records it.
+- **The Insert SVG dialog plans the drawing once** (upstream `dialogs_insert_drawing.rs` `preview_placement` at
+  `0d753a90`). The file is read and planned once for the filter and the fields that change what is inserted (Resolution,
+  Size from, Place by, Simplify, Tolerance), at the origin, scale 1 and angle 0; X, Y, Scale and Angle move that plan by
+  their similarity, checking each placed point against the modelling range, instead of planning the file again on every
+  keystroke. Upstream previews at a join tolerance of 1e-9 mm; NuoCAD plans at the command's tolerance, because the same
+  plan counts the sketch's and the solver's limits before OK and unjoined ends would count twice. At a scale other than 1
+  OK may join a gap the preview keeps, or keep one it joins; the core plans the insert itself on OK.
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

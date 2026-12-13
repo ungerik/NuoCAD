@@ -19,6 +19,8 @@ import {
   insertParams,
   LIMIT_FIX,
   newInsertSvgDialog,
+  placeCheck,
+  planUnplaced,
   scaleForSize,
   sizeText,
   useInsertGhost,
@@ -123,6 +125,37 @@ describe("the Insert SVG dialog's state", () => {
     expect("error" in refused && refused.limit).toBe(true);
     expect(LIMIT_FIX).toMatch(/Simplify/);
   });
+
+  // Value: protects=the dialog's preview and checks equal what OK inserts while X, Y, Scale and Angle only move a plan made
+  // once (upstream preview_placement); fails_when=the moved plan's points, radii, warnings or refusals differ from planning
+  // the placed params, or a placement change needs the file read again; why_new=port of upstream's plan-once preview.
+  it("plans the drawing once and moves it for X, Y, Scale and Angle: the same points as planning it placed", () => {
+    const circles = `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect x="0" y="0" width="40" height="20"/><circle cx="10" cy="10" r="3"/><ellipse cx="30" cy="10" rx="5" ry="2"/></svg>`;
+    for (const align of ["center", "origin"] as const) {
+      const base = { text: circles, simplify: 0, align };
+      const unplaced = planUnplaced(base);
+      expect("plan" in unplaced).toBe(true);
+      for (const place of [{ at: [0, 0] as const, scale: 1, angle: 0 }, { at: [12.5, -7] as const, scale: 2.5, angle: 30 }, { at: [-100, 40] as const, scale: 0.1, angle: -135 }]) {
+        const p = { ...base, ...place, at: [place.at[0], place.at[1]] as const, fixed: true };
+        const moved = placeCheck(unplaced, p, null), direct = checkInsert(p, null);
+        if (!("plan" in moved) || !("plan" in direct)) throw new Error("both plan");
+        expect(moved.plan.points.length).toBe(direct.plan.points.length);
+        moved.plan.points.forEach((q, i) => {
+          expect(q[0]).toBeCloseTo(direct.plan.points[i]![0], 9);
+          expect(q[1]).toBeCloseTo(direct.plan.points[i]![1], 9);
+        });
+        expect(moved.plan.curves.map((c) => ("r" in c ? Number(c.r.toFixed(9)) : c.kind))).toEqual(direct.plan.curves.map((c) => ("r" in c ? Number(c.r.toFixed(9)) : c.kind)));
+        expect(moved.plan.fixed).toBe(true);
+        expect(moved.plan.warnings).toEqual(direct.plan.warnings);
+      }
+    }
+    // Placed outside the modelling range: refused where it is placed, not when it was planned.
+    const far = placeCheck(planUnplaced({ text: circles }), { text: circles, at: [999_990, 0] }, null);
+    expect("error" in far && far.error).toMatch(/outside the modelling range/);
+    // A file with nothing to insert is refused once, whatever the placement.
+    const none = planUnplaced({ text: `<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>` });
+    expect("error" in none && placeCheck(none, { text: "", at: [5, 5] }, null)).toEqual(none);
+  });
 });
 
 // ---- rendered -------------------------------------------------------------------------------------------------------
@@ -182,6 +215,14 @@ describe("the Insert SVG dialog", () => {
     expect(el.querySelector(".svg-preview .caption")!.textContent).toContain("1 of 3 kept");
     await until(() => useInsertGhost.getState().ghost !== null && !button(el, "OK").disabled, "the ghost and OK");
     expect(useInsertGhost.getState().ghost!.polylines.length).toBe(4);
+    // X moves the planned ghost (upstream preview_placement): every point 10 mm over, the same pieces.
+    const at0 = useInsertGhost.getState().ghost!.polylines.map((l) => l.map((q) => [...q]));
+    act(() => useStore.getState().patchDialog({ x: "10" }));
+    await until(() => useInsertGhost.getState().ghost?.polylines[0]?.[0]?.[0] !== at0[0]![0]![0], "the ghost to move");
+    const at10 = useInsertGhost.getState().ghost!.polylines;
+    expect(at10.map((l) => l.length)).toEqual(at0.map((l) => l.length));
+    at10.forEach((l, i) => l.forEach((q, j) => expect([q[0] - at0[i]![j]![0]!, q[1] - at0[i]![j]![1]!]).toEqual([expect.closeTo(10, 9), expect.closeTo(0, 9)])));
+    act(() => useStore.getState().patchDialog({ x: "0" }));
     const before = rt.ops.getState().revision;
     act(() => button(el, "OK").click());
     await until(() => dialog() === null, "OK");

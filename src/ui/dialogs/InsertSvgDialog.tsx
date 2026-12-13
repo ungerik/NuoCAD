@@ -1,8 +1,9 @@
 // INSERT SVG (ui-egui dialogs_insert_drawing.rs at 54dafd856a4c, with NuoCAD's filter set): the picked file's placement
 // rows, the plane of a new sketch when none is open, the filter (classes, stroke colours, layers, picks) with a preview
 // of the file in which what the filter leaves out is ghosted, and a ghost of the placed result on the sketch plane. The
-// insert is worked out here (planSvgInsert, drawingRefusal) on every change, so its warnings and size refusals show
-// before OK. With no sketch open OK sends the plane picked, and the insert makes its sketch there in the same undo step
+// insert is worked out here (planUnplaced once per file, filter and the fields that change what is inserted, then
+// placeCheck for X, Y, Scale and Angle, as upstream's preview_placement), so its warnings and size refusals show before
+// OK. With no sketch open OK sends the plane picked, and the insert makes its sketch there in the same undo step
 // (upstream's `plane`). OK sends the filtered text, so the log holds what was inserted; Cancel changes nothing.
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +18,6 @@ import { lookAtOpenedSketch } from "../viewTurns";
 import { Frame } from "./Dialogs";
 import {
   afterMeasure,
-  checkInsert,
   createCall,
   geomPolyline,
   insertCall,
@@ -30,6 +30,8 @@ import {
   isExplicitPlane,
   naturalSize,
   pathData,
+  placeCheck,
+  planUnplaced,
   plannedPolyline,
   scaleForSize,
   scaleOf,
@@ -75,7 +77,14 @@ export function InsertSvgDialog({ d }: { d: Extract<Dialog, { kind: "insertSvg" 
   const current = measured(measure, filtered, dpi) ? measure : null;
 
   const params = useMemo(() => insertParams(d, filtered, current), [d, filtered, current]);
-  const check = useMemo(() => (typeof params === "string" ? null : checkInsert(params, sketch)), [params, sketch]);
+  // Planned once per file, filter and the fields that change what is inserted; X, Y, Scale and Angle only move that plan
+  // (upstream preview_placement), so typing them does not read and plan the file again.
+  const ready = typeof params === "string" ? null : params;
+  const unplaced = useMemo(
+    () => (ready ? planUnplaced(ready) : null),
+    [ready === null, filtered, ready?.dpi, ready?.size_from, ready?.align, ready?.simplify, ready?.tolerance],
+  );
+  const check = useMemo(() => (ready && unplaced ? placeCheck(unplaced, ready, sketch) : null), [unplaced, ready?.at?.[0], ready?.at?.[1], ready?.scale, ready?.angle, ready?.fixed, sketch]);
   const problem = c?.error ? `the file cannot be read: ${c.error}` : current?.error ? current.error : typeof params === "string" ? params : check && "error" in check ? check.error : null;
   const waiting = typeof params === "string" && params.endsWith("…");
 
