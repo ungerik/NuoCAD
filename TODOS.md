@@ -502,6 +502,28 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   sweep of each piece).
 - **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
 
+## P3 — A feature dialog's build ahead: what T-4536 has that NuoCAD does not
+
+- **What:** Upstream evaluates a feature window's Join ahead, off the window thread, so OK takes it
+  (`crates/ui-egui/src/op_auto.rs` at `0d753a90`: `OpCheck`, `join_ahead`, `hold_ok`, T-4536). NuoCAD's live preview
+  already builds the boolean in the worker, and since 2026-12-13 OK of the same call at the same revision lands under the
+  preview's step id, so the replay memo hands it that build (`src/ops/cadops.ts` `AHEAD_COMMANDS`, `mintStep`: Extrude
+  and Emboss); OK pressed while the preview of the current fields is out waits for it (`useApply`, as `hold_ok`). Left:
+  (1) a build for inputs since changed cannot be asked to stop: the worker runs one request at a time and OCCT's
+  booleans take no progress or cancel hook, so a stale preview runs to its end (the store's coalescing drops the queued
+  ones, upstream's `DETACHED` keeps up to two running); this needs an interruptible kernel call or a second worker.
+  (2) `QUIET_MS` (250 ms of still inputs before a new check starts while one runs) is not ported: NuoCAD's preview is
+  also the live feedback of the handle drags (the extrude arrow, the emboss marker, ring and depth arrow), which a quiet
+  time would hold still for the whole drag; it needs a cheap tool-only preview beside the boolean, as upstream draws.
+  (3) After OK lands, the closing dialog still asks one preview at the new revision (its effect runs on the revision
+  before `openDialog(null)`), which builds the feature once more on top of the committed one for nothing: every dialog
+  does it. (4) Revolve, Loft, Sweep and the primitives, which upstream also evaluates ahead, are not ported.
+- **Why:** A Join on a heavy body costs seconds; OK should not pay for it twice, and typing a value should not queue
+  builds nobody sees.
+- **Context:** 2026-12-13, the plan-scans P8 follow-up. `tests/emboss.test.ts` ("lands under the build its preview
+  made") and `tests/ui-emboss-ok.test.ts` pin what is ported.
+- **Effort:** human M / CC S for (3); human L / CC M for (1) and (2). **Priority:** P3. **Depends on:** nothing.
+
 ## P3 — Engrave: curved faces, tool libraries, tighter bends
 
 - **What:** `solid.engrave` (NuoCAD's own, P9 of `docs/plans/2026-12-13-plan-scans.md`) refuses a curved `face` and a

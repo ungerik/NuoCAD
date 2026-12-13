@@ -7,7 +7,7 @@
 // emboss_offsets_are_not_turned_with_the_profiles, an_emboss_that_changes_nothing_says_so,
 // an_emboss_apart_from_its_body_says_it_left_two_pieces); the cylinder ones are pinned as refusals (not ported yet).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
@@ -343,6 +343,55 @@ describe("solid.emboss", () => {
       close(volumeOf(fresh, name), volumeOf(ops, name));
       centerOf(fresh, name).forEach((v, i) => close(v, centerOf(ops, name)[i]!));
     }
+  });
+
+  // Value: protects=upstream T-4536 (crates/ui-egui/src/op_auto.rs join_ahead, OpCheck::joined_for) as NuoCAD has it:
+  // the live preview of an emboss or a joining extrude already builds the boolean, and OK of the same call at the same
+  // revision lands under the preview's step id, so the replay memo hands it that build and the kernel runs no boolean;
+  // a call that changed since, or a design that moved, builds afresh under a new id, and a replay of the log is the
+  // same; fails_when=OK runs the boolean again, an id is taken twice, or a stale preview's build lands for other inputs;
+  // why_new=new port; seam=cadops mintStep and mutate (AHEAD_COMMANDS), replay buildBodies memo; no_claim=the dialog's
+  // OK waiting for its preview (ui-emboss-ok.test.ts).
+  it("lands under the build its preview made, without running the boolean again", () => {
+    const { ops, logo } = blockLogo();
+    const booleans = vi.spyOn(kernel, "boolean");
+    try {
+      const params = { sketch: logo.feature, depth: 2 };
+      const seen = must(ops.preview((m) => ops.execute("solid.emboss", params, m))).result.feature;
+      expect(booleans).toHaveBeenCalled();
+      // The same preview again builds nothing either.
+      booleans.mockClear();
+      expect(must(ops.preview((m) => ops.execute("solid.emboss", params, m))).result.feature).toBe(seen);
+      expect(booleans).not.toHaveBeenCalled();
+      const r = must(emboss(ops, params));
+      landed(r);
+      expect(r.feature).toBe(seen);
+      expect(booleans).not.toHaveBeenCalled();
+      close(volumeOf(ops, "Block"), 12200);
+      // Taken once: a preview of the same params on the design it changed is another step.
+      must(ops.edit.undo(meta(ops, "undo")));
+      const again = must(ops.preview((m) => ops.execute("solid.emboss", params, m))).result.feature;
+      expect(again).not.toBe(seen);
+      // Changed inputs since the preview: built afresh under a new id.
+      booleans.mockClear();
+      const deeper = must(emboss(ops, { ...params, depth: 3 }));
+      expect(deeper.feature).not.toBe(again);
+      expect(booleans).toHaveBeenCalled();
+      close(volumeOf(ops, "Block"), 12300);
+      // An extrude that joins the block: the same.
+      const rim = label(ops, 10, [0, 0], [40, 30], "Rim").feature;
+      const join = { sketch: rim, distance: 1, operation: "join" as const };
+      const joined = must(ops.preview((m) => ops.solid.extrude(join, m))).result.feature;
+      booleans.mockClear();
+      const j = must(ops.solid.extrude(join, meta(ops, "a rim")));
+      expect([j.feature, booleans.mock.calls.length]).toEqual([joined, 0]);
+      // The rim's 1 mm over the whole top, less the logo's first mm it covers.
+      close(volumeOf(ops, "Block"), 12300 + 1200 - 100);
+    } finally {
+      booleans.mockRestore();
+    }
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    close(volumeOf(fresh, "Block"), volumeOf(ops, "Block"));
   });
 
   // Value: protects=a face that stops resolving is a conflict answered by rebind (to another flat face, checked and tried)

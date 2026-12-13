@@ -631,6 +631,10 @@ export function commandKeys(id: string): readonly string[] | undefined {
   return Object.hasOwn(KEYS, id) ? KEYS[id as KeyedCommand] : undefined;
 }
 
+/** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
+ *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
+const AHEAD_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss"]);
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
@@ -647,6 +651,15 @@ export class PilotCadOps implements CadOps {
   /** The extension step whose rebuild may amend and retract the steps it owns (owned steps are locked otherwise). */
   private regenerating: string | null = null;
   private previews = 0;
+  /** Set while preview() runs its mutation (a trial inside a commit sets `draft` too, but is no preview). */
+  private previewing = false;
+  /** The step id the last preview of an AHEAD_COMMANDS call built under, with the call and the revision it answered
+   *  (`key`): OK of the same call at the same revision lands under it, so the replay memo hands it what the preview
+   *  built instead of running the boolean again (upstream T-4536, crates/ui-egui/src/op_auto.rs OpCheck::joined). */
+  private ahead: { key: string; stepId: string } | null = null;
+  /** While a mutation of an AHEAD_COMMANDS call runs: its key, and whether it is a preview. Its first minted step id is
+   *  the ahead one (mintStep). */
+  private aheadMint: { key: string; preview: boolean } | null = null;
 
   /** The clock entries are stamped with and step ids are minted from (ms since the epoch), and the randomness of a
    *  step id: a test passes fixed ones so that building a design twice gives the same log. */
@@ -681,6 +694,20 @@ export class PilotCadOps implements CadOps {
   }
 
   private mintStep(): string {
+    const want = this.aheadMint;
+    this.aheadMint = null;
+    if (want) {
+      const ahead = this.ahead;
+      // A preview of the same call at the same revision builds under the same id again (and hits the memo); the commit
+      // takes it once. An id the log already holds is never taken twice.
+      if (ahead?.key === want.key && !this.log.all().some((e) => (e.entry as { stepId?: unknown }).stepId === ahead.stepId)) {
+        if (!want.preview) this.ahead = null;
+        return ahead.stepId;
+      }
+      const stepId = mintStepId(this.now(), this.random);
+      if (want.preview) this.ahead = { key: want.key, stepId };
+      return stepId;
+    }
     return mintStepId(this.now(), this.random);
   }
 
@@ -1697,12 +1724,14 @@ export class PilotCadOps implements CadOps {
   preview(run: (meta: Meta) => Result<OpResult>): Result<Preview> {
     const meta: Meta = { intent: "preview", expected_revision: this.log.revision, operationId: `~preview-${++this.previews}` };
     this.draft = { state: this.state };
+    this.previewing = true;
     try {
       const r = run(meta);
       if (!r.ok) return r;
       return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false) });
     } finally {
       this.draft = null;
+      this.previewing = false;
     }
   }
 
@@ -2053,7 +2082,15 @@ export class PilotCadOps implements CadOps {
       const tail = since.slice(-CHANGELOG_LIMIT);
       return fail(conflict(meta.expected_revision, this.log.revision, tail.map(historyEntry), since.length - tail.length));
     }
-    const r = run();
+    // A dialog's call that its preview built ahead: the preview notes the step id, OK of the same call takes it.
+    const ahead = AHEAD_COMMANDS.has(id) && this.aheadMint === null && (!this.draft || this.previewing) && !this.unit;
+    if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };
+    let r: Result<OpResult>;
+    try {
+      r = run();
+    } finally {
+      if (ahead) this.aheadMint = null;
+    }
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);

@@ -169,6 +169,13 @@ these units took from it.
   least) so a drag changes the depth at a tenth of Extrude's rate on a 10 times finer step. It points out of the face
   for Emboss and into the body for Deboss, and dragged back past the face it flips the Type. A value box beside its tip
   takes the Depth typed.
+  A new Emboss or Deboss with no Target Face changes only the shown bodies: while some are hidden it names the shown
+  ones as its `targets`, and with none shown it says "No shown body to change: show one" (upstream `op_auto.rs`
+  `scope_targets` at the pin); an edit keeps what it was saved with. OK takes what the live preview built rather than
+  running the boolean again (upstream T-4536, which evaluates a window's Join ahead): the preview of an Emboss or
+  Extrude notes its step id, and OK of the same call at the same revision lands under it, so the replay memo serves
+  the build; OK pressed while that preview is out already waited for it. Not ported: stopping a stale build and the
+  250 ms quiet time (TODOS). A test moves an emboss by amend onto another face of its body and onto another body.
 - **P9, engrave.** `solid.engrave` is NuoCAD's own command (upstream solidcraft has none at
   `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the pin). It cuts a groove along a sketch's curves (open or closed: lines,
   arcs, circles, splines, ellipses; `curves` by id, by default every drawn curve) with a tool that turns about the
