@@ -9,7 +9,7 @@ import { replayLog } from "../src/ops/player.js";
 import { KernelFailure } from "../src/kernel/types.js";
 import type { OpCall, Response } from "../src/runtime/protocol.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
-import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A sketch on `plane` holding what `draw` adds, finished. */
 function sketched(plane: string, draw: (ops: PilotCadOps) => void): PilotCadOps {
@@ -509,12 +509,14 @@ describe("surface.thicken", () => {
 
   // Value: protects=Thicken takes one surface body and new only; fails_when=a solid is thickened, an unknown body or a
   // boolean operation is logged; why_new=S2 (decision 4: join, cut and intersect wait for booleans); seam=none.
-  it("refuses a solid, an unknown body and the operations not ported", () => {
+  it("refuses a solid, an unknown body and operations it does not know", () => {
     const ops = lineSheet();
     must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Slab" }, meta(ops, "a slab")));
     expect(refused(ops.surface.thicken({ bodies: ["Slab"], thickness: 1 }, meta(ops, "thicken a solid")), "BadParams").what).toMatch(/closed already/);
     expect(refused(ops.surface.thicken({ bodies: ["Nope"], thickness: 1 }, meta(ops, "no such body")), "BadParams").what).toMatch(/Sheet, Slab/);
-    refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 1, operation: "join" }, meta(ops, "join")), "BadParams");
+    refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 1, operation: "auto" }, meta(ops, "auto")), "BadParams");
+    expect(refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 1, targets: ["Slab"] }, meta(ops, "targets of a new body")), "BadParams").context["pointer"]).toBe("/targets");
+    expect(refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 1, operation: "cut", name: "Cut" }, meta(ops, "a cut named")), "BadParams").context["pointer"]).toBe("/name");
     refused(ops.execute("surface.thicken", { bodies: ["Sheet", "Slab"], thickness: 1 }, meta(ops, "two")), "BadParams");
     refused(ops.execute("surface.thicken", { bodies: ["Sheet"], thickness: 0 }, meta(ops, "none")), "BadParams");
     refused(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, name: "Sheet" }, meta(ops, "a taken name")), "BadParams");
@@ -674,12 +676,13 @@ describe("surface.thicken", () => {
     expect(fresh.getState().bodies.map((b) => b.name)).toEqual(["Sheet"]);
   });
 
-  // Value: protects=replay checks a thicken's operation and symmetric as the command does: a log edited to join, or to a
-  // symmetric that is not a boolean, fails the step naming the param instead of building a new body; fails_when=replay
-  // reads symmetric as `=== true` and ignores operation, so the edited join lands as an ok new body; why_new=the
-  // read-only review of the final head (r3p1/outside-voice#2); seam=the log's params, edited as a hand edit would.
+  // Value: protects=replay checks a thicken's operation and symmetric as the command does: a log edited to an operation
+  // it does not know, or to a symmetric that is not a boolean, fails the step naming the param instead of building a new
+  // body; fails_when=replay reads symmetric as `=== true` and ignores operation, so the edited entry lands as an ok new
+  // body; why_new=the read-only review of the final head (r3p1/outside-voice#2); seam=the log's params, edited as a hand
+  // edit would.
   it.each([
-    [{ operation: "join" }, /operation "join" is not ported yet/],
+    [{ operation: "auto" }, /unknown operation "auto"/],
     [{ symmetric: "yes" }, /symmetric must be true or false/],
   ])("fails a logged thicken edited to %j", (edit, error) => {
     const ops = lineSheet();
@@ -740,5 +743,176 @@ describe("a surface body in the app's runtime", () => {
     const mesh = s.meshes[body.meshId]!;
     expect(mesh.indices.length).toBeGreaterThan(0);
     expect(mesh.lines.length).toBeGreaterThan(0);
+  });
+});
+
+describe("surface.thicken join, cut and intersect", () => {
+  // The box is 40 × 30 × 20 at the origin (tests/support box). The sheet is the plane x = 10 from y = -10 to 40, 20 tall,
+  // facing +x (the line runs along +y): thickened by 2 it is the slab x 10..12, 2 × 50 × 20 = 2000 mm³, of which
+  // 2 × 30 × 20 = 1200 lies in the box.
+  const BOX = 40 * 30 * 20;
+  const SLAB = 2 * 50 * 20;
+  const INSIDE = 2 * 30 * 20;
+
+  /** The box, then the sheet across it, called Sheet. */
+  function boxAndSheet(): { ops: PilotCadOps; box: string } {
+    const ops = new PilotCadOps(kernel, solver);
+    const made = box(ops);
+    must(ops.sketch.create({ plane: "XY", name: "Blade" }, meta(ops, "the sheet's sketch")));
+    must(ops.sketch.line({ points: [[10, -10], [10, 40]] }, meta(ops, "a line across the box")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves: ["l1"], distance: 20, name: "Sheet" }, meta(ops, "the sheet")));
+    return { ops, box: made.extrude.feature! };
+  }
+  const volume = (ops: PilotCadOps, name: string) => measures(ops, name).volume_mm3!;
+  const names = (ops: PilotCadOps) => ops.getState().bodies.map((b) => b.name).sort();
+
+  // Value: protects=upstream's thicken applies its solid as an extrude's tool (apply_traced): a cut, a join and an
+  // intersect with the box as target change the box by the slab's part in it, and the sheet stays a surface body;
+  // fails_when=the thicken builds a new body whatever the operation, or consumes its surface, or the boolean misses the
+  // slab's part outside the box; why_new=the booleans landed before S2 (decision 4 of the surfaces plan); seam=replay
+  // boolScope and applyTool, as the extrude's.
+  it.each([
+    ["cut", BOX - INSIDE],
+    ["join", BOX + SLAB - INSIDE],
+    ["intersect", INSIDE],
+  ] as const)("%s applies the thickened sheet to the box it targets", (operation, want) => {
+    const { ops } = boxAndSheet();
+    const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation, targets: ["Box"] }, meta(ops, operation)));
+    expect(r.evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Box"), want, 1e-6);
+    expect(names(ops)).toEqual(["Box", "Sheet"]);
+    expect(measures(ops, "Sheet").closed).toBe(false);
+  });
+
+  // Value: protects=upstream's default scope leaves surface bodies alone (#12326, #17587): with no targets a join joins
+  // the solids only, a cut cuts them, and an intersect keeps the box's part in the slab while its own sheet stays;
+  // fails_when=the sheet is joined, cut or intersected (the kernel refuses an open operand, so the step fails); why_new=the
+  // booleans' scope is every body before the step, which now holds surfaces; seam=replay boolScope.
+  it.each([
+    ["cut", BOX - INSIDE],
+    ["join", BOX + SLAB - INSIDE],
+    ["intersect", INSIDE],
+  ] as const)("%s with no targets leaves the surface bodies alone", (operation, want) => {
+    const { ops } = boxAndSheet();
+    const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation }, meta(ops, operation)));
+    expect(r.evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Box"), want, 1e-6);
+    expect(names(ops)).toEqual(["Box", "Sheet"]);
+  });
+
+  // Value: protects=a join with nothing solid to join makes a new body, which the thicken names as a new one, and a
+  // join with no targets is told apart from one with them; fails_when=the join tries to fuse the slab with its own sheet,
+  // or lands with no name; why_new=upstream's apply_traced makes a new body when a join's scope is empty; seam=cadops
+  // hasSolidBody, replay boolScope.
+  it("joins into a new body when the design has no solid", () => {
+    const ops = lineSheet();
+    const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 1, operation: "join" }, meta(ops, "join, nothing to join")));
+    expect(r.evaluation.status).toBe("ok");
+    expect(r.created_bodies).toEqual(["Body1"]);
+    expectClose(volume(ops, "Body1"), 50, 1e-9);
+  });
+
+  // Value: protects=upstream's refusals of a surface as a boolean's operand: a named surface target of a cut, an
+  // intersect whose default scope holds another surface, a combine joining a surface and an extrude intersect beside a
+  // surface fail naming the surface; an extrude cut with no targets leaves the surface alone; fails_when=the kernel's
+  // open-operand error stands in for the message, or a default cut fails on the surface; why_new=booleans landed before
+  // surfaces existed, so no scope knew them; seam=replay boolScope, applyTool, combine.
+  it("refuses a surface body as a boolean's operand, naming it", () => {
+    const { ops } = boxAndSheet();
+    const named = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation: "cut", targets: ["Sheet"] }, meta(ops, "cut its own sheet")));
+    expect(named.evaluation.status).toBe("failed");
+    expect(named.evaluation.error!.what).toMatch(/Sheet is a surface body, and a cut needs a solid: Thicken it first/);
+    must(ops.edit.undo(meta(ops, "undo")));
+    must(ops.sketch.create({ plane: "XY", name: "Other" }, meta(ops, "another sheet's sketch")));
+    must(ops.sketch.line({ points: [[30, -10], [30, 40]] }, meta(ops, "another line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves: ["l1"], distance: 20, name: "Other" }, meta(ops, "another sheet")));
+    const intersect = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation: "intersect" }, meta(ops, "intersect beside a surface")));
+    expect(intersect.evaluation.status).toBe("failed");
+    expect(intersect.evaluation.error!.what).toMatch(/Other is a surface body, and an intersect needs a solid/);
+    must(ops.edit.undo(meta(ops, "undo")));
+    const cut = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation: "cut" }, meta(ops, "a cut leaves both sheets")));
+    expect(cut.evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Box"), BOX - INSIDE, 1e-6);
+    must(ops.edit.undo(meta(ops, "undo")));
+    const join = must(ops.solid.combine({ target: "Box", tools: ["Other"] }, meta(ops, "join a sheet")));
+    expect(join.evaluation.status).toBe("failed");
+    expect(join.evaluation.error!.what).toMatch(/Other is a surface body, and a join needs solids: Thicken it first/);
+    must(ops.edit.undo(meta(ops, "undo")));
+    must(ops.sketch.create({ plane: "XY", name: "Pocket" }, meta(ops, "a pocket's sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [15, 5], p1: [25, 15] }, meta(ops, "inside the box")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const pocket = must(ops.solid.extrude({ distance: 5, operation: "cut" }, meta(ops, "a pocket beside the sheets")));
+    expect(pocket.evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Box"), BOX - 10 * 10 * 5, 1e-6);
+    must(ops.edit.undo(meta(ops, "undo")));
+    const keep = must(ops.solid.extrude({ distance: 5, operation: "intersect" }, meta(ops, "an intersect beside the sheets")));
+    expect(keep.evaluation.status).toBe("failed");
+    expect(keep.evaluation.error!.what).toMatch(/Sheet is a surface body, and an intersect needs a solid/);
+  });
+
+  // Value: protects=upstream's emboss and engrave apply their tools through apply_traced, whose default scope leaves
+  // surface bodies alone (#12326, #17587): a square raised or sunk on the box's top and a V groove across it, each over
+  // the sheet's top edge, change the box alone; fails_when=the emboss joins the sheet (the kernel refuses an open
+  // operand) or the deboss and the engrave refuse the sheet they touch; why_new=emboss and engrave landed beside surface
+  // bodies (plan scans P8, P9); seam=replay solidScope in emboss and engrave.
+  it("leaves the sheet alone under an emboss, a deboss and an engrave with no targets", () => {
+    const { ops } = boxAndSheet();
+    const top = { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] };
+    const logo = must(ops.sketch.create({ plane: top, name: "Logo" } as never, meta(ops, "a logo over the sheet's edge")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [15, 15] }, meta(ops, "a square across x = 10")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const raised = must(ops.execute("solid.emboss", { sketch: logo.feature, depth: 2 }, meta(ops, "emboss")));
+    expect(raised.evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Box"), BOX + 200, 1e-6);
+    must(ops.edit.undo(meta(ops, "undo")));
+    const sunk = must(ops.execute("solid.emboss", { sketch: logo.feature, depth: 3, mode: "deboss" }, meta(ops, "deboss")));
+    expect(sunk.evaluation.status).toBe("ok");
+    expectClose(volume(ops, "Box"), BOX - 300, 1e-6);
+    must(ops.edit.undo(meta(ops, "undo")));
+    const path = must(ops.sketch.create({ plane: top, name: "Path" } as never, meta(ops, "a groove across the sheet's edge")));
+    must(ops.sketch.line({ points: [[2, 10], [18, 10]] }, meta(ops, "a line across x = 10")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const groove = must(ops.execute("solid.engrave", { sketch: path.feature, tool: { shape: "v", angle: 90, depth: 2 } }, meta(ops, "engrave")));
+    expect(groove.evaluation.status).toBe("ok");
+    // A V 2 deep at 90° is 4 wide: a 4 mm² section along 16 mm, and a cone split over the two ends.
+    expectClose(BOX - volume(ops, "Box"), 4 * 16 + (Math.PI * 4 * 2) / 3, 1e-6);
+    expect(names(ops)).toEqual(["Box", "Sheet"]);
+    expect(measures(ops, "Sheet").closed).toBe(false);
+  });
+
+  // Value: protects=the owner's rule that references survive renames, for a thicken's targets: the cut records the box's
+  // maker, so renaming the box keeps the cut, an amend of the thickness rebuilds it, and a fresh replay of the log builds
+  // the same; fails_when=the thicken binds its targets by name, or its memo key misses the thickness under a boolean;
+  // why_new=thicken's targets; seam=cadops thickenDecision, replay extrudeScope.
+  it("keeps its targets through a rename, an amend and a fresh replay", () => {
+    const { ops, box: made } = boxAndSheet();
+    const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation: "cut", targets: ["Box"] }, meta(ops, "a slot")));
+    const step = ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === r.feature) as { decided?: Record<string, unknown> };
+    expect(step.decided).toMatchObject({ targets: [made] });
+    must(ops.amend(made, { name: "Block" }, meta(ops, "rename the box")));
+    expect(ops.getState().steps.find((s) => s.stepId === r.feature)!.status).toBe("ok");
+    expectClose(volume(ops, "Block"), BOX - INSIDE, 1e-6);
+    must(ops.amend(r.feature!, { thickness: 4 }, meta(ops, "a wider slot")));
+    expectClose(volume(ops, "Block"), BOX - 2 * INSIDE, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expectClose(must(fresh.inspect.measure({ body: "Block" })).bodies[0]!.measures.volume_mm3!, BOX - 2 * INSIDE, 1e-6);
+  });
+
+  // Value: protects=upstream warn_empty_cut for a thicken (fa54c63e77, #30117): a cut whose slab misses every body lands
+  // and says so in the thicken's words; fails_when=the warning is the extrude's (profile, direction, distance) or none;
+  // why_new=ported with the thicken's cut; seam=replay applyTool.
+  it("warns when its cut removes no material", () => {
+    const { ops } = boxAndSheet();
+    must(ops.sketch.create({ plane: "XY", name: "Far" }, meta(ops, "a far sheet's sketch")));
+    must(ops.sketch.line({ points: [[100, 0], [100, 10]] }, meta(ops, "far from the box")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Far" }, meta(ops, "a far sheet")));
+    const r = must(ops.surface.thicken({ bodies: ["Far"], thickness: 1, operation: "cut", targets: ["Box"] }, meta(ops, "cut nothing")));
+    expect(r.evaluation.status).toBe("ok");
+    expect(r.warnings).toContain("the cut removes no material; check that the thickened surface overlaps a body");
+    expectClose(volume(ops, "Box"), BOX, 1e-9);
   });
 });

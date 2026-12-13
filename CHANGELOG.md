@@ -6,7 +6,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: surface bodies and Thicken (2026-12-07)
 
-**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin, unchanged.
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged. S1 and S2 were ported at
+`54dafd85` and re-read at `0d753a90` when the branch moved onto the booleans and the pin move.
 
 - **S1 (surface bodies exist)** of `docs/plans/2026-12-07-surfaces.md`. A body may be open: the kernel seam gains
   `openEdges` (upstream `is_surface`, from topology; nothing new in the log). `inspect.measure` answers `closed`, and
@@ -24,24 +25,43 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   all but meet sweeps a full ring: its length is measured along the arc, not across its chord.
 - The surface kernel code frees the raw OCCT handles it makes (a prism's shape and wire, a turned sheet, the offset
   skin, the sewn solid and the loft wires of a thicken); each one left behind kept its whole B-rep on the WASM heap.
-- **S2: `surface.thicken`** with `operation: new`: a surface grows along its normals by a signed `thickness`, or half
-  each way with `symmetric`; the surface stays and the solid is a new body. Built from OCCT's offset by join, a
+- **S2: `surface.thicken`**: a surface grows along its normals by a signed `thickness`, or half each way with
+  `symmetric`; the surface stays, and with `operation: new` the solid is a new body. Built from OCCT's offset by join, a
   planar (else ruled) wall per open edge and sewing, not `MakeThickSolidBySimple`, which gives wrong volumes at a
   sharp crease. Upstream's #13704 oracle matches to rounding; an offset past a face's radius of curvature is refused
   naming the collapse and the radius (exact for a cylinder, sampled for a spline's or an ellipse's wall), and so are
   a ring's outline and hole grown into each other, and walls of one chain that cross or touch (a hook thickened
-  toward its own leg). Replay refuses a logged thicken whose `operation` is not `new` or whose `symmetric` is not a
-  boolean, as the command does. Join, cut and intersect stay in `rejectedModes` until booleans
-  exist. A spline or ellipse sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's
+  toward its own leg). Replay refuses a logged thicken whose `operation` it does not know or whose `symmetric` is not a
+  boolean, as the command does. A spline or ellipse sheet thickens too: a surface extrude relaxes a spline's piece joins to C1 (OCCT's
   offset refuses a face C0 inside) and gives an ellipse's quarters a wall each.
+- **Thicken's join, cut and intersect** (upstream `apply_traced`; the booleans landed first, decision 4 of the plan):
+  the thickened solid is applied to `targets` as an extrude's tool is, the targets recorded by the steps that made them
+  (`decided.targets`), so a rename keeps them. With no targets the scope is every body before the step. A join makes
+  a new body when nothing solid is left to join. A cut whose slab misses every body warns in upstream's words for a
+  thicken: `the cut removes no material; check that the thickened surface overlaps a body` (fa54c63e77, #30117).
+- **Surface bodies in a boolean's scope**, for the extrude's, the thicken's, the emboss's and the engrave's (upstream
+  `apply_traced_with`, #12326, #17587):
+  - A join with no targets leaves every surface body alone.
+  - A cut with no targets leaves them alone when it has a solid to cut, and otherwise each one its tool misses.
+  - A thicken leaves its own surface alone unless it names it.
+  - Any other surface body fails the step, naming it: `Sheet is a surface body, and an intersect needs a solid:
+    Thicken it first`.
+  - `solid.combine` refuses a surface body the same way (a join's target or tool, a cut's or an intersect's tool),
+    as upstream's Combine does (#15913, #18708).
+  - `solid.emboss` and `solid.engrave` take the same rules for their scope (an emboss joins, a deboss and an engrave
+    cut), as upstream's emboss applies its tools through `apply_traced`: a sheet beside the block they mark is left
+    alone. They landed with plan scans (PR #47) after this branch began.
+  - Upstream's messages also point to Surface › Trim and Stitch, which NuoCAD does not have yet.
 - **Thicken keeps its surface across a rename** (owner, 2026-12-10), unlike upstream, whose `Thicken { bodies }`
   reads the body by name. The entry records the step that made the body (`decided.bodies`), and replay reads that
   step's body: renaming the surface keeps the thicken, a body made later under the old name is not thickened
   instead, and an amend may name only a body made before the thicken. An entry without the record reads the body the
   last step before it of that name made, never one made after it.
-- Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported; `inspect.measure` reconciled.
-  Recorded session `tests/sessions/surfaces`; tests in `tests/surfaces.test.ts`, and the Measure dialog's surface body
-  in `tests/ui-measure.test.ts`.
+- Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported and reconciled at `0d753a90`;
+  `inspect.measure` reconciled. Upstream's one wall for a whole spline or ellipse in a surface extrude (8521e0c81a,
+  #27717) is listed in `TODOS.md` to port later. Recorded session `tests/sessions/surfaces`, recorded again: main's
+  point merging (#20489) joins the wall's line to the bend's end, and the session gains a thicken cut. Tests in
+  `tests/surfaces.test.ts`, and the Measure dialog's surface body in `tests/ui-measure.test.ts`.
 
 ## Unreleased: STL and 3MF export at 0d753a90 (2026-12-16)
 

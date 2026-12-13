@@ -570,7 +570,7 @@ const KEYS = {
   // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
-  "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "name"],
+  "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
   "inspect.measure": ["body"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
@@ -918,7 +918,7 @@ export class PilotCadOps implements CadOps {
         if ((operation === "cut" || operation === "intersect") && !this.state.bodies.size) return fail(disabled("solid.extrude", `no body to ${operation}`, "solid.extrude with operation new"));
         // The body name is fixed when the op lands, so a later retract never renames another body. Only an extrude that
         // makes a body takes one: a join with no body to join, or a new body.
-        const makes = operation === "new" || (operation === "join" && !params.targets && !this.state.bodies.size);
+        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
         if (params.name !== undefined && !makes) return fail(badParams("solid.extrude", "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
         const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
@@ -1091,11 +1091,13 @@ export class PilotCadOps implements CadOps {
         return this.appendOp(id, p, meta, this.mintStep(), this.sheetDecision(p));
       }),
     /**
-     * Upstream surface.thicken with operation new: the surface body grown into a solid along its faces' normals by
-     * `thickness` (negative: against them), or half each way when `symmetric`. The surface stays; the solid is a new body
-     * (`name`, default the next free BodyN). Refused for a body that is closed already.
+     * Upstream surface.thicken: the surface body grown into a solid along its faces' normals by `thickness` (negative:
+     * against them), or half each way when `symmetric`. The surface stays. With operation new the solid is a body of its
+     * own (`name`, default the next free BodyN); a join, cut or intersect applies it to `targets` as an extrude's does
+     * (default: every body before the step, less the surface bodies, its own among them). Refused for a body that is
+     * closed already.
      */
-    thicken: (params: { bodies: string[]; thickness: number; symmetric?: boolean; operation?: "new"; name?: string }, meta: Meta): Result<OpResult> =>
+    thicken: (params: { bodies: string[]; thickness: number; symmetric?: boolean; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; name?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("surface.thicken", params, meta, () => {
         const id = "surface.thicken";
         const bad = paramsError(id, params);
@@ -1103,12 +1105,19 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
         const surface = this.surfaceBodyError(id, "/bodies/0", params.bodies[0]!);
         if (surface) return fail(surface);
-        const name = params.name ?? this.freshBodyName();
+        const targets = this.targetsError(id, "/targets", params.targets);
+        if (targets) return fail(targets);
+        // Only a thicken that makes a body takes a name: a new body, or a join with no targets and no solid to join.
+        const operation = params.operation ?? "new";
+        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
+        if (params.name !== undefined && !makes) return fail(badParams(id, "/name", "absent: a join while the design has solids joins the ones it touches and makes no body to name", params.name));
+        const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
-        if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
-        const p: Record<string, unknown> = { bodies: [...params.bodies], thickness: params.thickness, name };
+        if (name !== undefined && taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
+        const p: Record<string, unknown> = { bodies: [...params.bodies], thickness: params.thickness, ...(name !== undefined ? { name } : {}) };
         if (params.symmetric !== undefined) p["symmetric"] = params.symmetric;
         if (params.operation !== undefined) p["operation"] = params.operation;
+        if (params.targets !== undefined) p["targets"] = params.targets;
         return this.appendOp(id, p, meta, this.mintStep(), this.thickenDecision(p));
       }),
   };
@@ -1695,7 +1704,7 @@ export class PilotCadOps implements CadOps {
       const ext = REGISTRY.get(target.value.command);
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
       if (isCanvasCommand(target.value.command)) return this.amendCanvas(target.value.command, stepId, params, meta);
-      if (target.value.command === "solid.extrude") params = this.extrudeAmendName(stepId, params);
+      if (target.value.command === "solid.extrude" || target.value.command === "surface.thicken") params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
       // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
@@ -1937,7 +1946,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -2691,8 +2700,12 @@ export class PilotCadOps implements CadOps {
         return changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : step.decided;
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
-      case "surface.thicken":
-        return changed("bodies") ? this.thickenDecision(merged) : step.decided;
+      case "surface.thicken": {
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const bodies = changed("bodies") ? this.thickenDecision(merged)?.["bodies"] : step.decided?.["bodies"];
+        const targets = changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
+        return bodies === undefined && targets === undefined ? undefined : { ...(bodies !== undefined ? { bodies } : {}), ...(targets !== undefined ? { targets } : {}) };
+      }
       case "sketch.dimension": {
         const d = sketchDecision(step);
         const value = params["value"];
@@ -2760,7 +2773,14 @@ export class PilotCadOps implements CadOps {
   private thickenDecision(params: Record<string, unknown>): Decided | undefined {
     const source = thickenSource(params);
     const held = source === null ? undefined : this.state.bodies.get(source);
-    return held ? { bodies: [held.step] } : undefined;
+    const targets = this.targetsDecision(params);
+    return held || targets ? { ...(held ? { bodies: [held.step] } : {}), ...(targets ? { targets } : {}) } : undefined;
+  }
+
+  /** Whether the design has a solid (closed) body: a join with no targets and none to join makes a new body. */
+  private hasSolidBody(): boolean {
+    for (const b of this.state.bodies.values()) if (this.replayer.measure(b.body).closed) return true;
+    return false;
   }
 
   /** What a fillet's index picks mean (replay.ts edgeDecision), for its entry: an amended fillet's pick the step already had
@@ -2933,7 +2953,13 @@ export class PilotCadOps implements CadOps {
         const maker = this.state.bodies.get(source)!.step;
         if (order.indexOf(maker) > order.indexOf(stepId)) return badParams("amend", "/bodies/0", `a surface body made before the thicken (${source} is made by step ${maker}, after it)`, source);
       }
-      if (params["name"] === null) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+      if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+      if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
+        const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+        const kept = keptMakers(current["targets"], step.decided?.["targets"]);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], kept) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
+        if (refused) return refused;
+      }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
@@ -3100,7 +3126,7 @@ export class PilotCadOps implements CadOps {
   private bodyMaker(name: string): string | undefined {
     const made = this.state.bodies.get(name)?.maker;
     if (made) return made;
-    return this.folded.steps.find((s) => s.command === "solid.extrude" && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId))?.stepId;
+    return this.folded.steps.find((s) => BODY_MAKERS.has(s.command) && s.params["name"] === name && extrudeMayName(s.params) && !this.folded.retracted.has(s.stepId))?.stepId;
   }
 
   /** A body a new step may name: one of the design. An amend may also name one a step on the path consumed (the amended
@@ -3775,8 +3801,13 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       if (bodies.length > 1) return badParams(id, "/bodies", "one body (thickening several in one step is not ported yet)", `${bodies.length} bodies`);
       if (!(typeof t === "number" && Number.isFinite(t) && Math.abs(t) >= MIN_LENGTH_MM && Math.abs(t) <= MODEL_RANGE_MM)) return badParams(id, "/thickness", `a number in mm, ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} either way (negative: against the faces' normals; expressions are not ported yet)`, t);
       if (p["symmetric"] !== undefined && typeof p["symmetric"] !== "boolean") return badParams(id, "/symmetric", "true or false", p["symmetric"]);
-      if (p["operation"] !== undefined && p["operation"] !== "new") return badParams(id, "/operation", "new (join, cut and intersect are not ported yet)", p["operation"]);
-      return optionalString(id, p, "name");
+      return (
+        oneOf(id, p, "operation", ["new", "join", "cut", "intersect"]) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
+        optionalString(id, p, "name") ??
+        (p["name"] !== undefined && !extrudeMayName(p) ? badParams(id, "/name", "absent: a cut, an intersect or a join with targets makes no body to name", p["name"]) : null)
+      );
     }
     case "inspect.measure":
       return optionalString(id, p, "body");

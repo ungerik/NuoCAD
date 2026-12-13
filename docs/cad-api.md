@@ -220,11 +220,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-14 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-16 with `--dry-run`
 at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
-+ 6 non-catalogue), 87 params schemas (81 authored, 6 generated from the command registry), 454 of 541 fell
-back to a draft from the params doc (771 params were opaque and carry only a description; every draft
-validates as JSON Schema), 616,693 bytes of serialised tool definitions (616,552 the same day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
++ 6 non-catalogue), 89 params schemas (83 authored, 6 generated from the command registry), 452 of 541 fell
+back to a draft from the params doc (765 params were opaque and carry only a description; every draft
+validates as JSON Schema), 617,425 bytes of serialised tool definitions (616,693 on 2026-12-14, before `surface.extrude`
+and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
 plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this

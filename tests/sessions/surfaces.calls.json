@@ -1,5 +1,5 @@
 {
-  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following, and the sheet renamed with the thicken keeping it (it records the step that made its surface); a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07). Two lines crossing at their middles swept into a wall each (their walls' roles were read from the curve nearest the crossing, found by the Codex review of PR #44), and an arc whose ends all but meet swept into a full ring wall (its length was its chord's, so it was refused as too short).",
+  "description": "Surface bodies (docs/plans/2026-12-07-surfaces.md S1, S2): upstream's bent sheet (a floor, a bend of radius 2 and a wall on XZ) swept from picked curves, thickened toward the bend's axis, the thickness amended, undone and redone, a solid refused as Thicken's input, the sheet's distance amended with the thicken following, and the sheet renamed with the thicken keeping it (it records the step that made its surface); a square with a circle inside swept from its default profiles (the circle merged away) symmetric, and thickened about its normal. An ellipse and a fit-point spline swept into sheets and thickened (their B-spline walls joined from Bézier pieces were C0 inside, which OCCT's offset refused, found 2026-12-07). Two lines crossing at their middles swept into a wall each (their walls' roles were read from the curve nearest the crossing, found by the Codex review of PR #44), and an arc whose ends all but meet swept into a full ring wall (its length was its chord's, so it was refused as too short). Then a block, and a blade swept across it, thickened about its middle into a cut with the block as its target; the block renamed, the cut keeping it, and the slot widened.",
   "calls": [
     { "intent": "a sketch on XZ for the bent sheet", "call": { "op": "sketch.create", "params": { "plane": "XZ", "name": "Bent" } } },
     { "intent": "the floor", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-10, 0], [0, 0]] } } },
@@ -34,6 +34,17 @@
     { "intent": "an arc whose ends all but meet", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [30, 60], "through": [10, 60], "end": [29.999999999999998, 59.9999995] } } },
     { "intent": "done with the crossing lines and the arc", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "sweep both lines 5 mm: a wall each", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["l1", "l2"], "distance": 5, "name": "Cross" } } },
-    { "intent": "sweep the arc 5 mm: a full ring wall", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["a1"], "distance": 5, "name": "Ring" } } }
+    { "intent": "sweep the arc 5 mm: a full ring wall", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["a1"], "distance": 5, "name": "Ring" } } },
+    { "intent": "a sketch on XY for a block", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Blocky" } } },
+    { "intent": "the block's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [40, -5], "p1": [60, 5] } } },
+    { "intent": "done with the block", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block, 10 mm tall", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Block" } } },
+    { "intent": "a sketch on XY for a blade across the block", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Slot" } } },
+    { "intent": "the blade's line, across the block", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[45, -10], [45, 10]] } } },
+    { "intent": "done with the blade", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep the line 10 mm into the blade", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["l1"], "distance": 10, "name": "Blade" } } },
+    { "intent": "thicken the blade 1 mm about its middle and cut a slot in the block", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Blade"], "thickness": 1, "symmetric": true, "operation": "cut", "targets": ["Block"] } } },
+    { "intent": "rename the block: the cut keeps it", "call": { "op": "amend", "stepId": "$37", "params": { "name": "Brick" } } },
+    { "intent": "a 2 mm slot", "call": { "op": "amend", "stepId": "$42", "params": { "thickness": 2 } } }
   ]
 }
