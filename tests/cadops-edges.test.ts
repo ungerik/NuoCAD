@@ -397,7 +397,8 @@ describe("strict params, plane axes and body names", () => {
     refused(ops.execute("sketch.create", { plane: "XY", offset: 5 }, meta(ops, "an unported key")), "BadParams");
     box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 10 });
     for (const params of [
-      { distance: 5, taper: 10 },
+      { distance: 5, taper: 90 },
+      { distance: 5, start_offset: 2 },
       { distance: 5, extent: "symetric" },
       { distance: 5, direction: "up" },
       { distance: true },

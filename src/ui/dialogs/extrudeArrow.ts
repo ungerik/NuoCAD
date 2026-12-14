@@ -9,8 +9,12 @@
 // typed; it takes the keyboard as the dialog opens and after each pick, and while a drag changes the value it is
 // selected whole, so typing replaces it.
 //
-// Not ported: To Object and All (the extents are not ported), Two Sides' second arrow, the taper handle, the start
-// offset, the stops at flat faces a drag passes (#2398, extrude_face_snap.rs), wheel stepping over the box
+// Extent Type All draws the arrow at the Through All reach past the bodies' boxes (extent.ts throughAllDistance) and a
+// drag of it turns the extent into a Distance with the dragged value; To Object draws it to the object's level plus To
+// Offset, and a drag sets To Offset (the arrow's tip stays under the pointer); Two Sides draws a second arrow for Distance
+// 2 on the side extent.ts secondSide gives it, with a box of its own (upstream canvas.rs, #2183).
+//
+// Not ported: the taper handle beside the tip, the start offset, the stops at flat faces a drag passes (#2398, extrude_face_snap.rs), wheel stepping over the box
 // (value_step.rs) and its step note, and the Preferences switch that hides the boxes (#9479). The arrow's base is the
 // mean of the picked regions' outline points, each corner once and none from inside an edge two picked regions share
 // (upstream merges the regions first, merge_regions, and takes the mean of the merged outline as a polyline within
@@ -23,6 +27,7 @@
 // pointer. Extrude's scale is 1.
 
 import type { SketchView } from "../../ops/cadops";
+import { secondSide, throughAllDistance, throughAllReaches } from "../../ops/extent";
 import { pickKey } from "../../sketch/profiles";
 import type { Dialog } from "../store";
 import { add, camera, dot, halfHeight, sub, type V3 } from "../viewport/camera";
@@ -51,6 +56,11 @@ export interface ArrowGeometry {
   readonly length: number | null;
   /** Symmetric's distance is the total: the arrow on each side shows half of it (ExtrudeConvention::TotalDistance). */
   readonly symmetric: boolean;
+  /** What the arrow sets: Distance (absent), All's reach (a drag turns the extent into a Distance), or To Object's
+   *  level plus To Offset (a drag sets To Offset). */
+  readonly kind?: "distance" | "all" | "to";
+  /** To Object: the object's level along the sketch's normal, from the profile plane. */
+  readonly level?: number;
   /** The model length the arrow is drawn per unit of the value, 1 when absent (Extrude). Emboss's depth arrow is drawn
    *  EMBOSS_ARROW_SCALE (10) times its depth: a drag moves the value at a tenth of the pointer's rate and snaps it to a
    *  tenth of snapStep, and the tip stays under the pointer. */
@@ -92,8 +102,15 @@ export function extrudeDialogSketch(d: Pick<ExtrudeDialog, "sketch" | "editing">
   return sketches.find((k) => k.stepId === id) ?? null;
 }
 
+/** What the arrows read from the model: the bodies' boxes (Through All's reach) and the To object's place (its level). */
+export interface ArrowModel {
+  readonly bodies: readonly { readonly min: V3; readonly max: V3 }[];
+  /** A point on the To object (a flat face's centre, a corner), or null when it is not found. */
+  readonly toPoint?: V3 | null;
+}
+
 /** Where the arrow stands (canvas.rs anchor and draw): null until a profile of the sketch is picked. */
-export function extrudeArrow(d: ExtrudeDialog, sk: SketchView | null, parse: (text: string) => number | null): ArrowGeometry | null {
+export function extrudeArrow(d: ExtrudeDialog, sk: SketchView | null, parse: (text: string) => number | null, model: ArrowModel = { bodies: [] }): ArrowGeometry | null {
   if (!sk) return null;
   const picked = new Set(d.profiles.map(pickKey));
   const regions = sk.profiles.filter((p) => picked.has(pickKey(p.pick)));
@@ -125,12 +142,51 @@ export function extrudeArrow(d: ExtrudeDialog, sk: SketchView | null, parse: (te
   const u = sx / count, v = sy / count;
   const base = add(add(f.origin, f.xDir, u), f.yDir, v);
   const symmetric = d.direction === "symmetric";
+  const extent = d.extent ?? "distance";
+  if (extent === "to") {
+    // To Object runs toward its object along the normal: the level plus the offset, in the direction travelled.
+    const level = model.toPoint ? dot(sub(model.toPoint, f.origin), f.normal) : null;
+    const off = d.toOffset?.trim() ? parse(d.toOffset) : 0;
+    const length = level === null || off === null ? null : level + (level >= 0 ? off : -off);
+    return { base, n: f.normal, length, symmetric: false, kind: "to", ...(level !== null ? { level } : {}) };
+  }
   // Reverse Direction turns the arrow round; Symmetric has no direction to reverse.
   const sign = !symmetric && d.reverse ? -1 : 1;
   const n: V3 = [f.normal[0] * sign, f.normal[1] * sign, f.normal[2] * sign];
+  if (extent === "all") {
+    const length = model.bodies.length ? throughAllDistance(throughAllReaches(model.bodies, f.origin, f.normal)) : null;
+    return { base, n, length, symmetric, kind: "all" };
+  }
   const distance = parse(d.distance);
   const length = distance === null ? null : symmetric ? distance * 0.5 : distance;
   return { base, n, length, symmetric };
+}
+
+/** Two Sides' second arrow (canvas.rs, "Distance 2"): from the same base, on the side extent.ts secondSide gives
+ *  Distance 2 (the other way from the first side; a negative Distance 2 turns it), as long as Distance 2, or Through
+ *  All's reach for Extent Type 2 All. Null for One Side and Symmetric, and while the first arrow has no length. */
+export function secondArrow(d: ExtrudeDialog, first: ArrowGeometry | null, sk: SketchView | null, parse: (text: string) => number | null, model: ArrowModel = { bodies: [] }): ArrowGeometry | null {
+  if (d.direction !== "two" || !first || first.length === null || !sk) return null;
+  const f = sk.frame;
+  // The first side along the sketch's normal, signed, and whether it was reached from the model.
+  const along = dot(first.n, f.normal) * first.length;
+  const reached = first.kind === "to" || first.kind === "all";
+  const side = secondSide(along, along < 0, reached);
+  const n: V3 = [f.normal[0] * side, f.normal[1] * side, f.normal[2] * side];
+  if ((d.extent2 ?? "distance") === "all") {
+    const length = model.bodies.length ? throughAllDistance(throughAllReaches(model.bodies, f.origin, f.normal)) : null;
+    return { base: first.base, n, length, symmetric: false, kind: "all" };
+  }
+  return { base: first.base, n, length: parse(d.distance2 ?? ""), symmetric: false };
+}
+
+/** To Offset for a drag of To Object's arrow that wrote `text` (the length along the arrow): the length less the
+ *  object's level, in the direction travelled. */
+export function draggedToOffset(geom: Pick<ArrowGeometry, "level">, text: string): string | null {
+  const v = parseFloat(text);
+  if (!Number.isFinite(v) || geom.level === undefined) return null;
+  const off = geom.level >= 0 ? v - geom.level : geom.level - v;
+  return `${Math.round(off * 1e9) / 1e9} mm`;
 }
 
 /** The length the arrow is drawn with: at least `min` (the 40 px stub), keeping its sign (drag_arrow_to's `tip`). */
@@ -218,9 +274,10 @@ export function dragTo(geom: ArrowGeometry, gap: number, p: Px, free: boolean): 
   return at === null ? null : draggedDistance(geom, (at - gap) / (geom.scale ?? 1), arrowStep(geom), free);
 }
 
-/** What a double-click on the arrow changes (#17402): One Side reverses; Symmetric has no direction to reverse. */
+/** What a double-click on the arrow changes (#17402): One Side and Two Sides reverse; Symmetric has no direction to
+ *  reverse, and To Object runs toward its object. */
 export function reversedByDoubleClick(d: ExtrudeDialog): Partial<ExtrudeDialog> | null {
-  return d.direction === "one" ? { reverse: !d.reverse } : null;
+  return d.direction !== "symmetric" && (d.extent ?? "distance") !== "to" ? { reverse: !d.reverse } : null;
 }
 
 // ---- where the value box goes (canvas.rs value_box_full, clear_of_dialog, keep_in_view, rect_at) ----------------------

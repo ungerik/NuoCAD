@@ -26,8 +26,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     and the filter with rename and the menu (both touch `src/ui/viewport/pick.ts` and `menus.ts`: one after the
     other).
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
-    Preferences switch and `merge_regions` for several picked regions, M. To Object, All, Two Sides, the taper and
-    face stops need new `solid.extrude` parameters: they belong to the solid-command group below.
+    Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
+    2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
   - The UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"): picking model
     edges and corners in the 3D view with the constraint tools and Dimension, Dimension to an axis or edge, Mirror
     about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
@@ -343,7 +343,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     it moves); Move takes riding free points along (#15697); the MCP `file.save` reports "can't write <path>"
     instead of an internal error naming the temp file (#22253); the overlay's `rejectedModes` for the new keys NuoCAD
     refuses (`file.new` `new_tab`, `file.save` `linked_bodies`, `inspect.measure` `within`/`mode`/3-64 `items`,
-    `solid.extrude` `taper2`/`through_all2`/`to2`/`to_offset2`/`symmetric_offset`/`extend_to_face`/`to_body_apart`,
+    `solid.extrude` `to2`/`to_offset2`/`symmetric_offset`/`extend_to_face`/`to_body_apart` (`taper2` and
+    `through_all2` were ported 2026-12-14),
     `solid.fillet` `fit: keep_edge` and `turn`).
   - **Rectangles (S each):** `equal?` (#22070), `rotatable?` (#21919), corner and centre snaps (#18757).
   - **Profiles and extrude (S-M, M):** the gap rule, a region crossing closed loops shut off but none holds is not

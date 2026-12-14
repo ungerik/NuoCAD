@@ -12,6 +12,24 @@ the seven `canvas.*` commands) were read again at the new pin; each row's ledger
 what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (533 at `0d753a90` plus `canvas.*`);
 `canvas.decal` came in on 2026-12-14, 541.
 
+- **Extrude extents** (upstream `crates/doc/src/eval.rs`'s Extrude arm, `extent_sides`, `second_side` and
+  `through_all_*`, `crates/engine/src/cmd/features.rs`'s params and `crates/ui-egui`'s Extrude dialog and arrows at
+  `0d753a90`): `solid.extrude` takes a taper (`taper`, `taper2`: the side walls drafted by OCCT, positive growing toward
+  the far end, each side of a symmetric or two-sided extrude drafted from the sketch's plane; oracle 05 at its analytic
+  totals), Through All (`through_all: true` or `extent: "through_all"`: past every body in scope, read again on each
+  rebuild, so a hole stays through when its body grows; a join stops on the far corner), Two Sides (`distance2`,
+  `through_all2`) and To Object (`to` as a point, a face or a corner, and `to_offset`). A point is recorded when the step
+  lands as the corner or the face parallel to the sketch there, by step and role, so the extrude follows that face
+  through amends and renames; a lost face is a conflict a rebind answers. Differences from upstream: To Object takes
+  faces parallel to the sketch, corners and points only (a slanted or curved face is refused in upstream's words);
+  a distance beside `through_all` or `to` is refused; a taper of a spline or ellipse wall is refused; `to2`,
+  `extend_to_face`, `start_offset`, `from`, `to_next`, `thin` and the other unported keys are refused by name. The
+  app's Extrude dialog offers Direction Two Sides, Extent Type Distance / To Object / All with a To Object pick and To
+  Offset, Extent Type 2 and Distance 2, Taper Angle and Taper Angle 2; the arrow stands at All's reach or the To
+  object's level, and Two Sides draws a second arrow with its own Distance 2 box (the taper handle is not ported).
+  Tests: `tests/extrude-extents.test.ts`, `tests/ui-extrude-extents.test.ts`, oracle cases 03 (now built with
+  `through_all` as sent) and 05, and the `extrude-extents` session.
+
 - **`canvas.decal`** (upstream `crates/engine/src/cmd/sketch_canvas.rs` `place(..., decal=true)`,
   `crates/engine/src/cmd/sketch_face.rs` for the face pick and its refusals, and `crates/ui-egui/src/ref_images.rs` for the
   cover, #25562, at `0d753a90`): an opaque image (opacity 1, named Decal1, Decal2…) on a body's flat face. It lands as a

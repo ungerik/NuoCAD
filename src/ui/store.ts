@@ -71,14 +71,36 @@ export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
 }
 
+/** What an extrude runs to (solid.extrude `to`): a face or a corner of a body, by its step and role. */
+export type ExtrudeTo = { readonly face: { readonly step: string; readonly role: string } } | { readonly vertex: { readonly step: string; readonly role: string } };
+
 export type Dialog =
   | { readonly kind: "createSketch" }
   | {
       readonly kind: "extrude";
       readonly sketch: string | null;
       readonly distance: string;
-      readonly direction: "one" | "symmetric";
+      /** Direction (dialogs_dense.rs): One Side, Two Sides (a second side the other way) or Symmetric. */
+      readonly direction: "one" | "two" | "symmetric";
       readonly reverse: boolean;
+      /** Extent Type (dialogs_dense.rs EXTENT_TYPES): Distance when absent, To Object (`to`) or All (Through All). */
+      readonly extent?: "distance" | "to" | "all";
+      /** To Object's object: a face or a corner of a body by its step and role, and how the dialog names it. */
+      readonly to?: { readonly ref: ExtrudeTo; readonly label: string } | null;
+      /** To Offset: how far past the To object (empty: none). */
+      readonly toOffset?: string;
+      /** To Object is the active input: a click in the view picks a face or a corner instead of a region. */
+      readonly pickTo?: boolean;
+      /** Two Sides' Extent Type 2: Distance 2 when absent, or All. */
+      readonly extent2?: "distance" | "all";
+      /** Two Sides' Distance 2 (negative turns the second side to the first side's way). */
+      readonly distance2?: string;
+      /** Taper Angle and Taper Angle 2 (Advanced): degrees, positive growing the profile toward the far end; empty: none. */
+      readonly taper?: string;
+      readonly taper2?: string;
+      /** Edit Extrude: the step's own keys past distance, extent and direction (through_all, to, distance2, the tapers…),
+       *  which an edit that drops one sets to null (calls.ts amendShape). */
+      readonly held?: readonly string[];
       /** Picked profiles, each by the pick that names it alone (SketchView profiles' `pick`: its curves, or a point
        *  inside it where another region has the same curves), as the command takes them. */
       readonly profiles: readonly ProfilePick[];

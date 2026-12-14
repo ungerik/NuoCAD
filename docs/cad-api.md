@@ -223,7 +223,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
 + 6 non-catalogue), 87 params schemas (81 authored, 6 generated from the command registry), 454 of 541 fell
 back to a draft from the params doc (771 params were opaque and carry only a description; every draft
-validates as JSON Schema), 613,656 bytes of serialised tool definitions (608,563 the same day before `canvas.decal`
+validates as JSON Schema), 616,552 bytes of serialised tool definitions (613,656 the same day before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
 plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this
@@ -414,5 +414,6 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
-rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`, the
-`to`/`through_all` extents.
+rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`. The extrude's `to`, `through_all`, `distance2`,
+`through_all2`, `taper` and `taper2` were ported 2026-12-14 (CHANGELOG "Extrude extents"); `to2`, `from`, `to_next`
+and the start offset stay refused.

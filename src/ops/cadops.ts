@@ -12,6 +12,10 @@
 // extrude_from) at 54dafd856a4ca349dfce7ece7446447405a3a761 (MIT OR Apache-2.0, taken under MIT; see NOTICE and
 // ATTRIBUTION.md): behaviour, not the Rust. solid.emboss adapts solidcraft crates/engine/src/cmd/features_more.rs (emboss)
 // at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): its parameters, defaults and refusals.
+//
+// The extrude's extent keys (through_all, to, to_offset, distance2, through_all2, taper, taper2) adapt solidcraft
+// crates/engine/src/cmd/features.rs (the solid.extrude params doc, extent_param) and crates/engine/src/schema/features.rs
+// (ExtrudeParams) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): their checks and refusals' wording.
 
 import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
@@ -19,7 +23,7 @@ import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, ty
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
@@ -43,6 +47,7 @@ import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
+import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
@@ -506,7 +511,7 @@ export interface CadOps {
     solve(params: { sketch?: string }): Result<SketchSolved>;
   };
   readonly solid: {
-    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult>;
+    extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
     fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
@@ -552,7 +557,7 @@ const KEYS = {
   "sketch.edit": ["sketch"],
   "sketch.inspect": ["sketch"],
   "sketch.solve": ["sketch"],
-  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
+  "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
   "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
@@ -887,7 +892,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly solid = {
-    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body"; all_bodies_touched?: boolean }, meta: Meta): Result<OpResult> =>
+    extrude: (params: ExtrudeParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.extrude", params, meta, () => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
@@ -910,15 +915,30 @@ export class PilotCadOps implements CadOps {
         const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
         if (name !== undefined && taken.has(name)) return fail(badParams("solid.extrude", "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
-        const p: Record<string, unknown> = { sketch, distance: params.distance, ...(name !== undefined ? { name } : {}) };
-        if (params.extent) p["extent"] = params.extent;
-        if (params.direction) p["direction"] = params.direction;
+        const p: Record<string, unknown> = { sketch, ...(params.distance !== undefined ? { distance: params.distance } : {}), ...(name !== undefined ? { name } : {}) };
+        for (const k of EXTENT_KEYS) if (params[k] !== undefined) p[k] = params[k];
         if (params.profiles !== undefined) p["profiles"] = params.profiles;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
         if (params.touching !== undefined) p["touching"] = params.touching;
         if (params.all_bodies_touched !== undefined) p["all_bodies_touched"] = params.all_bodies_touched;
-        return this.appendOp("solid.extrude", p, meta, this.mintStep(), composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
+        // To Object: a point is recorded as the corner or face there (by step and role, so it follows them), or as the
+        // point when it is on no body.
+        if (params.to !== undefined) {
+          const to = this.extrudeTo("solid.extrude", sketch, params.to);
+          if (!to.ok) return to;
+          p["to"] = to.value;
+        }
+        const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p));
+        const stepId = this.mintStep();
+        // An extrude that reads the model or leans its walls is tried first: one that would not build (a To object where
+        // it starts, a slanted To face, a taper that closes the profile, nothing for Through All to cut) is refused, and the
+        // design is left as it was, as upstream refuses it.
+        if (extentTried(p)) {
+          const tried = this.trial("solid.extrude", () => this.appendOp("solid.extrude", p, meta, stepId, decided), stepId);
+          if ("error" in tried) return fail(tried.error);
+        }
+        return this.appendOp("solid.extrude", p, meta, stepId, decided);
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => {
@@ -1605,6 +1625,14 @@ export class PilotCadOps implements CadOps {
       if (target.value.command === "solid.extrude") params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
+      // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
+      // the extrude: it reads the model as it stands at its place.
+      if (target.value.command === "solid.extrude" && params["to"] !== undefined && params["to"] !== null) {
+        const sketch = String(params["sketch"] ?? this.folded.steps.find((s) => s.stepId === stepId)!.params["sketch"]);
+        const to = this.extrudeTo("amend", sketch, params["to"], stepId);
+        if (!to.ok) return to;
+        params = { ...params, to: to.value };
+      }
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       // A new plane or flip moves the sketch: checked and tried as Redefine Sketch Plane does (a face before the sketch,
       // named by its role, and every step of the sketch still building there). An omitted flip keeps the recorded one.
@@ -1641,6 +1669,15 @@ export class PilotCadOps implements CadOps {
         if ("error" in tried) return fail(tried.error);
         return this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
       }
+      // An extrude that reads the model or leans its walls is tried first, as it is when it lands.
+      if (step.command === "solid.extrude") {
+        const merged: Record<string, unknown> = { ...step.params, ...params };
+        for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+        if (extentTried(merged)) {
+          const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
+          if ("error" in tried) return fail(tried.error);
+        }
+      }
       return this.appendEntry(entry(kept), meta, stepId);
     });
   }
@@ -1670,7 +1707,10 @@ export class PilotCadOps implements CadOps {
       // A projection or a sketch on a face names faces, corners, bodies and sketch entities, not only edges.
       // An emboss's face is its one reference.
       const onFace = owner?.command === "solid.emboss" || owner?.command === "solid.engrave";
-      const kind = onFace ? "face" : owner ? referenceKind(owner, c.ref) : "edge";
+      // An extrude's one reference is its To face or corner.
+      const toObject = owner?.command === "solid.extrude" ? parseToObject(owner.params["to"]) : null;
+      const onTo = toObject !== null && !("point" in toObject);
+      const kind = onFace ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : owner ? referenceKind(owner, c.ref) : "edge";
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
@@ -1687,6 +1727,12 @@ export class PilotCadOps implements CadOps {
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.value.step) > order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a face of a body built before step ${owner.stepId}`, choice.rebind));
         if (canonical(face.value) !== canonical(choice.rebind)) decided = { rebind: face.value };
+      } else if ("rebind" in choice && onTo && owner) {
+        // Checked as the extrude checks its To object, built before the extrude.
+        const to = this.extrudeTo("resolve", String(owner.params["sketch"]), { [kind]: choice.rebind }, owner.stepId);
+        if (!to.ok) return to;
+        const named = to.value[kind];
+        if (canonical(named) !== canonical(choice.rebind)) decided = { rebind: named as EntityRef };
       } else if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind);
@@ -1704,7 +1750,7 @@ export class PilotCadOps implements CadOps {
       const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
-      if ("rebind" in choice && (linked || onFace)) {
+      if ("rebind" in choice && (linked || onFace || onTo)) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
@@ -2534,7 +2580,7 @@ export class PilotCadOps implements CadOps {
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
+        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
       case "solid.combine":
@@ -3034,7 +3080,57 @@ export class PilotCadOps implements CadOps {
     const on = res && "rebind" in res ? res.rebind : face;
     const part = this.state.steps.find((s) => s.stepId === on.step)?.bodies?.find((b) => b.topology.faces.some((f) => (on.role !== undefined ? f.role === on.role : f.index === on.index)));
     const maker = part?.maker ?? this.state.makerOf.get(on.step);
-    return maker ? [maker] : undefined;
+    if (!maker) return undefined;
+    // Upstream: a join To Object from a face joins the body its To face or corner is on as well.
+    const to = this.toMaker(params["to"]);
+    return to && to !== maker ? [maker, to] : [maker];
+  }
+
+  /** The maker of the body an extrude's `to` face or corner is on, as the design stands; undefined for a point. */
+  private toMaker(value: unknown): string | undefined {
+    const to = parseToObject(value);
+    const ref = to && "face" in to ? to.face : to && "vertex" in to ? to.vertex : null;
+    if (!ref) return undefined;
+    const part = this.state.steps.find((s) => s.stepId === ref.step)?.bodies?.find((b) => (("face" in to! ? b.topology.faces : b.topology.vertices) ?? []).some((x) => x.role === ref.role));
+    return part?.maker ?? this.state.makerOf.get(ref.step);
+  }
+
+  /**
+   * An extrude's `to` as the step records it: a point `[x, y, z]` becomes the corner there, else the face there parallel
+   * to the sketch (Replayer toAtPoint), else `{point}`; `{face}` and `{vertex}` by their step and role (an index becomes
+   * the role it names now). `before`: the To object must be built before that step (an amend or a rebind).
+   */
+  private extrudeTo(id: string, sketch: string, value: unknown, before?: string): Result<Record<string, unknown>> {
+    const to = parseToObject(value);
+    if (!to) return fail(badParams(id, "/to", "a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}", brief(value)));
+    let named: Record<string, unknown>;
+    if ("point" in to) {
+      if (!Array.isArray(value)) return ok({ point: [...to.point] });
+      const frame = this.state.sketches.get(sketch)?.frame;
+      if (!frame) return ok({ point: [...to.point] });
+      const found = this.replayer.toAtPoint(this.state, to.point, frame.normal);
+      if ("error" in found) return fail(sketchRefused(id, found.error));
+      named = found.to as Record<string, unknown>;
+    } else {
+      const kind = "face" in to ? "face" : "vertex";
+      const ref = "face" in to ? to.face : to.vertex;
+      const producer = this.state.steps.find((s) => s.stepId === ref.step);
+      if (!producer?.topology) return fail(unresolvedReference(ref, ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
+      const unstable = positionalRoles(id, `/to/${kind}/step`, producer, kind, ref.step);
+      if (unstable) return fail(unstable);
+      const all = kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
+      const hit = all.find((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index));
+      if (!hit) return fail(unresolvedReference(ref, ref.step, all.map((x) => x.role)));
+      const numbered = numberedRole(id, `/to/${kind}`, hit.role, kind, ref.step);
+      if (numbered) return fail(numbered);
+      named = { [kind]: { step: ref.step, role: hit.role } };
+    }
+    const ref = (named["face"] ?? named["vertex"]) as { step: string } | undefined;
+    if (before !== undefined && ref) {
+      const order = this.folded.steps.map((s) => s.stepId);
+      if (order.indexOf(ref.step) > order.indexOf(before)) return fail(badParams(id, "/to", `a face or corner of a body built before step ${before}: the extrude reads the model as it stands at its place`, brief(value)));
+    }
+    return ok(named);
   }
 
   /** A combine's bodies: its target and each tool a body of the design. On amend, an unchanged target or kept tool may
@@ -3243,6 +3339,8 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
   if (id === "amend") return null; // the target command's keys are checked on the merged params
   const allowed: readonly string[] = KEYS[id];
   for (const [k, v] of Object.entries(params)) {
+    const unported = NOT_PORTED_KEYS[id]?.[k];
+    if (unported && !allowed.includes(k)) return badParams(id, `/${k}`, unported, v);
     if (!allowed.includes(k)) return badParams(id, `/${k}`, `absent: ${id} takes ${allowed.join(", ") || "no params"}`, v);
   }
   return null;
@@ -3278,6 +3376,83 @@ function numberedRole(id: string, path: string, role: string, kind: string, step
 function composeDecided(profiles: unknown, targets: unknown): Decided | undefined {
   if (profiles === undefined && targets === undefined) return undefined;
   return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };
+}
+
+/** An extrude's params (upstream ExtrudeParams, its ported part): the distance or a reach from the model (Through All, To
+ *  Object), a second side (Two Sides), a taper per side. */
+export interface ExtrudeParams {
+  sketch?: string;
+  distance?: number;
+  extent?: "distance" | "symmetric" | "through_all";
+  direction?: "positive" | "negative";
+  through_all?: boolean;
+  to?: [number, number, number] | { point: [number, number, number] } | { face: EntityRef } | { vertex: EntityRef };
+  to_offset?: number;
+  distance2?: number;
+  through_all2?: boolean;
+  taper?: number;
+  taper2?: number;
+  profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
+  name?: string;
+  operation?: "new" | "join" | "cut" | "intersect";
+  targets?: string[];
+  touching?: "one_body";
+  all_bodies_touched?: boolean;
+}
+
+/** The keys an extrude records as sent that say where it runs (beside `distance` and `to`). */
+const EXTENT_KEYS = ["extent", "direction", "through_all", "to_offset", "distance2", "through_all2", "taper", "taper2"] as const;
+
+/** Whether an extrude is tried before it lands: it reads the model (Through All, To Object) or leans its walls. */
+function extentTried(p: Readonly<Record<string, unknown>>): boolean {
+  return readsModel(p) || (typeof p["taper"] === "number" && p["taper"] !== 0) || (typeof p["taper2"] === "number" && p["taper2"] !== 0);
+}
+
+/** Upstream keys a command does not take yet, with what to send instead (shapeError). */
+const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>> = {
+  "solid.extrude": {
+    to2: "absent: a second side To Object is not ported; give the second side distance2 or through_all2",
+    to_offset2: "absent: a second side To Object is not ported, nor its offset; give the second side distance2 or through_all2",
+    extend_to_face: "absent: To Object reaches its face's or corner's level; extending the profile to a face's outline is not ported",
+    to_body_apart: "absent: a join To Object joins the bodies targets names, or with none the sketch face's body and the To object's (to_body_apart is not ported)",
+    start_offset: "absent: an extrude starts on its sketch's plane (Start Offset is not ported)",
+    from: "absent: an extrude starts on its sketch's plane (From Object is not ported)",
+    from_offset: "absent: an extrude starts on its sketch's plane (From Object is not ported)",
+    thin: "absent: a thin extrude (a wall along the profile) is not ported",
+    convention: "absent: extent symmetric splits the distance in halves (upstream's total convention; the per-side one is not ported)",
+    symmetric_offset: "absent: a symmetric extrude's offset is not ported",
+    corner: "absent: NuoCAD drafts the walls of lines, arcs and circles and keeps their corners (the corner rule is not ported)",
+  },
+};
+
+/** An extrude's extent keys (upstream extent_param and ExtrudeParams' checks): the distance or what reaches from the model,
+ *  the direction, the second side and the tapers, with upstream's words where it refuses the same thing. */
+function extentParamsError(id: string, p: Record<string, unknown>): ErrorBase | null {
+  const all = throughAll(p), to = p["to"] !== undefined, symmetric = p["extent"] === "symmetric";
+  const finite = (k: string, what: string) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k] as number) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, what, p[k]));
+  const taper = (k: string) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k] as number) < MAX_TAPER_DEG) ? null : badParams(id, `/${k}`, "a draft angle in degrees between −90 and 90 (positive grows the profile toward the far end)", p[k]));
+  return (
+    (p["extent"] === "to_next" ? badParams(id, "/extent", "distance, symmetric or through_all (To Next is not ported)", p["extent"]) : oneOf(id, p, "extent", ["distance", "symmetric", "through_all"])) ??
+    (p["through_all"] === undefined || typeof p["through_all"] === "boolean" ? null : badParams(id, "/through_all", "true or false", p["through_all"])) ??
+    (p["through_all"] === true && p["extent"] === "distance" ? badParams(id, "/extent", "absent, symmetric or through_all with through_all: true", p["extent"]) : null) ??
+    (all && to ? badParams(id, "/to", "absent with Through All: give through_all or to, not both", brief(p["to"])) : null) ??
+    (all || to ? (p["distance"] === undefined ? null : badParams(id, "/distance", `absent with ${to ? "To Object" : "Through All"}: the model gives the distance`, p["distance"])) : positiveLength(id, p, "distance")) ??
+    oneOf(id, p, "direction", ["positive", "negative"]) ??
+    (symmetric && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null) ??
+    (to && parseToObject(p["to"]) === null ? badParams(id, "/to", "a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}", brief(p["to"])) : null) ??
+    (to && symmetric ? badParams(id, "/extent", "absent with to: To Object runs one way, to the object", p["extent"]) : null) ??
+    (to && p["direction"] !== undefined ? badParams(id, "/direction", "absent with to: To Object runs toward the object", p["direction"]) : null) ??
+    finite("to_offset", `a number in mm within ±${MODEL_RANGE_MM} (past the object, or short of it when negative)`) ??
+    (p["to_offset"] !== undefined && !to ? badParams(id, "/to_offset", "absent without to (it offsets the To object)", p["to_offset"]) : null) ??
+    (p["distance2"] === undefined || (typeof p["distance2"] === "number" && Number.isFinite(p["distance2"]) && Math.abs(p["distance2"]) >= MIN_LENGTH_MM && Math.abs(p["distance2"]) <= MODEL_RANGE_MM) ? null : badParams(id, "/distance2", `a number in mm from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} either way (negative turns the second side)`, p["distance2"])) ??
+    (p["through_all2"] === undefined || typeof p["through_all2"] === "boolean" ? null : badParams(id, "/through_all2", "true or false", p["through_all2"])) ??
+    (p["distance2"] !== undefined && p["through_all2"] === true ? badParams(id, "/through_all2", "absent with distance2: give distance2 or through_all2 for the second side, not both", p["through_all2"]) : null) ??
+    (symmetric && twoSided(p) ? badParams(id, p["distance2"] !== undefined ? "/distance2" : "/through_all2", "absent for a symmetric extent: Two Sides is for direction positive or negative, not symmetric", p[p["distance2"] !== undefined ? "distance2" : "through_all2"]) : null) ??
+    taper("taper") ??
+    taper("taper2") ??
+    (p["taper2"] !== undefined && p["distance2"] === undefined ? badParams(id, "/taper2", "absent without distance2: `taper2` goes with `distance2` (the second side's taper)", p["taper2"]) : null) ??
+    (p["through_all2"] === true && typeof p["taper"] === "number" && p["taper"] !== 0 ? badParams(id, "/taper", TAPER_THROUGH_ALL2, p["taper"]) : null)
+  );
 }
 
 /** Per body name a step already held, the maker step it recorded for it (so an amend keeps renamed bodies). */
@@ -3393,10 +3568,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", p["profiles"])) ??
         pickShapeError(id, p["profiles"]) ??
         repeatedIndex(id, p["profiles"]) ??
-        positiveLength(id, p, "distance") ??
-        oneOf(id, p, "extent", ["distance", "symmetric"]) ??
-        oneOf(id, p, "direction", ["positive", "negative"]) ??
-        (p["extent"] === "symmetric" && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null) ??
+        extentParamsError(id, p) ??
         (p["operation"] === "auto" ? badParams(id, "/operation", "new, join, cut or intersect (auto, which picks one from what the profile touches, is not ported)", p["operation"]) : oneOf(id, p, "operation", ["new", "join", "cut", "intersect"])) ??
         (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
         (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??

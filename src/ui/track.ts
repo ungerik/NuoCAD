@@ -264,7 +264,13 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])
         && (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
         && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
-        && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
+        && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean")
+        && (d["extent"] === undefined || d["extent"] === "distance" || d["extent"] === "to" || d["extent"] === "all")
+        && (d["extent2"] === undefined || d["extent2"] === "distance" || d["extent2"] === "all")
+        && ["toOffset", "distance2", "taper", "taper2"].every((k) => d[k] === undefined || (str(d[k]) && (d[k] as string).length <= 200))
+        && (d["pickTo"] === undefined || typeof d["pickTo"] === "boolean")
+        && (d["held"] === undefined || (list(d["held"]) && (d["held"] as unknown[]).every((k) => str(k) && (k as string).length <= 40)))
+        && (d["to"] === undefined || d["to"] === null || (obj(d["to"]) && str(d["to"]["label"]) && obj(d["to"]["ref"])));
     case "combine":
       return (d["target"] === null || (str(d["target"]) && (d["target"] as string).length <= 200))
         && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)

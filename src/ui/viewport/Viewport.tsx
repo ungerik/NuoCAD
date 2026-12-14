@@ -135,6 +135,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
+    : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
@@ -234,6 +235,12 @@ function toggleIntersectItem(found: { ref: unknown; label: string }): void {
 function faceRef(body: string, index: number): { ref: { step: string; role: string }; label: string } | null {
   const f = useStore.getState().snapshot?.bodies.find((b) => b.name === body)?.faces[index];
   return f?.ref?.role !== undefined ? { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } : null;
+}
+
+/** A body corner as To Object takes it: its step and role, and how the dialog names it. */
+function vertexRef(body: string, index: number): { ref: { step: string; role: string }; label: string } | null {
+  const v = useStore.getState().snapshot?.bodies.find((b) => b.name === body)?.vertices?.[index];
+  return v?.ref?.role !== undefined ? { ref: { step: v.ref.step, role: v.ref.role }, label: `${v.label} (${v.ref.role})` } : null;
 }
 
 /** The sketch the Extrude or Emboss dialog takes its profiles from. */
@@ -579,7 +586,7 @@ export function Viewport() {
     }
     // Calibrate and Straighten show where a click would land.
     if (canvasPointsMove(x, y)) return s.setHover(null);
-    if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
+    if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets && !s.dialog.pickTo) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
       // Over the extrude's or the emboss's arrow, the emboss's marker and ring, or a value box (ExtrudeArrow.tsx,
       // EmbossHandles.tsx), nothing under them is hovered.
       const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .place-grip, .canvas-value"));
@@ -652,6 +659,15 @@ export function Viewport() {
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
         if (p?.sel.kind === "body") pickBody(p.sel.body);
+        return;
+      }
+      if (dlg?.kind === "extrude" && dlg.pickTo) {
+        // To Object is the active input: a click picks a face or a corner by its step and role (dialogs.rs EXTRUDE_TO).
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
+        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say("Extrude: this face or corner has no stable reference yet (its step does not name it by a role)", true);
+        if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
         return;
       }
       if ((dlg?.kind === "emboss" || dlg?.kind === "engrave") && dlg.pickFace) {

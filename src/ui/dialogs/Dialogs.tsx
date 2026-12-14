@@ -172,6 +172,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   const s = useStore.getState();
   const call = extrudeCall(d);
   const operation = d.operation ?? "new";
+  const extent = d.extent ?? "distance";
   const targets = d.targets ?? [];
   // A preview of the design as it is now: an undo or another edit while the dialog is open asks again.
   const revision = useStore((x) => x.snapshot?.state.revision);
@@ -182,7 +183,8 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
   const apply = async () => {
     if (typeof call === "string" || useStore.getState().busy) return;
     const gen = useStore.getState().dialogGen;
-    const r = await s.mutate(call, d.editing ? `edit the extrude: ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}` : `extrude ${d.distance}${d.direction === "symmetric" ? " symmetric" : ""}`);
+    const how = extent === "all" ? "through all" : extent === "to" ? `to ${d.to?.label ?? "an object"}` : d.distance;
+    const r = await s.mutate(call, `${d.editing ? "edit the extrude: " : "extrude "}${how}${d.direction === "symmetric" ? " symmetric" : d.direction === "two" ? " on two sides" : ""}`);
     // Close this dialog only: another may have opened while the edit was in flight.
     if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
   };
@@ -203,25 +205,65 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         <option value="profile">Profile Plane</option>
       </select>
       <span className="lbl">Direction</span>
-      <select value={d.direction} onChange={(e) => s.patchDialog({ direction: e.target.value as "one" | "symmetric" })}>
+      <select value={d.direction} onChange={(e) => s.patchDialog({ direction: e.target.value as "one" | "two" | "symmetric" })}>
         <option value="one">One Side</option>
-        <option value="two" disabled>
-          Two Sides (not ported)
-        </option>
+        <option value="two">Two Sides</option>
         <option value="symmetric">Symmetric</option>
       </select>
-      {d.direction === "one" && (
+      {d.direction !== "symmetric" && extent !== "to" && (
         <>
           <span className="lbl">Reverse Direction</span>
           <input type="checkbox" checked={d.reverse} onChange={(e) => s.patchDialog({ reverse: e.target.checked })} style={{ justifySelf: "start" }} />
         </>
       )}
       <span className="lbl">Extent Type</span>
-      <select disabled value="distance" title="To Object and All are not ported to NuoCAD yet">
+      <select value={extent} onChange={(e) => s.patchDialog({ extent: e.target.value as "distance" | "to" | "all", pickTo: e.target.value === "to" && !d.to, ...(e.target.value === "to" ? { pickTargets: false } : {}) })}>
         <option value="distance">Distance</option>
+        <option value="to">To Object</option>
+        <option value="all">All</option>
+        <option value="next" disabled>
+          To Next (not ported)
+        </option>
       </select>
-      <span className="lbl">Distance</span>
-      <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
+      {extent === "distance" && (
+        <>
+          <span className="lbl">Distance</span>
+          <input type="text" autoFocus value={d.distance} onChange={(e) => s.patchDialog({ distance: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+      {extent === "to" && (
+        <>
+          <span className="lbl">To Object</span>
+          <Chip
+            text={d.to ? d.to.label : "Select"}
+            filled={Boolean(d.to)}
+            active={d.pickTo === true}
+            title="The face (parallel to the sketch) or the corner the extrusion runs to: click one in the view"
+            onClear={() => s.patchDialog({ to: null, pickTo: true })}
+            onActivate={() => s.patchDialog({ pickTo: true, pickTargets: false })}
+          />
+          <span className="lbl">To Offset</span>
+          <input type="text" value={d.toOffset ?? ""} placeholder="0 mm" onChange={(e) => s.patchDialog({ toOffset: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+      {d.direction === "two" && (
+        <>
+          <span className="lbl">Extent Type 2</span>
+          <select value={d.extent2 ?? "distance"} onChange={(e) => s.patchDialog({ extent2: e.target.value as "distance" | "all" })}>
+            <option value="distance">Distance</option>
+            <option value="to" disabled>
+              To Object (not ported)
+            </option>
+            <option value="all">All</option>
+          </select>
+          {(d.extent2 ?? "distance") === "distance" && (
+            <>
+              <span className="lbl">Distance 2</span>
+              <input type="text" value={d.distance2 ?? ""} placeholder="10 mm" onChange={(e) => s.patchDialog({ distance2: e.target.value })} onFocus={(e) => e.target.select()} />
+            </>
+          )}
+        </>
+      )}
       <span className="lbl">Operation</span>
       <select value={operation} onChange={(e) => s.patchDialog({ operation: e.target.value as typeof operation, ...(e.target.value === "join" || e.target.value === "cut" ? {} : { pickTargets: false }) })}>
         {OPS.map(([value, label]) => (
@@ -239,8 +281,16 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
             active={d.pickTargets === true}
             title={operation === "join" ? "The bodies the extrusion joins. With none picked, it joins the body its sketch or face is on, or else every body." : "The bodies the extrusion cuts. With none picked, it cuts every body."}
             onClear={() => s.patchDialog({ targets: [] })}
-            onActivate={() => s.patchDialog({ pickTargets: true })}
+            onActivate={() => s.patchDialog({ pickTargets: true, pickTo: false })}
           />
+        </>
+      )}
+      <span className="lbl">Taper Angle</span>
+      <input type="text" value={d.taper ?? ""} placeholder="0 deg" title="draft of the side walls: positive grows the profile toward the far end" onChange={(e) => s.patchDialog({ taper: e.target.value })} onFocus={(e) => e.target.select()} />
+      {d.direction === "two" && (d.extent2 ?? "distance") === "distance" && (
+        <>
+          <span className="lbl">Taper Angle 2</span>
+          <input type="text" value={d.taper2 ?? ""} placeholder="as Taper Angle" title="the second side's draft; empty: the same as Taper Angle" onChange={(e) => s.patchDialog({ taper2: e.target.value })} onFocus={(e) => e.target.select()} />
         </>
       )}
     </Frame>

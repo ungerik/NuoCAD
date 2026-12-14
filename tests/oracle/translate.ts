@@ -170,7 +170,6 @@ export function toScript(recipe: Json): Step[] {
 export const DIALECT = [
   { what: "caller-chosen ids (sketch.line `ids`, the other drawing commands' `id`)", how: "dropped; the translator maps the recipe's ids to the ids NuoCAD mints (`created`)", owner: "nobody: NuoCAD mints its ids" },
   { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the default), join/cut/intersect sent as they are; a new body's first body name as `name`, none for a join, cut or intersect (the body keeps its own)", owner: "nobody: NuoCAD steps carry no feature names" },
-  { what: "solid.extrude `through_all`", how: "a distance past every body: twice the design's bounding-box diagonal plus its farthest corner's distance from the origin (upstream's reach is the same kind of bound)", owner: "the extent package (through_all, to, two sides)" },
   { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
@@ -214,13 +213,6 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
     delete p["body_names"];
     if (makes && bodies.length > 0) p["name"] = bodies[0];
     else delete p["name"];
-    if (p["through_all"] === true) {
-      delete p["through_all"];
-      const bb = ops.getState().bodies.map((b) => b.measures.bbox);
-      const corners = bb.flatMap((b) => [b.min, b.max]);
-      const diag = Math.max(0, ...bb.map((b) => Math.hypot(...[0, 1, 2].map((k) => b.max[k]! - b.min[k]!))));
-      p["distance"] = 2 * diag + Math.max(0, ...corners.map((c) => Math.hypot(...c)));
-    }
     if (typeof p["sketch"] === "string") p["sketch"] = names.sketches.get(p["sketch"]) ?? p["sketch"];
     if (Array.isArray(p["profiles"])) {
       p["profiles"] = p["profiles"].map((pr) => {
@@ -228,7 +220,6 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
         return { curves: [...new Set(arr(outer?.["curves"]).map((c) => ref(names, c)))] };
       });
     }
-    for (const k of ["distance2", "taper"]) if (p[k] !== undefined) throw new RecipeUnsupported(`solid.extrude ${k} (milestone 2)`);
   }
   if (step.command === "solid.combine") delete p["name"];
   return { command: step.command, params: p, mints };

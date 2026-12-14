@@ -16677,6 +16677,10 @@
         "distance (number, mm)",
         "extent: distance|symmetric (symmetric: distance is the total thickness, split evenly; upstream's total_distance)",
         "direction: positive|negative",
+        "through_all: true, or extent: through_all (upstream Through All: past every body in its scope, read again on each rebuild; a join stops on the bodies' far corner; with extent symmetric, both ways)",
+        "to: a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}, and to_offset (upstream To Object: runs to the face's or corner's level along the sketch's normal, to_offset past it; a point is recorded as the corner or face there, else as {point}; the face must be flat and parallel to the sketch)",
+        "distance2 or through_all2 (upstream Two Sides: the second side runs the other way from the first; a negative distance2 turns it to the first side's way)",
+        "taper and taper2 (upstream's draft angle in degrees, positive growing the profile toward the far end; each side of a symmetric or two-sided extrude drafted from the sketch's plane, taper2 defaulting to taper; walls of lines, arcs and circles)",
         "sketch (defaults to the last finished sketch)",
         "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
         "name",
@@ -16687,16 +16691,11 @@
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
-        "through_all",
-        "taper",
         "face / faces / face_body (extrude a body face)",
         "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
-        "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
-        "to / to_offset / from (To Object, From Object)",
         "body_name",
         "thin / curves / thickness / side / thickness2",
-        "corner: preserve_curvature|tangent|round (how a taper closes corners; taper is not ported)",
         "exact_regions (each index or point pick is exactly one region)",
         "fixed (a face start that does not follow the face; face is not ported)",
         "operation: auto (picks new, join or cut from what the profile touches)",
@@ -16706,7 +16705,13 @@
         "to_next (each part of the profile runs until it first meets a body, upstream fe73c5204e)",
         "keep_removed (a cut also keeps the material it took as bodies, upstream #29536)",
         "operation: new_component / new_component / component_name (components)",
-        "whole_curves (thin: keep the picked curves whole, upstream #28306)"
+        "whole_curves (thin: keep the picked curves whole, upstream #28306)",
+        "to2 / to_offset2 (a second side To Object)",
+        "from / from_offset (From Object)",
+        "extend_to_face (To Object extending the profile to the face's outline)",
+        "To Object on a slanted or curved face, a plane, a construction point or a sketch point (upstream cuts the profile by a slanted face; NuoCAD takes faces parallel to the sketch, corners and points)",
+        "corner: preserve_curvature|tangent|round (how a taper closes corners); a taper of a spline or ellipse wall",
+        "distance with through_all or to (upstream keeps a distance whose sign picks the side; NuoCAD refuses it)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -16714,22 +16719,21 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "distance"
-        ],
         "properties": {
           "distance": {
             "type": "number",
-            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance)",
+            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance); absent with through_all or to (the model gives it)",
             "maximum": 1000000,
             "minimum": 0.000001
           },
           "extent": {
             "enum": [
               "distance",
-              "symmetric"
+              "symmetric",
+              "through_all"
             ],
-            "default": "distance"
+            "default": "distance",
+            "description": "through_all: upstream's Through All (as through_all: true); symmetric with through_all: true runs through all both ways"
           },
           "direction": {
             "enum": [
@@ -16737,6 +16741,92 @@
               "negative"
             ],
             "default": "positive"
+          },
+          "through_all": {
+            "type": "boolean",
+            "description": "upstream Through All: the extrude runs past every body in its scope (its targets; every body before it for a new body), read again on each rebuild; a join stops on the bodies' far corner; refused with no body"
+          },
+          "to": {
+            "description": "upstream To Object: the extrude runs to this object's level along the sketch's normal (one way, toward it). A point is recorded as the body corner there, else the flat face there parallel to the sketch, else as the point; a face or corner by its step and role follows that face when the body changes. A slanted or curved face is refused",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/ref"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/ref"
+                  }
+                }
+              }
+            ]
+          },
+          "to_offset": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm past the To object in the direction travelled (negative: short of it); only with to"
+          },
+          "distance2": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "upstream Two Sides: the second side's distance in mm, run the other way from the first side (negative turns it to the first side's way); at least 0.000001 either way; not with extent symmetric"
+          },
+          "through_all2": {
+            "type": "boolean",
+            "description": "upstream Two Sides: the second side runs through all, the other way from the first; not with distance2, extent symmetric or a taper"
+          },
+          "taper": {
+            "type": "number",
+            "exclusiveMinimum": -90,
+            "exclusiveMaximum": 90,
+            "description": "draft angle of the side walls in degrees (positive grows the profile toward the far end); on a symmetric or two-sided extrude, the first side's (each side drafted from the sketch's plane)"
+          },
+          "taper2": {
+            "type": "number",
+            "exclusiveMinimum": -90,
+            "exclusiveMaximum": 90,
+            "description": "the second side's draft angle in degrees; only with distance2; defaults to taper"
           },
           "profiles": {
             "description": "the profiles to extrude, fused into one body: by default every profile, a loop inside another being its hole and a loop inside that hole material again; \"all\" for every profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
@@ -16878,7 +16968,64 @@
               }
             }
           }
-        ]
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "distance"
+            ]
+          },
+          {
+            "required": [
+              "to"
+            ]
+          },
+          {
+            "required": [
+              "through_all"
+            ],
+            "properties": {
+              "through_all": {
+                "const": true
+              }
+            }
+          },
+          {
+            "required": [
+              "extent"
+            ],
+            "properties": {
+              "extent": {
+                "const": "through_all"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
       },
       "resultSchema": {
         "type": "object",

@@ -40,10 +40,18 @@ export interface Profile {
   readonly area: number;
 }
 
-/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance). */
+/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance).
+ *  `span`: from `low` to `high` mm along the frame's normal (the profile stays the section on the frame's plane, at 0),
+ *  the walls of the part above the plane drafted by `taper[1]` degrees and those below it by `taper[0]` (upstream's taper
+ *  and taper2 sign rule: positive leans outward, so the end away from the plane is larger; a hole's wall leans into the
+ *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane. */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
-  | { readonly type: "symmetric"; readonly distance: number };
+  | { readonly type: "symmetric"; readonly distance: number }
+  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number] };
+
+/** The largest taper a side takes, in degrees: upstream's |taper| < 90° − 1e-3 rad (crates/kernel extrude_tapered_between). */
+export const MAX_TAPER_DEG = 90 - (1e-3 * 180) / Math.PI;
 
 /** Opaque kernel body. Only the kernel adapter knows what is inside. */
 export interface Body {
@@ -210,7 +218,9 @@ export class KernelFailure extends Error {
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
-   *  wall split in two takes `#2`, `#3`… in position order). */
+   *  wall split in two takes `#2`, `#3`… in position order: a two-sided taper whose sides lean differently has two walls
+   *  per curve). A tapered side is a real draft (OCCT BRepOffsetAPI_DraftAngle on the straight prism, its neutral plane
+   *  the frame's), not a scaled profile; a taper that closes the profile before the far end is a KernelFailure. */
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
   /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
    *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend(<edge role>)` of the

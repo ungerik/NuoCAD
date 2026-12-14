@@ -3,18 +3,52 @@
 
 import type { OpCall } from "../../runtime/protocol";
 import { parseAngle, parseLength } from "../sketch/snap";
-import type { Dialog } from "../store";
+import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
-  const distance = parseLength(d.distance);
-  if (distance === null) return "Distance must be a length such as 10 or 10 mm (expressions are not ported to NuoCAD yet)";
-  if (distance === 0) return "extrude distance is zero";
-  const reverse = d.reverse !== distance < 0;
-  const params: Record<string, unknown> = { distance: Math.abs(distance) };
+  const extent = d.extent ?? "distance";
+  if (d.direction === "symmetric" && extent === "to") return "To Object runs one way: choose One Side or Two Sides";
+  const params: Record<string, unknown> = {};
+  let reverse = d.reverse;
+  if (extent === "distance") {
+    const distance = parseLength(d.distance);
+    if (distance === null) return "Distance must be a length such as 10 or 10 mm (expressions are not ported to NuoCAD yet)";
+    if (distance === 0) return "extrude distance is zero";
+    reverse = d.reverse !== distance < 0;
+    params["distance"] = Math.abs(distance);
+  } else if (extent === "all") params["through_all"] = true;
+  else {
+    // To Object (dialogs.rs apply): the object and, when filled, the offset past it.
+    if (!d.to) return "select the To object: click a face parallel to the sketch, or a corner";
+    params["to"] = d.to.ref;
+    const offset = d.toOffset?.trim() ? parseLength(d.toOffset) : 0;
+    if (offset === null) return "To Offset must be a length such as 5 or 5 mm";
+    if (offset !== 0) params["to_offset"] = offset;
+  }
+  // To Object runs toward its object: no direction of its own.
   if (d.direction === "symmetric") params["extent"] = "symmetric";
-  else if (reverse) params["direction"] = "negative";
+  else if (reverse && extent !== "to") params["direction"] = "negative";
+  // Two Sides (dialogs.rs apply): Distance 2 for a Distance second side, through_all2 for All.
+  if (d.direction === "two") {
+    if ((d.extent2 ?? "distance") === "all") params["through_all2"] = true;
+    else {
+      const d2 = parseLength(d.distance2 ?? "");
+      if (d2 === null) return "Distance 2 must be a length such as 10 or 10 mm";
+      if (d2 === 0) return "Distance 2 must not be zero";
+      params["distance2"] = d2;
+    }
+  }
+  // Taper Angle when filled and not zero; Taper Angle 2 with a Distance second side.
+  const taper = d.taper?.trim() ? parseAngle(d.taper) : 0;
+  if (taper === null) return "Taper Angle must be an angle such as 5 or 5 deg";
+  if (taper !== 0) params["taper"] = taper;
+  if (d.direction === "two" && params["distance2"] !== undefined && d.taper2?.trim()) {
+    const taper2 = parseAngle(d.taper2);
+    if (taper2 === null) return "Taper Angle 2 must be an angle such as 5 or 5 deg";
+    params["taper2"] = taper2;
+  }
   // Operation and the Target Bodies (dialogs.rs:7874, extrude_targets): picked for Join and Cut; an edited Intersect keeps
   // the targets it has without an input for them, as upstream keeps them in the dialog's extra.
   const operation = d.operation ?? "new";
@@ -28,14 +62,43 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   // the sketch through Edit Sketch, where curve picks would stop matching an outline that changed.
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   if (d.editing) return { op: "amend", stepId: d.editing, params: { ...amendShape(params, d), profiles: asDefault ? null : profiles } };
-  return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), ...(asDefault ? {} : { profiles }) } };
+  return { op: "solid.extrude", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles }) } };
 }
+
+/** Edit Extrude's fields for where a step runs (the inverse of extrudeCall's): Extent Type, the To object and its offset,
+ *  the second side and the tapers. A recorded To point (on no body) has no object to show: the dialog asks for one. */
+export function extrudeExtentFields(p: Readonly<Record<string, unknown>>): Partial<Extract<Dialog, { kind: "extrude" }>> {
+  const out: { -readonly [K in keyof Extract<Dialog, { kind: "extrude" }>]?: Extract<Dialog, { kind: "extrude" }>[K] } = {};
+  const text = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : undefined);
+  if (p["through_all"] === true || p["extent"] === "through_all") out.extent = "all";
+  if (p["to"] !== undefined) {
+    out.extent = "to";
+    const to = p["to"] as Record<string, { step?: unknown; role?: unknown }>;
+    const kind = "face" in to ? "face" : "vertex" in to ? "vertex" : null;
+    const ref = kind ? to[kind] : undefined;
+    out.to = kind && typeof ref?.step === "string" && typeof ref.role === "string" ? { ref: { [kind]: { step: ref.step, role: ref.role } } as ExtrudeTo, label: `${kind === "face" ? "Face" : "Corner"} ${ref.role}` } : null;
+    if (p["to_offset"] !== undefined) out.toOffset = text(p["to_offset"], "mm")!;
+  }
+  if (p["through_all2"] === true) out.extent2 = "all";
+  if (p["distance2"] !== undefined) out.distance2 = text(p["distance2"], "mm")!;
+  if (p["taper"] !== undefined) out.taper = text(p["taper"], "deg")!;
+  if (p["taper2"] !== undefined) out.taper2 = text(p["taper2"], "deg")!;
+  const held = EXTENT_KEYS.slice(3).filter((k) => p[k] !== undefined);
+  if (held.length) out.held = held;
+  return out;
+}
+
+/** The keys that say where an extrude runs: an edit sends each, null for one that goes away. */
+const EXTENT_KEYS = ["distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2"] as const;
 
 /** Edit Extrude's amend of the shape keys: keys that go away are set to null (DocumentLog.fold removes them). Operation and
  *  targets go along once the dialog has an operation (the step had one, or it was chosen), so a plain edit of a new
  *  body's extrude amends what it always did. */
 function amendShape(params: Record<string, unknown>, d: Extract<Dialog, { kind: "extrude" }>): Record<string, unknown> {
-  const shape: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
+  // distance, extent and direction always go (as they did before the other keys came); the others when the step holds
+  // them or the edit sets them, so an edit of an extrude by a distance amends what it always did.
+  const sent = EXTENT_KEYS.filter((k, i) => i < 3 || params[k] !== undefined || d.held?.includes(k));
+  const shape: Record<string, unknown> = Object.fromEntries(sent.map((k) => [k, params[k] ?? null]));
   if (d.operation !== undefined) Object.assign(shape, { operation: params["operation"] ?? null, targets: params["targets"] ?? null });
   return shape;
 }

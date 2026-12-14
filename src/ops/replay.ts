@@ -19,6 +19,10 @@
 // (emboss_project_pieces, the flat-face half of infer_cylinder_emboss) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT
 // OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the slab, the prisms, the refusals and the warnings, not
 // the Rust. Curved faces and the cylinder wrap are refused as not ported.
+//
+// An extrude's span (Through All, To Object, Two Sides, the taper) is read at its place in the log by the rules of
+// src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
+// licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
@@ -33,6 +37,7 @@ import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef } from "./
 import { onFrame, outlinePoints, placeProfiles, tangentWalls } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
+import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
 import { freedAt, freedBy, isFreed, placeFreed } from "../sketch/link.js";
 import { sha256 } from "./sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
@@ -354,8 +359,13 @@ export class Replayer {
         if (typeof p["sketch"] !== "string") return [];
         const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
         const own = finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
-        // A join, cut or intersect reads the bodies as they stand at its place in the log.
-        return p["operation"] === undefined || p["operation"] === "new" ? own : [...own, ...bodyStepsBefore(step, folded)];
+        // To Object reads its face's or corner's step (after its resolution: a rebind may name a later one).
+        const to = parseToObject(p["to"]);
+        const ref = to && "face" in to ? to.face : to && "vertex" in to ? to.vertex : null;
+        const res = ref ? folded.resolutions.get(conflictKey(step.stepId, ref)) : undefined;
+        if (ref) own.push(res && "rebind" in res ? res.rebind.step : ref.step);
+        // A join, cut or intersect reads the bodies as they stand at its place in the log, and so does Through All.
+        return (p["operation"] === undefined || p["operation"] === "new") && !throughAll(p) && p["through_all2"] !== true ? own : [...own, ...bodyStepsBefore(step, folded)];
       }
       case "solid.combine":
         return bodyStepsBefore(step, folded);
@@ -549,8 +559,8 @@ export class Replayer {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
         if (!target.finished) return { result: { ...base, status: "skipped", error: "sketch is not finished or did not solve", memoHit: false } };
-        const extent = asExtent(p);
-        if (!extent) return { result: { ...base, status: "failed", error: "distance must be a positive finite number and extent/direction a known value", memoHit: false } };
+        const malformed = extentError(p);
+        if (malformed) return { result: { ...base, status: "failed", error: malformed, memoHit: false } };
         const operation = p["operation"] ?? "new";
         if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return { result: { ...base, status: "failed", error: `unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`, memoHit: false } };
         // Index picks build the regions they named when the step landed (profileDecision).
@@ -559,11 +569,16 @@ export class Replayer {
         // already keys, so the profile search runs only when the memo misses.
         const recorded = step.decided?.["profiles"] ?? p["profiles"];
         const nested = recorded === NESTED;
-        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), target.frame, extent);
-        const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
         // Upstream extrude_from: a join, cut or intersect applies the extruded tool to the bodies it targets.
         const scope = operation === "new" ? null : this.extrudeScope(step, folded, ctx, operation);
         if (scope && "result" in scope) return scope;
+        // Where it runs: Through All and To Object read the model as it stands at the step's place, so the span is read
+        // again on every replay and keys the memo (the tool depends on nothing else of the model).
+        const spanned = this.extrudeSpanOf(step, folded, ctx, target.frame, operation, scope);
+        if ("result" in spanned) return spanned;
+        const extent = spanned.span;
+        const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), target.frame, extent);
+        const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
         // A join with nothing to join makes a new body, as a new extrude does.
         if (!scope || (operation === "join" && !scope.targets.length)) {
           // Names are minted when the op is appended and amends are validated, so the fallback only serves a log
@@ -1328,7 +1343,9 @@ export class Replayer {
     }
     if (faceRule && operation === "join" && p["all_bodies_touched"] !== true) {
       const face = this.faceBody(folded, ctx, p["sketch"], step.stepId);
-      if (face) return { targets: [face], named: true };
+      // Upstream: a join from a face takes that face's body and, To Object, the body `to` lies on.
+      const to = face ? this.toBody(step, folded, ctx) : null;
+      if (face) return { targets: to && to.maker !== face.maker ? [face, to] : [face], named: true };
     }
     // Every body as it stands at the step's place, in the order their makers come in the log (a join that meets none
     // joins the first, upstream's document order).
@@ -1339,6 +1356,90 @@ export class Replayer {
     }
     all.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity) || (a.maker < b.maker ? -1 : a.maker > b.maker ? 1 : 0));
     return { targets: all, named: false };
+  }
+
+  /**
+   * Where an extrude runs (extent.ts extrudeSpan) at its place in the log: To Object's level read from its face (a flat
+   * face parallel to the sketch: a slanted or curved one is refused, upstream's words), its corner or its point, and
+   * Through All's reach from the bodies in its scope (its targets; every body before it for a new body). A face or corner
+   * that is gone makes the step a conflict, as an emboss's face does; a retract of it retracts the step.
+   */
+  private extrudeSpanOf(step: FoldedStep, folded: Folded, ctx: Ctx, frame: Frame, operation: string, scope: { targets: readonly ResolvedBody[] } | null): { span: Extract<Extent, { type: "span" }> } | { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const failed = (error: string) => ({ result: { ...base, status: "failed" as const, error, memoHit: false } });
+    const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const level = (q: Vec3) => dot([q[0] - frame.origin[0], q[1] - frame.origin[1], q[2] - frame.origin[2]], frame.normal);
+    let toLevel: number | undefined;
+    if (p["to"] !== undefined) {
+      const to = parseToObject(p["to"]);
+      if (!to) return failed("to must be a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}");
+      if ("point" in to) toLevel = level(to.point);
+      else {
+        const located = "face" in to ? this.locateFace(step, to.face, folded, ctx) : this.locateVertex(step, to.vertex, folded, ctx);
+        if ("retracted" in located) {
+          ctx.onPath.delete(step.stepId);
+          return { result: { ...base, status: "retracted", memoHit: false } };
+        }
+        if ("result" in located) return located;
+        if ("point" in located) toLevel = level(located.point);
+        else {
+          const plane = located.geometry.plane;
+          if (!plane || Math.abs(dot(plane.normal, frame.normal)) < 1 - 1e-9) return failed(TO_NOT_PARALLEL);
+          toLevel = level(plane.origin);
+        }
+      }
+    }
+    let bodies: { min: Vec3; max: Vec3 }[] = [];
+    if (readsModel(p)) {
+      const all = scope ?? this.extrudeScope(step, folded, ctx, "cut", false);
+      if ("result" in all) return all;
+      bodies = all.targets.map((t) => this.measure(t.body).bbox);
+    }
+    const r = extrudeSpan(p, operation, frame.origin, frame.normal, toLevel === undefined ? { bodies } : { toLevel, bodies });
+    return "error" in r ? failed(r.error) : r;
+  }
+
+  /** The body an extrude's `to` face or corner is on, as it stands at the step's place; null for a point, or none. */
+  private toBody(step: FoldedStep, folded: Folded, ctx: Ctx): ResolvedBody | null {
+    const to = parseToObject(step.params["to"]);
+    const ref0 = to && "face" in to ? to.face : to && "vertex" in to ? to.vertex : null;
+    if (!ref0) return null;
+    const res = folded.resolutions.get(conflictKey(step.stepId, ref0));
+    const ref = res && "rebind" in res ? res.rebind : ref0;
+    const producer = ctx.bodyOfStep.get(ref.step);
+    if (!producer) return null;
+    const part = partOf(producer, to && "face" in to ? "faces" : "vertices", ref);
+    const b = this.namedBody(ctx, part.maker, part.name, step.stepId);
+    return "error" in b ? null : b;
+  }
+
+  /** A corner an extrude runs to (`to: {vertex}`), as locateFace finds a face: its point on the step's body, while the body
+   *  as it stands still has a corner there; a corner that is gone is a conflict a rebind or a retract answers. */
+  private locateVertex(step: FoldedStep, vertex: EntityRef, folded: Folded, ctx: Ctx): { retracted: true } | { result: StepResult } | { ref: EntityRef; point: Vec3 } {
+    const base = { stepId: step.stepId, command: step.command };
+    let ref = vertex;
+    const resolution = folded.resolutions.get(conflictKey(step.stepId, vertex));
+    if (resolution && "retract" in resolution) return { retracted: true };
+    if (resolution && "rebind" in resolution) ref = resolution.rebind;
+    const conflictOf = (candidates: readonly string[], error: string) => ({
+      result: { ...base, status: "conflict" as const, conflict: { conflictKey: conflictKey(step.stepId, vertex), ownerStep: step.stepId, ref: { ...vertex }, phrase: step.intent, reason: "orphan" as const, candidates }, error, memoHit: false },
+    });
+    if (!ctx.onPath.has(ref.step)) return conflictOf([], `the corner's step ${ref.step} is not on the path`);
+    const producer = ctx.bodyOfStep.get(ref.step);
+    if (!producer) return { result: { ...base, status: "skipped", error: `producer step ${ref.step} did not build`, memoHit: false } };
+    const corners = producer.topology.vertices ?? [];
+    const info = corners.find((v) => (ref.role !== undefined ? v.role === ref.role : v.index === ref.index));
+    if (!info) return conflictOf(corners.map((v) => v.role), `corner ${ref.role ?? ref.index} does not exist on step ${ref.step}`);
+    const part = partOf(producer, "vertices", ref);
+    const removedBy = removedBefore(ctx, part.name, part.maker, step.stepId);
+    if (removedBy) return conflictOf([], `corner ${info.role} of step ${ref.step} is on ${part.name}, which step ${removedBy} removed: name a corner of that step's result`);
+    const now = bodyAt(ctx, part.name, step.stepId) ?? part.body;
+    const near = (q: Vec3) => Math.hypot(q[0] - info.point[0], q[1] - info.point[1], q[2] - info.point[2]) <= 1e-6;
+    if (now !== part.body && !(this.kernel.topology(now).vertices ?? []).some((v) => near(v.point))) {
+      return conflictOf(corners.filter((v) => (this.kernel.topology(now).vertices ?? []).some((w) => Math.hypot(w.point[0] - v.point[0], w.point[1] - v.point[1], w.point[2] - v.point[2]) <= 1e-6)).map((v) => v.role), `corner ${info.role} of step ${ref.step} is no longer on ${part.name}: a later step changed it`);
+    }
+    return { ref, point: info.point };
   }
 
   /** The body a sketch's face is on, as it stands now (after the sketch's face resolution), or null for a sketch on a plane. */
@@ -1774,6 +1875,48 @@ export class Replayer {
     return { face: { step: first.step, role: named.role } };
   }
 
+  /**
+   * What an extrude's `to` point names, as it lands (upstream To Object picks by a point): a corner of a body there, else
+   * the flat face there parallel to the sketch (`normal`; on an edge, the one of its two faces that is), else the point
+   * itself when it is on no body. A face there that is slanted or curved is upstream's refusal; two parallel faces of two
+   * bodies are ambiguous.
+   */
+  toAtPoint(state: ReplayState, at: Vec3, normal: Vec3): { readonly to: { face: EntityRef } | { vertex: EntityRef } | { point: Vec3 } } | { readonly error: string } {
+    const where = `[${at.join(", ")}]`;
+    const steps = new Map(state.steps.map((s) => [s.stepId, s]));
+    const near = (a: Vec3, b: Vec3, tol: number) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tol;
+    const partTopology = (step: string, name: string) => {
+      const s = steps.get(step);
+      return s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
+    };
+    for (const [name, b] of state.bodies) {
+      const m = this.measure(b.body).bbox;
+      const tol = Math.max(Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) * 1e-4, 1e-5);
+      const corner = (this.kernel.topology(b.body).vertices ?? []).find((v) => near(v.point, at, tol));
+      if (!corner) continue;
+      const named = partTopology(b.step, name)?.vertices?.find((v) => near(v.point, corner.point, 1e-6));
+      if (!named) return { error: `the corner at ${where} on ${name} has no name a step can follow; name it as {vertex: {step, role}} (get_state lists them)` };
+      return { to: { vertex: { step: b.step, role: named.role } } };
+    }
+    const parallel: { name: string; step: string; index: number; body: Body }[] = [];
+    let other = false;
+    for (const [name, b] of state.bodies) {
+      for (const index of this.reads.facesAt(b.body, at)) {
+        const surface = this.reads.faceSurfaces(b.body)[index];
+        const n = surface?.kind === "plane" ? surface.normal : null;
+        if (n && Math.abs(n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2]) >= 1 - 1e-9) parallel.push({ name, step: b.step, index, body: b.body });
+        else other = true;
+      }
+    }
+    const [first, second] = parallel;
+    if (second) return { error: `the To pick ${where} is ambiguous: it is on a face of ${first!.name} and a face of ${second.name}; name the face as {face: {step, role}} instead` };
+    if (!first) return other ? { error: TO_NOT_PARALLEL } : { to: { point: at } };
+    const center = this.kernel.topology(first.body).faces[first.index]?.center;
+    const named = center && partTopology(first.step, first.name)?.faces.find((f) => near(f.center, center, 1e-6));
+    if (!named) return { error: `the face at ${where} on ${first.name} has no name a step can follow; name a face as {face: {step, role}} (get_state lists them)` };
+    return { to: { face: { step: first.step, role: named.role } } };
+  }
+
   measure(body: Body): Measures {
     let m = this.measures.get(body);
     if (!m) {
@@ -2120,13 +2263,18 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
   return out;
 }
 
-function asExtent(p: Record<string, unknown>): Extent | null {
+/** What an extrude's extent keys must hold for replay to read them (a log written by hand may carry anything; a live call
+ *  and an opened file are checked in full by cadops paramsError): null when they read. */
+function extentError(p: Record<string, unknown>): string | null {
   const d = p["distance"], ext = p["extent"], dir = p["direction"];
-  if (!(typeof d === "number" && Number.isFinite(d) && d >= MIN_LENGTH_MM)) return null;
-  if (ext !== undefined && ext !== "distance" && ext !== "symmetric") return null;
-  if (dir !== undefined && dir !== "positive" && dir !== "negative") return null;
-  if (ext === "symmetric") return { type: "symmetric", distance: d };
-  return { type: "distance", distance: d, direction: dir === "negative" ? "negative" : "positive" };
+  const num = (k: string) => p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k] as number) <= MODEL_RANGE_MM);
+  if (ext !== undefined && ext !== "distance" && ext !== "symmetric" && ext !== "through_all") return "extent must be distance, symmetric or through_all";
+  if (dir !== undefined && dir !== "positive" && dir !== "negative") return "direction must be positive or negative";
+  const reached = throughAll(p) || p["to"] !== undefined;
+  if (!reached && !(typeof d === "number" && Number.isFinite(d) && d >= MIN_LENGTH_MM)) return "distance must be a positive finite number";
+  if (!["distance2", "to_offset", "taper", "taper2"].every(num)) return "distance2, to_offset, taper and taper2 must be finite numbers";
+  if (p["distance2"] !== undefined && Math.abs(p["distance2"] as number) < MIN_LENGTH_MM) return `distance2 must be at least ${MIN_LENGTH_MM} mm either way`;
+  return null;
 }
 
 function asVec3(v: unknown): Vec3 | null {

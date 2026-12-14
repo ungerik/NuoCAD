@@ -8,7 +8,10 @@
 // (apply_traced_with) at 54dafd856a4ca349dfce7ece7446447405a3a761 names faces F<feature>:<role> (MIT OR Apache-2.0, taken
 // under MIT; see NOTICE and ATTRIBUTION.md): the rule, not the Rust, over OCCT's own face history. faceSlab is the slab
 // of solidcraft crates/feature-plastic/src/emboss.rs (emboss_project_pieces) at 0d753a903ace19a2d8c0ddee6f98d845df70b223
-// (same licence): a flat face offset and thickened along its outward normal.
+// (same licence): a flat face offset and thickened along its outward normal. The extrude's span and taper follow
+// solidcraft crates/doc/src/eval.rs (the Extrude arm: each side of a two-way taper drafted from the start plane) and
+// crates/kernel-solidcore/src/build.rs (the taper's bound and wording) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
+// licence): the rules, not the Rust; the walls are drafted by OCCT's BRepOffsetAPI_DraftAngle.
 
 import opencascade from "replicad-opencascadejs";
 import {
@@ -35,6 +38,7 @@ import { homogeneous, homogeneousAt } from "./bezier.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import {
   KernelFailure,
+  MAX_TAPER_DEG,
   MIN_LENGTH_MM,
   type Body,
   type BooleanOperation,
@@ -279,13 +283,25 @@ export class ReplicadKernel implements GeometryKernel {
     // A side below OCCT's tolerance collapses its wall: the solid would come out without it, or with two faces on one curve.
     const tiny = segments.find((s) => (s.kind === "circle" ? s.r : s.kind === "bezier" ? segmentLength(s) : Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1])) < MIN_LENGTH_MM);
     if (tiny) throw new KernelFailure("extrude", `profile side ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm, so the extrusion would not have ${segments.length} walls and two caps`, summary);
-    // Distance along the normal to start from, and the length to extrude: the plane carries the offset.
-    let start = 0;
-    let length = extent.distance;
-    // A symmetric extent is the total thickness, split evenly about the plane (upstream's total_distance).
-    if (extent.type === "symmetric") start = -extent.distance / 2, length = extent.distance;
-    else if (extent.direction === "negative") start = -extent.distance;
+    // Where the solid runs along the normal, from the plane: a symmetric extent is the total thickness, split evenly about
+    // the plane (upstream's total_distance).
+    const [low, high] = extent.type === "span" ? [extent.low, extent.high] : extent.type === "symmetric" ? [-extent.distance / 2, extent.distance / 2] : extent.direction === "negative" ? [-extent.distance, 0] : [0, extent.distance];
+    const taper = extent.type === "span" && extent.taper ? extent.taper : null;
+    let start = low;
+    const length = high - low;
     if (!(length >= MIN_LENGTH_MM)) throw new KernelFailure("extrude", `extent must be at least ${MIN_LENGTH_MM} mm`, JSON.stringify(extent));
+    // A side shorter than the least length is no side (OCCT does not return on a prism of ~1e-162 mm).
+    const sides = taper && taper.some((t) => t !== 0) ? ([[low, taper[0]], [high, taper[1]]] as const).filter(([reach]) => Math.abs(reach) >= MIN_LENGTH_MM) : null;
+    if (taper) {
+      if (!taper.every((t) => Number.isFinite(t) && Math.abs(t) < MAX_TAPER_DEG)) throw new KernelFailure("extrude", "taper must be between −90° and 90°", JSON.stringify(extent));
+      // Upstream: each side is drafted from the start plane, so both ends must not lie on one side of it.
+      if (sides && (low > MIN_LENGTH_MM || high < -MIN_LENGTH_MM)) throw new KernelFailure("extrude", "not supported yet: a taper on two sides whose ends lie on one side of the start", JSON.stringify(extent));
+      // OCCT's draft takes planes and cylinders (a line's wall and an arc's); upstream's tangent corner rule for a free
+      // curve is not ported.
+      const free = sides && segments.find((s) => s.kind === "bezier");
+      if (free) throw new KernelFailure("extrude", `not supported yet: a taper of a profile with a spline or an ellipse (${free.curveId}); NuoCAD drafts walls of lines, arcs and circles`, summary);
+    }
+    if (sides) start = 0;
     const origin = add(frame.origin, frame.normal, start);
     // OCCT does not return on an infinite extrusion (an infinite distance, or an origin far out that the start
     // offset overflows): refuse before it is called. A huge finite one is OCCT's own fast failure.
@@ -319,29 +335,38 @@ export class ReplicadKernel implements GeometryKernel {
         });
         return assembleWire(edges);
       };
-      const toward = new Vector([frame.normal[0] * length, frame.normal[1] * length, frame.normal[2] * length]);
+      const along = (l: number) => new Vector([frame.normal[0] * l, frame.normal[1] * l, frame.normal[2] * l]);
       let solid: Shape3D | null = null;
       for (const p of profiles) {
-        const piece = basicFaceExtrusion(makeFace(wire(p.outer), p.holes.map((h) => wire(h, true))), toward) as unknown as Shape3D;
-        solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
+        const face = () => makeFace(wire(p.outer), p.holes.map((h) => wire(h, true)));
+        // Straight: one prism over the whole span. Tapered: each side drafted from the plane on its own, then joined
+        // there (upstream extrude_tapered_between per side, joined per profile).
+        const pieces = sides ? sides.map(([reach, deg]) => drafted(basicFaceExtrusion(face(), along(reach)) as unknown as Shape3D, origin, frame.normal, reach, deg)) : [basicFaceExtrusion(face(), along(length)) as unknown as Shape3D];
+        for (const piece of pieces) solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
       }
       shape = solid!;
+      if (sides && (solidCount(shape.wrapped) < 1 || !validShape(shape))) throw new KernelFailure("extrude", TAPER_CLOSES, JSON.stringify(extent));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
-      throw explain("extrude", e, `${summary}, extent ${JSON.stringify(extent)}`);
+      const failed = explain("extrude", e, `${summary}, extent ${JSON.stringify(extent)}`);
+      // OCCT's draft fails without a word of why (Standard_NoSuchObject) when a wall leans past its neighbour.
+      if (sides) throw new KernelFailure("extrude", `${TAPER_CLOSES} (${failed.detail})`, failed.inputSummary);
+      throw failed;
     }
     const body: ReplicadBody = { __brand: "Body", shape };
     let topology: Topology;
     try {
-      topology = this.extrudeTopology(shape, segments, frame, origin);
+      topology = this.extrudeTopology(shape, segments, frame, sides ? frame.origin : origin, sides ? [taper![0], taper![1]] : [0, 0]);
     } catch (e) {
       throw explain("extrude", e, `topology of ${summary}`);
     }
     // A profile below OCCT's tolerance collapses: a wall missing, or fewer faces than walls + caps for one simple profile.
     const roles = new Set(topology.faces.map((f) => f.role.replace(/#\d+$/, "")));
     const missing = segments.find((s) => !roles.has(`side:${s.curveId}`));
+    // Two drafted sides that lean differently grow two walls per curve.
+    const walls = sides && sides.length === 2 && Math.abs(sides[0]![1] + sides[1]![1]) > 1e-9 ? 2 : 1;
     const simple = profiles.length === 1 && !profiles[0]!.holes.length;
-    if ((simple && topology.faces.length !== segments.length + 2) || (simple && missing)) {
+    if ((simple && topology.faces.length !== walls * segments.length + 2) || (simple && missing)) {
       throw new KernelFailure("extrude", `the extrusion has faces [${topology.faces.map((f) => f.role).join(", ")}], not ${segments.length} walls and two caps (a profile side below tolerance?)`, `${segments.length}-curve profile`);
     }
     return { body, topology };
@@ -351,8 +376,9 @@ export class ReplicadKernel implements GeometryKernel {
    *  `side:<curveId>` the wall grown from that profile curve (the curve a point on the face lies over). Edges:
    *  `<roleA>|<roleB>` of the two faces that share them, roles sorted. A role two faces would share is numbered
    *  `#2`, `#3`… after the first, in position order. Upstream's `start|top|bottom` cap rule is recorded as an open
-   *  point in the guide (§6); the pilot uses two cap roles. */
-  private extrudeTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3): Topology {
+   *  point in the guide (§6); the pilot uses two cap roles. A drafted wall (`taper`, degrees below and above `origin`'s
+   *  plane) lies off its curve by its height times the taper's tangent: its curve is the one it lies that far from. */
+  private extrudeTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3, taper: readonly [number, number] = [0, 0]): Topology {
     const local = (p: Vec3): [number, number] => {
       const d: Vec3 = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
       return [dot(d, frame.xDir), dot(d, frame.yDir)];
@@ -364,10 +390,13 @@ export class ReplicadKernel implements GeometryKernel {
       if (along > 1 - 1e-6) role = "top";
       else if (along < -1 + 1e-6) role = "bottom";
       else {
-        const q = local(tuple(f.pointOnSurface(0.5, 0.5)));
+        const at = tuple(f.pointOnSurface(0.5, 0.5));
+        const q = local(at);
+        const h = dot([at[0] - origin[0], at[1] - origin[1], at[2] - origin[2]], frame.normal);
+        const off = Math.abs(h * Math.tan(((h < 0 ? taper[0] : taper[1]) * Math.PI) / 180));
         let best = 0, bestD = Infinity;
         segments.forEach((s, i) => {
-          const d = segmentDistance(s, q);
+          const d = Math.abs(segmentDistance(s, q) - off);
           if (d < bestD) bestD = d, best = i;
         });
         role = `side:${segments[best]?.curveId ?? `s${best}`}`;
@@ -1174,6 +1203,56 @@ function pathWire(segs: readonly ProfileSegment[], world: (p: Vec2) => [number, 
   });
   const start = tuple(edges[0]!.startPoint), tangent = unit(tuple(edges[0]!.tangentAt(0)));
   return { wire: assembleWire(edges), start, tangent };
+}
+
+/** What a taper that the kernel cannot build says (upstream refuses a taper that closes the profile). */
+const TAPER_CLOSES = "the taper closes the profile before the far end; use a smaller taper or a shorter distance";
+
+/**
+ * A straight prism of one profile, from `origin`'s plane `reach` mm along `normal` (negative: against it), its walls
+ * drafted by `deg` degrees from that plane (OCCT BRepOffsetAPI_DraftAngle, the neutral plane the profile's): positive
+ * leans each wall outward, so the far end is larger and a hole's far end smaller. OCCT's own angle leans the other way.
+ * The caps (faces square to the normal) stay as they are; 0 returns the prism.
+ */
+function drafted(prism: Shape3D, origin: Vec3, normal: Vec3, reach: number, deg: number): Shape3D {
+  if (deg === 0) return prism;
+  const o = getOC() as unknown as OcDraft;
+  const way = reach < 0 ? -1 : 1;
+  const dir = new o.gp_Dir(normal[0] * way, normal[1] * way, normal[2] * way);
+  const pnt = new o.gp_Pnt(...origin);
+  const pln = new o.gp_Pln(pnt, dir);
+  const builder = new o.BRepOffsetAPI_DraftAngle(prism.wrapped);
+  const faces = prism.faces;
+  try {
+    for (const f of faces) {
+      if (Math.abs(dot(tuple(f.normalAt()), normal)) > 1 - 1e-9) continue;
+      builder.Add(f.wrapped, dir, (-deg * Math.PI) / 180, pln, true);
+      if (!builder.AddDone()) throw new KernelFailure("extrude", TAPER_CLOSES, `taper ${deg}°`);
+    }
+    const progress = new o.Message_ProgressRange();
+    try {
+      builder.Build(progress);
+    } finally {
+      progress.delete();
+    }
+    if (!builder.IsDone()) throw new KernelFailure("extrude", TAPER_CLOSES, `taper ${deg}°`);
+    return cast(builder.ModifiedShape(prism.wrapped) as never) as unknown as Shape3D;
+  } finally {
+    free(...faces);
+    builder.delete();
+    pln.delete?.();
+    pnt.delete?.();
+    dir.delete?.();
+  }
+}
+
+/** The OCCT classes a draft builds with (replicad's draftShape gives no way to tell a failure). */
+interface OcDraft {
+  gp_Pnt: new (x: number, y: number, z: number) => { delete?: () => void };
+  gp_Dir: new (x: number, y: number, z: number) => { delete?: () => void };
+  gp_Pln: new (p: unknown, d: unknown) => { delete?: () => void };
+  Message_ProgressRange: new () => { delete(): void };
+  BRepOffsetAPI_DraftAngle: new (s: unknown) => { Add(f: unknown, d: unknown, angle: number, pln: unknown, flag: boolean): void; AddDone(): boolean; Build(p: unknown): void; IsDone(): boolean; ModifiedShape(s: unknown): unknown; delete(): void };
 }
 
 /** Whether OCCT's checker finds the shape valid (geometry included). */

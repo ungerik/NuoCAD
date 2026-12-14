@@ -1332,7 +1332,7 @@ describe("app state and sketch tools", () => {
     let failing = false;
     const defect = { code: "Internal" as const, what: "runtime defect", recovery: "", sideEffects: "unknown" as const, context: {} };
     rt.handle = (req) => {
-      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance);
+      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance!);
       if (req.kind === "preview" && failing) return { kind: "failed", error: defect };
       return handle(req);
     };
