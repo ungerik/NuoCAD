@@ -8,7 +8,8 @@
 // same output; a landed insert replays to the same sketch from its log; the box sketch.drawing_bounds gives, placed as
 // the insert places it, holds the curves the insert added (and is their box when nothing was left out); the
 // auto_simplify that `fit` gives is a distance the insert takes; the two spellings of a generated SVG read the same; and
-// each case stays within a time budget. A separate case checks that reading grows linearly with the input.
+// each case stays within a time budget, scaled to how long a read the element bound stops takes on the machine running
+// it (boundReadMs). A separate case checks that reading grows linearly with the input.
 //
 // Running it:
 //   bun run test tests/svg-fuzz.test.ts                    the default run: 150 cases of each generator, a fixed seed
@@ -366,12 +367,31 @@ function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
   }
 }
 
+let boundRead: number | undefined;
+/** How long, in ms, a read takes that the element bound stops (a fan of references four wide and ten deep: 4^10 elements,
+ *  past MAX_DRAWING_ITEMS), the median of three, measured once: a fixed amount of work, so its time is the machine's speed
+ *  under the load it runs with. */
+function boundReadMs(): number {
+  if (boundRead !== undefined) return boundRead;
+  let text = '<svg xmlns="http://www.w3.org/2000/svg"><defs><g id="a0"><line x1="0" y1="0" x2="1" y2="0"/></g>';
+  for (let k = 1; k <= 10; k++) text += `<g id="a${k}">${[0, 1, 2, 3].map((j) => `<use href="#a${k - 1}" x="${j}"/>`).join("")}</g>`;
+  text += '</defs><use href="#a10"/></svg>';
+  const times = [0, 1, 2].map(() => {
+    const t0 = now();
+    expect(() => readSvgDrawing(text)).toThrow(/more than 1000000 elements/);
+    return now() - t0;
+  });
+  return (boundRead = times.sort((a, b) => a - b)[1]!);
+}
+
 /** Every property of one case, each half within its time budget. */
 function checkCase(c: Case): Problem[] {
   const problems: Problem[] = [];
   const add = (kind: string, detail: string) => problems.push({ kind, detail });
-  // Generous: a run on a loaded machine must not fail for its load, only for a parse that grows out of proportion.
-  const budget = c.budgetMs ?? 3000 + c.text.length / 200;
+  // Generous: a run on a loaded machine must not fail for its load, only for a parse that grows out of proportion. The
+  // budget is the case's own (or 3 s), or four of the bounded reads if more: a fixed 3 s failed the tokenizer-text-scan
+  // regression on a loaded CI runner (4.7 s), which takes 0.5 s on an idle laptop; the bounded read takes 0.85 s there.
+  const budget = Math.max(c.budgetMs ?? 3000, 4 * boundReadMs()) + c.text.length / 200;
   let t0 = now();
   checkPure(c, add);
   let took = now() - t0;
