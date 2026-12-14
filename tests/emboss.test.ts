@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
+import { heights, type WallFace } from "../src/ops/emboss.js";
 
 const REL = 1e-6;
 const close = (got: number, want: number, rel = REL) => expect(Math.abs(got - want)).toBeLessThanOrEqual(rel * Math.max(1, Math.abs(want)));
@@ -685,5 +686,20 @@ describe("solid.emboss round a cylinder wall", () => {
     expect(w.what).toContain("not bounded by two arcs round its axis and two lines along it");
     expect(w.context["cause"]).toBe("not_ported");
     expect(embossSteps(notched)).toEqual([]);
+  });
+});
+
+describe("a wall's heights", () => {
+  // Value: protects=the reach along the wall's axis of a face of the wall whose own axis points the other way (OCCT
+  // may store faces of one cylinder either way round): layOnWall's ring spans the wall's real heights; fails_when=the
+  // origin's shift is turned over with the face's axis, so the ring is cut at the wrong heights; why_new=code review
+  // 2026-12-14; seam=heights.
+  it("turns a face's own reach over, never the shift to its origin", () => {
+    const face = (origin: [number, number, number], axis: [number, number, number], along: [number, number]) =>
+      ({ kind: "cylinder", origin, axis, radius: 10, convex: true, along, xDir: [1, 0, 0], angles: [0, Math.PI], fullTurn: false, rectangular: true, holes: [], index: 0 }) as WallFace;
+    // Axis +z from 10 mm up, reaching 0..5 along it: 10..15 from the origin.
+    expect(heights(face([0, 0, 10], [0, 0, 1], [0, 5]), [0, 0, 0], [0, 0, 1])).toEqual([10, 15]);
+    // Axis −z from 10 mm up, reaching 0..5 along it (downwards): 5..10 from the origin.
+    expect(heights(face([0, 0, 10], [0, 0, -1], [0, 5]), [0, 0, 0], [0, 0, 1])).toEqual([5, 10]);
   });
 });

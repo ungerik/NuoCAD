@@ -218,9 +218,10 @@ export function wallAngles(f: WallFace, radial: Vec3, tangent: Vec3): [number, n
   return [am + Math.min(d0, d1), am + Math.max(d0, d1)];
 }
 
-/** How high a face of the wall reaches along `axis` from `o` (its own reach moved to `o`). */
-function heights(f: WallFace, o: Vec3, axis: Vec3): [number, number] {
-  const shift = dot(sub(f.origin, o), axis) * Math.sign(dot(f.axis, axis) || 1);
+/** How high a face of the wall reaches along `axis` from `o` (its own reach moved to `o`). The shift is measured along
+ *  `axis` already; only the face's own reach turns over when its axis points the other way. */
+export function heights(f: WallFace, o: Vec3, axis: Vec3): [number, number] {
+  const shift = dot(sub(f.origin, o), axis);
   const [a, b] = dot(f.axis, axis) >= 0 ? f.along : [-f.along[1], -f.along[0]];
   return [a + shift, b + shift];
 }

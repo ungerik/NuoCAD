@@ -141,6 +141,27 @@ async function pidIn(file: string): Promise<number> {
   return Number(fs.readFileSync(file, "utf8"));
 }
 
+/** The place a queued job's event stream reports first (the stream is left open while the job waits, so it is read
+ *  only until that event). */
+function queuedPlace(port: number, token: string, id: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, path: `/v1/jobs/${id}/events`, headers: authed(token) }, (res) => {
+      let text = "";
+      res.on("data", (c: Buffer) => {
+        text += c.toString("utf8");
+        const m = /"status":"queued","position":(\d+)/.exec(text);
+        if (m) {
+          req.destroy();
+          resolve(Number(m[1]));
+        }
+      });
+      res.on("end", () => reject(new Error(`no queued place in ${text}`)));
+    });
+    req.on("error", (e) => (req.destroyed ? undefined : reject(e)));
+    req.end();
+  });
+}
+
 /** An OpenAI-compatible server streaming `SVG`, keeping what it was sent. */
 async function fakeOpenAi(): Promise<{ base: string; seen: { headers: http.IncomingHttpHeaders; body: any }[] }> {
   const seen: { headers: http.IncomingHttpHeaders; body: any }[] = [];
@@ -317,6 +338,18 @@ describe("jobs", () => {
     expect((await run("cfd.run", {})).message).toMatch(/no adapter of this bridge runs cfd.run/);
   });
 
+  // Value: protects=a result the program wrote reaches the app whole: read after the program has exited (its output
+  // still in the pipe, here written by a background shell after `sh` exits 0), and a character split across two reads
+  // kept, not turned into U+FFFD; fails_when=the adapter settles on "exit" ("exited with 0 without a result") or decodes
+  // each chunk alone; why_new=code review 2026-12-14; seam=subprocessAdapter's close and its decoders.
+  it("reads a program's output to its end, a character split across reads kept whole", async () => {
+    // "Grüße 30°": the ü's two bytes (C3 BC) arrive in two writes 100 ms apart, after the shell has exited.
+    const script = "(sleep 0.3; printf '%s' '{\"type\":\"result\",\"output\":{\"text\":\"Gr'; printf '\\303'; sleep 0.1; printf '\\274%s\\n' '\u00dfe 30\u00b0\"}}') & exit 0";
+    const { url, token } = await paired({ adapters: { late: runner({ kinds: ["aero.late"], command: ["/bin/sh", "-c", script] } as never) } });
+    const out = await runOnBridge(env, url, token, { kind: "aero.late" as "aero.x", input: {} });
+    expect(out).toEqual({ text: "Grüße 30°" });
+  });
+
   // Value: protects=Cancel in the app stops the work on this machine: the client deletes the job and the bridge
   // kills the program (its process group); fails_when=a cancelled analysis keeps a CPU busy, or cancel waits for it;
   // why_new=new; seam=runOnBridge's DELETE, subprocessAdapter's abort.
@@ -347,8 +380,12 @@ describe("jobs", () => {
     expect((await call(port, `/v1/jobs/${second}`, { headers: authed(token) })).json.status).toBe("queued");
     const health = await call(port, "/v1/health", { headers: authed(token) });
     expect(health.json.adapters[0]).toMatchObject({ name: "aero", queued: 2, running: 1 });
+    const fourth = (await post({ mode: "echo" })).json.id;
+    expect(await queuedPlace(port, token, fourth)).toBe(3);
     const dropped = await call(port, `/v1/jobs/${third}`, { method: "DELETE", headers: authed(token) });
     expect(dropped.json.status).toBe("cancelled");
+    // The job behind the cancelled one moves up a place at once, not when the running job ends.
+    expect(await queuedPlace(port, token, fourth)).toBe(2);
     expect((await call(port, `/v1/jobs/${first}`, { method: "DELETE", headers: authed(token) })).status).toBe(200);
     const events = await call(port, `/v1/jobs/${second}/events`, { headers: authed(token) });
     expect(events.text).toContain('"position":1');

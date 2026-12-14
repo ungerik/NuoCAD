@@ -23,6 +23,12 @@ export interface FileHandlersOptions {
 }
 
 /** The file handlers, sharing one notion of the design's current file: a save to a new path or an open moves it. */
+/** Whether `rel`, a path.relative from the root, names something below the root: not the root itself, not a step out of
+ *  it (`..`, `../x`), not another drive. A name that only starts with two dots (`..scan.png`) is inside. */
+export function isBelow(rel: string): boolean {
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
   const root = fs.realpathSync(options.root);
   let current: { file: string | null; project: Project | null } = { file: options.file ? path.resolve(options.root, options.file) : null, project: options.project ?? null };
@@ -40,7 +46,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return refuse(`${given}: ${exists ? "no such file" : "its directory does not exist"}`, pointer, given);
     }
     const rel = path.relative(root, real);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return refuse(`${given} is outside ${root}, the directory this server reads and writes`, pointer, given);
+    if (!isBelow(rel)) return refuse(`${given} is outside ${root}, the directory this server reads and writes`, pointer, given);
     return real;
   };
 
@@ -109,7 +115,7 @@ export function nodeImageReader(options: { readonly root: string }): ImageReader
       return { error: { code: "BadParams", what: `${given}: no such file`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
     }
     const rel = path.relative(root, real);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return { error: { code: "BadParams", what: `${given} is outside ${root}, the directory this server reads`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+    if (!isBelow(rel)) return { error: { code: "BadParams", what: `${given} is outside ${root}, the directory this server reads`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
     const refuse = (what: string, recovery: string) => ({ error: { code: "BadParams" as const, what, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
     try {
       const stat = fs.statSync(real);

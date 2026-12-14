@@ -279,7 +279,7 @@ describe("the file tool", () => {
     const away = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-away-"));
     cleanups.push(() => fs.rmSync(away, { recursive: true, force: true }));
     fs.copyFileSync(path.join(dir, "plan.png"), path.join(away, "plan.png"));
-    for (const [given, what] of [[path.join(away, "plan.png"), "outside"], ["missing.png", "no such file"], ["sub", "not a file"], ["drawing.svg", "SVG"]] as const) {
+    for (const [given, what] of [[path.join(away, "plan.png"), "outside"], [path.relative(dir, path.join(away, "plan.png")), "outside"], ["missing.png", "no such file"], ["sub", "not a file"], ["drawing.svg", "SVG"]] as const) {
       const r = await insert(given, await revision());
       expect(r.structured, given).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining(what), context: { pointer: "/params/path" } } });
     }
@@ -295,6 +295,9 @@ describe("the file tool", () => {
     const reopened = (await callTool(tools, "get_state", {}, ctx)).structured as { canvases: { asset: string }[] };
     expect(reopened.canvases.map((c) => c.asset)).toEqual([state.canvases[0]!.asset, state.canvases[0]!.asset]);
     expect(runtime.handle({ kind: "asset", name: state.canvases[0]!.asset })).toMatchObject({ ok: true, bytes: new Uint8Array(fs.readFileSync(path.join(dir, "plan.png"))) });
+    // A name that only starts with two dots is inside the directory (code review 2026-12-14).
+    fs.copyFileSync(path.join(dir, "plan.png"), path.join(dir, "..scan.png"));
+    expect((await insert("..scan.png", await revision())).structured).toMatchObject({ canvas: expect.any(String) });
   });
 
   // Value: protects=a link inside the directory to a file outside it is never followed out: doc.open of it is refused

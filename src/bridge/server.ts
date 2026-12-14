@@ -62,7 +62,9 @@ class AdapterQueue {
 
   remove(job: Job): void {
     const i = this.waiting.indexOf(job);
-    if (i >= 0) this.waiting.splice(i, 1);
+    if (i < 0) return;
+    this.waiting.splice(i, 1);
+    this.pump(); // the jobs behind it move up a place
   }
 
   pump(): void {

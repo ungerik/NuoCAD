@@ -12,6 +12,7 @@
 // bridge kills only the programs it started.
 
 import { spawn, type ChildProcess } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import { checkOpenAiChat, vectorizeOpenAiChat } from "../compute/openaiChat.js";
 import { ComputeError } from "../compute/errors.js";
 import { fromBase64 } from "../compute/net.js";
@@ -143,10 +144,12 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
             result = { err: new ComputeError(code, `adapter ${name}: ${typeof o["message"] === "string" ? o["message"].slice(0, 2000) : "the program reported an error"}`) };
           }
         };
+        // Decoders keep a character split across two chunks whole (a chunk decoded alone turns it into U+FFFD).
+        const outText = new StringDecoder("utf8"), errText = new StringDecoder("utf8");
         child.stdout!.on("data", (chunk: Buffer) => {
           out += chunk.length;
           if (out > c.maxOutputBytes) return fail(new ComputeError("too_large", `adapter ${name} wrote more than ${c.maxOutputBytes} bytes and was stopped`));
-          buf += chunk.toString("utf8");
+          buf += outText.write(chunk);
           let nl: number;
           while ((nl = buf.indexOf("\n")) >= 0) {
             const l = buf.slice(0, nl).trim();
@@ -155,13 +158,18 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
           }
         });
         child.stderr!.on("data", (chunk: Buffer) => {
-          stderr = tail(stderr + chunk.toString("utf8"));
+          stderr = tail(stderr + errText.write(chunk));
         });
         child.stdin!.on("error", () => undefined); // a program that never reads its input
         child.stdin!.end(`${JSON.stringify({ kind, input })}\n`);
         child.on("error", (e) => fail(new ComputeError("server", `adapter ${name} could not run ${program}: ${e.message}`)));
-        child.on("exit", (code, signal) => {
+        child.on("exit", () => owned.delete(child));
+        // Settle on "close", after the program's output is read to its end: "exit" can come while the last of it (the
+        // result line, often) is still in the pipe.
+        child.on("close", (code, signal) => {
           owned.delete(child);
+          buf += outText.end();
+          stderr = tail(stderr + errText.end());
           if (buf.trim()) line(buf.trim());
           if (settled) return;
           if (result && "err" in result) return finish(result);
