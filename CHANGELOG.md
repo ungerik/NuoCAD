@@ -13,6 +13,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   appear in some demo; the list of gaps may only shrink, and is empty.
 - Every demo is also a test that replays it as fast as possible without the UI and compares the picture of its
   finished part with the stored one, besides the recorded-session checks.
+- **The dev server watches `demos/`**: a demo recorded while `bun run dev` runs now reaches Help › Demos…; it watched
+  only `src/ui`, so the gallery kept the demos it started with until a restart.
 - Six NuoCAD faults the scripts worked around are listed in `TODOS.md` ("Faults found while scripting the demos").
 
 ## Unreleased: the demo gallery's pictures (2026-12-14)
