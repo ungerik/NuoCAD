@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
+import { useDemos } from "../dialogs/demosState";
 import { captionFor, DIALOG_TITLES, dialogFields, picksFor, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
@@ -68,6 +69,8 @@ export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<ty
 
 export function ReplayOverlay() {
   const rp = useStore((s) => s.replay);
+  // A demo's banner (DemoBanner) holds the top of the viewport: the caption goes under it.
+  const demo = useDemos((d) => d.playing !== null);
   const pace = usePace();
   const [frame, setFrame] = useState(overlayFrame);
   const rev = rp ? shownRevision(rp) : 0;
@@ -112,7 +115,7 @@ export function ReplayOverlay() {
   return (
     <>
       {overlayFrame.caption && (
-        <div className="replay-caption" onPointerDown={(e) => e.stopPropagation()}>
+        <div className={`replay-caption${demo ? " under-banner" : ""}`} onPointerDown={(e) => e.stopPropagation()}>
           {overlayFrame.caption}
         </div>
       )}

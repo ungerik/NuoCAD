@@ -184,7 +184,104 @@ describe("Help › Demos… in the mounted app", () => {
     expect(replay.usePace.getState().mode).toBe("fast");
 
     const broken = { ...basics, load: async () => { throw new Error("offline"); } };
+    expect(demos.useDemos.getState().playing).toBeNull();
     expect(await demos.playDemo(broken)).toBe(false);
     expect([useStore.getState().status?.text, useStore.getState().status?.error, replay.usePace.getState().mode]).toEqual(["Demo Sketch basics: offline", true, "fast"]);
+  });
+});
+
+describe("the demo banner", () => {
+  const banner = () => document.querySelector<HTMLElement>(".demo-banner");
+  const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>(".demo-banner button")].find((b) => b.textContent?.includes(text)) ?? null;
+  const labels = () => [...document.querySelectorAll<HTMLButtonElement>(".demo-banner .demo-btn")].map((b) => b.textContent);
+
+  // Value: protects=a playing demo says so at the top of the viewport with one Stop button; Stop (or Space) halts it at
+  // the step shown, offering Resume and Continue from here myself; Continue (Take over) opens that design as the
+  // person's own, unsaved design named for the demo, counted as saved, whose undo walks back through the demo's steps,
+  // and the rest of the demo is gone; the person's unsaved changes are asked about first, and kept on a no;
+  // fails_when=the banner is missing or shows the wrong step or buttons, Stop does not stop, Take over opens another
+  // design than shown, keeps the replay, asks to save an untouched copy, or drops changes unasked; why_new=D4 (owner,
+  // 2026-12-14: a prominent demo notice and stop button, resume, or continue yourself from where it stopped);
+  // seam=the mounted app with real clicks and keys; no_claim=the banner's look.
+  it("stops a demo, resumes it, and hands the design shown over", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const file = await import("../src/ui/file.js");
+    let agree = false;
+    const asked: string[] = [];
+    file.setFileIO({ pick: async () => null, save: async (name: string) => ({ name, handle: null }), confirm: (t: string) => (asked.push(t), agree) });
+    await useStore.getState().mutate({ op: "sketch.create", params: { plane: "XY" } }, "my own sketch");
+
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    await until(() => banner() !== null);
+    expect(banner()!.textContent).toContain("Demo playing");
+    expect(banner()!.querySelector(".demo-name")?.textContent).toBe("Sketch basics");
+    expect(labels()).toEqual(["Stop"]);
+
+    button("Stop")!.click();
+    await until(() => useStore.getState().replay?.playing === false);
+    await replay.seek(5);
+    await until(() => banner()!.textContent!.includes("step 5 of 11"));
+    expect(banner()!.textContent).toContain("Demo stopped");
+    expect(labels()).toEqual(["Resume", "Continue from here myself"]);
+
+    // Space plays on and stops again, as Resume and Stop do.
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    await until(() => useStore.getState().replay?.playing === true);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    await until(() => useStore.getState().replay?.playing === false);
+    button("Resume")!.click();
+    await until(() => useStore.getState().replay?.playing === true);
+    button("Stop")!.click();
+    await until(() => useStore.getState().replay?.playing === false);
+    await replay.seek(5);
+
+    // The person's own unsaved sketch is asked about; a no keeps the demo where it stood.
+    button("Continue from here myself")!.click();
+    await until(() => asked.length === 1);
+    expect(asked[0]).toContain("Take over: the changes to Untitled");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useStore.getState().replay?.at).toBe(5);
+    expect(banner()).not.toBeNull();
+
+    agree = true;
+    expect(await demos.takeOverDemo()).toBe(true);
+    const s = useStore.getState();
+    expect(s.replay).toBeNull();
+    expect(banner()).toBeNull();
+    expect(demos.useDemos.getState().playing).toBeNull();
+    expect(s.doc).toMatchObject({ name: "Sketch basics (from demo)", handle: null });
+    expect(s.snapshot!.state.revision).toBe(5);
+    expect(s.snapshot!.steps.map((x) => x.intent)).not.toContain("my own sketch");
+    const { unsaved } = await import("../src/ui/store.js");
+    expect(unsaved(useStore.getState()), "an untouched copy asks nothing on leaving").toBe(false);
+    // The demo's steps are history now: undo walks back through them.
+    const { start } = await import("../src/ui/actions.js");
+    await start("edit.undo");
+    expect(useStore.getState().snapshot!.steps.length).toBeLessThan(s.snapshot!.steps.length);
+    file.setFileIO(null);
+  });
+
+  // Value: protects=at a demo's end the banner offers Take over and Watch again, and Watch again plays it from its
+  // start; Esc and × leave the demo; fails_when=the end offers Resume, Watch again does not restart, or leaving keeps
+  // the banner; why_new=D4; seam=the mounted app; no_claim=the pace of the play.
+  it("offers Take over and Watch again at the end, and leaves with ×", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    await until(() => banner() !== null);
+    await replay.seek(11);
+    await until(() => banner()!.textContent!.includes("Demo finished"));
+    expect(labels()).toEqual(["Take over the design", "Watch again"]);
+    button("Watch again")!.click();
+    await until(() => useStore.getState().replay?.playing === true);
+    expect(useStore.getState().replay!.at).toBeLessThan(11);
+    document.querySelector<HTMLButtonElement>(".demo-close")!.click();
+    await until(() => useStore.getState().replay === null);
+    expect(banner()).toBeNull();
   });
 });

@@ -3,8 +3,11 @@
 
 import { create } from "zustand";
 import type { Demo } from "../demos";
+import type { Project } from "../../project/container";
 
-export const useDemos = create<{ readonly list: readonly Demo[]; readonly open: boolean }>()(() => ({ list: [], open: false }));
+/** The gallery's demos, whether its window is open, and the demo the replay plays (with the project it was read from,
+ *  which Take over cuts), until that replay ends. */
+export const useDemos = create<{ readonly list: readonly Demo[]; readonly open: boolean; readonly playing: { readonly demo: Demo; readonly project: Project } | null }>()(() => ({ list: [], open: false, playing: null }));
 
 export function openDemos(): void {
   useDemos.setState({ open: true });

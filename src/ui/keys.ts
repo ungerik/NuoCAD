@@ -17,7 +17,7 @@ import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
 import { newDesign, openDesign, saveDesign } from "./file";
-import { stopReplay } from "./replay";
+import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
 import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
@@ -147,6 +147,11 @@ export function installKeys(): () => void {
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
         return s.select(null);
+      case " ":
+        // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks.
+        if (!s.replay || s.dialog || t.tagName === "BUTTON" || e.repeat) return;
+        e.preventDefault();
+        return s.replay.playing ? pause() : void play();
       case "s":
       case "S":
         if (e.shiftKey) return;

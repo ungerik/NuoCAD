@@ -7,7 +7,9 @@ import type { CallsFile } from "../runtime/record";
 import type { DesignRead } from "../project/container";
 import { readDesignFile, sessionsOf } from "../project/container";
 import { label } from "./commands";
-import { play, startReplay, usePace } from "./replay";
+import { pause, play, seek, shownRevision, startReplay, usePace } from "./replay";
+import { projectUpTo } from "../project/handover";
+import { openHandedOver } from "./file";
 import type { Pace } from "./pacing";
 import { useStore } from "./store";
 import { closeDemos, useDemos } from "./dialogs/demosState";
@@ -91,14 +93,56 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
     return false;
   }
   ownPace = own;
+  useDemos.setState({ playing: { demo, project: r.project } });
   void play();
   return true;
 }
 
-// The demo's replay ended (End Replay, Esc, Watch Recording, another demo): the person's pace comes back.
+// The demo's replay ended (End Replay, Esc, Watch Recording, another demo, Take over): the person's pace comes back, and
+// the banner goes.
 useStore.subscribe((n, p) => {
-  if (p.replay && !n.replay && ownPace) {
-    usePace.setState(ownPace);
+  if (p.replay && !n.replay) {
+    if (ownPace) usePace.setState(ownPace);
     ownPace = null;
+    if (useDemos.getState().playing) useDemos.setState({ playing: null });
   }
 });
+
+/** Stop: the demo halts at the step shown, to resume or take over from there. */
+export function stopDemo(): void {
+  pause();
+}
+
+/** Resume: the demo plays on from the step shown. */
+export function resumeDemo(): void {
+  void play();
+}
+
+/** Watch again: the demo from its start. */
+export async function watchDemoAgain(): Promise<void> {
+  await seek(0);
+  void play();
+}
+
+/** Why Take over cannot hand over the design shown, or null. The final path leaves out entries the log still holds
+ *  before the step shown (an undone dead end), so the log cut there may build something else than the screen shows. */
+export function takeOverRefusal(rp: NonNullable<ReturnType<typeof useStore.getState>["replay"]>): string | null {
+  return rp.history === "everything" ? null : "switch the replay's history to Every entry first: the final path skips entries the design still holds";
+}
+
+/** Take over: the design shown becomes the person's own, an unsaved design "<title> (from demo)" whose undo walks back
+ *  through the demo's steps up to it. The rest of the demo is dropped (the plan's hand-over: a later step may need one
+ *  undone before it), so it cannot be resumed. False when there is no demo, the person kept their own changes, or the
+ *  history shown is the final path. */
+export async function takeOverDemo(): Promise<boolean> {
+  const playing = useDemos.getState().playing;
+  const rp = useStore.getState().replay;
+  if (!playing || !rp) return false;
+  pause();
+  const refusal = takeOverRefusal(rp);
+  if (refusal) return useStore.getState().say(`Take over: ${refusal}`, true), false;
+  const revision = shownRevision(rp);
+  const ok = await openHandedOver(projectUpTo(playing.project, revision), `${playing.demo.title} (from demo)`);
+  if (ok) useStore.getState().say(`${playing.demo.title}: the design is yours from step ${rp.at} of ${rp.histories.everything.length}; undo walks back through the demo's steps`);
+  return ok;
+}

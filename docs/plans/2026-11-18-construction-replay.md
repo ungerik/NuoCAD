@@ -7,7 +7,7 @@ unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside 
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
 test. Its next part, feature demos (one scripted demo per feature group, played from a gallery and handed over as an
 editable design), is planned below in "Feature demos" (2026-12-13; D1, the demo corpus, D2, the generated track and
-the caption card, D3, the gallery, and D5, the other demos, built; D4, Take over, open).
+the caption card, D3, the gallery, D4, Take over, and D5, the other demos, built).
 
 ## Where it came from (owner, 2026-11-18)
 
@@ -296,7 +296,7 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   and of a replay that would not begin stay out of the track (they can name other files); Export Video says the video
   stays on this machine until it is shared (the last risk above); a project entry named `__proto__` is refused.
 
-## Feature demos (planned 2026-12-13; D1, D2, D3 and D5 built)
+## Feature demos (planned 2026-12-13; D1 to D5 built)
 
 **What, and why.** For every feature group (sketch drawing, constraints and dimensions, sketch modify, offset and
 patterns, curves, reference geometry, solid features, booleans, history) one **demo**: a short, clean construction of a
@@ -475,6 +475,17 @@ something a person can try.
    the sessions lane draws it again and fails when more than 0.5 % of the pixels moved.
 - **D4. The hand-over.** Take over and Watch again in the replay bar, the truncated open, the name and saved state, the
    notes and track carried over, the UI test. Try it: take over mid-demo, change a dimension, undo back to the start.
+   **Built 2026-12-14**, in a banner rather than the replay bar (owner: "the information that we are running a demo
+   should be more prominent and there should be a prominent stop button"): while a demo plays, a banner across the
+   top of the viewport names it and its step and holds one large Stop button (Space too). Stopped, it offers Resume
+   and **Continue from here myself** (Take over at the step shown, after which the demo cannot be resumed); at the end,
+   **Take over the design** and **Watch again**; × or Esc leaves the demo. The step's caption moves under the banner.
+   Take over follows the hand-over above: it asks before dropping the person's unsaved changes (a no leaves the demo
+   where it stood), opens the project cut at the step shown (`src/project/handover.ts`: the log's entries up to it,
+   each session track ending there without the next step's caption, tool or picks, the voice notes at or before it),
+   named `<title> (from demo)` with no file, counted as saved. With the replay showing the final path it is refused:
+   the log cut there can hold entries the path left out. `tests/handover.test.ts` opens every demo cut at its first,
+   middle and last step to the golden design there; `tests/demos.test.ts` drives the banner in the mounted app.
 - **D5. The other demos** from the table, the demo coverage gate, and (if the owner agrees) the `AGENTS.md` rule.
    **Built 2026-12-14**, ahead of D4 at the owner's word ("a handful of demos", several groups combined into one):
    six demos instead of the table's nine, `demos/README.md` lists them (sketch basics; shapes and curves; constraints

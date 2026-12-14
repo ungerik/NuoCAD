@@ -4,6 +4,16 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: feature demos, D4 the demo banner and Take over (2026-12-14)
+
+- **A demo says it is one:** while a demo plays, a banner across the top of the viewport names it and its step, with a
+  large Stop button (Space stops and plays on too). Its caption moves under the banner.
+- **Stop, then Resume or continue yourself:** stopped, the banner offers Resume and Continue from here myself. Continuing
+  opens the design shown as an unsaved design `<title> (from demo)`: undo walks back through the demo's steps, Save
+  asks where to write, and leaving it untouched asks nothing. The rest of the demo is dropped, so it cannot be resumed.
+  At the end the banner offers Take over the design and Watch again; × or Esc leaves the demo.
+- The replay bar's interval list holds 1.5 s, the pace demos play at; it showed 0.25 s for it.
+
 ## Unreleased: feature demos, D5 six demos covering every construction command (2026-12-14)
 
 - **Five new demos** beside Sketch basics, several feature groups to a demo (owner: "a handful"): Shapes and curves (a
