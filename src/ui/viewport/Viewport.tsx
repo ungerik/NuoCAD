@@ -14,6 +14,7 @@ import { breakLinks, cancelSketch, createSketchOn, disabledReason, finishSketch,
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { SketchReportWindow } from "../dialogs/SketchReport";
+import { DemosLink } from "../dialogs/DemosWindow";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
@@ -701,6 +702,7 @@ export function Viewport() {
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />
+      <DemosLink />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
     </div>

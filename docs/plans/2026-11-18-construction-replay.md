@@ -6,8 +6,8 @@ unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside 
 ("Files and views") of the porting guide's roadmap (§16), because saving and opening a project is
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
 test. Its next part, feature demos (one scripted demo per feature group, played from a gallery and handed over as an
-editable design), is planned below in "Feature demos" (2026-12-13; D1, the demo corpus, and D2, the generated track
-and the caption card, built).
+editable design), is planned below in "Feature demos" (2026-12-13; D1, the demo corpus, D2, the generated track and
+the caption card, and D3, the gallery, built).
 
 ## Where it came from (owner, 2026-11-18)
 
@@ -296,7 +296,7 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   and of a replay that would not begin stay out of the track (they can name other files); Export Video says the video
   stays on this machine until it is shared (the last risk above); a project entry named `__proto__` is refused.
 
-## Feature demos (planned 2026-12-13; D1 and D2 built)
+## Feature demos (planned 2026-12-13; D1 to D3 built)
 
 **What, and why.** For every feature group (sketch drawing, constraints and dimensions, sketch modify, offset and
 patterns, curves, reference geometry, solid features, booleans, history) one **demo**: a short, clean construction of a
@@ -459,7 +459,15 @@ something a person can try.
    only when the log comes out byte for byte the same, and otherwise refuses with `E_AUDIO` (simpler than the
    per-note rule above; enough until a demo has notes).
 - **D3. The gallery.** Help › Demos…, the bundled files, the demo pace, the empty design's link. Try it: pick a demo
-   from the gallery and orbit while it plays.
+   from the gallery and orbit while it plays. **Built 2026-12-14:** `src/ui/demoCatalog.ts` bundles `demos/` (the
+   calls files for the list, each project as an asset URL; one as small as `sketch-basics` is inlined) and is
+   imported only by the app's `main.tsx`, which hands the list to `src/ui/demos.ts` (`setDemoCatalog`), so the
+   library build has no gallery and an embedding app sees no Help › Demos… and no link; this settles the open point
+   on the library build as recommended, without a `mount` option yet. The window
+   (`src/ui/dialogs/DemosWindow.tsx`) is modal as Preferences is (the file keys and the voice note key step aside,
+   Esc closes it, an open menu closes). The demo pace is evenly spaced at 1.5 s with growing features and voice
+   notes (`DEMO_PACE`); the person's own pace comes back when the demo's replay ends, however it ends. The link,
+   "New to NuoCAD? Watch a demo", shows while the design has no step and nothing is under way.
 - **D4. The hand-over.** Take over and Watch again in the replay bar, the truncated open, the name and saved state, the
    notes and track carried over, the UI test. Try it: take over mid-demo, change a dimension, undo back to the start.
 - **D5. The other demos** from the table, the demo coverage gate, and (if the owner agrees) the `AGENTS.md` rule.

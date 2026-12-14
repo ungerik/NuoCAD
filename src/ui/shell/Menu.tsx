@@ -12,6 +12,7 @@ import { Icon } from "../icons/Icon";
 import { useStore } from "../store";
 import { focusToRestore } from "./focus";
 import { usePrefsWindow } from "../dialogs/prefsPages";
+import { useDemos } from "../dialogs/demosState";
 
 export type MenuItem =
   | "sep"
@@ -76,9 +77,10 @@ export function Menu({ x, y, items, onClose, anchors, above = false }: { x: numb
   // While open the menu has the keyboard: a held arrow stops turning the view (keys.ts).
   useEffect(() => useStore.getState().claimViewKeys(), []);
 
-  // Preferences opening (Ctrl+, or a menu item) closes the menu: it would go on taking Esc, the arrows and Enter behind
-  // the modal window.
+  // Preferences or the demo gallery opening (Ctrl+, or a menu item, the empty design's link) closes the menu: it would
+  // go on taking Esc, the arrows and Enter behind the modal window.
   useEffect(() => usePrefsWindow.subscribe((s) => s.open && onClose()), [onClose]);
+  useEffect(() => useDemos.subscribe((s) => s.open && onClose()), [onClose]);
 
   // The arrow keys can light a row below the fold of a long menu: it scrolls into view.
   useEffect(() => {

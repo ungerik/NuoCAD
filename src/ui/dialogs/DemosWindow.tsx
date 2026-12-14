@@ -1,0 +1,92 @@
+// Help › Demos… (docs/plans/2026-11-18-construction-replay.md, "Feature demos", D3): the demos by feature group, each
+// with what it builds, its step count and the commands it shows. Picking one closes the window and plays the demo over
+// the open design, which the replay leaves untouched. Modal, as Preferences: the rest of the app is inert meanwhile.
+
+import { useEffect, useRef } from "react";
+import { closeDemos, openDemos, playDemo, useDemos, type Demo } from "../demos";
+import { useStore, type AppState } from "../store";
+
+/** The demos grouped for the window, in the catalog's order. */
+export function demoGroups(list: readonly Demo[]): { group: string; demos: Demo[] }[] {
+  const out: { group: string; demos: Demo[] }[] = [];
+  for (const d of list) {
+    const last = out.at(-1);
+    if (last?.group === d.group) last.demos.push(d);
+    else out.push({ group: d.group, demos: [d] });
+  }
+  return out;
+}
+
+export function DemosWindow() {
+  const { list, open } = useDemos();
+  const backdrop = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const own = backdrop.current;
+    if (!open || !own?.parentElement) return;
+    const before = document.activeElement;
+    const others = [...own.parentElement.children].filter((c) => c !== own && !c.hasAttribute("inert"));
+    for (const c of others) c.setAttribute("inert", "");
+    first.current?.focus();
+    // Esc closes it, before the app's own keys (capture): those do not run behind it.
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") e.preventDefault(), closeDemos();
+      e.stopPropagation();
+    };
+    addEventListener("keydown", key, true);
+    return () => {
+      removeEventListener("keydown", key, true);
+      for (const c of others) c.removeAttribute("inert");
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [open]);
+  if (!open) return null;
+  let n = 0;
+  return (
+    <div ref={backdrop} className="prefs-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeDemos()}>
+      <div className="prefs demos" role="dialog" aria-modal="true" aria-label="Demos">
+        <div className="prefs-title">
+          <span>Demos</span>
+          <button className="prefs-close" title="Close (Esc)" aria-label="Close" onClick={closeDemos}>
+            ×
+          </button>
+        </div>
+        <div className="demos-body">
+          <p className="demos-intro">Watch how a part is built, step by step. Your design stays as it is; orbit the view while a demo plays, and press Esc to end it.</p>
+          {demoGroups(list).map(({ group, demos }) => (
+            <section key={group}>
+              <h3>{group}</h3>
+              {demos.map((d) => (
+                <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-row" onClick={() => void playDemo(d)}>
+                  <span className="demo-title">{d.title}</span>
+                  <span className="demo-steps">{d.steps} steps</span>
+                  <span className="demo-desc">{d.description}</span>
+                  <span className="demo-commands">{d.commands.join(" · ")}</span>
+                </button>
+              ))}
+            </section>
+          ))}
+          {list.length === 0 && <div className="prefs-none">No demos in this build</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Whether the viewport shows its link to the gallery: the app has demos, and the design is empty with nothing under
+ *  way (no replay, tool, dialog or open sketch). */
+export function showsDemosLink(s: AppState, demos: number): boolean {
+  return demos > 0 && s.ready && !s.replay && !s.tool && !s.dialog && s.snapshot !== null && s.snapshot.steps.length === 0 && s.snapshot.state.activeSketch === null;
+}
+
+/** The empty design's link to Help › Demos…. */
+export function DemosLink() {
+  const demos = useDemos((d) => d.list.length);
+  const shown = useStore((s) => showsDemosLink(s, demos));
+  if (!shown) return null;
+  return (
+    <button className="demos-link" onPointerDown={(e) => e.stopPropagation()} onClick={openDemos}>
+      New to NuoCAD? Watch a demo
+    </button>
+  );
+}

@@ -9,6 +9,7 @@
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
 import { openPreferences, usePrefsWindow } from "./dialogs/prefsPages";
+import { useDemos } from "./dialogs/demosState";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
 import { endRunningCommand } from "./shell/Toolbar";
@@ -95,9 +96,9 @@ export function installKeys(): () => void {
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
-    // Not behind the Preferences window, which is modal (Ctrl+, there would start it over at its first page). This
-    // listener runs before the window's own, so the window cannot stop it.
-    if (!e.repeat && !usePrefsWindow.getState().open) void run();
+    // Not behind the Preferences window or the demo gallery, which are modal (Ctrl+, there would start Preferences over
+    // at its first page). This listener runs before the windows' own, so they cannot stop it.
+    if (!e.repeat && !usePrefsWindow.getState().open && !useDemos.getState().open) void run();
   };
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();

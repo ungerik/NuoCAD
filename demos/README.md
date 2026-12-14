@@ -2,8 +2,9 @@
 
 One demo per feature group: a short, clean construction of a part a person recognises, scripted so it can be watched
 step by step and then taken over as an editable design. The plan is "Feature demos" in
-`docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5); until the gallery lands (D3), watch one with
-File › Watch Recording… on its `.nuocad`.
+`docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5). In the app, Help › Demos… lists them by group (an
+empty design links there too) and plays the one picked at the demo pace; File › Watch Recording… on its `.nuocad`
+plays it too. Every demo here is in the gallery: the app bundles this folder (`src/ui/demoCatalog.ts`).
 
 Every demo is also a test. `tests/sessions.test.ts` gives each one the recorded sessions' checks (golden, file round
 trip, backwards, cold, path, undo/redo, the app's Open, re-record from its calls and the same generated track) and the
@@ -47,7 +48,7 @@ the pointer as it does for a recording made by hand. Recording again keeps voice
 bun scripts/project.ts record demos/<name>.calls.json
 ```
 
-Watch it in the app (`bun run dev`, File › Watch Recording…) before committing: a demo is read by people. When a change
+Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the
 move is meant and say why in the commit.
 

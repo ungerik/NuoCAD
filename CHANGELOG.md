@@ -4,6 +4,23 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: feature demos, D3 the gallery (2026-12-14)
+
+NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D3 in
+`docs/plans/2026-11-18-construction-replay.md`.
+
+- **Help › Demos…** lists the demos by feature group (title, what it builds, its step count, the commands it shows) in
+  a modal window like Preferences; picking one plays it over the open design, which stays as it is. An empty design
+  shows a "New to NuoCAD? Watch a demo" link to it.
+- **The demo pace:** a step every 1.5 s, features growing, voice notes heard; the person's own pace comes back when the
+  demo ends.
+- **App only:** `src/ui/demoCatalog.ts` bundles `demos/` and only the app's `main.tsx` imports it, so the library build
+  carries no demos and an embedding app shows neither the menu item nor the link.
+- The `sketch-basics` caption names the toolbar's "Center Diameter Circle" (it said "Center Circle"); recorded again,
+  its log unchanged.
+- Tests: `tests/demos.test.ts` (the bundled catalog, the menu item and link in the mounted app, the window keeping the
+  app's keys behind it, a picked demo playing at the demo pace and the pace put back).
+
 ## Unreleased: feature demos, D2 the generated track (2026-12-13)
 
 NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D2 in

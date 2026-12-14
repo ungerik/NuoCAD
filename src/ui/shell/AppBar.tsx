@@ -13,6 +13,7 @@ import { FIXED } from "../theme";
 import { Menu, NOT_YET, type MenuItem } from "./Menu";
 import { MicButton } from "./VoicePanel";
 import { openPreferences } from "../dialogs/prefsPages";
+import { openDemos, useDemos } from "../demos";
 
 /** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
 function Brand() {
@@ -33,6 +34,7 @@ export function AppBar() {
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
   const doc = useStore((s) => s.doc);
   const dirty = useStore(unsaved);
+  const demos = useDemos((d) => d.list.length > 0);
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
@@ -51,6 +53,8 @@ export function AppBar() {
   ];
   const helpItems: MenuItem[] = [
     { label: "Keyboard Shortcuts", disabled: NOT_YET },
+    // The app's demo gallery: an embedding app without demos shows no such item.
+    ...(demos ? [{ label: "Demos…", tip: "Watch how a part is built with each group of features, step by step; your design stays as it is", run: () => openDemos() }] : []),
     { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD: a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
   ];
   // A second click on the button that opened a menu closes it.

@@ -110,7 +110,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
 - **Feature demos**: one scripted demo per feature group, watched in the app and then taken over as an editable
   design, each also a regression test ("Feature demos" in
-  [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)).
+  [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). The first,
+  Sketch basics, plays from Help › Demos…; Take over and the other groups' demos are next.
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).
