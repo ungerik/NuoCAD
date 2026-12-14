@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { SketchView } from "../src/ops/cadops.js";
 import { clicksOf, DEMO_TRACK_ID, demoTrack, dialogOf, type DemoStep } from "../src/runtime/demo-track.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
-import { captionFor, parseTrack, picksFor, stateAt, logIdOf } from "../src/ui/track.js";
+import { captionFor, dialogFields, parseTrack, picksFor, stateAt, logIdOf } from "../src/ui/track.js";
 import { kernel, solver } from "./support.js";
 
 /** A sketch on a frame with two points, enough for clicksOf. */
@@ -74,6 +74,76 @@ describe("a demo's generated track", () => {
     expect([0, 1, 2, 3, 4].map((rev) => stateAt(ev, rev).tool?.tool ?? null)).toEqual([null, "sketch.line", null, null, null]);
     expect([0, 1, 2, 3, 4].map((rev) => stateAt(ev, rev).dialog?.dialog?.kind ?? null)).toEqual(["createSketch", null, null, "extrude", null]);
     expect(ev.some((e) => e.kind === "camera")).toBe(false); // the replay turns to each new feature instead
+  });
+
+  // Value: protects=the four dialogs D5's demos open have their card: Offset, both Sketch Patterns, Intersect and
+  // Redefine Sketch Plane, with the values the call sent, in the shape the player reads (parseTrack keeps them) and as the
+  // card lists them (dialogFields); fails_when=a dialog kind maps to none, a value is lost, or its shape is one parseTrack
+  // drops; why_new=plan gap at ship (the dialog event per dialog kind); seam=dialogOf → demoTrack → parseTrack;
+  // no_claim=how the app's own dialog would look mid-pick.
+  it("gives Offset, Sketch Pattern, Intersect and Redefine Sketch Plane their dialog card", () => {
+    const calls = [
+      { op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1"], distance: 2, side: [1, 1] } },
+      { op: "sketch.edit", command: "sketch.offset", params: { curves: ["l1", "l2"], distance: 1.5, distance2: 3, chain: false } },
+      { op: "sketch.edit", command: "sketch.pattern.circular", params: { entities: ["c4"], center: "c3.center", count: 6 } },
+      { op: "sketch.edit", command: "sketch.pattern.rectangular", params: { entities: ["c10"], count: 2, spacing: 12, count2: 4, spacing2: 16, alignment: "center" } },
+      { op: "sketch.edit", command: "sketch.intersect", params: { refs: [{ body: { step: "B1" } }], construction: true } },
+      { op: "sketch.edit", command: "sketch.intersect", params: { refs: [{ face: { step: "B1", role: "top" } }], projection_link: false } },
+      { op: "execute", id: "sketch.redefine", params: { sketch: "S1", plane: "YZ" } },
+      { op: "execute", id: "sketch.redefine", params: { sketch: "S1", plane: "XZ", flip: "x" } },
+    ] as const;
+    const made = calls.map((c) => dialogOf(c as never));
+    expect(made.map((d) => d?.kind)).toEqual(["offset", "offset", "sketchPattern", "sketchPattern", "intersect", "intersect", "redefine", "redefine"]);
+    expect(dialogFields(made[0]!)).toEqual([["Distance", "2 mm"], ["Direction", "One Side"], ["Curves", "1"]]);
+    expect(dialogFields(made[1]!)).toEqual([["Distance", "1.5 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Chain", "off"], ["Curves", "2"]]);
+    expect(made[2]).toMatchObject({ command: "sketch.pattern.circular", entities: ["c4"], center: "c3.center", count: "6", angle: "360 deg" });
+    expect(made[3]).toMatchObject({ command: "sketch.pattern.rectangular", count: "2", spacing: "12 mm", count2: "4", spacing2: "16 mm", centered: true, centered2: false });
+    expect(dialogFields(made[4]!)).toEqual([["Select", "Bodies"], ["Items", "body"]]);
+    expect(dialogFields(made[5]!)).toEqual([["Select", "Geometry"], ["Items", "face top"], ["Projection Link", "off"]]);
+    expect(dialogFields(made[6]!)).toEqual([["Plane", "YZ plane"], ["Facing", "as before"]]);
+    expect(dialogFields(made[7]!)).toEqual([["Plane", "XZ plane, turned about x"], ["Facing", "turned about x"]]);
+    // Each is a dialog event the player keeps.
+    const log = ['{"kind":"header"}', ...calls.map((_, i) => `{"entry":{"operationId":"op-${i}"}}`)].join("\n") + "\n";
+    const steps: DemoStep[] = calls.map((call, rev) => ({ rev, say: "s", sketch: null, call: call as never }));
+    const r = parseTrack(demoTrack(steps, log), logIdOf(log));
+    if (!r.ok) throw new Error(r.what);
+    expect(r.events.filter((e) => e.kind === "dialog" && e.dialog !== null).length).toBe(calls.length);
+  });
+
+  // Value: protects=a generated step that picks in the model points where a person would: a sketch on a face at the
+  // face's centre, an extrude's region picked by a point at that point, a combine's bodies at their middles, and a
+  // fillet's edge at its midpoint even after a combine renamed the edge's role; fails_when=picksOf finds no part for a
+  // reference, takes another face or edge, or misses an edge a combine qualified; why_new=plan gap at ship ("a face or
+  // edge pick at its centre"); seam=recordCalls → picksOf; no_claim=which pixel a person would choose on a large face.
+  it("clicks a picked face at its centre, an edge at its midpoint and a body at its middle", () => {
+    const c = (intent: string, call: unknown) => ({ intent, say: intent, call: call as never });
+    const r = recordCalls(kernel, solver, {
+      title: "T", group: "G", order: 1, description: "d",
+      calls: [
+        c("box sketch", { op: "sketch.create", params: { plane: "XY" } }),
+        c("box", { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }),
+        c("finish", { op: "sketch.finish", params: {} }),
+        c("extrude", { op: "solid.extrude", params: { distance: 5, name: "Box" } }),
+        c("on top", { op: "sketch.create", params: { plane: { face: { step: "$3", role: "top" } } } }),
+        c("peg", { op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 5], radius: 2 } }),
+        c("finish", { op: "sketch.finish", params: {} }),
+        c("peg body", { op: "solid.extrude", params: { distance: 4, name: "Peg", profiles: [{ point: [10, 5] }] } }),
+        c("join", { op: "solid.combine", params: { target: "Box", tools: ["Peg"], operation: "join" } }),
+        c("round", { op: "solid.fillet", params: { edges: [{ step: "$3", role: "side:l1|side:l2" }], radius: 1 } }),
+      ],
+    });
+    if (!r.ok || r.track === undefined) throw new Error(r.ok ? "no track" : r.what);
+    const t = parseTrack(r.track, logIdOf(r.log));
+    if (!t.ok) throw new Error(t.what);
+    // To 0.01 mm: a body's middle comes from its tessellation (+ 0 makes -0 a 0).
+    const clicks = (rev: number) => t.events.filter((e) => e.kind === "click" && e.rev === rev).map((e) => (e.kind === "click" ? e.at.map((v) => Math.round(v * 100) / 100 + 0) : []));
+    expect(clicks(4)).toEqual([[10, 5, 5]]); // the top face's centre
+    expect(clicks(7)).toEqual([[10, 5, 5]]); // the peg's region, picked by its point on the top
+    expect(clicks(8)).toEqual([[10, 5, 2.5], [10, 5, 7]]); // Box, then Peg
+    const [edge] = clicks(9);
+    expect(edge![2]).toBeCloseTo(2.5, 6); // a vertical corner edge's midpoint, though the combine renamed it
+    expect([0, 20]).toContain(edge![0]);
+    expect([0, 10]).toContain(edge![1]);
   });
 
   // Value: protects=recording a demo returns its track, made against the log it wrote, and a session gets none;

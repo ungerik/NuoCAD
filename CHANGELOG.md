@@ -13,6 +13,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   asks where to write, and leaving it untouched asks nothing. The rest of the demo is dropped, so it cannot be resumed.
   At the end the banner offers Take over the design and Watch again; × or Esc leaves the demo.
 - The replay bar's interval list holds 1.5 s, the pace demos play at; it showed 0.25 s for it.
+- **A demo's pointer goes to what a step picks in the model:** a face at its centre (a sketch on a face, Project,
+  Intersect), an edge at its midpoint (a fillet's, also once a combine renamed it), a body at its middle (a combine's
+  bodies, an extrude's targets), and an extrude's region at its point. Sketch Pattern, Offset, Intersect and Redefine
+  Sketch Plane steps show their dialog card. Three demos recorded again for it (their logs unchanged).
+- Take over before a demo's first step leaves no session track behind in the new design (each named the demo's log).
 
 ## Unreleased: feature demos, D5 six demos covering every construction command (2026-12-14)
 

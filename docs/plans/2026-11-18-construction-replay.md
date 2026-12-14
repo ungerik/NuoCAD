@@ -454,7 +454,11 @@ something a person can try.
    new `caption` event per call carrying its `say`; the tool is the sketch command's own id; dialogs for Create
    Sketch, Extrude, Fillet and Combine only (the demos' calls; the other dialogs follow with the demos that use them,
    D5); clicks at every point a sketch command places plus one for a typed radius or slot width; no face or edge
-   clicks yet. The caption card sits at the top centre of the viewport and in the video export. The track file's
+   clicks yet. **Completed 2026-12-14** (owner, at ship: build both before shipping): dialogs for Sketch Pattern,
+   Offset, Intersect and Redefine Sketch Plane too, and a click at every pick in the model (`picksOf`): a face at its
+   centre, an edge at its midpoint, a body at the middle of its bounds, an extrude's region at its point, for a sketch
+   on a face, Project, Intersect, an extrude's regions and targets, a fillet's edges (matched through a combine that
+   renamed them) and a combine's bodies. The caption card sits at the top centre of the viewport and in the video export. The track file's
    UI-free half moved to `src/project/track-file.ts` so the script can write it. Re-recording keeps the voice notes
    only when the log comes out byte for byte the same, and otherwise refuses with `E_AUDIO` (simpler than the
    per-note rule above; enough until a demo has notes).

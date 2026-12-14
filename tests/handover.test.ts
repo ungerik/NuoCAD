@@ -13,6 +13,7 @@ import { compareFingerprints, fingerprint, type Golden } from "../src/ops/player
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { parseTrack } from "../src/ui/track.js";
+import { DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { kernel, solver } from "./support.js";
 
 const DEMOS = path.resolve(import.meta.dirname, "..", "demos");
@@ -80,5 +81,41 @@ describe("a demo taken over", () => {
     expect(again.ok && again.project.log).toBe(cut.log);
     // The demo's own project is left as it was.
     expect(logIdOf(p.log).revision).toBe(11);
+  });
+
+  // Value: protects=a person's own track in the project keeps the view at the cut revision (camera,
+  // selection) but not the next step's tool, and loses a line it cannot read; a Take over before the first step hands
+  // over the empty design; fails_when=the VIEW_KINDS clause is dropped (the copy opens with the wrong view) or widened
+  // to the tool, an unreadable event line survives the cut, or revision 0 keeps the first entry or a track no replay can place; why_new=the demo track
+  // has no view events and the cuts above start at step 1; seam=none (projectUpTo, then the app runtime's open);
+  // no_claim=how a replay applies the kept camera.
+  it("keeps the view at the cut revision, drops unreadable events, and cuts to the empty design at 0", () => {
+    const { project } = demo("sketch-basics.nuocad");
+    const first = logIdOf(project.log).first;
+    const header = JSON.stringify({ kind: "track", schema: 1, id: "own", started: "2026-01-01T00:00:00.000Z", log: { first, from: 0, to: 11 } });
+    const own = [
+      header,
+      JSON.stringify({ rev: 3, t: 3000, kind: "tool", tool: "sketch.line" }),
+      JSON.stringify({ rev: 4, t: 4000, kind: "camera", camera: DEFAULT_CAMERA }),
+      JSON.stringify({ rev: 4, t: 4100, kind: "tool", tool: "sketch.arc.tangent" }),
+      "{ not json",
+      JSON.stringify({ rev: "3", t: 3500, kind: "camera", camera: DEFAULT_CAMERA }),
+      JSON.stringify({ rev: 5, t: 5000, kind: "camera", camera: DEFAULT_CAMERA }),
+    ].join("\n") + "\n";
+    const p: Project = { ...project, files: new Map([...project.files, ["sessions/own.jsonl", new TextEncoder().encode(own)]]) };
+
+    const cut = projectUpTo(p, 4);
+    const kept = new TextDecoder().decode(cut.files.get("sessions/own.jsonl")).trim().split("\n");
+    expect(kept.slice(1).map((l) => JSON.parse(l) as { rev: number; kind: string }).map((e) => `${e.rev}:${e.kind}`)).toEqual(["3:tool", "4:camera"]);
+    const parsed = parseTrack(kept.join("\n") + "\n", logIdOf(cut.log));
+    expect(parsed.ok && parsed.header.log.to).toBe(4);
+
+    const empty = projectUpTo(p, 0);
+    expect(logIdOf(empty.log).revision).toBe(0);
+    const rt = new CadRuntime(kernel, solver);
+    const r = rt.handle({ kind: "open", log: empty.log });
+    expect(r.kind === "opened" && r.ok && r.snapshot.steps.length).toBe(0);
+    // No track is left: each names the demo log's first entry, which the empty log has not.
+    expect([...empty.files.keys()].filter((n) => n.startsWith("sessions/"))).toEqual([]);
   });
 });

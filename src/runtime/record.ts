@@ -9,12 +9,12 @@
 // call is `refused`. Recording a demo also writes the session track a replay of it follows (demo-track.ts): its
 // captions, tools, dialogs and clicks.
 
-import type { GeometryKernel } from "../kernel/types.js";
+import type { DisplayTessellation, GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { serializeLog } from "../log/file.js";
 import { substituteRefs } from "../ops/refs.js";
-import { demoTrack, type DemoStep } from "./demo-track.js";
+import { demoTrack, picksOf, type DemoStep } from "./demo-track.js";
 import type { OpCall, Snapshot } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
 
@@ -82,9 +82,14 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
   const demo = isDemo(file);
   const steps: DemoStep[] = [];
   let shown: Snapshot | null = null;
+  // Every mesh sent so far, by id: a snapshot holds only the meshes not sent before (picksOf finds faces and edges on them).
+  const meshes = new Map<string, DisplayTessellation>();
+  const keep = (snap: Snapshot) => {
+    for (const [id, m] of Object.entries(snap.meshes)) meshes.set(id, m);
+  };
   if (demo) {
     const r = rt.handle({ kind: "snapshot" });
-    if (r.kind === "snapshot") shown = r.snapshot;
+    if (r.kind === "snapshot") keep((shown = r.snapshot));
   }
   for (const [i, c] of file.calls.entries()) {
     let call: OpCall;
@@ -94,7 +99,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
       return { ok: false, what: `call ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
     }
     const rev = rt.ops.getState().revision;
-    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown) });
+    if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown), picks: shown ? picksOf(call, shown, meshes) : [] });
     const r = rt.handle({ kind: "mutate", mutation: { call, intent: c.intent, expectedRevision: rev } });
     if (r.kind !== "mutated") return { ok: false, what: `call ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
     if (c.refused) {
@@ -108,6 +113,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     if (ev.status === "failed") return { ok: false, what: `call ${i} ("${c.intent}") landed a failed step: ${ev.error?.what ?? ""}` };
     results.push(r.result);
     shown = r.snapshot;
+    keep(r.snapshot);
   }
   const log = serializeLog(rt.ops.entries(), SAVED);
   return demo ? { ok: true, log, track: demoTrack(steps, log) } : { ok: true, log };

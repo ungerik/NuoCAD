@@ -12,8 +12,9 @@ import type { Project } from "./container.js";
 const VIEW_KINDS: ReadonlySet<string> = new Set(["camera", "viewport", "selection", "display", "tab"]);
 
 /** `project` as it stood at log revision `revision` (0: the empty design): its log's first `revision` entries, each
- *  session track ending there, and the voice notes recorded at or before it. A track that begins after it, or whose
- *  header cannot be read, is left out (a replay could not place it). Other files are kept. */
+ *  session track ending there, and the voice notes recorded at or before it. A track that begins after it, whose
+ *  header cannot be read, or any track at revision 0 (a log without entries, which no track's header can name) is left
+ *  out: a replay could not place it. Other files are kept. */
 export function projectUpTo(project: Project, revision: number): Project {
   const lines = project.log.split("\n").filter((l) => l.trim() !== "");
   const log = lines.slice(0, 1 + Math.max(0, revision)).join("\n") + "\n";
@@ -44,7 +45,7 @@ function trackUpTo(text: string, revision: number): string | null {
     return null;
   }
   const from = header?.log?.from, to = header?.log?.to;
-  if (typeof from !== "number" || typeof to !== "number" || from > revision) return null;
+  if (typeof from !== "number" || typeof to !== "number" || from > revision || revision <= 0) return null;
   const kept = lines.slice(1).filter((l) => {
     try {
       const e = JSON.parse(l) as { rev?: unknown; kind?: unknown };

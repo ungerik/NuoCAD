@@ -187,6 +187,19 @@ describe("Help › Demos… in the mounted app", () => {
     expect(demos.useDemos.getState().playing).toBeNull();
     expect(await demos.playDemo(broken)).toBe(false);
     expect([useStore.getState().status?.text, useStore.getState().status?.error, replay.usePace.getState().mode]).toEqual(["Demo Sketch basics: offline", true, "fast"]);
+
+    // Value (extension): protects=a demo file that cannot be read names the reader's code, and one that reads but does
+    // not replay ends with the person's pace and no banner; fails_when=playDemo sets the demo pace before the read, or
+    // keeps it (or a playing demo) after startReplay refuses; why_new=only a load that throws was covered; seam=none
+    // (playDemo with the default reader); no_claim=which replay error a broken log gives.
+    const unreadable = { ...basics, load: async () => new Uint8Array([0xff, 0xfe, 0xfd]) };
+    expect(await demos.playDemo(unreadable)).toBe(false);
+    expect(useStore.getState().status?.text).toMatch(/^Demo Sketch basics: E_PROJECT_\w+: /);
+    expect([useStore.getState().status?.error, replay.usePace.getState().mode, demos.useDemos.getState().playing]).toEqual([true, "fast", null]);
+    const notALog = { ...basics, load: async () => new TextEncoder().encode("this is no log\n") };
+    expect(await demos.playDemo(notALog)).toBe(false);
+    expect([useStore.getState().replay, replay.usePace.getState().mode, demos.useDemos.getState().playing, useStore.getState().status?.error]).toEqual([null, "fast", null, true]);
+    expect(useStore.getState().snapshot!.steps.map((s) => s.intent)).toEqual(["my own sketch"]);
   });
 });
 
@@ -261,7 +274,38 @@ describe("the demo banner", () => {
     const { start } = await import("../src/ui/actions.js");
     await start("edit.undo");
     expect(useStore.getState().snapshot!.steps.length).toBeLessThan(s.snapshot!.steps.length);
+    // And it is the person's to edit: a step of their own lands on it, and leaving now asks.
+    await start("edit.redo");
+    // Step 5 is within the demo's open sketch: the person draws on in it.
+    const steps = useStore.getState().snapshot!.steps.length;
+    await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [40, 30], radius: 5 } }, "my own hole");
+    expect(useStore.getState().snapshot!.steps.length).toBe(steps + 1);
+    // Revision 5, the undo, the redo and the hole: the log goes on after the demo's last entry kept.
+    expect(useStore.getState().snapshot!.state.revision).toBe(8);
+    expect(unsaved(useStore.getState())).toBe(true);
     file.setFileIO(null);
+  });
+
+  // Value: protects=the viewer orbits freely while a demo plays (the plan's "the camera free to orbit while it runs"):
+  // the turn lands at once and the demo goes on to its end; fails_when=the replay locks the camera, or a camera the
+  // player did not place stops the play; why_new=no test moved the view during a demo; seam=camera.set, as a drag's
+  // orbit does; no_claim=the drag's pointer handling (tests/viewport-orbit.test.ts).
+  it("lets the view orbit while a demo plays on", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const { camera, orbit } = await import("../src/ui/viewport/camera.js");
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    await until(() => useStore.getState().replay?.playing === true);
+    const before = camera.goal().yaw;
+    camera.set(orbit(camera.get(), 120, 0));
+    expect(camera.goal().yaw).not.toBeCloseTo(before, 6);
+    expect(useStore.getState().replay?.playing).toBe(true);
+    replay.setPace({ mode: "fast" });
+    await until(() => useStore.getState().replay?.at === 11);
+    expect(useStore.getState().replay?.at).toBe(11);
+    expect(banner()!.textContent).toContain("Demo finished");
   });
 
   // Value: protects=at a demo's end the banner offers Take over and Watch again, and Watch again plays it from its
@@ -272,8 +316,13 @@ describe("the demo banner", () => {
     const { appDemos } = await import("../src/ui/demoCatalog.js");
     demos.setDemoCatalog(appDemos(fromDisk));
     const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    // Value (extension): protects=the empty design's "Watch a demo" link gives way to a demo playing over it and comes
+    // back after; fails_when=showsDemosLink stops checking for a replay, so the link sits beside the banner and opens the
+    // gallery mid-demo; why_new=the link was only checked against a design with steps; seam=none; no_claim=the link's look.
+    await until(() => document.querySelector(".demos-link") !== null);
     expect(await demos.playDemo(basics)).toBe(true);
     await until(() => banner() !== null);
+    expect(document.querySelector(".demos-link")).toBeNull();
     await replay.seek(11);
     await until(() => banner()!.textContent!.includes("Demo finished"));
     expect(labels()).toEqual(["Take over the design", "Watch again"]);
@@ -283,5 +332,66 @@ describe("the demo banner", () => {
     document.querySelector<HTMLButtonElement>(".demo-close")!.click();
     await until(() => useStore.getState().replay === null);
     expect(banner()).toBeNull();
+    await until(() => document.querySelector(".demos-link") !== null);
+    expect(document.querySelector(".demos-link")).not.toBeNull();
+  });
+
+  // Value: protects=Take over is refused while the replay shows the final path (it skips undone entries the log still
+  // holds, so a cut there could build another design): the banner's button is disabled and says why, and a call anyway
+  // leaves the demo running and the design untouched; switching back to every entry enables it; fails_when=the
+  // takeOverRefusal guard is dropped or inverted, or the banner enables the button on the path; why_new=the banner tests
+  // only take over on every entry; seam=none (the mounted app, setHistory as the replay bar's History select calls it);
+  // no_claim=whether a given demo's path differs from its entries.
+  it("refuses Take over on the final path, and says why", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    await until(() => banner() !== null);
+    button("Stop")!.click();
+    await until(() => useStore.getState().replay?.playing === false);
+    await replay.setHistory("path");
+    await until(() => useStore.getState().replay?.history === "path");
+    await until(() => button("Continue from here myself")?.disabled === true);
+    const cont = button("Continue from here myself")!;
+    expect(cont.disabled).toBe(true);
+    expect(cont.title).toMatch(/Every entry first/);
+    expect(await demos.takeOverDemo()).toBe(false);
+    expect(useStore.getState().status).toMatchObject({ text: expect.stringMatching(/^Take over: switch the replay's history to Every entry/), error: true });
+    expect(useStore.getState().replay).not.toBeNull();
+    expect(demos.useDemos.getState().playing?.demo.name).toBe("sketch-basics");
+    expect(useStore.getState().doc.name).not.toContain("(from demo)");
+    await replay.setHistory("everything");
+    await until(() => button("Continue from here myself")?.disabled === false);
+    expect(button("Continue from here myself")!.disabled).toBe(false);
+  });
+
+  // Value: protects=Space toggles a demo only from the viewport: on a focused button (which Space clicks) or as a held
+  // key's repeat it does nothing, so Stop pressed with Space does not stop and restart the demo; with no replay Space
+  // is left alone; fails_when=the BUTTON or repeat guard in keys.ts is dropped; why_new=the banner test presses Space on
+  // the body only; seam=none (the app's key listener in the mounted app); no_claim=the browser's own click on Space.
+  it("leaves Space to a focused button and ignores its repeat", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const space = (target: EventTarget, repeat = false) => {
+      const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true, repeat });
+      target.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(space(document.body), "no replay: Space is not the app's").toBe(false);
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    await until(() => banner() !== null);
+    button("Stop")!.click();
+    await until(() => useStore.getState().replay?.playing === false);
+    expect(space(button("Resume")!)).toBe(false);
+    expect(space(document.body, true)).toBe(false);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useStore.getState().replay?.playing).toBe(false);
+    expect(space(document.body)).toBe(true);
+    await until(() => useStore.getState().replay?.playing === true);
+    expect(useStore.getState().replay?.playing).toBe(true);
   });
 });
