@@ -78,10 +78,18 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
   trim/break/extend/offset/fillet/chamfer/mirror/move/patterns, reference geometry (project,
-  intersect, include 3D, break link, sketch on face), and DXF export.
+  intersect, include 3D, break link, sketch on face), DXF export, and SVG and DXF import with a
+  filter set for text, hatching, dimension clutter, colours and layers.
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
-  an interactive canvas arrow manipulator), fillet, semantic face/edge/corner role naming, exact
-  measurements, and display/print tessellation.
+  an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
+  (`solid.combine` and the extrude's join, cut and intersect), fillet, emboss on flat faces and
+  cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
+  semantic face/edge/corner role naming, exact measurements, and display/print tessellation.
+- **Canvases and plan scans** (`src/ops/canvas*.ts`, `src/image/`, `src/compute/`, `src/bridge/`,
+  [docs/compute-bridge.md](docs/compute-bridge.md)): reference images on a plane or a body's face
+  (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch
+  (`canvas.to_sketch`); and Vectorize, which draws a canvas as SVG with the Unlimited-SVG model
+  through a Hugging Face endpoint, a Hugging Face Space or the local `nuocad-bridge`.
 - **Browser CAD app** (`src/ui/`): React + Three.js viewport, light/dark themes, live previews,
   feature timeline, browser tree, preferences, command search, and construction replay bar.
 - **Embeddable library, extensions & MCP server** (`src/lib/`, `src/mcp/`, `src/runtime/`,
@@ -96,7 +104,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 ### Planned / in progress
 
-- **Broader 3D solid and surface modelling**: revolve, loft, sweep, booleans, hole, chamfer, shell,
+- **Broader 3D solid and surface modelling**: revolve, loft, sweep, hole, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
 - **Components, assemblies, parameters & mesh primitives**: component hierarchy, mirrored
@@ -115,7 +123,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 ```sh
 bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, planegcs, fflate, MCP SDK)
 bun run dev                     # launch the browser CAD app at http://localhost:5173
-bun run build:lib               # build the embeddable `nuocad` package and `nuocad-mcp` CLI into dist/lib and dist/types
+bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
@@ -139,6 +147,7 @@ run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
+| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, config, a local vLLM, subprocess adapters |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
 | [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
@@ -147,7 +156,7 @@ run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 
 Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
-`ui`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
+`ui`, `image`, `compute`, `bridge`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), and
 `parts/` (home of upcoming engineering knowledge units).
 

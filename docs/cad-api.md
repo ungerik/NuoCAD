@@ -14,10 +14,10 @@ One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the gene
 filtered by the ledger's `scope` block (541 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-four (`sketch`,
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-five (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `material`, `mesh`, `canvas`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);

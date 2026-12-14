@@ -244,7 +244,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (twenty-four; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (twenty-five; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
    A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
    (`execute` refuses a read).

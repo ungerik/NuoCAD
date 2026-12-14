@@ -1,6 +1,8 @@
 # Plan scans to sketches: SVG import, canvases, tracing, a compute bridge, emboss and engrave
 
-**Status:** in progress, 2026-12-13. Owner request of 2026-12-13: port upstream's SVG import, canvases and canvas
+**Status:** P0 to P9, P11 and P12 built, 2026-12-14 (PR #47); P10 is planned only. Not yet run: Vectorize against a
+live Unlimited-SVG endpoint (the providers are tested against recorded answers; the owner deferred the live run on
+2026-12-14). Owner request of 2026-12-13: port upstream's SVG import, canvases and canvas
 tracing; position a background image behind a sketch; convert plan scans with Baidu's Unlimited-SVG model through a
 Hugging Face endpoint or a local bridge; filter the clutter out of an imported SVG; emboss any closed shape and engrave
 along lines with a rotationally symmetric tool; fuzz the SVG importer; plan a three-view-to-solid mode. The upstream
@@ -12,7 +14,7 @@ booleans ported before emboss and engrave, one commit per step.
 
 | Step | What | Size | Waits for |
 |---|---|---|---|
-| **P0** | `canvas.*` into the ledger's scope (`canvas.decal` stays out until appearances); this plan; TODOS | S | nothing |
+| **P0** | `canvas.*` into the ledger's scope (`canvas.decal` stayed out until appearances; P11 brought it in); this plan; TODOS | S | nothing |
 | **P1** | `sketch.insert_svg` and `sketch.drawing_bounds` (SVG, then DXF with `sketch.insert_dxf`), the Insert SVG and Insert DXF dialog with its filter set | L | P0 |
 | **P2** | SVG fuzzing: generated and mutated SVG through the parser and `sketch.insert_svg` | M | P1 |
 | **P3** | Canvas core: `canvas.insert`, `.edit`, `.frame_sketch`, `.calibrate`, `.straighten`, `.delete`; the image as a project asset | L | P0 |
@@ -20,10 +22,11 @@ booleans ported before emboss and engrave, one commit per step.
 | **P5** | `canvas.to_sketch`: the non-AI tracer, whole picture or picked colour regions | M | P3 |
 | **P6** | The compute bridge and Unlimited-SVG: HF Endpoint, HF Space and local-bridge providers; Vectorize Canvas feeding the P1 dialog | L | P1, P4 |
 | **P7** | Booleans: `solid.combine` and `solid.extrude`'s `operation` (`join`, `cut`, `intersect`) with `targets`. Its own PR from `main` (branch `ungerik/solid-booleans`, owner, 2026-12-13), so other branches can use it first; P8 and P9 build on it once it is merged | L | nothing |
-| **P8** | `solid.emboss`: closed sketch profiles raised or sunk on a planar face | M | P7 |
+| **P8** | `solid.emboss`: closed sketch profiles raised or sunk on a planar face, then (2026-12-14) wrapped round a cylinder wall | M | P7 |
 | **P9** | `solid.engrave` (NuoCAD's own): a revolved tool shape swept along sketch curves and cut | M | P7 |
 | P10 | Three views to a solid (planned below, not built in this round) | L | P3, P7 |
 | **P11** | `canvas.decal` (owner, 2026-12-14, after P0 left it out): an opaque image on a body's flat face, landed as a `canvas.insert` step that names the face by its step and role; `canvas.insert` takes a face by a point too; the viewport draws a picture on a face itself on the face alone | M | P4, P7 |
+| **P12** | `solid.extrude`'s extents (owner, 2026-12-14): taper, Through All, Two Sides and To Object, in the command, the Extrude dialog and its arrows | M | P7 |
 
 Each step lands with its tests, its ledger rows and a CHANGELOG line naming the pin (AGENTS.md).
 
@@ -177,7 +180,9 @@ adapters) and the Electron path. Where the build differs from the above:
 - **P8.** Upstream's `solid.emboss` (`crates/engine/src/cmd/features_more.rs:61`): `sketch`, `profiles?`, `depth`,
   `mode: emboss | deboss`, `targets?`, `face?`, `offset_x?`, `offset_y?`, `angle?`. Any closed profile, a logo or text
   or a plate outline, is raised onto the face or sunk into it. Planar faces first; cylinder walls and tangent rings
-  are refused with a typed error until they are ported, and the ledger row says so.
+  are refused with a typed error until they are ported, and the ledger row says so. **As built (2026-12-14):** cylinder
+  walls are ported (upstream's `emboss_cylinder_at`: the profiles wrapped round the wall, the handles dragging them
+  round it); tangent rings, other curved faces and walls that are not a rectangle in angle and height are still refused.
 
   **Handles (owner request, 2026-12-13).** The dialog's move marker and turn ring port upstream's
   `place_gizmo/emboss.rs` for flat faces and no face. The depth arrow is NuoCAD's own: upstream's Emboss has no arrow.
