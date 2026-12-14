@@ -238,10 +238,10 @@ export function fitBodies(names: readonly string[]): void {
 }
 
 /** Frames the whole design when a corner of its bounds lies outside the view (a replayed sketch growing past it, at the
- *  zoom the open design had): true when it moved the view. */
+ *  zoom the open design had): true when it moved the view. A view still gliding (a Look At) is left to arrive. */
 export function fitViewIfOutside(): boolean {
   const b = sceneBounds();
-  if (!b || view.width < 1 || view.height < 1) return false;
+  if (!b || view.width < 1 || view.height < 1 || camera.goal() !== camera.get()) return false;
   for (const x of [b.min[0], b.max[0]])
     for (const y of [b.min[1], b.max[1]])
       for (const z of [b.min[2], b.max[2]]) {

@@ -283,6 +283,8 @@ let previewPending: OpCall | null | undefined;
 const previews = overtaking();
 /** Each replay show overtakes the ones before it, and the end overtakes them all: an answer to an older show is dropped. */
 const replayShows = overtaking();
+/** A replay.show request is with the runtime, its answer not back yet. */
+let showing = false;
 /** Overtaken when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
 const replayGrowths = overtaking();
 
@@ -653,7 +655,10 @@ export const useStore = create<AppState>()((set, get) => {
       const h = history ?? rp.history;
       const current = replayShows.begin();
       return enqueue(async () => {
-        const r = await c.request({ kind: "replay.show", history: h, upTo });
+        // Overtaken while it waited its turn: the runtime is not moved to a step the bar no longer asks for.
+        if (!current() || !get().replay) return false;
+        showing = true;
+        const r = await c.request({ kind: "replay.show", history: h, upTo }).finally(() => (showing = false));
         // A later show, or the end, overtook this one: its answer is not what the bar asks for any more.
         if (!current() || !get().replay) return false;
         if (r.kind !== "replay.shown" || !r.ok) {
@@ -687,7 +692,14 @@ export const useStore = create<AppState>()((set, get) => {
     setReplayPlaying(playing) {
       // A play stopped (Stop, a pause, a seek) drops the step it asked for and the runtime has not answered yet: the
       // replay halts on the step shown, not one more.
-      if (!playing && get().replay?.playing) replayShows.cancel();
+      const rp = get().replay;
+      if (!playing && rp?.playing) {
+        replayShows.cancel();
+        // The runtime moves to the step it was asked for: it is shown the step on screen again, so measures and Take
+        // over read what the person sees.
+        const c = client;
+        if (showing && c) void enqueue(() => c.request({ kind: "replay.show", history: rp.history, upTo: rp.at })).catch(() => undefined);
+      }
       set((s) => ({ replay: s.replay && { ...s.replay, playing } }));
     },
 

@@ -70,8 +70,9 @@ export function DemosWindow() {
                   <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={`Watch "${d.title}": ${d.steps} steps`} onClick={() => {
                     toDemo.current = true;
                     const back = opener.current;
+                    // A demo that could not start gives the focus back; one a later pick replaced leaves it to that pick.
                     void playDemo(d).then((ok) => {
-                      if (!ok && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
+                      if (ok === false && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
                     });
                   }}>
                     <span className="demo-picture">{d.image ? <img src={d.image} alt={`${d.title}: the finished part`} draggable={false} /> : <span className="demo-nopicture">{d.title}</span>}</span>

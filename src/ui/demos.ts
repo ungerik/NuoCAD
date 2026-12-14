@@ -94,9 +94,13 @@ let ownPace: Pace | null = null;
 /** The newest demo picked: a slower load of an earlier pick that finishes after it starts nothing. */
 let picked = 0;
 
+/** The pick that is beginning its replay, settled once it began or failed: a later pick waits for it, so each begins
+ *  after the one before and ends it (startReplay stops a replay running), and the pace saved is the person's. */
+let beginning: Promise<void> = Promise.resolve();
+
 /** Plays a demo: its project read as Watch Recording reads a file, replayed at the demo pace from the start. False (the
- *  status line says why) when it could not be read or did not begin. */
-export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b)): Promise<boolean> {
+ *  status line says why) when it could not be read or did not begin; null when a later pick replaced it. */
+export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b)): Promise<boolean | null> {
   closeDemos();
   const s = useStore.getState();
   const mine = ++picked;
@@ -104,24 +108,35 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
   try {
     bytes = await demo.load();
   } catch (e) {
-    return mine === picked && s.say(`Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return mine === picked ? (s.say(`Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`, true), false) : null;
   }
   const r = await read(bytes);
-  if (mine !== picked) return false;
+  if (mine !== picked) return null;
   if (!r.ok) return s.say(`Demo ${demo.title}: ${r.code}: ${r.what}`, true), false;
-  const own = ownPace ?? usePace.getState();
-  usePace.setState(DEMO_PACE);
-  // Set once the replay began: startReplay ends a replay already running, whose end must not put this pace back.
-  ownPace = null;
-  const began = await startReplay({ text: r.project.log, source: `the demo "${demo.title}"`, tracks: [...sessionsOf(r.project).values()], project: r.project });
-  if (!began) {
-    usePace.setState(own);
-    return false;
+  const before = beginning;
+  let begun!: () => void;
+  beginning = new Promise((done) => (begun = done));
+  try {
+    await before;
+    if (mine !== picked) return null;
+    const own = ownPace ?? usePace.getState();
+    usePace.setState(DEMO_PACE);
+    // Set once the replay began: startReplay ends a replay already running, whose end must not put this pace back.
+    ownPace = null;
+    const began = await startReplay({ text: r.project.log, source: `the demo "${demo.title}"`, tracks: [...sessionsOf(r.project).values()], project: r.project });
+    if (!began) {
+      usePace.setState(own);
+      return false;
+    }
+    ownPace = own;
+    // A later pick waits to begin, and ends this replay when it does.
+    if (mine !== picked) return null;
+    useDemos.setState({ playing: { demo, project: r.project } });
+    void play();
+    return true;
+  } finally {
+    begun();
   }
-  ownPace = own;
-  useDemos.setState({ playing: { demo, project: r.project } });
-  void play();
-  return true;
 }
 
 // The demo's replay ended (End Replay, Esc, Watch Recording, another demo, Take over): the person's pace comes back, and

@@ -32,6 +32,8 @@ beforeEach(async () => {
 
 /** How long the test runtime takes to answer a replay.show (ms): a slow worker. */
 let showDelayMs = 0;
+/** The step the test runtime was last asked to show. */
+let shownUpTo: number | null = null;
 
 function runtime(): Transport {
   let rt: CadRuntime | null = null;
@@ -42,6 +44,7 @@ function runtime(): Transport {
       const { id, body } = message as Envelope<Request>;
       rt ??= new CadRuntime(kernel, solver);
       const answer = rt.handle(body);
+      if (body.kind === "replay.show") shownUpTo = body.upTo;
       setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: answer } }), body.kind === "replay.show" ? showDelayMs : 0);
     },
   };
@@ -52,6 +55,7 @@ function runtime(): Transport {
 const live: MountedNuoCAD[] = [];
 afterEach(async () => {
   showDelayMs = 0;
+  shownUpTo = null;
   if (useStore.getState().replay) await replay.stopReplay();
   for (const m of live.splice(0)) m.unmount();
   document.body.innerHTML = "";
@@ -494,7 +498,7 @@ describe("the demo banner", () => {
     const [basics, other] = ["sketch-basics", "constraints"].map((n) => demos.useDemos.getState().list.find((d) => d.name === n)!);
     const slow = { ...basics!, load: async () => (await new Promise((r) => setTimeout(r, 60)), basics!.load()) };
     const [first, second] = await Promise.all([demos.playDemo(slow), demos.playDemo(other!)]);
-    expect([first, second, demos.useDemos.getState().playing?.demo.name]).toEqual([false, true, "constraints"]);
+    expect([first, second, demos.useDemos.getState().playing?.demo.name]).toEqual([null, true, "constraints"]);
     demos.stopDemo();
 
     // A stopped play returns at once, though its pause before the next step is 1.5 s long.
@@ -513,8 +517,22 @@ describe("the demo banner", () => {
     demos.stopDemo();
     await new Promise((r) => setTimeout(r, 200));
     expect(useStore.getState().replay?.at).toBe(at);
+    // The runtime shows that step too, not the one it was asked for before Stop (measures read it).
+    expect(shownUpTo).toBe(at);
     await replay.stopReplay();
     expect(replay.usePace.getState().mode).toBe("fast");
+
+    // A pick while the first still begins its replay (the worker answers slowly): the newer plays, the first is
+    // replaced, and the pace the person had comes back after.
+    replay.setPace({ mode: "even", intervalMs: 700 });
+    const person = { ...replay.usePace.getState() };
+    showDelayMs = 60;
+    const beginning = demos.playDemo(basics!);
+    await until(() => replay.usePace.getState().intervalMs === 1500);
+    const [a, b] = await Promise.all([beginning, demos.playDemo(other!)]);
+    expect([a, b, demos.useDemos.getState().playing?.demo.name]).toEqual([null, true, "constraints"]);
+    await replay.stopReplay();
+    expect(replay.usePace.getState()).toEqual(person);
   });
 
   // Value: protects=a demo shows its bodies though the person hid bodies of the same name in their own design, and their
@@ -566,6 +584,8 @@ describe("the demo banner", () => {
     await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [-110, -50], p1: [110, 50] } }, "a large one");
     expect(fitViewIfOutside()).toBe(true);
     expect(camera.goal().distance).toBeGreaterThan(close.distance);
+    // Still gliding to the fit: left to arrive, though the view drawn still cuts the part off.
+    expect(fitViewIfOutside()).toBe(false);
     camera.set(camera.goal());
     syncCamera(camera.get());
     expect(fitViewIfOutside()).toBe(false);
