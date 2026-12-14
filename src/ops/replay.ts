@@ -18,7 +18,9 @@
 // solid.emboss is adapted from solidcraft crates/doc/src/eval_more.rs (Emboss) and crates/feature-plastic/src/emboss.rs
 // (emboss_project_pieces, the flat-face half of infer_cylinder_emboss) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT
 // OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the slab, the prisms, the refusals and the warnings, not
-// the Rust. Curved faces and the cylinder wrap are refused as not ported.
+// the Rust; the cylinder wrap and the lay of a sketch off a wall (emboss_cylinder_at, emboss_impl, infer_cylinder_emboss,
+// emboss_project_pieces' cylinder branch, features_more.rs infer_emboss_selection) at the same commit. Other curved faces,
+// tangent rings and walls that are not a rectangle in angle and height are refused as not ported.
 //
 // An extrude's span (Through All, To Object, Two Sides, the taper) is read at its place in the log by the rules of
 // src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
@@ -34,7 +36,7 @@ import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef } from "./sketchplane.js";
-import { onFrame, outlinePoints, placeProfiles, tangentWalls } from "./emboss.js";
+import { inferWrap, layOnWall, NOT_FITTING, onFrame, placeProfiles, planWrap, rectangleProfile, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
@@ -960,6 +962,24 @@ export class Replayer {
       const there = inside ? this.reads.faceGeometry(now, inside) : null;
       if (inside && there) [at, geometry] = [inside, there];
     }
+    // As a cylinder wall an emboss wrapped over: the one face of the body as it stands on the same cylinder, from the same
+    // side, is that face.
+    if (!geometry) {
+      const before = this.reads.faceSurfaces(part.body);
+      const was = this.reads.facesAt(part.body, at).map((k) => before[k]).find((s) => s?.kind === "cylinder");
+      if (was?.kind === "cylinder") {
+        const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        const offAxis = (p: Vec3) => {
+          const w: Vec3 = [p[0] - was.origin[0], p[1] - was.origin[1], p[2] - was.origin[2]];
+          const h = dot(w, was.axis);
+          return Math.hypot(w[0] - was.axis[0] * h, w[1] - was.axis[1] * h, w[2] - was.axis[2] * h);
+        };
+        const same = this.reads.faceSurfaces(now).flatMap((f, k) => (f.kind === "cylinder" && f.convex === was.convex && Math.abs(f.radius - was.radius) < 1e-6 && Math.abs(Math.abs(dot(f.axis, was.axis)) - 1) < 1e-9 && offAxis(f.origin) < 1e-6 ? [k] : []));
+        const inside = same.length === 1 ? this.reads.faceInside(now, same[0]!) : null;
+        const there = inside ? this.reads.faceGeometry(now, inside) : null;
+        if (inside && there) [at, geometry] = [inside, there];
+      }
+    }
     // The face a step before this one removed (a fillet) is a conflict, as a face whose step is retracted: the step does
     // not build on a face the model no longer has, and a rebind to a face still there, or a retract, answers it.
     if (!geometry) {
@@ -1513,8 +1533,9 @@ export class Replayer {
   /**
    * Upstream solid.emboss (crates/doc/src/eval_more.rs, Emboss): the profiles, placed by the offsets and the angle, raised
    * `depth` from the sketch's plane and joined to the targets (emboss), or sunk `depth` into them and cut (deboss), as an
-   * extrude's join or cut applies its tool (applyTool); with `face`, laid on that flat face of its body instead (embossOnFace).
-   * A sketch tangent to a cylinder wall the profiles reach, which upstream wraps them round, is refused as not ported.
+   * extrude's join or cut applies its tool (applyTool); with `face`, laid on that face of its body instead (embossOnFace,
+   * embossOnWall). With no face, a sketch tangent to a cylinder wall the profiles reach wraps them round it
+   * (inferWrapTarget, wrapOnWall).
    */
   private emboss(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
@@ -1564,7 +1585,8 @@ export class Replayer {
     const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
     return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
       const placed = profiles();
-      this.refuseTangentWalls(scope.targets, target.frame, placed);
+      const wrap = this.inferWrapTarget(scope.targets, target.frame, placed, deboss ? -depth : depth);
+      if (wrap) return this.wrapOnWall(ctx, step, wrap.body, target.frame, placed, wrap.plan, depth, deboss);
       const tool = this.kernel.extrude(placed, target.frame, { type: "distance", distance: depth, direction: deboss ? "negative" : "positive" });
       return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope.targets, scope.named, deboss ? "deboss" : "emboss");
     });
@@ -1575,12 +1597,18 @@ export class Replayer {
    * from `depth` in to just outside (a deboss), so the pieces overlap the body rather than touch it; each profile's prism
    * across the slab, cut to it, is that profile's piece, which is then joined to or cut from the body. A profile whose prism
    * misses the slab, or which the slab does not cut in two (it runs off the face, or over a hole in it), is refused with
-   * upstream's words, and the emboss with it: no letter goes missing. A curved face is refused as not ported.
+   * upstream's words, and the emboss with it: no letter goes missing. A cylinder wall goes to embossOnWall; any other
+   * curved face is refused as not ported.
    */
   private embossOnFace(ctx: Ctx, step: FoldedStep, body: ResolvedBody, at: Vec3, role: string, frame: Frame, profiles: readonly Profile[], depth: number, deboss: boolean): Outcome {
     const geometry = this.reads.faceGeometry(body.body, at);
     if (!geometry) throw new RangeError(`face ${role} is not on ${body.name}`);
-    if (!geometry.plane) throw new NotPorted(`face ${role} is curved: an emboss onto a curved face (a cylinder wall, a round, a ring of faces tangent to each other) is not ported yet; pick a flat face, or leave out face to raise the profiles from the sketch's plane`);
+    if (!geometry.plane) {
+      const surfaces = this.reads.faceSurfaces(body.body);
+      const k = this.reads.facesAt(body.body, at).find((i) => surfaces[i]?.kind === "cylinder");
+      if (k === undefined) throw new NotPorted(`face ${role} is curved but not a cylinder wall: an emboss onto a round, a sphere or a free-form face is not ported yet; pick a flat face or a cylinder wall, or leave out face to raise the profiles from the sketch's plane`);
+      return this.embossOnWall(ctx, step, body, at, k, frame, profiles, depth, deboss);
+    }
     const overlap = Math.min(2, Math.max(0.1, depth * 0.2));
     const [lo, hi] = deboss ? [-depth, overlap] : [-overlap, depth];
     const slab = this.kernel.faceSlab(body.body, at, lo, hi);
@@ -1617,13 +1645,7 @@ export class Replayer {
     }
     // The pieces' faces are named on the body as an extrude's tool faces are (applyTool): <body maker>:<step>:<role>.
     const tools: RoledBody[] = pieces.map((pc) => ({ body: pc.body, faceRoles: roles(pc.topology).map((r) => `${body.maker}:${step.stepId}:${r}`) }));
-    const made = this.kernel.boolean(deboss ? "cut" : "join", this.roled(ctx, body), tools);
-    if (!made.body) throw new KernelFailure("boolean", "a profile would leave nothing of the body", "solid.emboss");
-    const warnings = [
-      ...(made.pieces > 1 ? [piecesWarning(body.name, made.pieces)] : []),
-      ...(this.sameVolume(body.body, made.body) ? [`the ${deboss ? "deboss" : "emboss"} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`] : []),
-    ];
-    return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
+    return this.embossPieces(ctx, body, tools, deboss);
   }
 
   /**
@@ -1765,7 +1787,7 @@ export class Replayer {
     return { body: joined.body, topology: joined.topology };
   }
 
-  /** As refuseTangentWalls for an emboss: a sketch tangent to a cylinder wall of a target that the curves reach is a groove
+  /** As upstream refuses a groove on a wall: a sketch tangent to a cylinder wall of a target that the curves reach is a groove
    *  on a curved face, which is not ported, unless a flat face of that body in the sketch's plane holds every curve (a flat
    *  top whose edges are rounded). */
   private refuseEngraveOnWalls(targets: readonly ResolvedBody[], frame: Frame, pieces: readonly PathPiece[]): void {
@@ -1792,19 +1814,28 @@ export class Replayer {
   }
 
   /**
-   * Upstream infer_emboss_selection: a sketch tangent to a cylinder wall of a target body, which the profiles reach, is
-   * wrapped round that wall, unless a flat face of that body in the sketch's plane holds every profile (#21195: a flat top
-   * with rounded edges, a pocket floor with rounded inside corners). NuoCAD does not wrap yet: such an emboss is refused as
-   * not ported rather than built flat where upstream would wrap.
+   * Upstream infer_emboss_selection: with no face picked, a sketch tangent to a cylinder wall of a target body, which the
+   * profiles reach, wraps them round that wall (inferWrap), unless a flat face of that body in the sketch's plane holds
+   * every profile (#21195: a flat top with rounded edges, a pocket floor with rounded inside corners). The body whose wall
+   * it is becomes the emboss's one target; two such bodies are refused. Null when no target has such a wall: the profiles
+   * are raised from the sketch's plane. Upstream records the face it finds; NuoCAD finds it again at each replay, from the
+   * same rule.
    */
-  private refuseTangentWalls(targets: readonly ResolvedBody[], frame: Frame, profiles: readonly Profile[]): void {
-    const points = outlinePoints(profiles).map((q) => onFrame(frame, q));
+  private inferWrapTarget(targets: readonly ResolvedBody[], frame: Frame, profiles: readonly Profile[], depth: number): { body: ResolvedBody; plan: WrapPlan } | null {
+    let chosen: { body: ResolvedBody; plan: WrapPlan } | null = null;
     for (const t of targets) {
-      const surfaces = this.kernel.faceSurfaces(t.body);
-      const { min, max } = this.measure(t.body).bbox;
-      const tol = Math.max(1e-6, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 1e-7);
-      const walls = tangentWalls(surfaces, frame, points, tol);
-      if (!walls.length) continue;
+      const surfaces = this.reads.faceSurfaces(t.body);
+      if (!surfaces.some((s) => s.kind === "cylinder")) continue;
+      const tol = this.wallTolerance(t.body);
+      let plan: WrapPlan | null = null;
+      let refused: unknown = null;
+      try {
+        plan = inferWrap(surfaces, frame, profiles, depth, tol);
+      } catch (e) {
+        if (!(e instanceof RangeError)) throw e;
+        refused = e;
+      }
+      if (!plan && !refused) continue;
       // A flat face in the sketch's plane that holds every profile: the slab of the face cuts each profile's prism in two.
       const holds = surfaces.some((s, k) => {
         if (s.kind !== "plane" || Math.abs(Math.abs(s.normal[0] * frame.normal[0] + s.normal[1] * frame.normal[1] + s.normal[2] * frame.normal[2]) - 1) > 1e-9) return false;
@@ -1814,8 +1845,100 @@ export class Replayer {
         return at !== null && this.flatFaceHolds(t.body, at, frame, profiles);
       });
       if (holds) continue;
-      throw new NotPorted(`the sketch is tangent to a cylinder wall of ${t.name} that the profiles reach: upstream wraps them round the wall, and an emboss onto a cylinder wall is not ported yet; pick a flat face with face, or move the sketch off the wall`);
+      if (refused) throw wallError(refused);
+      if (chosen) throw new RangeError("multiple tangent cylinders match the selected profiles; select a target face or body");
+      chosen = { body: t, plan: plan! };
     }
+    return chosen;
+  }
+
+  /** The tolerance the wall rules read a body at: 1e-7 of its size, at least 1e-6 mm. */
+  private wallTolerance(body: Body): number {
+    const { min, max } = this.measure(body).bbox;
+    return Math.max(1e-6, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) * 1e-7);
+  }
+
+  /**
+   * Upstream Emboss on a picked cylinder wall (face `k` of the body, `at` a point on it): a sketch tangent to the wall
+   * wraps its profiles round it (planWrap, the picked face choosing among the walls the sketch touches); any other sketch
+   * lays each profile on the wall at its centroid and cuts its prism to the wall's ring (layOnWall, upstream
+   * emboss_project_pieces' cylinder branch), the pieces then joined to the body or cut from it.
+   */
+  private embossOnWall(ctx: Ctx, step: FoldedStep, body: ResolvedBody, at: Vec3, k: number, frame: Frame, profiles: readonly Profile[], depth: number, deboss: boolean): Outcome {
+    const surfaces = this.reads.faceSurfaces(body.body);
+    const tol = this.wallTolerance(body.body);
+    const signed = deboss ? -depth : depth;
+    let plan: WrapPlan | null;
+    try {
+      plan = inferWrap(surfaces, frame, profiles, signed, tol) && planWrap(surfaces, frame, profiles, signed, tol, at, false);
+    } catch (e) {
+      throw wallError(e);
+    }
+    if (plan) return this.wrapOnWall(ctx, step, body, frame, profiles, plan, depth, deboss);
+    const { ring, prisms } = layOnWall(surfaces, k, at, frame, profiles, signed, tol);
+    const band = ringOnAxis(ring.origin, ring.axis, ring.rIn, ring.rOut, ring.zLo, ring.zHi, "ring");
+    const slab = this.kernel.extrude([band.profile], band.frame, { type: "distance", distance: band.length, direction: "positive" });
+    const slabRoled: RoledBody = { body: slab.body, faceRoles: rolesOf(slab.topology) };
+    const pieces: RoledBody[] = [];
+    prisms.forEach(({ profile, frame: on, pad }) => {
+      const from: Frame = { ...on, origin: [on.origin[0] - on.normal[0] * pad, on.origin[1] - on.normal[1] * pad, on.origin[2] - on.normal[2] * pad] };
+      const prism = this.kernel.extrude([profile], from, { type: "distance", distance: 2 * pad, direction: "positive" });
+      const piece = this.kernel.boolean("intersect", { body: prism.body, faceRoles: rolesOf(prism.topology) }, [slabRoled]);
+      if (!piece.body) throw new RangeError(`emboss: ${NOT_FITTING}`);
+      pieces.push({ body: piece.body, faceRoles: rolesOf(piece.topology).map((r) => `${body.maker}:${step.stepId}:${r}`) });
+    });
+    return this.embossPieces(ctx, body, pieces, deboss);
+  }
+
+  /**
+   * Upstream emboss_cylinder_at: the profiles wrapped round the planned wall, from the wall to `depth` out of the material
+   * (emboss) or into it (deboss), the wrapped solid overlapping the body a little on the other side of the wall so the
+   * boolean meets volume, not a face; whole-turn bands round a whole wall as rings. On a partial wall the box the profiles
+   * span is first checked against the rest of the body (upstream meets): raised material must not run into it, sunk
+   * material must not break out of it.
+   */
+  private wrapOnWall(ctx: Ctx, step: FoldedStep, body: ResolvedBody, frame: Frame, profiles: readonly Profile[], plan: WrapPlan, depth: number, deboss: boolean): Outcome {
+    const r = plan.radius;
+    const raised = !deboss;
+    // Raised material grows away from the axis outside a wall, towards it inside a bore.
+    const away = plan.outside === raised;
+    // The overlap reaches into the material when raised, into the open when sunk; round a whole wall it stays within half
+    // the material's thickness.
+    let overlap = Math.min(2, Math.max(0.1, depth * 0.2), r * 0.25);
+    if (plan.whole && raised) overlap = Math.min(overlap, (plan.outside ? r - plan.whole.inner : plan.whole.outer - r) / 2);
+    const [from, to] = away ? [r - overlap, r + depth] : [r - depth, r + overlap];
+    const wall = { origin: plan.origin, axis: plan.axis, radius: r };
+    if (!plan.whole) {
+      const { lo, hi } = wallBounds(frame, plan, profiles);
+      const sector = this.kernel.wrap([rectangleProfile(lo, hi, "sector")], wallTouching(plan), wall, Math.min(r, plan.cap), Math.max(r, plan.cap));
+      const sectorRoled: RoledBody = { body: sector.body, faceRoles: [] };
+      const bodyRoled: RoledBody = { body: body.body, faceRoles: [] };
+      const met = raised ? this.kernel.boolean("intersect", bodyRoled, [sectorRoled]) : this.kernel.boolean("cut", sectorRoled, [bodyRoled]);
+      // Touching along the wall is not meeting: what a boolean leaves of it there is a sliver, not volume.
+      if (met.body && this.measure(met.body).volume_mm3 > 1e-6 * this.measure(sector.body).volume_mm3) {
+        throw new RangeError(raised ? "cylinder emboss: the raised profile runs into another part of the body" : "cylinder emboss: the sunk profile breaks through another face of the body");
+      }
+    }
+    const made = plan.bands
+      ? plan.bands.map((b, i) => {
+          const ring = ringOnAxis(plan.origin, plan.axis, from, to, b.lo, b.hi, `band${i + 1}`);
+          return this.kernel.extrude([ring.profile], ring.frame, { type: "distance", distance: ring.length, direction: "positive" });
+        })
+      : [this.kernel.wrap(profiles, frame, wall, from, to)];
+    const tools = made.map((t) => ({ body: t.body, faceRoles: rolesOf(t.topology).map((role) => `${body.maker}:${step.stepId}:${role}`) }));
+    return this.embossPieces(ctx, body, tools, deboss);
+  }
+
+  /** The emboss's pieces joined to the body (emboss) or cut from it (deboss), with the warnings of a body left in pieces
+   *  and of a boolean that changed nothing. */
+  private embossPieces(ctx: Ctx, body: ResolvedBody, tools: readonly RoledBody[], deboss: boolean): Outcome {
+    const made = this.kernel.boolean(deboss ? "cut" : "join", this.roled(ctx, body), tools);
+    if (!made.body) throw new KernelFailure("boolean", "a profile would leave nothing of the body", "solid.emboss");
+    const warnings = [
+      ...(made.pieces > 1 ? [piecesWarning(body.name, made.pieces)] : []),
+      ...(this.sameVolume(body.body, made.body) ? [`the ${deboss ? "deboss" : "emboss"} changed nothing; check where its profile lies, which side of the face the sketch is on, and the depth`] : []),
+    ];
+    return { changes: [{ name: body.name, maker: body.maker, body: made.body, topology: made.topology }], primary: body.name, ...(warnings.length ? { warning: warnings.join("; ") } : {}) };
   }
 
   /** Whether the flat face of `body` at `at` holds every profile: the face's thin slab cuts each profile's prism in two. */
@@ -2108,6 +2231,18 @@ function emptyIntersection(target: string, check: string): string {
 }
 
 /** NuoCAD keeps a boolean's pieces in one body (upstream `touching: separate` splits them into bodies of their own). */
+/** A wall rule's refusal as the step reports it: a wall NuoCAD cannot read yet is not ported. */
+function wallError(e: unknown): unknown {
+  return e instanceof WallNotPorted ? new NotPorted(e.message) : e;
+}
+
+/** A topology's face roles by face index. */
+function rolesOf(t: Topology): string[] {
+  const out: string[] = [];
+  for (const f of t.faces) out[f.index] = f.role;
+  return out;
+}
+
 function piecesWarning(name: string, pieces: number): string {
   return `\`${name}\` is ${pieces} pieces that share no face, kept as one body (upstream makes each a body of its own)`;
 }

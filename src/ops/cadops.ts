@@ -969,11 +969,14 @@ export class PilotCadOps implements CadOps {
     /**
      * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
      * plane and joined to the bodies they touch (`mode: emboss`, the default), or sunk `depth` into them and cut (`deboss`);
-     * `targets` limits the bodies. With `face` (a flat face of a step's body, by role or index) they are laid on that face
-     * of that body instead, along the sketch's normal, and a profile that runs off the face refuses the emboss.
-     * `offset_x`, `offset_y` (mm) and `angle` (degrees, counter-clockwise about the middle of the profiles' bounds) place
-     * the profiles without changing the sketch. A curved face, or a sketch tangent to a cylinder wall the profiles reach
-     * (which upstream wraps them round), is refused as not ported; so is any emboss that would not build: nothing lands.
+     * `targets` limits the bodies. With `face` (a face of a step's body, by role or index) they are laid on that face of
+     * that body instead: a flat face along the sketch's normal; a cylinder wall wrapped round it when the sketch touches
+     * the wall, else each profile at its centroid's place on the wall; a profile that runs off the face refuses the emboss.
+     * With no face, a sketch tangent to a cylinder wall the profiles reach wraps them round it (unless a flat face in the
+     * sketch's plane holds them all), the wall's body the one changed. `offset_x`, `offset_y` (mm; on a wrap, round the
+     * wall and along it) and `angle` (degrees, counter-clockwise about the middle of the profiles' bounds) place the
+     * profiles without changing the sketch. Any other curved face is refused as not ported; so is any emboss that would not
+     * build: nothing lands.
      */
     emboss: (params: EmbossParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.emboss", params, meta, () => {
@@ -997,7 +1000,7 @@ export class PilotCadOps implements CadOps {
           p["face"] = face.value;
         }
         const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.embossTargetsDecision(p));
-        // Tried on a copy first: an emboss that would not build (a profile off its face, a curved face) is refused, and
+        // Tried on a copy first: an emboss that would not build (a profile off its face, a seam or an end of a wall in the way) is refused, and
         // the design is left as it was (upstream refuses it as a whole).
         const stepId = this.mintStep();
         const tried = this.trial("solid.emboss", () => this.appendOp("solid.emboss", p, meta, stepId, decided), stepId);

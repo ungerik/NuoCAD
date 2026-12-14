@@ -1,5 +1,5 @@
 {
-  "description": "Emboss (plan scans P8, upstream solid.emboss at 0d753a90): upstream's block_logo, a 40 x 30 x 10 block with a 10 x 10 square sketched on its top face; the square raised 2 mm with no face, undone; sunk 3 mm onto the picked top face, shifted 10 along x and 5 along y and turned 30 degrees about its middle; the deboss amended to 1.5 mm and back to an emboss, the block amended taller and renamed, the emboss following; an unknown mode refused; a sketch of two squares, one beside the top, refused on the face as upstream refuses it; the block's top edges rounded and a label raised from the flat top with no face (the rounds are cylinders tangent to the sketch's plane, which must not be taken for a cylinder wrap); a cylinder wall picked as the face and a sketch tangent to the wall both refused as not ported; undo, redo.",
+  "description": "Emboss (plan scans P8, upstream solid.emboss at 0d753a90): upstream's block_logo, a 40 x 30 x 10 block with a 10 x 10 square sketched on its top face; the square raised 2 mm with no face, undone; sunk 3 mm onto the picked top face, shifted 10 along x and 5 along y and turned 30 degrees about its middle; the deboss amended to 1.5 mm and back to an emboss, the block amended taller and renamed, the emboss following; an unknown mode refused; a sketch of two squares, one beside the top, refused on the face as upstream refuses it; the block's top edges rounded and a label raised from the flat top with no face (the rounds are cylinders tangent to the sketch's plane, which must not be taken for a cylinder wrap); a can with a tag sketched on a plane touching its wall, wrapped onto the picked wall and amended deeper, moved past the can's top and refused; a band touching the wall sunk round it with no face picked (the wall inferred); undo, redo.",
   "calls": [
     { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
@@ -33,9 +33,14 @@
     { "intent": "a tag tangent to its wall", "call": { "op": "sketch.create", "params": { "plane": { "origin": [80, 25, 0], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1] }, "name": "Tag" } } },
     { "intent": "the tag", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-3, 7], "p1": [3, 13] } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
-    { "intent": "onto the wall: not ported", "refused": "BadParams", "call": { "op": "execute", "id": "solid.emboss", "params": { "sketch": "$29", "depth": 1, "face": { "step": "$28", "role": "side:c1" } } } },
-    { "intent": "wrapped round the wall: not ported", "refused": "BadParams", "call": { "op": "execute", "id": "solid.emboss", "params": { "sketch": "$29", "depth": 1 } } },
-    { "intent": "undo the can's tag", "call": { "op": "undo" } },
+    { "intent": "wrapped onto the picked wall", "call": { "op": "execute", "id": "solid.emboss", "params": { "sketch": "$29", "depth": 1, "face": { "step": "$28", "role": "side:c1" } } } },
+    { "intent": "deeper", "call": { "op": "amend", "stepId": "$32", "params": { "depth": 2 } } },
+    { "intent": "moved up past the can's top: refused", "refused": "BadParams", "call": { "op": "execute", "id": "solid.emboss", "params": { "sketch": "$29", "depth": 1, "face": { "step": "$28", "role": "side:c1" }, "offset_y": 10 } } },
+    { "intent": "a band touching the wall", "call": { "op": "sketch.create", "params": { "plane": { "origin": [80, 25, 0], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1] }, "name": "Band" } } },
+    { "intent": "the band", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-8, 15], "p1": [8, 18] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sunk round the wall it touches, no face picked", "call": { "op": "execute", "id": "solid.emboss", "params": { "sketch": "$35", "depth": 1, "mode": "deboss" } } },
+    { "intent": "undo the band", "call": { "op": "undo" } },
     { "intent": "redo it", "call": { "op": "redo" } }
   ]
 }

@@ -375,7 +375,7 @@ function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
         text={d.face ? d.face.label : "Select"}
         filled={d.face !== null}
         active={d.pickFace === true}
-        title="a flat face to lay the profiles on (optional): click a face in the viewport. Left empty, the profiles are raised from the sketch's plane into the bodies they meet. Curved faces are not ported to NuoCAD yet."
+        title="a face to lay the profiles on (optional): click a flat face or a cylinder wall in the viewport. Left empty, the profiles are raised from the sketch's plane into the bodies they meet, or wrapped round the cylinder wall the sketch touches."
         onClear={() => s.patchDialog({ face: null })}
         onActivate={() => s.patchDialog({ pickFace: true })}
       />
@@ -393,7 +393,7 @@ function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
       <span className="lbl">Angle</span>
       <input type="text" placeholder="none" value={d.angle} onChange={(e) => s.patchDialog({ angle: e.target.value })} />
       <span className="lbl full" style={{ color: "var(--text_dim)", fontSize: 12 }}>
-        Leave Target Face empty to use the face the sketch lies on. Pick a face if Emboss chooses the wrong one.
+        Leave Target Face empty to use the face the sketch lies on, or the cylinder it touches. Pick a face if Emboss chooses the wrong one.
       </span>
     </Frame>
   );

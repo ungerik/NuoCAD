@@ -16483,13 +16483,15 @@
         "mode: emboss|deboss (default emboss: raised and joined; deboss: sunk and cut)",
         "targets (body names, recorded by the step that made each; default every body before the step; with face, only the face's body)",
         "face: {step, role} or {step, index} naming a flat face of a step's body (upstream's world point on the face is a pick): the profiles are laid on that face along the sketch's normal, and a profile off the face refuses the emboss with upstream's words",
+        "face on a cylinder wall (a whole cylinder or sleeve, a bore, or a partial wall such as a half tube): a sketch tangent to the wall wraps the profiles round it, keeping their length round the wall (emboss_cylinder_at); any other sketch lays each profile on the wall at its centroid (emboss_project_pieces' cylinder branch); upstream's refusals and words (a profile past an end, round past a turn, off a partial wall's edge, a depth through the axis or the wall, a raised profile running into the body or a sunk one breaking out of it, a depth not below the radius)",
         "no face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) the bodies they meet; a flat top with rounded edges or a pocket floor with rounded inside corners is raised flat (#21195)",
+        "no face with the sketch tangent to a cylinder wall the profiles reach and no flat face holding them: wrapped round that wall (infer_cylinder_emboss, infer_emboss_selection), that wall's body the one changed; two such bodies refused (multiple tangent cylinders ...)",
         "offset_x, offset_y (mm, along the sketch's x and y) and angle (degrees, counter-clockwise about the middle of the profiles' bounds; the offsets are not turned)",
         "warnings: an emboss or deboss that changes nothing, a join apart from its target (no New Body hint)"
       ],
       "rejectedModes": [
-        "face on a curved face (a cylinder wall, a round, any non-planar face): not ported yet, refused (cause not_ported)",
-        "no face with the sketch tangent to a cylinder wall the profiles reach and no flat face holding them (upstream wraps them round the wall): not ported yet, refused (cause not_ported)",
+        "face on a curved face that is not a cylinder wall (a sphere, a torus, a free-form face): not ported yet, refused (cause not_ported)",
+        "a cylinder wall that is not a rectangle in angle and height (a slot or a notch cut across it, a slanted end): upstream reads its edges exactly (wall_outline); not ported yet, refused (cause not_ported)",
         "tangent rings: a pick on a ring of faces tangent to each other standing for the ring's face under the text (#22845, #21423)",
         "a partial cylinder wall carrying on onto a tangent rectangle beside it",
         "expressions and unit strings for depth, offset_x, offset_y and angle (\"1 mm\", \"90 deg\"): plain numbers only",
@@ -16632,7 +16634,7 @@
                 "minimum": 0
               }
             },
-            "description": "a flat face of a step's body, by role or index (recorded by role): the profiles are laid on it along the sketch's normal; a profile off the face refuses the emboss and the design is left as it was. A curved face (a cylinder wall, a round) is refused as not ported yet"
+            "description": "a face of a step's body, by role or index (recorded by role): a flat face takes the profiles along the sketch's normal; a cylinder wall takes them wrapped round it when the sketch touches the wall, else each at its centroid's place on the wall; a profile off the face refuses the emboss and the design is left as it was. Other curved faces are refused as not ported yet"
           },
           "offset_x": {
             "type": "number",

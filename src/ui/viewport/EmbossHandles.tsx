@@ -14,7 +14,7 @@
 import { useMemo, useState } from "react";
 import { pickKey } from "../../sketch/profiles";
 import { arrowOnScreen, extrudeDialogSketch, snapStep, valueBoxRect, type ArrowGeometry } from "../dialogs/extrudeArrow";
-import { depthDragTo, embossArrow, embossOnto, embossPicked, footprint, gripAngle, HANDLE_REACH, markerPlace, moveTo, pointerRingAngle, readout, ringPoint, ringRadius, turnTo } from "../dialogs/embossHandles";
+import { depthDragTo, embossArrow, embossOnto, embossPicked, footprint, gripAngle, HANDLE_REACH, markerPlace, moveTo, outward, pointerRingAngle, readout, ringPoint, ringRadius, turnTo } from "../dialogs/embossHandles";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
 import { camera, dot, halfHeight, type V3 } from "./camera";
@@ -134,7 +134,7 @@ export function EmbossHandles() {
   const place = markerPlace(picked)!; // the arrow stands on it
   const s = useStore.getState();
   const { bs, ts } = arrowOnScreen(geom);
-  const out = picked.onto.kind === "flat" ? picked.onto.normal : picked.frame.normal;
+  const out = outward(picked)!; // the arrow stands on it
 
   const onDepth = (press: { geom: ArrowGeometry; gap: number }, p: P, free: boolean) => {
     // The Type at the press is the way the arrow pointed then.

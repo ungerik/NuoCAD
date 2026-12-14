@@ -2,7 +2,7 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, DisplayTessellation, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
@@ -357,9 +357,18 @@ export class CadRuntime {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
-    const refs = { key, faces: faceRefs(b, mesh), edges: edgeRefs(b, mesh, extrudeStep, topology), vertices: vertexRefs(b, extrudeStep, topology) };
+    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology), vertices: vertexRefs(b, extrudeStep, topology) };
     if (commit) this.refs.set(b.body, refs);
     return refs;
+  }
+
+  /** The surface of each face of `body` (cylinder walls for the Emboss handles); none when the kernel cannot read them. */
+  private surfacesOf(body: Body): FaceSurface[] {
+    try {
+      return this.kernel.faceSurfaces(body);
+    } catch {
+      return [];
+    }
   }
 
   private meshOf(body: Body): { id: string; mesh: DisplayTessellation } {
@@ -411,11 +420,14 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
   };
 }
 
-function faceRefs(b: DisplayBody, mesh: DisplayTessellation): PickRef[] {
+/** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall (`surfaces`, in that order). */
+function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   return mesh.faces.map((f, k) => {
     const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
-    return { ref, label: `${b.name} · face ${k + 1}` };
+    const s = surfaces[k];
+    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : {};
+    return { ref, label: `${b.name} · face ${k + 1}`, ...wall };
   });
 }
 

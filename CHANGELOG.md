@@ -29,6 +29,30 @@ what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (53
   object's level, and Two Sides draws a second arrow with its own Distance 2 box (the taper handle is not ported).
   Tests: `tests/extrude-extents.test.ts`, `tests/ui-extrude-extents.test.ts`, oracle cases 03 (now built with
   `through_all` as sent) and 05, and the `extrude-extents` session.
+- **Emboss round a cylinder wall** (upstream `crates/feature-plastic/src/emboss.rs` `emboss_cylinder_at`, `emboss_impl`,
+  `infer_cylinder_emboss` and the cylinder branch of `emboss_project_pieces`, `features_more.rs`
+  `infer_emboss_selection`, `solidcore/crates/cad-geom/src/cylinder.rs`, and `ui-egui/src/place_gizmo/emboss.rs`
+  `Onto::Wall`, at `0d753a903ace19a2d8c0ddee6f98d845df70b223`): `solid.emboss` now takes a cylinder wall as its
+  `face` (a whole cylinder or sleeve, a bore, a partial wall such as a half tube). A sketch on a plane touching the wall
+  has its profiles wrapped round it, each keeping its length round the wall, so a profile of area A adds or takes
+  A·|rr² − r²|/(2r); a 40 mm badge across the back of a radius 10 cylinder wraps (+210). Any other sketch lays each
+  profile on the wall at its centroid. With no face, a sketch touching a cylinder wall the profiles reach wraps round
+  it unless a flat face in the sketch's plane holds them (#21195), and two bodies whose walls it touches are refused
+  until `targets` names one. Upstream's refusals keep their words: a profile past an end or round past a whole turn,
+  off a partial wall's edge, a depth through the axis or the tube's wall, a raised profile running into the body or a
+  sunk one breaking out of it, a depth not below the radius. The kernel seam gains `wrap` (OCCT edges on a
+  `Geom_CylindricalSurface`, sewn into a solid). `faceSurfaces` now reports a cylinder's angles, whether it goes all the
+  way round, whether its outer loop is a rectangle in angle and height, and points along its holes. The Emboss handles
+  stand on a wall Target Face and drag the profiles round it. Differences from upstream: the wall a sketch with no face
+  touches is found again at each replay, not recorded. OCCT's one face with a seam is read as upstream's two half faces:
+  the seam goes wherever the profiles leave room. A face all the way round is laid on the side facing the sketch,
+  since NuoCAD records the face, not the point it was picked at. A wall carrying an earlier emboss keeps profiles out
+  of the box round each hole (upstream reads the hole's edges exactly). The wrap is fused or cut, not rebuilt as
+  upstream's B-rep. Still refused as not ported: other curved faces (sphere, torus, free-form), walls that are not a
+  rectangle in angle and height (a notch, a slanted end), tangent rings (#22845, #21423), and a partial wall carrying on
+  onto a tangent flat. Tests: upstream's cylinder cases in `tests/emboss.test.ts` with their volumes, the wall handles
+  in `tests/ui-emboss.test.ts`, and the `emboss` session (a tag wrapped, amended and refused past the top; a band sunk
+  with no face).
 
 - **`canvas.decal`** (upstream `crates/engine/src/cmd/sketch_canvas.rs` `place(..., decal=true)`,
   `crates/engine/src/cmd/sketch_face.rs` for the face pick and its refusals, and `crates/ui-egui/src/ref_images.rs` for the

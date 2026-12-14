@@ -185,12 +185,36 @@ export interface BooleanResult {
 }
 
 /** The surface a face lies on, as far as a command needs it: a plane (a point on the face and its outward normal), a
- *  cylinder (a point on its axis, the axis, the radius, whether the face bulges out of the material, and how far along the
- *  axis from that point the face reaches), or any other surface by the kernel's name for its type. */
+ *  cylinder (a point on its axis, the axis, the radius, whether the face bulges out of the material, how far along the
+ *  axis from that point the face reaches, and how far round it: `angles` in radians about `axis` from `xDir`, a unit
+ *  direction square to the axis, counter-clockwise seen from the axis's tip, from the face's middle half a turn either way
+ *  for a face that goes all the way round (`fullTurn`); `rectangular` for a face whose outer loop is bounded by two
+ *  circles round the axis and two lines along it, or by its two rims and its seam (upstream emboss.rs rectangular_wall,
+ *  which also asks for no holes); `holes`, points along each inner loop (an emboss's footprint on the wall)), or any other
+ *  surface by the kernel's name for its type. */
 export type FaceSurface =
   | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
-  | { readonly kind: "cylinder"; readonly origin: Vec3; readonly axis: Vec3; readonly radius: number; readonly convex: boolean; readonly along: readonly [number, number] }
+  | {
+      readonly kind: "cylinder";
+      readonly origin: Vec3;
+      readonly axis: Vec3;
+      readonly radius: number;
+      readonly convex: boolean;
+      readonly along: readonly [number, number];
+      readonly xDir: Vec3;
+      readonly angles: readonly [number, number];
+      readonly fullTurn: boolean;
+      readonly rectangular: boolean;
+      readonly holes: readonly (readonly Vec3[])[];
+    }
   | { readonly kind: "other"; readonly type: string };
+
+/** A cylinder's wall as a wrap reads it: its axis through `origin` and its `radius`. */
+export interface CylinderAxis {
+  readonly origin: Vec3;
+  readonly axis: Vec3;
+  readonly radius: number;
+}
 
 /** A path on a frame's plane: pieces end to end in the frame's coordinates (a sketch's curves), each piece starting where
  *  the one before it ends. Open, or closed when the last piece ends where the first starts (a circle alone is closed). */
@@ -258,6 +282,13 @@ export interface GeometryKernel {
    *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
    *  is a KernelFailure. */
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology };
+  /** Profiles on `frame`, a plane tangent to the wall of `wall`, wrapped round that wall as upstream's cylinder emboss lays
+   *  them (emboss.rs emboss_cylinder): a sketch point `x` mm across the axis from the line the plane touches lands
+   *  `x / wall.radius` radians round the axis from it, at its own height along the axis, so lengths along the wall are
+   *  kept. The solid fills the wrapped profiles from radius `from` to radius `to` (0 < `from` < `to`), its side walls
+   *  running straight out from the axis: faces `outer` (at `to`), `inner` (at `from`) and `side:<curveId>` for the wall
+   *  each profile curve grows. Profiles that reach a whole turn round are a KernelFailure. */
+  wrap(profiles: readonly Profile[], frame: Frame, wall: CylinderAxis, from: number, to: number): { body: Body; topology: Topology };
   /** A closed section swept along a path into a solid, its y axis held on `binormal` (OCCT BRepOffsetAPI_MakePipeShell in
    *  binormal mode): along a path in a plane square to `binormal` the section stays upright, as a tool held square to a
    *  face does. The section is in its own coordinates at the path's start: x along the path's tangent × binormal (the

@@ -51,6 +51,7 @@ import {
   type FaceSurface,
   type Extent,
   type FaceInfo,
+  type CylinderAxis,
   type Frame,
   type GeometryKernel,
   type Measures,
@@ -797,6 +798,82 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  wrap(profiles: readonly Profile[], frame: Frame, wall: CylinderAxis, from: number, to: number): { body: Body; topology: Topology } {
+    refuseIfTrapped("wrap");
+    const loops = profiles.flatMap((p) => [p.outer, ...p.holes]);
+    const segments = loops.flatMap((l) => l.segments);
+    const summary = `${profiles.length} profile(s), ${segments.length} curves, radius ${from} to ${to} mm round a wall of radius ${wall.radius} mm`;
+    if (!profiles.length) throw new KernelFailure("wrap", "no profile to wrap", summary);
+    const numbers = [from, to, wall.radius, ...wall.origin, ...wall.axis, ...frame.origin, ...frame.xDir, ...frame.yDir, ...frame.normal, ...segments.flatMap(segmentCoords)];
+    if (!numbers.every(Number.isFinite) || numbers.some((x) => Math.abs(x) > MODELLING_RANGE_MM)) throw new KernelFailure("wrap", `the profiles, the frame and the wall must be finite and within ±${MODELLING_RANGE_MM} mm`, summary);
+    if (!(wall.radius >= MIN_LENGTH_MM && from > 0 && to - from >= MIN_LENGTH_MM)) throw new KernelFailure("wrap", `the radii must run outward from above 0 by at least ${MIN_LENGTH_MM} mm, on a wall of at least ${MIN_LENGTH_MM} mm radius`, summary);
+    const tiny = segments.find((g) => (g.kind === "circle" ? g.r : segmentLength(g)) < MIN_LENGTH_MM);
+    if (tiny) throw new KernelFailure("wrap", `profile side ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm`, summary);
+    const map = wrapMap(frame, wall);
+    // Each loop as rational Bézier pieces in the wall's (u, v), turned so an outline runs counter-clockwise there and a
+    // hole clockwise: the face on the wall is then the inside of its outline.
+    const placed = profiles.map((p) => ({ outer: wallLoop(p.outer, map, false), holes: p.holes.map((h) => wallLoop(h, map, true)) }));
+    for (const p of placed) {
+      const us = p.outer.flatMap((g) => g.pieces.flatMap((q) => q.pts.map((x) => x[0])));
+      if (Math.max(...us) - Math.min(...us) >= 2 * Math.PI - 1e-9) throw new KernelFailure("wrap", "a profile reaches a whole turn round the wall", summary);
+    }
+    const o = getOC() as unknown as OcWrap;
+    const temp: { delete(): void }[] = [];
+    const keep = <T extends { delete(): void }>(x: T): T => (temp.push(x), x);
+    let shape: Shape3D;
+    try {
+      const ax = keep(new o.gp_Ax3(keep(new o.gp_Pnt(...wall.origin)), keep(new o.gp_Dir(...wall.axis)), keep(new o.gp_Dir(...map.radial))));
+      const surfaces = [from, to].map((rho) => keep(new o.Geom_CylindricalSurface(ax, rho)));
+      const sewing = keep(new o.BRepBuilderAPI_Sewing(Math.max(1e-7, wall.radius * 1e-9), true, true, true, false));
+      for (const p of placed) {
+        const curves = [p.outer, ...p.holes].map((l) => l.map((g) => keep(bspline2d(o, g))));
+        const wires = surfaces.map((surface) => curves.map((l) => edgeLoop(o, l, surface)));
+        for (const [k, surface] of surfaces.entries()) {
+          const [outer, ...holes] = wires[k]!;
+          const maker = keep(new o.BRepBuilderAPI_MakeFace(surface, outer!, true));
+          for (const h of holes) maker.Add(h);
+          if (!maker.IsDone()) throw new KernelFailure("wrap", "a wrapped profile did not make a face on the wall", summary);
+          sewing.Add(maker.Face());
+        }
+        // The side walls: each loop's curve on the one radius joined straight out to the same curve on the other.
+        curves.forEach((_, l) => {
+          const walls = keep(new o.BRepOffsetAPI_ThruSections(false, true, 1e-6));
+          walls.AddWire(wires[0]![l]!);
+          walls.AddWire(wires[1]![l]!);
+          walls.Build(keep(new o.Message_ProgressRange()));
+          if (!walls.IsDone()) throw new KernelFailure("wrap", "the side walls of a wrapped profile did not build", summary);
+          sewing.Add(walls.Shape());
+        });
+      }
+      sewing.Perform(keep(new o.Message_ProgressRange()));
+      if (sewing.NbFreeEdges() > 0) throw new KernelFailure("wrap", "the wrapped profiles did not close into solids", summary);
+      const sewed = sewing.SewedShape();
+      // One shell per profile: each made a solid, turned to face out, and the solids joined.
+      const shells: unknown[] = [];
+      const explorer = keep(new o.TopExp_Explorer(sewed, o.TopAbs_ShapeEnum.TopAbs_SHELL, o.TopAbs_ShapeEnum.TopAbs_SHAPE));
+      for (; explorer.More(); explorer.Next()) shells.push(o.TopoDS.Shell(explorer.Current()));
+      if (shells.length !== profiles.length) throw new KernelFailure("wrap", `the wrapped profiles made ${shells.length} closed shells, not ${profiles.length}`, summary);
+      let solid: Shape3D | null = null;
+      for (const shell of shells) {
+        const fix = keep(new o.ShapeFix_Solid());
+        const piece = cast(fix.SolidFromShell(shell) as never) as unknown as Shape3D;
+        solid = solid ? (solid.fuse(piece) as Shape3D) : piece;
+      }
+      shape = solid!;
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("wrap", e, summary);
+    } finally {
+      for (const t of temp.reverse()) t.delete();
+    }
+    if (!validShape(shape) || !(measureShapeVolumeProperties(shape).volume > 0)) throw new KernelFailure("wrap", "the wrapped profiles do not make a valid solid", summary);
+    try {
+      return { body: { __brand: "Body", shape } as ReplicadBody, topology: wrapTopology(shape, segments, map, wall, from, to) };
+    } catch (e) {
+      throw explain("wrap", e, `topology of ${summary}`);
+    }
+  }
+
   sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology } {
     refuseIfTrapped("sweep");
     const summary = `a ${section.segments.length}-piece section along a ${path.segments.length}-piece path`;
@@ -1084,7 +1161,7 @@ type ReplicadFace = Shape3D["faces"][number];
 /** The OCCT surface adaptor faceSurfaces reads a cylinder with (replicad wraps only the surface type). */
 interface OcSurface {
   BRepAdaptor_Surface: new (face: unknown, restriction: boolean) => {
-    Cylinder(): { Position(): { Location(): OcXYZ; Direction(): OcXYZ; delete(): void }; Radius(): number; delete(): void };
+    Cylinder(): { Position(): { Location(): OcXYZ; Direction(): OcXYZ; XDirection(): OcXYZ; delete(): void }; Radius(): number; delete(): void };
     FirstVParameter(): number;
     LastVParameter(): number;
     delete(): void;
@@ -1097,8 +1174,10 @@ interface OcXYZ {
   delete(): void;
 }
 
-/** A face's surface (FaceSurface): a plane by its centre and outward normal, a cylinder by its axis, radius and side and
- *  the reach of the face along the axis (the face's own v range: a cylinder's v runs along its axis from its location). */
+/** A face's surface (FaceSurface): a plane by its centre and outward normal, a cylinder by its axis, radius and side, the
+ *  reach of the face along the axis (the face's own v range: a cylinder's v runs along its axis from its location) and
+ *  round it (upstream emboss.rs wall_angles: the angles of the face's ends about the angle of its middle), and whether it
+ *  is a rectangle in angle and height (rectangular_wall). */
 function surfaceOf(f: ReplicadFace): FaceSurface {
   const type = f.geomType;
   if (type === "PLANE") return { kind: "plane", origin: tuple(f.center), normal: unit(tuple(f.normalAt())) };
@@ -1108,10 +1187,12 @@ function surfaceOf(f: ReplicadFace): FaceSurface {
   try {
     const cyl = adaptor.Cylinder();
     const pos = cyl.Position();
-    const loc = pos.Location(), dir = pos.Direction();
+    const loc = pos.Location(), dir = pos.Direction(), xd = pos.XDirection();
     try {
       const origin: Vec3 = [loc.X(), loc.Y(), loc.Z()];
       const axis = unit([dir.X(), dir.Y(), dir.Z()]);
+      const xDir = unit([xd.X(), xd.Y(), xd.Z()]);
+      const yDir = cross(axis, xDir);
       const radius = cyl.Radius();
       const v0 = adaptor.FirstVParameter(), v1 = adaptor.LastVParameter();
       // Which side the material is on: the outward normal at a point of the face points away from the axis on a convex wall.
@@ -1119,12 +1200,62 @@ function surfaceOf(f: ReplicadFace): FaceSurface {
       const n = tuple(f.normalAt(p as never));
       const h = dot(sub3(p, origin), axis);
       const radial = sub3(p, add(origin, axis, h));
-      return { kind: "cylinder", origin, axis, radius, convex: dot(n, radial) > 0, along: [Math.min(v0, v1), Math.max(v0, v1)] };
+      // How far round: the angle of the face's middle, and of its two ends either side of it (the face's u runs round the
+      // axis, either way, from its location's x direction).
+      const angleOf = (q: Vec3) => {
+        const d = sub3(q, origin);
+        return Math.atan2(dot(d, yDir), dot(d, xDir));
+      };
+      const { uMin, uMax } = f.UVBounds;
+      const fullTurn = uMax - uMin >= 2 * Math.PI - 1e-9;
+      const mid = angleOf(p);
+      let angles: [number, number];
+      if (fullTurn) angles = [mid - Math.PI, mid + Math.PI];
+      else {
+        const fromMid = (q: Vec3) => {
+          const d = (((angleOf(q) - mid) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+          return d > Math.PI ? d - 2 * Math.PI : d;
+        };
+        const [d0, d1] = [fromMid(tuple(f.pointOnSurface(0, 0.5))), fromMid(tuple(f.pointOnSurface(1, 0.5)))];
+        angles = [mid + Math.min(d0, d1), mid + Math.max(d0, d1)];
+      }
+      return { kind: "cylinder", origin, axis, radius, convex: dot(n, radial) > 0, along: [Math.min(v0, v1), Math.max(v0, v1)], xDir, angles, fullTurn, ...wallBoundary(f) };
     } finally {
-      loc.delete(), dir.delete(), pos.delete(), cyl.delete();
+      loc.delete(), dir.delete(), xd.delete(), pos.delete(), cyl.delete();
     }
   } finally {
     adaptor.delete();
+  }
+}
+
+/** Whether a cylinder's face is a rectangle in angle and height (upstream emboss.rs rectangular_wall): one loop of two
+ *  circles round the axis (its rims) and two lines along it, or of its two rims and its seam (a face all the way round). */
+function wallBoundary(f: ReplicadFace): { rectangular: boolean; holes: Vec3[][] } {
+  // outerWire and innerWires delete the face they are asked of: each is asked of its own copy.
+  const outer = (f.clone() as ReplicadFace).outerWire();
+  const inner = (f.clone() as ReplicadFace).innerWires();
+  try {
+    const edges = outer.edges;
+    let rectangular: boolean;
+    try {
+      const types = edges.map((e) => e.geomType);
+      const circles = types.filter((t) => t === "CIRCLE").length, lines = types.filter((t) => t === "LINE").length;
+      rectangular = circles === 2 && (lines === 2 || lines === 1) && circles + lines === types.length;
+    } finally {
+      free(...edges);
+    }
+    // Each hole as points along its edges: 16 along each, both ends included.
+    const holes = inner.map((w) => {
+      const es = w.edges;
+      try {
+        return es.flatMap((e) => Array.from({ length: 17 }, (_, i) => tuple(e.pointAt(i / 16))));
+      } finally {
+        free(...es);
+      }
+    });
+    return { rectangular, holes };
+  } finally {
+    free(outer, ...inner);
   }
 }
 
@@ -1253,6 +1384,199 @@ interface OcDraft {
   gp_Pln: new (p: unknown, d: unknown) => { delete?: () => void };
   Message_ProgressRange: new () => { delete(): void };
   BRepOffsetAPI_DraftAngle: new (s: unknown) => { Add(f: unknown, d: unknown, angle: number, pln: unknown, flag: boolean): void; AddDone(): boolean; Build(p: unknown): void; IsDone(): boolean; ModifiedShape(s: unknown): unknown; delete(): void };
+}
+
+/** How a wrap lays a sketch on a wall (GeometryKernel.wrap): the direction from the axis to the line the sketch's plane
+ *  touches (`radial`), and the affine map from sketch coordinates to the wall's (u, v), u the angle round the axis from
+ *  `radial` towards axis × radial (arc length over the radius), v the height along the axis from the wall's origin. */
+interface WrapMap {
+  readonly radial: Vec3;
+  readonly tangent: Vec3;
+  /** u = m[0] x + m[1] y + m[2], v = m[3] x + m[4] y + m[5]. */
+  readonly m: readonly [number, number, number, number, number, number];
+}
+
+function wrapMap(frame: Frame, wall: CylinderAxis): WrapMap {
+  const axis = unit(wall.axis);
+  const off = sub3(frame.origin, wall.origin);
+  const radial = scale3(unit(frame.normal), dot(off, frame.normal) < 0 ? -1 : 1);
+  const tangent = cross(axis, radial);
+  const r = wall.radius;
+  return { radial, tangent, m: [dot(frame.xDir, tangent) / r, dot(frame.yDir, tangent) / r, dot(off, tangent) / r, dot(frame.xDir, axis), dot(frame.yDir, axis), dot(off, axis)] };
+}
+
+/** A sketch curve as rational Bézier pieces of one degree, end to end (a line one piece, an arc or a circle quarter turns
+ *  at most, a free-form piece its own pieces raised to one degree). */
+interface WallCurve {
+  readonly curveId: string;
+  readonly degree: number;
+  readonly pieces: readonly { readonly pts: readonly Vec2[]; readonly w: readonly number[] }[];
+}
+
+function curvePieces(g: ProfileSegment, from: Vec2, to: Vec2): WallCurve {
+  if (g.kind === "line") return { curveId: g.curveId, degree: 1, pieces: [{ pts: [from, to], w: [1, 1] }] };
+  if (g.kind === "bezier") {
+    const degree = Math.max(...g.pieces.map((p) => p.length - 1));
+    const pieces = g.pieces.map((p, k) => {
+      const [pts, w] = elevate(p, g.weights?.[k] ?? p.map(() => 1), degree);
+      return { pts, w };
+    });
+    const first = pieces[0]!, last = pieces[pieces.length - 1]!;
+    pieces[0] = { pts: [from, ...first.pts.slice(1)], w: first.w };
+    const lastPts = pieces.length === 1 ? pieces[0]!.pts : last.pts;
+    pieces[pieces.length - 1] = { pts: [...lastPts.slice(0, -1), to], w: pieces[pieces.length - 1]!.w };
+    return { curveId: g.curveId, degree, pieces };
+  }
+  const c = g.center;
+  const r = g.kind === "circle" ? g.r : Math.hypot(from[0] - c[0], from[1] - c[1]);
+  const a0 = Math.atan2(from[1] - c[1], from[0] - c[0]);
+  let sweep: number;
+  if (g.kind === "circle") sweep = 2 * Math.PI;
+  else {
+    const a1 = Math.atan2(to[1] - c[1], to[0] - c[0]);
+    const turn = (x: number) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
+    sweep = g.ccw ? turn(a1 - a0) : -turn(a0 - a1);
+  }
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+  const half = sweep / (2 * n);
+  const at = (a: number, rr: number): Vec2 => [c[0] + rr * Math.cos(a), c[1] + rr * Math.sin(a)];
+  const pieces = Array.from({ length: n }, (_, k) => {
+    const t0 = a0 + (sweep * k) / n;
+    return { pts: [k === 0 ? from : at(t0, r), at(t0 + half, r / Math.cos(half)), k === n - 1 ? to : at(t0 + 2 * half, r)], w: [1, Math.cos(half), 1] };
+  });
+  return { curveId: g.curveId, degree: 2, pieces };
+}
+
+/** A loop's curves in the wall's (u, v), counter-clockwise there for an outline and clockwise for a hole. */
+function wallLoop(loop: ProfileLoop, map: WrapMap, hole: boolean): WallCurve[] {
+  const segs = loop.segments;
+  const first = segs[0]!;
+  let from: Vec2 = first.kind === "circle" ? [first.center[0] + first.r, first.center[1]] : first.from;
+  const start = from;
+  const curves = segs.map((g, i) => {
+    const to: Vec2 = g.kind === "circle" ? from : i === segs.length - 1 ? start : g.to;
+    const c = curvePieces(g, from, to);
+    from = to;
+    return c;
+  });
+  const [a, b, cu, d, e, f] = map.m;
+  const uv = (p: Vec2): Vec2 => [a * p[0] + b * p[1] + cu, d * p[0] + e * p[1] + f];
+  let mapped = curves.map((c) => ({ ...c, pieces: c.pieces.map((q) => ({ pts: q.pts.map(uv), w: q.w })) }));
+  // The loop's turning in (u, v), from points along each piece.
+  let area = 0;
+  let prev: Vec2 | null = null;
+  for (const c of mapped) for (const q of c.pieces) {
+    const h = homogeneous(q.pts, q.w);
+    for (let i = 0; i <= 8; i++) {
+      const [x, y, w] = homogeneousAt(h, i / 8);
+      const p: Vec2 = [x / w, y / w];
+      if (prev) area += prev[0] * p[1] - p[0] * prev[1];
+      prev = p;
+    }
+  }
+  if (area > 0 === hole) mapped = [...mapped].reverse().map((c) => ({ ...c, pieces: [...c.pieces].reverse().map((q) => ({ pts: [...q.pts].reverse(), w: [...q.w].reverse() })) }));
+  return mapped;
+}
+
+/** A wall curve as one OCCT 2D B-spline (the caller frees it). */
+function bspline2d(o: OcWrap, c: WallCurve): { delete(): void } {
+  const poles: Vec2[] = [], weights: number[] = [];
+  c.pieces.forEach((q, k) => q.pts.forEach((p, i) => { if (k === 0 || i > 0) poles.push(p), weights.push(q.w[i]!); }));
+  const n = c.pieces.length;
+  const pa = new o.NCollection_Array1_gp_Pnt2d(1, poles.length);
+  const wa = new o.NCollection_Array1_double(1, weights.length);
+  const ka = new o.NCollection_Array1_double(1, n + 1), ma = new o.NCollection_Array1_int(1, n + 1);
+  try {
+    poles.forEach((p, i) => {
+      const g = new o.gp_Pnt2d(p[0], p[1]);
+      pa.SetValue(i + 1, g);
+      g.delete();
+    });
+    weights.forEach((w, i) => wa.SetValue(i + 1, w));
+    for (let i = 0; i <= n; i++) ka.SetValue(i + 1, i), ma.SetValue(i + 1, i === 0 || i === n ? c.degree + 1 : c.degree);
+    return weights.every((w) => w === 1) ? new o.Geom2d_BSplineCurve(pa, ka, ma, c.degree, false) : new o.Geom2d_BSplineCurve(pa, wa, ka, ma, c.degree, false);
+  } finally {
+    pa.delete(), wa.delete(), ka.delete(), ma.delete();
+  }
+}
+
+/** A loop of 2D curves laid on `surface` as one wire, its 3D curves built. */
+function edgeLoop(o: OcWrap, curves: readonly unknown[], surface: unknown): unknown {
+  const wire = new o.BRepBuilderAPI_MakeWire();
+  try {
+    for (const c of curves) {
+      const edge = new o.BRepBuilderAPI_MakeEdge(c, surface);
+      try {
+        wire.Add(edge.Edge());
+      } finally {
+        edge.delete();
+      }
+    }
+    if (!wire.IsDone()) throw new KernelFailure("wrap", "a wrapped loop did not close", `${curves.length} curves`);
+    const w = wire.Wire();
+    o.BRepLib.BuildCurves3d(w);
+    return w;
+  } finally {
+    wire.delete();
+  }
+}
+
+/** The roles of a wrap's faces: `outer` and `inner` on the two radii, `side:<curveId>` for the wall over a curve (the
+ *  curve nearest the point of the wall its middle unwraps to). */
+function wrapTopology(shape: Shape3D, segments: readonly ProfileSegment[], map: WrapMap, wall: CylinderAxis, from: number, to: number): Topology {
+  const axis = unit(wall.axis);
+  const [a, b, c, d, e, f] = map.m;
+  const det = a * e - b * d;
+  const faces = shape.faces;
+  try {
+    const raw = faces.map((face, index) => {
+      const p = tuple(face.pointOnSurface(0.5, 0.5));
+      const w = sub3(p, wall.origin);
+      const h = dot(w, axis);
+      const across = sub3(w, scale3(axis, h));
+      const rho = Math.hypot(...across);
+      let role: string;
+      if (Math.abs(rho - to) <= 1e-6 * Math.max(1, to)) role = "outer";
+      else if (Math.abs(rho - from) <= 1e-6 * Math.max(1, from)) role = "inner";
+      else {
+        // Back to the sketch: the angle round from the line the sketch touches, and the height.
+        const u = Math.atan2(dot(across, map.tangent), dot(across, map.radial)), v = h;
+        const q: Vec2 = [(e * (u - c) - b * (v - f)) / det, (a * (v - f) - d * (u - c)) / det];
+        role = `side:${nearestSegment(segments, q).curveId}`;
+      }
+      return { index, role, center: tuple(face.center), normal: tuple(face.normalAt()) };
+    });
+    return namedTopology(shape, raw);
+  } finally {
+    free(...faces);
+  }
+}
+
+/** The OCCT classes a wrap builds with (replicad wraps none of them). */
+interface OcWrap {
+  gp_Pnt: new (x: number, y: number, z: number) => { delete(): void };
+  gp_Dir: new (x: number, y: number, z: number) => { delete(): void };
+  gp_Pnt2d: new (x: number, y: number) => { delete(): void };
+  gp_Ax3: new (p: unknown, n: unknown, x: unknown) => { delete(): void };
+  Geom_CylindricalSurface: new (ax: unknown, r: number) => { delete(): void };
+  NCollection_Array1_gp_Pnt2d: new (lo: number, hi: number) => { SetValue(i: number, p: unknown): void; delete(): void };
+  NCollection_Array1_double: new (lo: number, hi: number) => { SetValue(i: number, x: number): void; delete(): void };
+  NCollection_Array1_int: new (lo: number, hi: number) => { SetValue(i: number, x: number): void; delete(): void };
+  Geom2d_BSplineCurve: {
+    new (poles: unknown, knots: unknown, mults: unknown, degree: number, periodic: boolean): { delete(): void };
+    new (poles: unknown, weights: unknown, knots: unknown, mults: unknown, degree: number, periodic: boolean): { delete(): void };
+  };
+  BRepBuilderAPI_MakeEdge: new (c: unknown, s: unknown) => { Edge(): unknown; delete(): void };
+  BRepBuilderAPI_MakeWire: new () => { Add(e: unknown): void; IsDone(): boolean; Wire(): unknown; delete(): void };
+  BRepLib: { BuildCurves3d(s: unknown): boolean };
+  BRepBuilderAPI_MakeFace: new (s: unknown, w: unknown, inside: boolean) => { Add(w: unknown): void; IsDone(): boolean; Face(): unknown; delete(): void };
+  BRepOffsetAPI_ThruSections: new (solid: boolean, ruled: boolean, pres3d: number) => { AddWire(w: unknown): void; Build(p: unknown): void; IsDone(): boolean; Shape(): unknown; delete(): void };
+  Message_ProgressRange: new () => { delete(): void };
+  BRepBuilderAPI_Sewing: new (tol: number, o1: boolean, o2: boolean, o3: boolean, o4: boolean) => { Add(s: unknown): void; Perform(p: unknown): void; SewedShape(): unknown; NbFreeEdges(): number; delete(): void };
+  TopExp_Explorer: new (s: unknown, find: unknown, avoid: unknown) => { More(): boolean; Next(): void; Current(): unknown; delete(): void };
+  TopAbs_ShapeEnum: { TopAbs_SHELL: unknown; TopAbs_SHAPE: unknown };
+  TopoDS: { Shell(s: unknown): unknown };
+  ShapeFix_Solid: new () => { SolidFromShell(shell: unknown): unknown; delete(): void };
 }
 
 /** Whether OCCT's checker finds the shape valid (geometry included). */

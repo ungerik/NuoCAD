@@ -48,6 +48,9 @@ export interface PickRef {
   readonly ref: EntityRef | null;
   /** Shown in the dialog's selection chip and the status bar ("Body1 · edge 3"). */
   readonly label: string;
+  /** A face on a cylinder: its axis through `origin`, its radius, whether the material is inside it (`convex`, an outside
+   *  wall, not a bore) and whether it goes all the way round (the Emboss handles lay the profiles round it). */
+  readonly wall?: { readonly origin: Vec3; readonly axis: Vec3; readonly radius: number; readonly convex: boolean; readonly fullTurn: boolean };
 }
 
 /** A body as the UI draws it: its mesh by id (meshes are sent once) and what each face and edge picks. */

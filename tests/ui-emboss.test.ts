@@ -14,9 +14,9 @@ import { featureList } from "../src/ui/shell/features.js";
 import { label } from "../src/ui/commands.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
-import { add, camera, dot, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
+import { add, camera, dot, halfHeight, lookingFrom, sub, type V3 } from "../src/ui/viewport/camera.js";
 import { pickAt } from "../src/ui/viewport/pick.js";
-import { project } from "../src/ui/viewport/view.js";
+import { project, syncCamera } from "../src/ui/viewport/view.js";
 import { connected, mutated } from "./ui-support.js";
 
 /** Upstream's block_logo as the UI's calls build it: Block, 40 × 30 × 10, and a 10 × 10 square on its top. */
@@ -278,18 +278,53 @@ describe("the Emboss handles", () => {
     expect(useStore.getState().snapshot!.state.revision).toBe(before);
   });
 
-  // Value: protects=no handles on a curved Target Face, which NuoCAD's emboss does not place on (upstream shows none for
-  // faces it does not place on); fails_when=a cylinder's side gets a marker and an arrow that place nothing the build
-  // makes; seam=embossHandles.ts facePlane; no_claim=upstream's handles round a cylinder (not ported).
-  it("shows no handles on a curved face", async () => {
-    await blockLogo();
-    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a disc's sketch");
-    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [60, 15], radius: 5 } }, "a circle");
+  // Value: protects=upstream's handles round a cylinder wall (place_gizmo/emboss.rs Onto::Wall): with the sleeve's wall
+  // as Target Face the marker stands on the wall where the wrap puts the badge's middle, the depth arrow points out of the
+  // wall, a drag of the marker round the wall writes the arc length into Offset X and the height into Offset Y, and OK
+  // builds the wrap there (+21, upstream cylinder_badge); fails_when=the wall shows no handles, the marker is put along
+  // the sketch's normal, or the drag reads the chord as the offset; seam=embossHandles.ts unrolled, land, lift,
+  // onTheTurnOf, runtime faceRefs' wall; no_claim=pointer events (emboss-handles-overlay.test.ts).
+  it("stands on a cylinder wall and moves the profiles round it", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "the sleeve's sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 10 } }, "its circle");
     await mutated({ op: "sketch.finish", params: {} }, "done");
-    await mutated({ op: "solid.extrude", params: { distance: 10, name: "Disc", operation: "new" } }, "Disc");
+    const sleeve = (await mutated({ op: "solid.extrude", params: { distance: 20, name: "Sleeve" } }, "Sleeve")).feature;
+    await mutated({ op: "sketch.create", params: { plane: { origin: [0, 10, 0], x_dir: [-1, 0, 0], y_dir: [0, 0, 1] } } }, "the badge's sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [-2, 5], p1: [2, 10] } }, "the badge");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    // Seen from the badge's side, so the wall there is what the pointer is over.
+    camera.set({ ...lookingFrom(camera.get(), [0, 1, 0.3]), target: [0, 0, 10], distance: 80 });
+    syncCamera(camera.get());
+    await start("solid.emboss");
+    useStore.getState().patchDialog({ face: { ref: { step: sleeve, role: "side:c1" }, label: "the wall" } });
+    const p = handles();
+    expect(p.onto.kind).toBe("wall");
+    const round = (v: V3) => v.map((x) => Math.round(x * 1e6) / 1e6 + 0);
+    expect(round(markerPlace(p)!.at)).toEqual([0, 10, 7.5]);
+    expect(round(embossArrow(p, dialog())!.n)).toEqual([0, 1, 0]);
+    // 3 round the wall towards the sketch's x (−X) and 5 up: 0.3 rad on a wall of radius 10.
+    dragMarker([-10 * Math.sin(0.3), 10 * Math.cos(0.3), 12.5]);
+    expect([parseFloat(dialog().offsetX), parseFloat(dialog().offsetY)]).toEqual([3, 5]);
+    expect(round(markerPlace(handles())!.at)).toEqual(round([-10 * Math.sin(0.3), 10 * Math.cos(0.3), 12.5]));
+    const before = volume("Sleeve");
+    await mutated(embossCall(dialog()) as OpCall, "emboss round the wall");
+    expect(volume("Sleeve") - before).toBeCloseTo(21, 4);
+  });
+
+  // Value: protects=no handles on a curved Target Face that is not a cylinder wall (an oval's side), which NuoCAD's emboss
+  // does not place on (upstream shows none for faces it does not place on); fails_when=such a face gets a marker and an
+  // arrow that place nothing the build makes; seam=embossHandles.ts embossOnto; no_claim=none beyond protects.
+  it("shows no handles on a curved face that is not a cylinder wall", async () => {
+    await blockLogo();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "an oval's sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.ellipse", params: { center: [70, 15], major: [80, 15], minor_radius: 5, axes: false } }, "an oval");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await mutated({ op: "solid.extrude", params: { distance: 10, name: "Oval", operation: "new" } }, "Oval");
     const s = useStore.getState();
-    const disc = s.snapshot!.bodies.find((b) => b.name === "Disc")!;
-    const side = disc.faces.find((f, k) => f.ref?.role !== undefined && facePlane(s.meshes.get(disc.meshId)!, k) === null)!;
+    const oval = s.snapshot!.bodies.find((b) => b.name === "Oval")!;
+    const side = oval.faces.find((f, k) => f.ref?.role !== undefined && facePlane(s.meshes.get(oval.meshId)!, k) === null)!;
+    expect(side.wall).toBeUndefined();
     await start("solid.emboss");
     useStore.getState().patchDialog({ face: { ref: { step: side.ref!.step, role: side.ref!.role! }, label: side.label } });
     expect(embossOnto(dialog(), useStore.getState().snapshot!.bodies, useStore.getState().meshes)).toBeNull();

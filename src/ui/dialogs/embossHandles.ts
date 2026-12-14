@@ -3,24 +3,27 @@
 //
 // The move marker and the turn ring are ported from ui-egui place_gizmo/emboss.rs and the shared machinery of
 // place_gizmo.rs at solidcraft 0d753a90 (#20386). The marker stands where the build puts the middle of the box round the
-// picked profiles, moved by Offset X and Offset Y (`Onto`): in the sketch itself with no Target Face, or on a flat Target
-// Face along the sketch's normal. A drag puts that middle under the pointer: on the Target Face when one is picked, else
-// on any face of the model, taken to the sketch along its normal; with nothing there that can take the profiles the
-// marker stays. The ring lies on the face about the marker; its grip points the way the profiles' x runs there, and
+// picked profiles, moved by Offset X and Offset Y (`Onto`): in the sketch itself with no Target Face, on a flat Target
+// Face along the sketch's normal, or round a cylinder wall Target Face as far round it as the sketch has the point across
+// the axis (`unrolled`). A drag puts that middle under the pointer: on the Target Face when one is picked (anywhere on its
+// wall), else on any face of the model, taken to the sketch along its normal; with nothing there that can take the
+// profiles the marker stays. The ring lies on the face about the marker; its grip points the way the profiles' x runs there, and
 // turning it sets Angle. The offsets snap to a round step of the view (snapStep) and the Angle to 5°, unless Alt or
 // Ctrl/Cmd is held. A field a handle has not moved by half a step keeps what is typed in it; a value brought to zero
 // empties its field, which leaves it out of the command. While either handle drags, the box round the profiles is
 // outlined where it is built.
 //
-// Not ported: a Target Face on a cylinder (upstream lays and wraps the profiles round the wall; NuoCAD's emboss refuses
-// curved faces, so a curved Target Face shows no handles, as upstream shows none for the faces it does not place on),
-// the `placement_handles` preference (upstream's handles are off by default; NuoCAD's are on, the owner's request), the
+// A Target Face on a curved face other than a cylinder shows no handles, as upstream shows none for the faces it does not
+// place on. NuoCAD records a face by its role, not the point it was picked at: a wall all the way round is laid on the
+// side facing the sketch, as the build lays it.
+//
+// Not ported: the `placement_handles` preference (upstream's handles are off by default; NuoCAD's are on, the owner's request), the
 // ring's compass ticks and its axis tint, its edge-on fallback (projected_rotation_angle: seen edge-on the ring takes no
 // turn), the eased transitions, and the value box yielding to the handles (yield_box).
 //
 // The depth arrow is NuoCAD's own: upstream's Emboss has none. It is the Extrude arrow (extrudeArrow.ts) at
 // EMBOSS_ARROW_SCALE: it stands on the marker's place, along the Target Face's outward normal (the sketch's normal with
-// no face) for Emboss and into the body for Deboss, drawn 10 times as long as the depth (at least the Extrude arrow's
+// no face; out of a wall at the marker) for Emboss and into the body for Deboss, drawn 10 times as long as the depth (at least the Extrude arrow's
 // 40 px), so a drag moves the depth at a tenth of the pointer's rate, snaps it to a tenth of snapStep, and keeps the tip
 // under the pointer. Dragged back past the face the depth would turn negative: as Extrude's distance turns negative and
 // extrudes the other way, the arrow turns Emboss into Deboss (and back) and keeps the depth positive.
@@ -47,6 +50,11 @@ const STILL = 1e-3;
 const STILL_DEG = 0.005;
 /** How far either side of the middle a direction is followed between the sketch and the model, mm (emboss.rs NUDGE). */
 const NUDGE = 1e-3;
+/** A sketch runs along a wall's axis to this share of a unit, and touches the wall within this share of its radius
+ *  (emboss.rs ALONG, TOUCHES); a point of the model is on the wall within ON_WALL of its radius (emboss.rs ON_WALL). */
+const ALONG = 1e-6;
+const TOUCHES = 1e-3;
+const ON_WALL = 0.02;
 /** The depth arrow is drawn this many times as long as the depth, and drags it at a tenth of Extrude's rate. */
 export const EMBOSS_ARROW_SCALE = 10;
 /** The ring's radius on screen, px (look.rs RING_PX). */
@@ -60,7 +68,20 @@ export type Onto =
   | { readonly kind: "sketch" }
   /** A flat Target Face, face `face` of `body`, through `point` facing out along `normal`: onto it along the sketch's
    *  normal. */
-  | { readonly kind: "flat"; readonly body: string; readonly face: number; readonly point: V3; readonly normal: V3 };
+  | { readonly kind: "flat"; readonly body: string; readonly face: number; readonly point: V3; readonly normal: V3 }
+  /** A Target Face on a cylinder of `radius` about `axis` through `origin`, face `face` of `body`, the material inside it
+   *  (`convex`) or outside (a bore): the profiles are laid round its wall. `pick`, a point of a face that is not all the
+   *  way round, says which side of the axis; `unrolled` is the wall as the sketch is laid round it (embossPicked sets it). */
+  | { readonly kind: "wall"; readonly body: string; readonly face: number; readonly origin: V3; readonly axis: V3; readonly radius: number; readonly convex: boolean; readonly pick: V3 | null; readonly unrolled: Unrolled | null };
+
+/** A wall unrolled as the build lays a sketch round it (emboss.rs Onto::Wall's unrolled): `origin` on the axis, `x` round
+ *  the wall from the line the profiles are counted from, `y` along the axis, `n` out of the wall at that line. */
+export interface Unrolled {
+  readonly origin: V3;
+  readonly x: V3;
+  readonly y: V3;
+  readonly n: V3;
+}
 
 /** What the handles place: the picked profiles in their sketch, as the dialog stands (emboss.rs Picked). */
 export interface EmbossPicked {
@@ -98,7 +119,7 @@ export function facePlane(mesh: DisplayTessellation, index: number): { point: V3
 }
 
 /** Where the build puts the profiles for the dialog's Target Face: in the sketch with none, on its plane when it is
- *  flat; null for a curved face or one no drawn body has, which take no handles. */
+ *  flat, round its wall on a cylinder; null for another curved face or one no drawn body has, which take no handles. */
 export function embossOnto(d: Pick<EmbossDialog, "face">, bodies: readonly BodyView[], meshes: ReadonlyMap<string, DisplayTessellation>): Onto | null {
   if (!d.face) return { kind: "sketch" };
   const want = d.face.ref;
@@ -106,6 +127,12 @@ export function embossOnto(d: Pick<EmbossDialog, "face">, bodies: readonly BodyV
     const k = b.faces.findIndex((x) => x.ref?.step === want.step && x.ref.role === want.role);
     const mesh = k < 0 ? undefined : meshes.get(b.meshId);
     if (!mesh) continue;
+    const wall = b.faces[k]!.wall;
+    if (wall) {
+      const first = mesh.faces[k] && mesh.faces[k]!.count ? mesh.indices[mesh.faces[k]!.start]! : -1;
+      const pick: V3 | null = wall.fullTurn || first < 0 ? null : [mesh.positions[3 * first]!, mesh.positions[3 * first + 1]!, mesh.positions[3 * first + 2]!];
+      return { kind: "wall", body: b.name, face: k, origin: wall.origin, axis: wall.axis, radius: wall.radius, convex: wall.convex, pick, unrolled: null };
+    }
     const plane = facePlane(mesh, k);
     return plane ? { kind: "flat", body: b.name, face: k, ...plane } : null;
   }
@@ -128,24 +155,90 @@ export function embossPicked(d: EmbossDialog, sk: SketchView | null, onto: Onto 
   if (!(lo[0] <= hi[0] && lo[1] <= hi[1])) return null;
   const shift: Vec2 = [read(d.offsetX, parseLength), read(d.offsetY, parseLength)];
   const middle: Vec2 = [(lo[0] + hi[0]) / 2 + shift[0], (lo[1] + hi[1]) / 2 + shift[1]];
-  return { frame: sk.frame, lo, hi, middle, shift, angle: read(d.angle, parseAngle), onto };
+  let placed = onto;
+  if (onto.kind === "wall") {
+    const u = unrolled(sk.frame, onto.origin, onto.axis, onto.radius, onto.pick);
+    if (!u) return null;
+    placed = { ...onto, unrolled: u };
+  }
+  return { frame: sk.frame, lo, hi, middle, shift, angle: read(d.angle, parseAngle), onto: placed };
 }
 
-/** Where the sketch point `at` is built, and the way the surface faces there, which the ring lies across (emboss.rs
- *  land). Null for a flat face the sketch stands square to. */
+/**
+ * The wall of the cylinder of radius `radius` about `axis` through `origin`, unrolled as the build lays a sketch on
+ * `frame` round it (emboss.rs unrolled): from the line of the wall square to the way the sketch reads round it, which
+ * is its x unless that runs more along the axis than its y, on the side of `pick` (a point of the Target Face; none for a
+ * face all the way round, which is laid on the side facing the sketch). A sketch that touches the wall on that side is
+ * wrapped from the same line. Null for a sketch square to the axis, which no line of the wall faces, and for one that
+ * touches the wall on the other side from `pick`.
+ */
+export function unrolled(frame: SketchView["frame"], origin: V3, axis: V3, radius: number, pick: V3 | null): Unrolled | null {
+  const a = norm(axis);
+  if (Math.hypot(...cross(a, frame.normal)) < 1e-9) return null;
+  const along: Vec2 = [dot(a, frame.xDir), dot(a, frame.yDir)];
+  const reading = Math.abs(along[0]) > Math.abs(along[1]) ? frame.yDir : frame.xDir;
+  const facing = cross(reading, a);
+  if (Math.hypot(...facing) < 1e-9) return null;
+  const fn = norm(facing);
+  const touch = dot(sub(frame.origin, origin), fn);
+  const side = pick ? dot(sub(pick, origin), fn) : touch;
+  const touches = Math.abs(dot(a, frame.normal)) < ALONG && Math.abs(Math.abs(touch) - radius) < TOUCHES * radius;
+  if (touches && touch < 0 !== side < 0) return null;
+  const out: V3 = side < 0 ? [-fn[0], -fn[1], -fn[2]] : fn;
+  const x = norm(cross(a, out));
+  return { origin, x, y: a, n: cross(x, a) };
+}
+
+/** Where the sketch point `at` is built, and the way the surface faces there (out from the axis, on a wall), which the
+ *  ring lies across (emboss.rs land). Null for a flat face the sketch stands square to. */
 export function land(p: EmbossPicked, at: Vec2): { at: V3; n: V3 } | null {
   const f = p.frame;
   const from = add(add(f.origin, f.xDir, at[0]), f.yDir, at[1]);
   if (p.onto.kind === "sketch") return { at: from, n: f.normal };
+  if (p.onto.kind === "wall") {
+    const u = p.onto.unrolled;
+    if (!u) return null;
+    const d = sub(from, u.origin);
+    const t = dot(d, u.x) / p.onto.radius;
+    const out = add([u.n[0] * Math.cos(t), u.n[1] * Math.cos(t), u.n[2] * Math.cos(t)], u.x, Math.sin(t));
+    return { at: add(add(u.origin, u.y, dot(d, u.y)), out, p.onto.radius), n: out };
+  }
   const den = dot(f.normal, p.onto.normal);
   if (Math.abs(den) < 1e-9) return null;
   return { at: add(from, f.normal, dot(sub(p.onto.point, from), p.onto.normal) / den), n: p.onto.normal };
 }
 
-/** The sketch point that is built at `on`, a point of the model: land the other way round (emboss.rs lift). */
-export function lift(p: EmbossPicked, on: V3): Vec2 {
-  const d = sub(on, p.frame.origin);
-  return [dot(d, p.frame.xDir), dot(d, p.frame.yDir)];
+/** The sketch point that is built at `on`, a point of the model: land the other way round (emboss.rs lift). On a wall,
+ *  as far across the axis as `on` is round it, at its own height; null where the sketch stands square to the wall. */
+export function lift(p: EmbossPicked, on: V3): Vec2 | null {
+  const f = p.frame;
+  if (p.onto.kind === "wall") {
+    const u = p.onto.unrolled;
+    if (!u) return null;
+    const round = nearer(angleOf(sub(on, u.origin), u.y) - angleOf(u.n, u.y));
+    const across = add(add(u.origin, u.x, round * p.onto.radius), u.y, dot(sub(on, u.origin), u.y));
+    const den = dot(u.n, f.normal);
+    if (Math.abs(den) < 1e-12) return null;
+    on = add(across, u.n, dot(sub(f.origin, across), f.normal) / den);
+  }
+  const d = sub(on, f.origin);
+  return [dot(d, f.xDir), dot(d, f.yDir)];
+}
+
+/** `at` moved a whole turn round the wall onto the turn `near` is on (emboss.rs on_the_turn_of): a turn apart, two points
+ *  of the sketch are built at one place. `at` itself off a wall, and where `near` is over a turn and a half from it. */
+export function onTheTurnOf(p: EmbossPicked, at: Vec2, near: Vec2): Vec2 {
+  if (p.onto.kind !== "wall" || !p.onto.unrolled) return at;
+  const u = p.onto.unrolled, f = p.frame;
+  const length = 2 * Math.PI * p.onto.radius;
+  // A turn as the sketch has it: that far across the axis, read back as lift reads.
+  const den = dot(u.n, f.normal);
+  if (Math.abs(den) < 1e-12) return at;
+  const far = add(f.origin, u.x, length);
+  const turn = sub(add(far, u.n, dot(sub(f.origin, far), f.normal) / den), f.origin);
+  const across = (q: Vec2) => dot(sub(add(add(f.origin, f.xDir, q[0]), f.yDir, q[1]), u.origin), u.x);
+  const turns = Math.round((across(near) - across(at)) / length);
+  return Math.abs(turns) <= 1 ? [at[0] + dot(turn, f.xDir) * turns, at[1] + dot(turn, f.yDir) * turns] : at;
 }
 
 /** The marker's place: where the middle of the profiles is built, and the way the face faces there (emboss.rs places). */
@@ -173,9 +266,18 @@ export function writeLength(field: string, mm: number, step: number, free: boole
 export function moveTo(p: EmbossPicked, d: Pick<EmbossDialog, "offsetX" | "offsetY">, hit: { body: string; index: number; point: V3 } | null, step: number, free: boolean): { offsetX: string; offsetY: string } | null {
   if (!hit) return null;
   if (p.onto.kind === "flat" && (hit.body !== p.onto.body || hit.index !== p.onto.face)) return null;
-  const to = lift(p, hit.point);
-  // The offsets count from where the sketch has the middle.
-  return { offsetX: writeLength(d.offsetX, to[0] - (p.middle[0] - p.shift[0]), step, free), offsetY: writeLength(d.offsetY, to[1] - (p.middle[1] - p.shift[1]), step, free) };
+  if (p.onto.kind === "wall") {
+    // Anywhere on the Target Face's wall, which can be several faces between its seams.
+    const u = p.onto.unrolled;
+    if (!u || hit.body !== p.onto.body) return null;
+    const d3 = sub(hit.point, u.origin);
+    if (Math.abs(Math.hypot(dot(d3, u.x), dot(d3, u.n)) - p.onto.radius) >= ON_WALL * p.onto.radius) return null;
+  }
+  const lifted = lift(p, hit.point);
+  if (!lifted) return null;
+  // The offsets count from where the sketch has the middle, and stay on the turn round a wall they are on.
+  const to = onTheTurnOf(p, [lifted[0] - (p.middle[0] - p.shift[0]), lifted[1] - (p.middle[1] - p.shift[1])], p.shift);
+  return { offsetX: writeLength(d.offsetX, to[0], step, free), offsetY: writeLength(d.offsetY, to[1], step, free) };
 }
 
 /** The corners of the box round the profiles, turned `angle` degrees about its middle and moved by `shift`, in the
@@ -250,6 +352,7 @@ export function turnTo(p: EmbossPicked, angleField: string, n: V3, raw: number, 
   const place = land(p, p.middle);
   if (!place) return angleField;
   const from = lift(p, place.at), ahead = lift(p, add(place.at, dirAt(n, raw), NUDGE));
+  if (!from || !ahead) return angleField;
   const turn = nearer(Math.atan2(ahead[1] - from[1], ahead[0] - from[0]) - (p.angle * Math.PI) / 180);
   if (Math.abs(turn) < ((free ? STILL_DEG : STEP_DEG / 2) * Math.PI) / 180) return angleField;
   const turned = (p.angle % 360) + (turn * 180) / Math.PI;
@@ -300,14 +403,23 @@ export function pointerRingAngle(base: V3, n: V3, p: Px): number | null {
 
 // ---- the depth arrow (NuoCAD's own) ---------------------------------------------------------------------------------------
 
-/** The depth arrow: on the marker's place, along the Target Face's outward normal (the sketch's normal with no face) for
- *  Emboss and against it for Deboss, drawn EMBOSS_ARROW_SCALE times the depth. Null where the marker has no place. */
+/** The depth arrow: on the marker's place, along the Target Face's outward normal there (the sketch's normal with no face;
+ *  out from the axis on a wall) for Emboss and against it for Deboss, drawn EMBOSS_ARROW_SCALE times the depth. Null
+ *  where the marker has no place. */
 export function embossArrow(p: EmbossPicked, d: Pick<EmbossDialog, "depth" | "mode">): ArrowGeometry | null {
   const place = land(p, p.middle);
-  if (!place) return null;
-  const out = p.onto.kind === "flat" ? p.onto.normal : p.frame.normal;
+  const out = outward(p);
+  if (!place || !out) return null;
   const sign = d.mode === "deboss" ? -1 : 1;
   return { base: place.at, n: [out[0] * sign, out[1] * sign, out[2] * sign], length: parseLength(d.depth), symmetric: false, scale: EMBOSS_ARROW_SCALE };
+}
+
+/** Out of the material where the marker stands: the Target Face's outward normal (the sketch's normal with no face; on a
+ *  wall away from the axis, towards it in a bore). Null where the marker has no place. */
+export function outward(p: EmbossPicked): V3 | null {
+  const place = land(p, p.middle);
+  if (!place) return null;
+  return p.onto.kind === "wall" && !p.onto.convex ? [-place.n[0], -place.n[1], -place.n[2]] : place.n;
 }
 
 /** Emboss and Deboss swapped. */
