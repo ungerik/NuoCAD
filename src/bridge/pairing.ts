@@ -115,19 +115,22 @@ export class Pairing {
     if (!f) return;
     const at = stamp(f);
     if (at === this.seen) return;
+    const hashes = at === "none" ? [] : this.readState(f);
+    // Unreadable or damaged just now (EMFILE, EIO, a hand edit): keep the pairings held and read it again next time,
+    // so a passing failure never empties them (the next pairing would write that loss to disk).
+    if (hashes === null) return;
     this.seen = at;
     this.tokens.clear();
-    for (const h of this.readState()) this.tokens.add(h);
+    for (const h of hashes) this.tokens.add(h);
   }
 
-  private readState(): string[] {
-    const f = this.o.stateFile;
-    if (!f) return [];
+  /** The hashes in the state file, null when it cannot be read or parsed. */
+  private readState(f: string): string[] | null {
     try {
       const v = JSON.parse(fs.readFileSync(f, "utf8")) as { tokens?: unknown };
       return Array.isArray(v.tokens) ? v.tokens.filter((t): t is string => typeof t === "string" && /^[0-9a-f]{64}$/.test(t)) : [];
     } catch {
-      return [];
+      return null;
     }
   }
 

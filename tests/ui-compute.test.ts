@@ -185,6 +185,25 @@ describe("Preferences › Compute", () => {
     expect(computeSettings()).toMatchObject({ provider: "hfSpace", hfToken: "" });
     expect(store.data.get(COMPUTE_KEY)).not.toContain(HF);
   });
+
+  // Value: protects=Cancel still undoes a token edit (a field cleared by hand comes back), while a token removed with
+  // Forget Token never comes back, even after another was typed; fails_when=Cancel judges by whether the field is
+  // empty now; why_new=review of the Forget-then-Cancel fix 2026-12-14; seam=restoreComputeSettings, forgetToken.
+  it("puts back a token cleared by hand on Cancel, and never a forgotten one", () => {
+    const other = ["hf", "OTHERtokenABCDEFGHIJKLMNOPQR"].join("_");
+    setComputeSettings({ provider: "hfSpace", hfToken: HF });
+    openPreferences("Compute");
+    act(() => setComputeSettings({ hfToken: "" })); // the field cleared by hand
+    act(() => pressPrefsButton("cancel"));
+    expect(computeSettings().hfToken).toBe(HF);
+    openPreferences("Compute");
+    const el = render(ComputePage);
+    act(() => button(el, "Forget Token").click());
+    act(() => setComputeSettings({ hfToken: other }));
+    act(() => pressPrefsButton("cancel"));
+    expect(computeSettings().hfToken).toBe("");
+    expect(store.data.get(COMPUTE_KEY)).not.toContain(HF);
+  });
 });
 
 // ---- the vectorize flow ---------------------------------------------------------------------------------------------

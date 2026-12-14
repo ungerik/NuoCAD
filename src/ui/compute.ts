@@ -104,16 +104,21 @@ export function computeSettings(): ComputeSettings {
 
 /** Changes settings (and stores them at once); a changed provider or field forgets the last Test connection. */
 export function setComputeSettings(patch: Partial<ComputeSettings>): void {
+  if (patch.hfToken) forgottenHfTokens.delete(patch.hfToken);
   const settings = parseComputeSettings(JSON.stringify({ ...computeSettings(), ...patch }));
   useCompute.setState({ settings, check: { state: "idle" } });
   persist(settings);
 }
 
+/** HF tokens removed with Forget Token in this page, until typed in again: Cancel never puts one back. */
+const forgottenHfTokens = new Set<string>();
+
 /** What the Preferences window's Cancel puts back: the settings as they were (pairing apart: a code is used up once, so
- *  the token it gave is kept; and an HF token removed with Forget Token stays removed). */
+ *  the token it gave is kept; and an HF token removed with Forget Token stays removed, whatever was typed after it). */
 export function restoreComputeSettings(saved: ComputeSettings): void {
   const now = computeSettings();
-  setComputeSettings({ ...saved, hfToken: now.hfToken ? saved.hfToken : "", bridgeToken: now.bridgeToken });
+  const hfToken = forgottenHfTokens.has(saved.hfToken) ? "" : saved.hfToken;
+  setComputeSettings({ ...saved, hfToken, bridgeToken: now.bridgeToken });
 }
 
 /** Restore page defaults: every field back to its default, the tokens kept (Forget removes them). */
@@ -203,6 +208,8 @@ export async function pairWithBridge(code: string): Promise<boolean> {
 
 /** Forgets a token (the HF token, or the pairing with the bridge). */
 export function forgetToken(which: "hfToken" | "bridgeToken"): void {
+  const held = computeSettings()[which];
   setComputeSettings({ [which]: "" });
+  if (which === "hfToken" && held) forgottenHfTokens.add(held);
   if (which === "bridgeToken") useCompute.setState({ pairing: { state: "idle" } });
 }

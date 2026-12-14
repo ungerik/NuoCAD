@@ -312,6 +312,30 @@ describe("who may call", () => {
     expect([restarted.accepts(token), restarted.accepts(next)]).toEqual([false, true]);
   });
 
+  // Value: protects=a state file that cannot be read for a moment (EMFILE, EIO, a permission slip) leaves the running
+  // bridge's pairings as they are, and its next pairing writes them all back; fails_when=a failed read is taken for an
+  // empty file, so the next pairing writes only its own token and every other app is unpaired for good;
+  // why_new=review of the unpair fix 2026-12-14; seam=Pairing over a state file made unreadable; no_claim=Windows, root.
+  it("keeps its pairings when the state file cannot be read for a moment", () => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
+    const file = path.join(temp(), "tokens.json");
+    const p = new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined });
+    const first = p.pair(p.code());
+    if (!("token" in first)) throw new Error("not paired");
+    fs.writeFileSync(file, fs.readFileSync(file)); // a new version of the file, so the bridge reads it again
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 5_000));
+    fs.chmodSync(file, 0o000);
+    try {
+      expect(p.accepts(first.token)).toBe(true);
+      const second = p.pair(p.code());
+      if (!("token" in second)) throw new Error("not paired");
+      const restarted = new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined });
+      expect([restarted.accepts(first.token), restarted.accepts(second.token)]).toEqual([true, true]);
+    } finally {
+      fs.chmodSync(file, 0o600);
+    }
+  });
+
   // Value: protects=an --unpair that cannot write the state file fails loudly (unpairAll throws, the command exits 1
   // and says the apps are NOT forgotten) instead of reporting success while every token still works;
   // fails_when=writeState swallows the error; why_new=code review 2026-12-14; seam=Pairing.unpairAll, cli main;
