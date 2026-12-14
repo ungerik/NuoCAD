@@ -12,13 +12,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseArgs } from "../src/bridge/cli.js";
-import { defaultSettings, parseSettings, takesKind, type AdapterConfig, type BridgeSettings } from "../src/bridge/config.js";
+import { openAiChatAdapter, vectorizeInput } from "../src/bridge/adapters.js";
+import { defaultSettings, parseSettings, takesKind, type AdapterConfig, type BridgeSettings, type OpenAiChatAdapterConfig } from "../src/bridge/config.js";
 import { Pairing } from "../src/bridge/pairing.js";
 import { createBridge, type Bridge } from "../src/bridge/server.js";
 import { bridgeHealth, pairBridge, runOnBridge } from "../src/compute/bridgeClient.js";
 import { ComputeError } from "../src/compute/errors.js";
 import { createComputeHost } from "../src/compute/host.js";
-import type { ComputeEnv, Progress } from "../src/compute/types.js";
+import { UNLIMITED_SVG_MAX_TOKENS, type ComputeEnv, type Progress } from "../src/compute/types.js";
 
 const RUNNER = path.resolve(__dirname, "fixtures/bridge/fake-runner.mjs");
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path d="M160 160H864V864H160Z"/></svg>';
@@ -250,6 +251,10 @@ describe("who may call", () => {
     expect(bridge.pairing.accepts(token)).toBe(true);
   });
 
+  // Value: protects=the state file holds only the tokens' SHA-256 (mode 0600), pairings survive a restart and
+  // --unpair forgets them, and a damaged file or foreign entries start the bridge with no pairings instead of stopping
+  // it; fails_when=a token is written in clear, readState throws on a cut-short file, or a non-hash entry is trusted;
+  // why_new=the state file is new; seam=Pairing over a temp file; no_claim=Windows file modes.
   it("keeps only the tokens' hashes in its state file", () => {
     const file = path.join(temp(), "sub", "tokens.json");
     const codes: string[] = [];
@@ -263,6 +268,16 @@ describe("who may call", () => {
     const again = new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined });
     expect([again.accepts(r.token), again.accepts("z".repeat(43)), again.accepts(null)]).toEqual([true, false, false]);
     again.unpairAll();
+    expect(new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).accepts(r.token)).toBe(false);
+    // A damaged state file (a write cut short, a hand edit) starts the bridge with no pairings instead of stopping it,
+    // and the next pairing writes a whole file again; entries that are no SHA-256 are never taken for tokens' hashes.
+    fs.writeFileSync(file, '{"tokens": ["');
+    const damaged = new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined });
+    expect(damaged.accepts(r.token)).toBe(false);
+    const fresh = damaged.pair(damaged.code());
+    if (!("token" in fresh)) throw new Error("not paired");
+    expect(new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).accepts(fresh.token)).toBe(true);
+    fs.writeFileSync(file, JSON.stringify({ tokens: [r.token, "x".repeat(64), 7] }));
     expect(new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).accepts(r.token)).toBe(false);
   });
 });
@@ -431,6 +446,41 @@ describe("jobs", () => {
     expect(alive(own)).toBe(false);
     expect(alive(strayPid)).toBe(true);
     expect(["cancelled", "network", "server"]).toContain((await job).code);
+  });
+});
+
+describe("svg.vectorize input", () => {
+  // Value: protects=the openai-chat adapter refuses a job whose picture is missing, not base64 or too short to be a PNG,
+  // whose temperature is outside 0..2, or whose max_tokens is not a whole number up to the model's cap, before any
+  // request leaves for the GPU server; a URL-safe unpadded base64 picture is read; fails_when=vectorizeInput lets a bad
+  // value through (a paid GPU run on garbage, or a token cap the model refuses) or refuses the URL alphabet;
+  // why_new=the job tests above send only good input; seam=openAiChatAdapter.run over a fetch that fails if called;
+  // no_claim=the HTTP status the server gives a refused job (the server's error mapping).
+  it("refuses bad input before it calls the server, and reads URL-safe base64", async () => {
+    let calls = 0;
+    const offline: ComputeEnv = { fetch: (async () => { calls++; throw new Error("no request may leave"); }) as typeof fetch };
+    const adapter = openAiChatAdapter("vllm", { type: "openai-chat", kinds: ["svg.vectorize"], baseUrl: "http://gpu:8000/v1", model: "Unlimited-SVG", apiKey: "", timeoutSeconds: 60, concurrency: 1 } as OpenAiChatAdapterConfig, offline);
+    const ctx = { signal: new AbortController().signal, progress: () => undefined };
+    const image_base64 = Buffer.from(PNG).toString("base64");
+    for (const [input, said] of [
+      [{}, /image_base64/],
+      [{ image_base64: "not base64!" }, /image_base64/],
+      [{ image_base64: Buffer.from([1, 2, 3]).toString("base64") }, /image_base64/],
+      [{ image_base64, temperature: 2.5 }, /temperature/],
+      [{ image_base64, temperature: "0.2" }, /temperature/],
+      [{ image_base64, max_tokens: 0 }, /max_tokens/],
+      [{ image_base64, max_tokens: 1.5 }, /max_tokens/],
+      [{ image_base64, max_tokens: UNLIMITED_SVG_MAX_TOKENS + 1 }, /max_tokens/],
+    ] as const) {
+      const e = await adapter.run("svg.vectorize", input, ctx).then(() => null, (x: unknown) => x);
+      expect(e, JSON.stringify(input)).toBeInstanceOf(ComputeError);
+      expect([(e as ComputeError).code, (e as ComputeError).message]).toEqual(["malformed", expect.stringMatching(said)]);
+    }
+    expect(calls).toBe(0);
+    const bytes = new Uint8Array([...PNG, 0xfb, 0xff]);
+    const urlSafe = Buffer.from(bytes).toString("base64url");
+    expect(urlSafe).toMatch(/[-_]/);
+    expect(vectorizeInput({ image_base64: urlSafe, temperature: 0, max_tokens: UNLIMITED_SVG_MAX_TOKENS })).toEqual({ image: bytes, temperature: 0, maxTokens: UNLIMITED_SVG_MAX_TOKENS });
   });
 });
 

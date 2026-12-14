@@ -155,6 +155,8 @@ describe("HF Endpoint (OpenAI-compatible chat completions)", () => {
       [() => sse(chatStream("I cannot draw that.")), "malformed", /without an SVG drawing/],
       [() => sse(chatStream('<svg viewBox="0 0 1024 1024"><path d="M0', "length")), "malformed", /token limit/],
       [() => sse([`data: ${JSON.stringify({ error: { message: "CUDA out of memory" } })}\n\n`]), "server", /CUDA out of memory/],
+      // A 200 that is no chat completion (a proxy's login page): malformed, not a network failure to retry.
+      [() => new Response("<html><body>Sign in</body></html>", { status: 200, headers: { "Content-Type": "text/html" } }), "malformed", /not a chat completion/],
     ];
     for (const [reply, code, said] of cases) {
       const { env } = fake(reply);

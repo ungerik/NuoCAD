@@ -240,6 +240,29 @@ describe("solid.extrude To Object", () => {
     expect(ops.getState().revision).toBe(revision);
   });
 
+  // Value: protects=a To object below the sketch: the extrude runs down to it, to_offset carries it further in the
+  // direction travelled (down), and a taper drafts from the sketch's plane toward that far end, as direction negative
+  // does; fails_when=to_offset is added along the normal whatever the way (the end lands at -9, not -15), or the taper
+  // of a downward To span leans from the wrong end (extrudeSpan's d < 0 branch); why_new=the To cases above all run up,
+  // and none combines To with a taper; seam=extent.ts extrudeSpan through PilotCadOps.solid.extrude;
+  // no_claim=a To face below the sketch (the point path resolves the same level).
+  it("runs down to an object below the sketch, the offset and the taper taken the way it travels", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    square(ops);
+    must(ops.solid.extrude({ to: [500, 500, -12], to_offset: 3, name: "Down" }, meta(ops, "down past a point")));
+    close(body(ops, "Down").bbox.min[2], -15);
+    close(body(ops, "Down").bbox.max[2], 0);
+    close(body(ops, "Down").volume_mm3, 1600 * 15);
+    square(ops, { origin: [200, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
+    must(ops.solid.extrude({ to: [500, 500, -12], to_offset: 3, taper: 10, name: "Drafted" }, meta(ops, "down and drafted")));
+    const m = body(ops, "Drafted");
+    close(m.volume_mm3, frustum(40, 15, 10));
+    close(m.bbox.min[2], -15);
+    close(m.bbox.max[2], 0);
+    // The profile grows toward the far end, which is below.
+    close(m.bbox.max[0], 220 + 15 * tan(10));
+  });
+
   // Value: protects=a To face that goes away makes the extrude a conflict keyed to it, which a rebind to another face
   // (checked as the call checks its `to`) or a retract answers; fails_when=the extrude fails silently, or a rebind to a
   // slanted face lands; why_new=To Object is the extrude's first reference to a model face; seam=replay's locateFace and

@@ -647,6 +647,11 @@ describe("canvas steps in the log", () => {
     must(ops.amend(straighten, { angle: 10 }, meta(ops, "ten degrees")));
   });
 
+  // Value: protects=a canvas's image survives save and Open through the project file, a bare log opens with
+  // E_ASSET_MISSING, and Open keeps an asset only under the name its bytes hash to; fails_when=the assets are not saved
+  // beside the log, or AssetStore.load stops checking the hash and a swapped picture shows under the canvas's name;
+  // why_new=canvases are the first assets (plan scans P3); seam=CadRuntime open, log and asset requests;
+  // no_claim=container.ts's own hash check when it reads a .nuocad (covered by the project file tests).
   it("saves its images in the project file and opens them again; a bare log opens with a warning", () => {
     const rt = new CadRuntime(kernel, solver);
     const added = rt.handle({ kind: "asset.add", bytes: png(400, 200) });
@@ -679,6 +684,18 @@ describe("canvas steps in the log", () => {
     expect(bare).toMatchObject({ kind: "opened", ok: true });
     expect(bare.kind === "opened" && bare.ok && bare.warnings.join(" ")).toContain("E_ASSET_MISSING");
     expect(bare.kind === "opened" && bare.ok && bare.snapshot.state.canvases).toEqual(snap?.state.canvases);
+    // Assets handed to Open are kept only under the name their bytes hash to: another picture under the canvas's name,
+    // and a name outside assets/<sha256>.<ext>, are left out with a warning each, and the canvas reads as missing its
+    // image rather than showing the wrong one (AssetStore.load; a regression that skips the hash check fails here).
+    const swapped = new CadRuntime(kernel, solver);
+    const tampered = swapped.handle({ kind: "open", log: saved.log, assets: { [name]: png(400, 200, 7), "plan.png": png(400, 200) } });
+    expect(tampered).toMatchObject({ kind: "opened", ok: true });
+    const said = tampered.kind === "opened" && tampered.ok ? tampered.warnings.join("\n") : "";
+    expect(said).toContain(`asset ${name} is not named by its bytes' SHA-256`);
+    expect(said).toContain("asset plan.png is not named by its bytes' SHA-256");
+    expect(said).toContain(`E_ASSET_MISSING: asset ${name}`);
+    expect(swapped.handle({ kind: "asset", name })).toMatchObject({ kind: "asset", ok: false });
+    expect(tampered.kind === "opened" && tampered.ok && tampered.snapshot.state.canvases).toEqual(snap?.state.canvases);
     // A design with no canvases saves no assets.
     expect(new CadRuntime(kernel, solver).handle({ kind: "log" })).toMatchObject({ assets: {} });
   });
