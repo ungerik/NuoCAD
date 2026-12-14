@@ -14,8 +14,8 @@
 import fs from "node:fs";
 import { version } from "../../package.json";
 import path from "node:path";
-import { readDesignFile, type Project } from "../project/container.js";
-import { nodeFileHandlers } from "./files.js";
+import { assetsOf, readDesignFile, type Project } from "../project/container.js";
+import { nodeFileHandlers, nodeImageReader } from "./files.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
@@ -93,7 +93,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     return 1;
   }
   if (log !== null) {
-    const opened = runtime.handle({ kind: "open", log });
+    const opened = runtime.handle({ kind: "open", log, ...(project ? { assets: assetsOf(project) } : {}) });
     if (opened.kind !== "opened" || !opened.ok) {
       process.stderr.write(`${file}: ${opened.kind === "opened" && !opened.ok ? opened.error.what : "not opened"}\n`);
       return 1;
@@ -102,13 +102,16 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   const exclude = tools ? DEFAULT_TOOLS.filter((t) => !tools.includes(t)) : [];
   // Resolved here, against the working directory it was typed in: the handlers resolve a relative file against root.
   const own = file !== null ? path.resolve(file) : null;
-  const files = nodeFileHandlers({ root: own !== null ? path.dirname(own) : process.cwd(), file: own, project });
+  const root = own !== null ? path.dirname(own) : process.cwd();
+  const files = nodeFileHandlers({ root, file: own, project });
+  // A canvas.insert names an image file by its path, read in the same directory as the design's files.
+  const images = nodeImageReader({ root });
   await serveStdio({
     name: "nuocad",
     version,
     context: toolContext(runtime),
     // Files are read and written in the design file's directory (else the working directory), and nowhere else.
-    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude, files }),
+    tools: nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images }),
     resources: nuocadResources({ ...(commands ? { commands } : {}), files }),
     instructions: defaultInstructions(),
   });

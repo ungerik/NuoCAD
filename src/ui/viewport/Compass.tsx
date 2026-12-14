@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../icons/Icon";
 import { FIXED } from "../theme";
-import { axes, camera, dot, HOME, lookFrom, type V3 } from "./camera";
+import { axes, camera, dot, HOME, turnedTo, type V3 } from "./camera";
 
 const TIPS: { label: string; d: V3; color: string }[] = [
   { label: "X", d: [1, 0, 0], color: FIXED.axis_x },
@@ -30,7 +30,9 @@ export function Compass() {
     const cur = camera.get();
     const already = dot(axes(cur).back, d) > 0.999;
     const target = already ? ([-d[0], -d[1], -d[2]] as V3) : d;
-    camera.animateTo({ ...cur, ...lookFrom(target, cur.yaw) });
+    // The shortest turn, squared to the axes (view_navigation.rs direction, camera.rs turned_to): an upright view stays
+    // upright, a rolled one keeps how its screen is turned.
+    camera.animateTo(turnedTo(cur, target, true));
   };
   return (
     <div className="compass" onPointerEnter={() => setOver(true)} onPointerLeave={() => (setOver(false), setHover(null))} onPointerDown={(e) => e.stopPropagation()}>

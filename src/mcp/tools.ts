@@ -42,6 +42,17 @@ export interface HandlerResult {
  *  design only through `ctx.execute`. A throw becomes a tool error. */
 export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext) => Promise<HandlerResult>;
 
+/** Reads an image file a canvas.insert or canvas.decal names by its path (nodeImageReader in files.ts): its bytes, or
+ *  why not. */
+export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array } | { readonly error: ErrorBase }>;
+
+/** A canvas image's asset name, as src/ops/canvas.ts CANVAS_ASSET has it (repeated here: src/lib/mcp.ts loads no op
+ *  layer): a path in this form is already in the design and goes through as it is. */
+const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg)$/;
+/** The commands whose `path` names a canvas image, as src/ops/canvasops.ts IMAGE_PATH_COMMANDS has them (repeated here
+ *  for the same reason; tests/mcp-extensions.test.ts holds the two equal): a file path given there is read. */
+export const IMAGE_PATH_COMMANDS: ReadonlySet<string> = new Set(["canvas.decal", "canvas.insert"]);
+
 export interface NuocadToolsOptions {
   /** The commands the tools accept, as patterns (an id, or a prefix ending in `*`). Outside them, read and execute
    *  refuse an id as unknown (with the nearest inside), and list_commands and describe_command do not show it. Default:
@@ -60,6 +71,10 @@ export interface NuocadToolsOptions {
   /** Handlers of external commands an extension registered, by command id: the `external` tool runs them. Without any,
    *  the tool is left out; an external command without a handler is hidden and refused as Unavailable. */
   readonly external?: Readonly<Record<string, CommandHandler>>;
+  /** Reads the image file a canvas.insert or canvas.decal names by a file path (in execute, batch, or an amend of its
+   *  step): the server puts its bytes in the design's assets (the runtime's asset.add) and the command names the asset,
+   *  so a canvas goes in with one call. Without it, `path` must name an asset already in the design. */
+  readonly images?: ImageReader;
 }
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -134,6 +149,19 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   const paramsOf = (tool: string, args: Record<string, unknown>): Result<Record<string, unknown>> => {
     const p = args["params"] ?? {};
     return typeof p === "object" && !Array.isArray(p) && p !== null ? { ok: true, value: p as Record<string, unknown> } : { ok: false, error: badParams(tool, "/params", "an object of the command's params", p) };
+  };
+  /** The `path` of a command that takes a canvas image (IMAGE_PATH_COMMANDS) when it names a file rather than an asset:
+   *  the file read (options.images), its bytes put in the design's assets, and the params naming the asset. Other params
+   *  come back as they are. */
+  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string): Promise<Result<Record<string, unknown>>> => {
+    const file = params["path"];
+    if (typeof id !== "string" || !IMAGE_PATH_COMMANDS.has(id) || !options.images || typeof file !== "string" || !file || ASSET_PATH.test(file)) return { ok: true, value: params };
+    const read = await options.images(file);
+    if ("error" in read) return { ok: false, error: { ...read.error, context: { ...read.error.context, pointer } } };
+    const r = await ctx.request({ kind: "asset.add", bytes: read.bytes });
+    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, "an image the runtime takes", file) };
+    if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
+    return { ok: true, value: { ...params, path: r.asset.asset } };
   };
   const mutation = async (ctx: ToolContext, call: OpCall, meta: ToolMeta): Promise<ToolResult> => {
     const r = await ctx.mutate(call, meta);
@@ -216,7 +244,9 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (!params.ok) return refusal(params.error);
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
-        return mutation(ctx, { op: "execute", id: args["id"] as string, params: params.value }, meta);
+        const withAsset = await withImageAsset(ctx, args["id"], params.value, "/params/path");
+        if (!withAsset.ok) return refusal(withAsset.error);
+        return mutation(ctx, { op: "execute", id: args["id"] as string, params: withAsset.value }, meta);
       },
     },
     batch: {
@@ -254,7 +284,13 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           if (extra !== undefined) return refusal(badParams(tool, `/steps/${i}/${extra}`, "absent: a step takes id, params and intent", step[extra]));
           const bad = await lookUp(ctx, step["id"], "mutating", tool);
           if (bad) return refusal({ ...bad, context: { ...bad.context, index: i } });
-          out.push({ command: step["id"] as string, ...(step["params"] !== undefined ? { params: step["params"] as Record<string, unknown> } : {}), ...(step["intent"] !== undefined ? { intent: step["intent"] as string } : {}) });
+          let stepParams = step["params"] as Record<string, unknown> | undefined;
+          if (stepParams !== null && typeof stepParams === "object" && !Array.isArray(stepParams)) {
+            const withAsset = await withImageAsset(ctx, step["id"], stepParams, `/steps/${i}/params/path`);
+            if (!withAsset.ok) return refusal({ ...withAsset.error, context: { ...withAsset.error.context, index: i } });
+            stepParams = withAsset.value;
+          }
+          out.push({ command: step["id"] as string, ...(stepParams !== undefined ? { params: stepParams } : {}), ...(step["intent"] !== undefined ? { intent: step["intent"] as string } : {}) });
         }
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
@@ -359,7 +395,15 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (!params.ok) return refusal(params.error);
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
-        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: params.value }, meta);
+        // A new `path` of a canvas.insert step (a decal's too) may name a file, as in execute.
+        let command: string | undefined;
+        if (typeof params.value["path"] === "string" && options.images) {
+          const state = await ctx.state();
+          command = state.ok ? state.value.steps.find((s) => s.stepId === args["step_id"])?.command : undefined;
+        }
+        const withAsset = await withImageAsset(ctx, command, params.value, "/params/path");
+        if (!withAsset.ok) return refusal(withAsset.error);
+        return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value }, meta);
       },
     },
     retract: {

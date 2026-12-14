@@ -3,6 +3,7 @@
 // core does not implement is shown, disabled, with the reason; nothing is hidden that the port scope includes.
 
 import registry from "./generated/commands.json";
+import { OWN_COMMANDS } from "../ops/own-commands";
 
 export interface Command {
   readonly id: string;
@@ -22,7 +23,18 @@ const OLD_PLACES: Readonly<Record<string, { readonly tab: string; readonly panel
   "sketch.include_3d": { tab: "SKETCH", panel: "CREATE" },
 };
 
-export const COMMANDS: readonly Command[] = registry.commands.map((c) => (OLD_PLACES[c.id] ? { ...c, ...OLD_PLACES[c.id] } : c));
+/** NuoCAD's own commands (src/ops/own-commands.ts: no upstream id, so not in the generated list), each placed after the
+ *  upstream command it names. */
+function withOwn(commands: readonly Command[]): Command[] {
+  const out = [...commands];
+  for (const c of OWN_COMMANDS) {
+    const at = out.findIndex((x) => x.id === c.after);
+    out.splice(at < 0 ? out.length : at + 1, 0, { id: c.id, label: c.label, tab: c.tab, panel: c.panel, shortcut: null, icon: c.icon });
+  }
+  return out;
+}
+
+export const COMMANDS: readonly Command[] = withOwn(registry.commands.map((c) => (OLD_PLACES[c.id] ? { ...c, ...OLD_PLACES[c.id] } : c)));
 export const BY_ID: ReadonlyMap<string, Command> = new Map(COMMANDS.map((c) => [c.id, c]));
 
 /** Commands the core implements (src/ops/cadops.ts KEYS) and the UI can start. */
@@ -88,12 +100,24 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.extrude",
   "solid.fillet",
   "solid.combine",
+  "solid.emboss",
+  "solid.engrave",
   "inspect.measure",
   "sketch.inspect",
   "sketch.toggle_driven",
   "sketch.delete",
   "sketch.break_link",
   "sketch.export_dxf",
+  "sketch.insert_svg",
+  "sketch.insert_dxf",
+  "canvas.insert",
+  "canvas.decal",
+  "canvas.edit",
+  "canvas.frame_sketch",
+  "canvas.calibrate",
+  "canvas.straighten",
+  "canvas.delete",
+  "canvas.to_sketch",
   "edit.undo",
   "edit.redo",
 ]);
@@ -186,6 +210,8 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "solid.pattern.rectangular": "Repeats the selected objects in one or two directions with the count and spacing you set. Use it for rows and grids of holes, ribs, pins or feet.",
   "solid.sweep": "Drags a sketch profile along a path to make a solid. Use it for pipes, rails, handles and any part of constant section that follows a curve.",
   "solid.chamfer": "Cuts the selected edges with a flat bevel of the distance you set. Use it to break sharp edges or to ease the entry of a pin or screw.",
+  "solid.emboss": "Raises sketch profiles, such as text or a logo, out of a face, or sinks them into it. Use it for lettering, labels and markings on flat faces (round faces are not ported to NuoCAD yet).",
+  "solid.engrave": "Cuts a groove along sketch curves with a V, ball or flat engraving bit. Use it for engraved lines, lettering, decorative grooves and V-carving on flat faces (round faces are not supported yet).",
   "solid.extrude": "Pushes a sketch profile into 3D along a distance, adding or removing material. Use it to turn a flat outline into a block, a boss or a pocket.",
   "solid.fillet": "Rounds the selected edges with a smooth circular blend of the radius you set. Use it to soften sharp edges for strength, comfort or looks.",
   "solid.hole": "Drills a round hole of the diameter you set at a chosen point on a face. Use it for screw clearances, pins and other simple round openings.",

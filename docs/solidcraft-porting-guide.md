@@ -59,7 +59,7 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 533 of upstream's 1160
+scope, including the ones upstream adds later. That is 541 of upstream's 1160
 command ids at `0d753a90` and 73 of its 106 `FeatureKind`
 variants. In scope:
 
@@ -77,13 +77,14 @@ variants. In scope:
 | View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
 | Inspect and analysis | `inspect` 41 |
 | Files, recovery and part metadata | `file` 20, `doc` 5, `document` 7, `engine` 2 |
+| Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
 exports, desktop slicers, file signing, PCB import, desktop file management, plugin import, and the
 two fastener analyses. Out of scope by design (`scope.excludePrefixes`, each with a reason): freeform, sheet metal, plastics, frames and weldments, assembly
 features and joints (after components), motion, explode, contact sets, configurations, drawings,
-render and appearances, canvases, point clouds and scans, libraries and standard parts, generators
+render and appearances, point clouds and scans, libraries and standard parts, generators
 (pulley, shaft spline), notes, plugins, tabs, and window chrome. Every upstream namespace is in
 one list or the other: `scripts/check-port-docs.sh` fails with `E_UNCLASSIFIED` on an id in
 neither, so a new namespace upstream gets a decision instead of falling out of scope unseen. A
@@ -243,7 +244,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (twenty-four; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (twenty-five; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
    A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
    (`execute` refuses a read).
@@ -277,6 +278,16 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 10. **Selections are references, never points.** Upstream's `[x,y,z]` picks and `{body, index}`
     become `(stepId, index, role?)` (§6). A command whose upstream params are only picks gets a
     reference-taking shape in NuoCAD.
+11. **NuoCAD's own commands** (ids upstream does not have; the first is `solid.engrave`, 2026-12-13) follow rules 1–6
+    and are implemented as the other mutating commands are (`src/ops/cadops.ts` `KEYS`, `paramsError`, `execute`;
+    `src/ops/replay.ts` `runStep`). The catalogue overlay and the UI's generated command list come from upstream's
+    registry, so they cannot hold them; `src/ops/own-commands.ts` gives each what those give an upstream command: its
+    toolbar label, tab, panel and icon (`src/ui/commands.ts` places it after the upstream command it names), the
+    sentence and the params' JSON Schema `describe_command` shows (`src/runtime/commands.ts`), which the hostile-params
+    test sends its hostile values through. Its id is listed in `scripts/port-docs-allowlist.txt` so the docs may name
+    it; it has no ledger row and no `featureKinds` entry, and its icon is drawn in `src/ui/assets/icons-nuocad`.
+    `tests/engrave.test.ts` fails when upstream's extracted command list gains the id: the port then follows upstream's
+    command instead.
 
 ## 5. Unit conventions
 
@@ -541,7 +552,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | Variant | Created by (commands; upstream file) | Kernel calls (seam method) | NuoCAD op entry |
 |---|---|---|---|
 | `Sketch` | `sketch.create` … `sketch.finish`, `sketch.project`, `sketch.include_3d`, `sketch.intersect` (`sketch.rs`, `sketch_project.rs`, `edit.rs`) | none (solver) | `op sketch.create` plus child ops per entity command; solved at `sketch.finish` |
-| `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, operation, targets}` |
+| `Extrude` | `solid.extrude`, `solid.press_pull` (`features.rs`, `edit.rs`) | `extrude`, `extrude_tapered` (`extrude`), `boolean` for join/cut/intersect | `op solid.extrude {sketch, distance, extent, direction, through_all, to, to_offset, distance2, through_all2, taper, taper2, operation, targets}` |
 | `Revolve` | `solid.revolve` (`features.rs`) | `revolve`, `revolve_whole` (`revolve`) | `op solid.revolve {sketch, axis, angle, angle2, operation}` |
 | `Fillet` | `solid.fillet` (`features.rs`) | `fillet`, `fillet_max`, `fillet_each` (`fillet`) | `op solid.fillet {edges: refs, radius, type}` |
 | `Chamfer` | `solid.chamfer` (`features.rs`) | `chamfer` (`chamfer`) | `op solid.chamfer {edges, distance, distance2 | angle}` |
@@ -577,7 +588,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body | `op file.insert_mesh {asset: hash, up}` |
 | `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |
 | `Dome` | `solid.dome` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dome` |
-| `Emboss` | `solid.emboss` (`features.rs`, `features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.emboss` |
+| `Emboss` | `solid.emboss` (`features.rs`, `features_more.rs`) | `extrude` of the placed profiles + `boolean join`/`cut` (no face); `faceSlab` (`faceSlab`, the picked flat face swept along its normal) + `extrude` prisms + `boolean intersect`/`cut`, then `boolean join`/`cut` (a face); `faceSurfaces` for the tangent-wall check | `op solid.emboss {sketch, profiles, depth, mode, targets, face: {step, role|index}, offset_x, offset_y, angle}`; flat faces (2026-12-13) and cylinder walls: `wrap` (the profiles on a `Geom_CylindricalSurface`) + `boolean join`/`cut`, or each profile's prism cut to the wall's ring; other curved faces refused as not ported (2026-12-14) |
 | `Align` | `solid.align` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.align` |
 | `TransformFace` | `solid.transform_face` (`features.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.transform_face` |
 | `BoundingSolid` | `solid.bounding_solid` (`features.rs`, `envelopes.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.bounding_solid` |
@@ -1119,7 +1130,7 @@ as an implementation commitment.
 |---|---|---|
 | 0. Pilot (done 2026-10-19) | `sketch.create`, `sketch.rectangle.two_point`, `sketch.finish`, `solid.extrude`, `solid.fillet`, `inspect.measure`; `Sketch`, `Extrude`, `Fillet` subsets; three oracle fixtures | `tests/pilot.test.ts` green |
 | 1. Sketch by hand (its oracle and DOF checks pass since 2026-11-21) | the app shell ported from `ui-egui` (landed 2026-10-20 with the pilot commands' UI: create sketch, 2-point rectangle, finish, extrude and fillet with live preview, measure, timeline edits, undo/redo); the full sketch model and vocabulary (§8), `sketch.line`, circles, arcs, polygons, slots, `sketch.dimension`, the 13 `sketch.constraint.*`, trim/extend/offset/mirror/fillet/chamfer, `sketch.inspect`/`solve`, the recipe translator (§10); landed with it, ahead of their milestones: splines, ellipses and Curvature, sketch patterns, reference geometry (`sketch.project`, `intersect`, `include_3d`, `break_link`, `redefine`, a sketch on a face) and `sketch.export_dxf` | the 8 sketch-focused oracle cases pass (`tests/oracle.test.ts`) and DOF and redundancy are reported (`tests/sketch-dof.test.ts`), both since the eight sketch packages merged on 2026-11-21; a person draws a dimensioned profile in the React sketcher (the owner's check by hand). What the packages left ("where the merged features collide" and "what the parallel merges left") was closed on 2026-11-22 (`TODOS.md`, Completed); what that round left was fixed on 2026-11-23 but the UI half of sketch axes and model edges as operands, which stays in `TODOS.md`, "Sketch: what the 2026-11-22 round left" |
-| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
+| 2. Solids by hand | `solid.revolve`, `loft`, `sweep`, primitives, `chamfer`, `shell`, `draft`, `hole`, `combine`, `mirror`, patterns, `split_body`, `press_pull`, `offset_face`, `face.delete`, `move`, `scale`, `remove`; `construct.*`; the `to`/`through_all` extents and join/cut/intersect; landed ahead of the rest: `combine` and the extrude's join/cut/intersect (2026-12-13), the extrude's taper, Through All, Two Sides and To Object (2026-12-14) | the 30 sketch+extrude(+fillet) oracle cases pass; the action-matrix ratchet runs on the pilot corpus |
 | 3. Edit by hand | `parameters.*` + `expr.evaluate` with the `ExpressionEvaluator` seam; `timeline.*` (edit, redefine, reorder, suppress, delete, dependents, rollback with the §15 decision); undo/redo in the UI; the browser; the S box | a parameter edit replays in the UI with the §7 outcomes visible; conflicts are resolved in a dialog |
 | 4. Files and views | STEP/STL/3MF/OBJ import and export, DXF of sketch profiles, immutable assets (§3), `view.*`; export refused while any step is unbuildable (design.md) | round-trips measured against the oracle values |
 | 5. Human testing milestone | everything above, a person's week with the app, bugs filed and fixed | the owner uses it for a real part |

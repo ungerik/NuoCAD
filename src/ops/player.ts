@@ -70,6 +70,10 @@ export interface Fingerprint {
   }[];
   readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number }[];
   readonly conflicts: readonly string[];
+  /** The canvases (reference images), when the design has any: what each shows and where its corners are (bottom-left,
+   *  bottom-right, top-right, top-left, x y z each, in mm). Absent without canvases, so a golden file of a design without
+   *  them reads as before. They build no geometry, so nothing else in the fingerprint follows from them. */
+  readonly canvases?: readonly { readonly id: string; readonly name: string; readonly asset: string; readonly visible: boolean; readonly locked: boolean; readonly anchored: boolean; readonly corners: readonly number[] }[];
 }
 
 export function fingerprint(ops: PilotCadOps): Fingerprint {
@@ -89,6 +93,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     })),
     sketches: ops.sketches().map((k) => ({ step: k.stepId, points: k.points.map((p) => p.id), curves: k.curves.map((c) => c.id), dof: k.report.dof })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
+    ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
   };
 }
 
@@ -126,6 +131,15 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
     exact(`body ${w.name} edges`, w.edges, g.edges);
   }
   exact("sketches", want.sketches, got.sketches);
+  const shown = (f: Fingerprint) => (f.canvases ?? []).map(({ corners: _c, ...rest }) => (void _c, rest));
+  exact("canvases", shown(want), shown(got));
+  for (const w of want.canvases ?? []) {
+    const g = got.canvases?.find((c) => c.id === w.id);
+    w.corners.forEach((a, i) => {
+      const b = g?.corners[i];
+      if (b !== undefined && Math.abs(a - b) > tol.mm) out.push(`canvas ${w.name} corner ${Math.floor(i / 3)} ${"xyz"[i % 3]}: recorded ${a}, replayed ${b}`);
+    });
+  }
   return out;
 }
 

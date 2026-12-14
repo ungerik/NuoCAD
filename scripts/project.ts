@@ -78,7 +78,7 @@ if (cmd === "record") {
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
-  fs.writeFileSync(out, writeProject(recordedProject(out, r.log, r.track)));
+  fs.writeFileSync(out, writeProject(recordedProject(out, r.log, r.assets, r.track)));
   const parsed = parseLog(r.log, COMMAND_IDS);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);
@@ -100,15 +100,17 @@ if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf
 process.stdout.write("\n");
 for (const w of [...parsed.log.warnings, ...(audio?.warnings ?? [])]) process.stderr.write(`warning: ${w}\n`);
 
-/** The project `record` writes: the log, and a demo's generated track. A project recorded before keeps its other files
- *  (voice notes, a recording's own tracks) while its log comes out the same, demo or not (a calls file that lost its
- *  title drops only the demo track); a changed log with voice notes is refused, as they would play at the wrong steps. */
-function recordedProject(out: string, log: string, track: string | undefined): Project {
+/** The project `record` writes: the log, the assets its canvas steps name, and a demo's generated track. A project
+ *  recorded before keeps its other files (voice notes, a recording's own tracks) while its log comes out the same, demo
+ *  or not (a calls file that lost its title drops only the demo track); a changed log with voice notes is refused, as
+ *  they would play at the wrong steps. */
+function recordedProject(out: string, log: string, assets: Readonly<Record<string, Uint8Array>>, track: string | undefined): Project {
   const fresh = newProject(log);
   const before = fs.existsSync(out) ? readFile(out).project : null;
   const same = before !== null && before.log === log;
   if (before && !same && before.files.has(AUDIO_INDEX)) refuse("E_AUDIO", `${out} has voice notes for the log as it was, and the calls now record another: remove ${out} (or its ${AUDIO_INDEX}) and add the notes again`);
   const files = new Map(same ? before.files : []);
+  for (const [name, bytes] of Object.entries(assets)) files.set(name, bytes);
   if (track === undefined) files.delete(`sessions/${DEMO_TRACK_ID}.jsonl`);
   else files.set(`sessions/${DEMO_TRACK_ID}.jsonl`, new TextEncoder().encode(track));
   return { ...fresh, ...(same ? { manifest: before.manifest } : {}), files };

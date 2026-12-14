@@ -8,6 +8,9 @@
 // for the gallery, gives every call a `say` (the caption shown while the step plays), and shows only what works, so no
 // call is `refused`. Recording a demo also writes the session track a replay of it follows (demo-track.ts): its
 // captions, tools, dialogs and clicks.
+//
+// Images a canvas shows are given as `assets` (base64), put into the design's asset store before the first call as the
+// app's Insert Canvas does (`asset.add`); a call names one by its asset name, `assets/<sha256>.<ext>`.
 
 import type { DisplayTessellation, GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
@@ -33,6 +36,8 @@ export interface CallsFile {
     /** A demo's caption for the step: a sentence or two on what it does, shown while it plays. */
     readonly say?: string;
   }[];
+  /** Images (PNG or JPEG bytes, base64) put into the design's asset store before the first call. */
+  readonly assets?: readonly string[];
 }
 
 /** Whether a calls file is a demo: it has a title. */
@@ -68,8 +73,11 @@ export function recordingOptions(): OpsOptions {
 /** The time a recorded log's header names. */
 const SAVED = "2026-01-01T00:00:00.000Z";
 
-/** `track`: a demo's generated session track (demo-track.ts), for its project's `sessions/demo.jsonl`. */
-export type Recorded = { readonly ok: true; readonly log: string; readonly track?: string } | { readonly ok: false; readonly what: string };
+/** A recording's log, the assets its canvas steps name (to save beside the log in the project file), and for a demo
+ *  its generated session track (demo-track.ts), for its project's `sessions/demo.jsonl`. */
+export type Recorded =
+  | { readonly ok: true; readonly log: string; readonly assets: Readonly<Record<string, Uint8Array>>; readonly track?: string }
+  | { readonly ok: false; readonly what: string };
 
 /** Sends the calls through a fresh runtime and answers the log they wrote, or the first call that did not do what the
  *  file says (refused when it should land, landed when it should be refused, or built a failed step), or what makes a
@@ -79,6 +87,10 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
   if (unfit) return { ok: false, what: unfit };
   const rt = new CadRuntime(kernel, solver, recordingOptions());
   const results: (OpResult | null)[] = [];
+  for (const [i, b64] of (file.assets ?? []).entries()) {
+    const r = rt.handle({ kind: "asset.add", bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) });
+    if (r.kind !== "asset.added" || !r.ok) return { ok: false, what: `asset ${i}: ${r.kind === "asset.added" && !r.ok ? r.error.what : `the runtime answered ${r.kind}`}` };
+  }
   const demo = isDemo(file);
   const steps: DemoStep[] = [];
   let shown: Snapshot | null = null;
@@ -116,7 +128,9 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     keep(r.snapshot);
   }
   const log = serializeLog(rt.ops.entries(), SAVED);
-  return demo ? { ok: true, log, track: demoTrack(steps, log) } : { ok: true, log };
+  const stored = rt.handle({ kind: "log" });
+  const assets = stored.kind === "log" ? stored.assets : {};
+  return demo ? { ok: true, log, assets, track: demoTrack(steps, log) } : { ok: true, log, assets };
 }
 
 /** The sketch a call draws on, as the design stood before it: the one a sketch command names (its step id or name),

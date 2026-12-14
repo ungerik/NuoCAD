@@ -13,6 +13,7 @@ import { newPatternDialog } from "./dialogs/pattern";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
+import { reloadOnHotUpdate } from "./hot";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -20,7 +21,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -51,7 +52,7 @@ export function pendingToolAfterSketch(): string | null {
 
 /** The sketch an extrude takes by default: the last finished sketch no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
-  const used = new Set(snap.steps.filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"])));
+  const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"])));
   const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId);
   return free.at(-1)?.stepId ?? null;
 }
@@ -106,6 +107,10 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to fillet yet";
     case "solid.combine":
       return state.bodies.length >= 2 ? null : "combine needs two bodies";
+    case "solid.emboss":
+      return !state.bodies.length ? "no body to emboss yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to emboss";
+    case "solid.engrave":
+      return !state.bodies.length ? "no body to engrave yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to engrave";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "sketch.inspect":
@@ -117,6 +122,14 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to redefine";
     case "sketch.intersect":
       return sketching ? null : "no sketch is being edited";
+    case "canvas.edit":
+    case "canvas.frame_sketch":
+    case "canvas.calibrate":
+    case "canvas.straighten":
+    case "canvas.delete":
+      return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
+    case "canvas.to_sketch":
+      return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
     default:
       return null;
   }
@@ -214,6 +227,22 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
       return;
     }
+    case "solid.emboss": {
+      // As Extrude: the last sketch no feature uses yet, its only profile picked (dialogs.rs default_profiles).
+      if (sketching) noteCommandView(), await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const sketch = defaultProfileSketch(snap);
+      s.openDialog({ kind: "emboss", sketch, profiles: defaultProfiles(snap, sketch), defaults: defaultRegions(snap, sketch), face: null, depth: "1 mm", mode: "emboss", offsetX: "", offsetY: "", angle: "" });
+      return;
+    }
+    case "solid.engrave": {
+      // The last sketch no feature uses yet (else the last finished one), every drawn curve, a 90° V bit 0.5 mm deep.
+      if (sketching) noteCommandView(), await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished).at(-1)?.stepId ?? null;
+      s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
+      return;
+    }
     case "solid.combine": {
       if (sketching) await finishSketch();
       // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
@@ -296,6 +325,31 @@ export async function start(id: string): Promise<void> {
       if (!linked.length) return s.say("Select projected geometry first: what Project, Intersect or Include 3D Geometry made");
       return breakLinks(linked);
     }
+    case "sketch.insert_svg":
+      return openInsertSvg();
+    case "sketch.insert_dxf":
+      return openInsertDxf();
+    case "canvas.insert":
+    case "canvas.decal": {
+      const { openInsertCanvas } = await import("./canvasActions");
+      return openInsertCanvas(id === "canvas.decal");
+    }
+    // The canvas the last pick names, else the first (sketch_tools.rs:451-459); Delete takes every canvas picked.
+    case "canvas.edit":
+    case "canvas.calibrate":
+    case "canvas.straighten":
+    case "canvas.frame_sketch":
+    case "canvas.to_sketch":
+    case "canvas.delete": {
+      const c = await import("./canvasActions");
+      const v = c.targetCanvas();
+      if (!v) return s.say(`${label(id)}: there is no canvas yet (Insert Canvas places one)`, true);
+      if (id === "canvas.edit") return c.editCanvas(v.id);
+      if (id === "canvas.frame_sketch") return c.frameCanvas(v.id);
+      if (id === "canvas.to_sketch") return c.traceCanvas(v.id);
+      if (id === "canvas.delete") return c.deleteCanvases(c.selectedCanvases().length ? c.selectedCanvases().map((x) => x.id) : [v.id]);
+      return c.pickCanvasPoints(id, v.id);
+    }
     case "sketch.export_dxf": {
       // The selected sketch (its browser row or timeline item), else the open one, else the only one (the timeline's
       // Export DXF…, context_menu.rs ui.exportDxf).
@@ -308,6 +362,8 @@ export async function start(id: string): Promise<void> {
       return exportSketchDxf(target, featureList(s.snapshot!).find((f) => f.step === target)?.name ?? "sketch");
     }
     case "edit.undo":
+      // The Edit Canvas card's changes have not landed: Undo drops them first (the card lands them when it closes).
+      if (s.dialog?.kind === "editCanvas" && (await import("./canvasActions")).dropEditCardChanges()) return;
       await s.mutate({ op: "undo" }, "undo");
       if (chain) rejoinLineChain();
       return;
@@ -436,3 +492,39 @@ export function escapeSketch(): Promise<void> {
   })();
   return escaping;
 }
+
+/** Insert SVG (upstream's file picker for "svg", then the window): asks for a drawing and opens the dialog for it, on the
+ *  open sketch or, with none open, a new one on the plane the dialog picks. Cancelled: nothing changes. */
+async function openInsertSvg(): Promise<void> {
+  const { pickFile } = await import("./file");
+  const picked = await pickFile({ description: "SVG drawing", mime: "image/svg+xml", extensions: [".svg", ".svgz"] });
+  if (!picked) return;
+  const { decodeSvgBytes, newInsertSvgDialog } = await import("./dialogs/insertSvg");
+  let text: string;
+  try {
+    text = decodeSvgBytes(picked.bytes);
+  } catch {
+    return useStore.getState().say(`Insert SVG: ${picked.name} is not a readable SVG file (a damaged .svgz?)`, true);
+  }
+  useStore.getState().openDialog(newInsertSvgDialog(picked.name, text));
+}
+
+/** Insert DXF (upstream's file picker for "dxf", then the same window): an ASCII DXF's text, or a binary DXF's bytes
+ *  turned into the ASCII groups they hold, so the filter can cut entities out and OK sends text. */
+async function openInsertDxf(): Promise<void> {
+  const { pickFile } = await import("./file");
+  const picked = await pickFile({ description: "DXF drawing", mime: "image/vnd.dxf", extensions: [".dxf"] });
+  if (!picked) return;
+  const [{ newInsertDxfDialog }, { dxfTextFromBytes }, { DrawingError }] = await Promise.all([import("./dialogs/insertSvg"), import("../sketch/dxfRead"), import("../sketch/svg")]);
+  let text: string;
+  try {
+    text = dxfTextFromBytes(picked.bytes);
+  } catch (e) {
+    if (!(e instanceof DrawingError)) throw e;
+    return useStore.getState().say(`Insert DXF: ${picked.name}: ${e.message}`, true);
+  }
+  useStore.getState().openDialog(newInsertDxfDialog(picked.name, text));
+}
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

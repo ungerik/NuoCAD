@@ -16,6 +16,7 @@ import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
 import { camera, type OrbitCamera } from "./viewport/camera";
 import { fitBodies, fitViewIfOutside } from "./viewport/Viewport";
 import type { Snapshot } from "../runtime/protocol";
+import { reloadOnHotUpdate } from "./hot";
 
 /** How the player paces its steps; kept between replays. */
 export const usePace = create<Pace>()(() => DEFAULT_PACE);
@@ -159,7 +160,7 @@ let placed: OrbitCamera | null = null;
 export function near(a: OrbitCamera, b: OrbitCamera): boolean {
   const d = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x));
   const turn = (x: number, y: number) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y))) <= 1e-6;
-  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && d(a.distance, b.distance);
+  return a.target.every((v, i) => d(v, b.target[i]!)) && turn(a.yaw, b.yaw) && d(a.pitch, b.pitch) && turn(a.roll ?? 0, b.roll ?? 0) && d(a.distance, b.distance);
 }
 
 /** Puts the recorded view of the revision shown on the screen: its camera (gliding there, or at once when the pace is
@@ -377,3 +378,6 @@ export function setPace(patch: Partial<Pace>): void {
     void play();
   }
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

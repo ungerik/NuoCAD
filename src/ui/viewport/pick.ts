@@ -42,6 +42,21 @@ export function faceOfTriangle(mesh: DisplayTessellation, tri: number): number {
   return -1;
 }
 
+/** A face's outward normal when it is flat (every vertex normal of its triangles the same, within 1e-4), else null:
+ *  where Insert Canvas draws the image on a face before the core places it there (sketchplane.ts faceFrame). */
+export function flatFaceNormal(mesh: DisplayTessellation, face: number): V3 | null {
+  const f = mesh.faces[face];
+  if (!f || f.count < 3) return null;
+  const at = (i: number): V3 => [mesh.normals[3 * i]!, mesh.normals[3 * i + 1]!, mesh.normals[3 * i + 2]!];
+  const n = at(mesh.indices[f.start]!);
+  for (let k = f.start; k < f.start + f.count; k++) {
+    const m = at(mesh.indices[k]!);
+    if (Math.abs(m[0] - n[0]) > 1e-4 || Math.abs(m[1] - n[1]) > 1e-4 || Math.abs(m[2] - n[2]) > 1e-4) return null;
+  }
+  const len = Math.hypot(...n);
+  return len > 1e-9 ? [n[0] / len, n[1] / len, n[2] / len] : null;
+}
+
 /** Origin plane squares: the positive quadrant, side `size` (selection.rs:117-129). */
 export function planeCorners(name: PlaneName, size: number): THREE.Vector3[] {
   const s = size;

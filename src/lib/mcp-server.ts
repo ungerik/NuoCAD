@@ -3,4 +3,4 @@
 // a host installs to use this entry. Node only (stdio and Node's HTTP).
 
 export { createServer, serveStdio, streamableHttpHandler, type HttpHandler, type HttpOptions, type ServerOptions } from "../mcp/server.js";
-export { nodeFileHandlers, type FileHandlersOptions } from "../mcp/files.js";
+export { nodeFileHandlers, nodeImageReader, type FileHandlersOptions } from "../mcp/files.js";

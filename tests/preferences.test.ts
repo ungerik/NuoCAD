@@ -268,9 +268,10 @@ describe("the Preferences window", () => {
     expect([wholeTyped("4", 0, 6), wholeTyped("0", 0, 6), wholeTyped("9", 0, 6), wholeTyped("-2", 0, 6), wholeTyped("2.6", 0, 6)]).toEqual([4, 0, 6, 0, 3]);
   });
 
-  it("shows every field on a page", () => {
+  it("shows every field on a page, but for upstream's unpaged ones", () => {
     const keys = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows.flatMap((r) => ("setting" in r ? [r.setting] : []))));
-    expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS)));
+    // frame_images_in_sketch is set from the Insert Canvas card only (prefs/fields/unpaged.rs).
+    expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS).filter((k) => k !== "frame_images_in_sketch")));
   });
 });
 

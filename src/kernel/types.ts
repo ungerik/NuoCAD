@@ -40,10 +40,18 @@ export interface Profile {
   readonly area: number;
 }
 
-/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance). */
+/** `symmetric`: `distance` is the total thickness, split evenly about the sketch plane (upstream's total_distance).
+ *  `span`: from `low` to `high` mm along the frame's normal (the profile stays the section on the frame's plane, at 0),
+ *  the walls of the part above the plane drafted by `taper[1]` degrees and those below it by `taper[0]` (upstream's taper
+ *  and taper2 sign rule: positive leans outward, so the end away from the plane is larger; a hole's wall leans into the
+ *  hole, as the material round it does). A taper needs `low` ≤ 0 ≤ `high`: each side is drafted from the plane. */
 export type Extent =
   | { readonly type: "distance"; readonly distance: number; readonly direction: "positive" | "negative" }
-  | { readonly type: "symmetric"; readonly distance: number };
+  | { readonly type: "symmetric"; readonly distance: number }
+  | { readonly type: "span"; readonly low: number; readonly high: number; readonly taper?: readonly [below: number, above: number] };
+
+/** The largest taper a side takes, in degrees: upstream's |taper| < 90° − 1e-3 rad (crates/kernel extrude_tapered_between). */
+export const MAX_TAPER_DEG = 90 - (1e-3 * 180) / Math.PI;
 
 /** Opaque kernel body. Only the kernel adapter knows what is inside. */
 export interface Body {
@@ -176,6 +184,51 @@ export interface BooleanResult {
   readonly pieces: number;
 }
 
+/** The surface a face lies on, as far as a command needs it: a plane (a point on the face and its outward normal), a
+ *  cylinder (a point on its axis, the axis, the radius, whether the face bulges out of the material, how far along the
+ *  axis from that point the face reaches, and how far round it: `angles` in radians about `axis` from `xDir`, a unit
+ *  direction square to the axis, counter-clockwise seen from the axis's tip, from the face's middle half a turn either way
+ *  for a face that goes all the way round (`fullTurn`); `rectangular` for a face whose outer loop is bounded by two
+ *  circles round the axis and two lines along it, or by its two rims and its seam (upstream emboss.rs rectangular_wall,
+ *  which also asks for no holes); `holes`, points along each inner loop (an emboss's footprint on the wall)), or any other
+ *  surface by the kernel's name for its type. */
+export type FaceSurface =
+  | { readonly kind: "plane"; readonly origin: Vec3; readonly normal: Vec3 }
+  | {
+      readonly kind: "cylinder";
+      readonly origin: Vec3;
+      readonly axis: Vec3;
+      readonly radius: number;
+      readonly convex: boolean;
+      readonly along: readonly [number, number];
+      readonly xDir: Vec3;
+      readonly angles: readonly [number, number];
+      readonly fullTurn: boolean;
+      readonly rectangular: boolean;
+      readonly holes: readonly (readonly Vec3[])[];
+    }
+  | { readonly kind: "other"; readonly type: string };
+
+/** A cylinder's wall as a wrap reads it: its axis through `origin` and its `radius`. */
+export interface CylinderAxis {
+  readonly origin: Vec3;
+  readonly axis: Vec3;
+  readonly radius: number;
+}
+
+/** A path on a frame's plane: pieces end to end in the frame's coordinates (a sketch's curves), each piece starting where
+ *  the one before it ends. Open, or closed when the last piece ends where the first starts (a circle alone is closed). */
+export interface PlanarPath {
+  readonly frame: Frame;
+  readonly segments: readonly ProfileSegment[];
+}
+
+/** An axis in a frame's plane, in the frame's coordinates: a point on it and its direction. */
+export interface PlanarAxis {
+  readonly origin: Vec2;
+  readonly direction: Vec2;
+}
+
 export class KernelFailure extends Error {
   constructor(
     readonly operation: string,
@@ -189,7 +242,9 @@ export class KernelFailure extends Error {
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
-   *  wall split in two takes `#2`, `#3`… in position order). */
+   *  wall split in two takes `#2`, `#3`… in position order: a two-sided taper whose sides lean differently has two walls
+   *  per curve). A tapered side is a real draft (OCCT BRepOffsetAPI_DraftAngle on the straight prism, its neutral plane
+   *  the frame's), not a scaled profile; a taper that closes the profile before the far end is a KernelFailure. */
   extrude(profiles: readonly Profile[], frame: Frame, extent: Extent): { body: Body; topology: Topology };
   /** Constant-radius fillet on the edges whose midpoints are given (every edge when `edgeMidpoints` is "all"). Faces of
    *  the input keep their roles (`names.topology`, the body's topology), a round takes `names.blend(<edge role>)` of the
@@ -218,6 +273,34 @@ export interface GeometryKernel {
   faceInside(body: Body, index: number): Vec3 | null;
   /** The face of `body` that holds `at` (a face's reported centre), as a plane and loops; null when none does. */
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
+  /** The surface of each face of `body`, in face order (the order its Topology indexes). */
+  faceSurfaces(body: Body): FaceSurface[];
+  /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
+   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them. */
+  facesAt(body: Body, at: Vec3): number[];
+  /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
+   *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
+   *  is a KernelFailure. */
+  faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology };
+  /** Profiles on `frame`, a plane tangent to the wall of `wall`, wrapped round that wall as upstream's cylinder emboss lays
+   *  them (emboss.rs emboss_cylinder): a sketch point `x` mm across the axis from the line the plane touches lands
+   *  `x / wall.radius` radians round the axis from it, at its own height along the axis, so lengths along the wall are
+   *  kept. The solid fills the wrapped profiles from radius `from` to radius `to` (0 < `from` < `to`), its side walls
+   *  running straight out from the axis: faces `outer` (at `to`), `inner` (at `from`) and `side:<curveId>` for the wall
+   *  each profile curve grows. Profiles that reach a whole turn round are a KernelFailure. */
+  wrap(profiles: readonly Profile[], frame: Frame, wall: CylinderAxis, from: number, to: number): { body: Body; topology: Topology };
+  /** A closed section swept along a path into a solid, its y axis held on `binormal` (OCCT BRepOffsetAPI_MakePipeShell in
+   *  binormal mode): along a path in a plane square to `binormal` the section stays upright, as a tool held square to a
+   *  face does. The section is in its own coordinates at the path's start: x along the path's tangent × binormal (the
+   *  right-hand side, seen from the binormal's tip), y along the binormal. Faces: `side:<curveId>` for the face each section
+   *  piece sweeps (`#2`, `#3`… along a path of several pieces), `start` and `end` for the caps of an open path. A sweep
+   *  that crosses itself (a path bending tighter than the section is wide) is a KernelFailure, never an invalid body. */
+  sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology };
+  /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
+   *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the
+   *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and
+   *  `end` for the caps of a turn short of 360. */
+  revolve(section: ProfileLoop, frame: Frame, axis: PlanarAxis, angle: number): { body: Body; topology: Topology };
   /** Where the plane of `frame` cuts `body` (only the face holding `faceAt`, when given): the section's curves. */
   section(body: Body, frame: Frame, faceAt?: Vec3): EdgeCurve[];
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the

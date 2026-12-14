@@ -1,0 +1,123 @@
+// Preferences › Compute (src/ui/compute.ts): the provider Unlimited-SVG runs on and its fields, pairing with the local
+// bridge, and Test connection. Tokens are typed into password fields and kept in this browser's storage only.
+
+import { useState } from "react";
+import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
+import { DEFAULT_SPACE } from "../../compute/hfSpace";
+import { forgetToken, pairWithBridge, setComputeSettings, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
+
+const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
+  { value: "none", label: "None" },
+  { value: "hfEndpoint", label: "HF Endpoint", sub: "your own GPU endpoint" },
+  { value: "hfSpace", label: "HF Space", sub: "free, queued" },
+  { value: "bridge", label: "Local bridge", sub: "nuocad-bridge" },
+];
+
+function Field(props: { label: string; value: string; placeholder?: string; secret?: boolean; help?: string; set: (v: string) => void }) {
+  return (
+    <div className="prow" title={props.help}>
+      <span className="plabel">{props.label}</span>
+      <input
+        className="pwide"
+        type={props.secret ? "password" : "text"}
+        autoComplete={props.secret ? "off" : undefined}
+        spellCheck={false}
+        aria-label={props.label}
+        value={props.value}
+        placeholder={props.placeholder}
+        onChange={(e) => props.set(e.target.value)}
+      />
+    </div>
+  );
+}
+
+function Answer({ c }: { c: Check }) {
+  if (c.state === "idle") return null;
+  if (c.state === "busy") return <div className="prow pnote">Asking…</div>;
+  return (
+    <div className={`prow pnote ${c.state === "ok" ? "good" : "bad"}`} role={c.state === "error" ? "alert" : "status"}>
+      {c.text}
+    </div>
+  );
+}
+
+export function ComputePage() {
+  const { settings: s, check, pairing } = useCompute();
+  const [code, setCode] = useState("");
+  const set = setComputeSettings;
+  return (
+    <div className="compute-page">
+      <div className="prow">
+        <span className="plabel">Run Unlimited-SVG on</span>
+        <div className="pseg" role="radiogroup" aria-label="Compute provider">
+          {CHOICES.map((o) => (
+            <button key={o.value} role="radio" aria-checked={s.provider === o.value} className={s.provider === o.value ? "on" : ""} onClick={() => set({ provider: o.value })}>
+              {o.label}
+              {o.sub && <small>{o.sub}</small>}
+            </button>
+          ))}
+        </div>
+      </div>
+      {s.provider === "hfEndpoint" && (
+        <>
+          <Field label="Endpoint URL" value={s.endpointUrl} placeholder="https://….endpoints.huggingface.cloud" help="A dedicated Inference Endpoint running vLLM with baidu/Unlimited-SVG (docs/compute-bridge.md says how to deploy one)." set={(v) => set({ endpointUrl: v })} />
+          <Field label="Model name" value={s.endpointModel} placeholder="baidu/Unlimited-SVG" help="The name the server serves the model under (vLLM's --served-model-name)." set={(v) => set({ endpointModel: v })} />
+          <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_…" help="Sent as the bearer token. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
+        </>
+      )}
+      {s.provider === "hfSpace" && (
+        <>
+          <Field label="Space" value={s.space} placeholder={DEFAULT_SPACE} help="The Space's id (owner/name) or its URL. The default is the demo Space the model's README links." set={(v) => set({ space: v })} />
+          <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_… (optional)" help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
+          <div className="prow pnote">The Space is a free public demo: calls queue, a long drawing takes several GPU windows, and its API may change.</div>
+        </>
+      )}
+      {s.provider === "bridge" && (
+        <>
+          <Field label="Bridge address" value={s.bridgeUrl} placeholder={DEFAULT_BRIDGE_URL} help="Where nuocad-bridge listens (127.0.0.1 only)." set={(v) => set({ bridgeUrl: v })} />
+          <div className="prow">
+            <span className="plabel">Pairing</span>
+            {s.bridgeToken ? (
+              <>
+                <span className="psample">Paired</span>
+                <button className="btn" title="Forget the bridge's token: pair again to use it" onClick={() => forgetToken("bridgeToken")}>
+                  Forget
+                </button>
+              </>
+            ) : (
+              <>
+                <input className="pcode" type="text" aria-label="Pairing code" placeholder="ABCD-EFGH" spellCheck={false} autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
+                <button className="btn" disabled={pairing.state === "busy"} onClick={() => void pairWithBridge(code).then((ok) => ok && setCode(""))}>
+                  Pair
+                </button>
+              </>
+            )}
+          </div>
+          <Answer c={pairing} />
+          <div className="prow pnote">Install the packed NuoCAD tarball, then start the bridge with <code>npx --no-install nuocad-bridge</code>; it prints a pairing code valid for a few minutes. Its config file says what it runs (docs/compute-bridge.md).</div>
+        </>
+      )}
+      {s.provider !== "none" && (
+        <>
+          <div className="prow" title="0 follows the drawing most exactly (the model card: 0 to 0.3 for CAD and diagrams).">
+            <span className="plabel">Temperature</span>
+            <input type="number" aria-label="Temperature" min={0} max={1} step={0.1} value={s.temperature} onChange={(e) => Number.isFinite(Number(e.target.value)) && e.target.value !== "" && set({ temperature: Math.min(1, Math.max(0, Number(e.target.value))) })} />
+          </div>
+          <div className="prow">
+            <span className="plabel">Connection</span>
+            <button className="btn" disabled={check.state === "busy"} onClick={() => void testConnection()}>
+              Test Connection
+            </button>
+            {s.hfToken && s.provider !== "bridge" && (
+              <button className="btn" title="Remove the Hugging Face token from this browser" onClick={() => forgetToken("hfToken")}>
+                Forget Token
+              </button>
+            )}
+          </div>
+          <Answer c={check} />
+        </>
+      )}
+      <div className="prow pnote">Tokens stay in this browser's storage: never in a design file, the log, a recorded session or a session track.</div>
+    </div>
+  );
+}

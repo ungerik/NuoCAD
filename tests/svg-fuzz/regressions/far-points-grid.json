@@ -1,0 +1,19 @@
+{
+  "what": "slow: points placed far outside the modelling range all fell in one cell of the join grid, so planning compared every point with every other (10000 lines: seconds for the insert, tens of seconds for fit) before the range check refused them",
+  "found": "SVG fuzz, P2 (the hostile-number mutation, 1e308)",
+  "text": [
+    [
+      "<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M1e307 0",
+      1
+    ],
+    [
+      " m1e301 0 l0 1e301",
+      10000
+    ],
+    [
+      "\"/></svg>",
+      1
+    ]
+  ],
+  "budgetMs": 2000
+}

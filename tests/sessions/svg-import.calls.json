@@ -1,0 +1,136 @@
+{
+  "description": "Plan scans to sketches, P1 (SVG import, core): an SVG plate with two holes and a text inserted into the open sketch (the text left out with a warning), a pixel drawing read at 72 dpi, sized by width, turned about its middle and fixed, a cubic and quadratic outline placed by its middle; a file path, a bad dpi and a file with no shapes refused; the plate's place amended (its ids kept); undo, redo; the regions extruded.",
+  "calls": [
+    {
+      "intent": "a sketch for the drawing",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY"
+        }
+      }
+    },
+    {
+      "intent": "the plate drawing",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60mm\" height=\"40mm\" viewBox=\"0 0 60 40\"><path d=\"M0 0 H60 V40 H0 Z\"/><circle cx=\"15\" cy=\"20\" r=\"5\"/><circle cx=\"45\" cy=\"20\" r=\"5\"/><text x=\"30\" y=\"35\" font-size=\"4\">PLATE</text></svg>"
+        }
+      }
+    },
+    {
+      "intent": "a tab drawn in pixels at 72 dpi, 40 mm wide, turned and held",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 48\"><path d=\"M0 0 L96 0 L96 24 A24 24 0 0 1 72 48 L0 48 Z\"/></svg>",
+          "dpi": 72,
+          "width": 40,
+          "align": "center",
+          "at": [
+            30,
+            40
+          ],
+          "angle": 90,
+          "fixed": true
+        }
+      }
+    },
+    {
+      "intent": "a curved outline beside it",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30mm\" height=\"20mm\" viewBox=\"0 0 30 20\"><path d=\"M0 20 C 5 0 25 0 30 20 Q 15 30 0 20 Z\"/></svg>",
+          "align": "center",
+          "at": [
+            100,
+            -20
+          ],
+          "tolerance": 0.001
+        }
+      }
+    },
+    {
+      "intent": "a file by its path",
+      "refused": "BadParams",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "path": "plate.svg"
+        }
+      }
+    },
+    {
+      "intent": "a drawing at no dpi",
+      "refused": "BadParams",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30mm\" height=\"20mm\" viewBox=\"0 0 30 20\"><path d=\"M0 20 C 5 0 25 0 30 20 Q 15 30 0 20 Z\"/></svg>",
+          "dpi": 0
+        }
+      }
+    },
+    {
+      "intent": "a file with nothing to draw",
+      "refused": "BadParams",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_svg",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\"><g/></svg>"
+        }
+      }
+    },
+    {
+      "intent": "the plate further left",
+      "call": {
+        "op": "amend",
+        "stepId": "$1",
+        "params": {
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60mm\" height=\"40mm\" viewBox=\"0 0 60 40\"><path d=\"M0 0 H60 V40 H0 Z\"/><circle cx=\"15\" cy=\"20\" r=\"5\"/><circle cx=\"45\" cy=\"20\" r=\"5\"/><text x=\"30\" y=\"35\" font-size=\"4\">PLATE</text></svg>",
+          "at": [
+            -80,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the plate back where it was",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "further left after all",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "done drawing",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "every region 3 mm thick",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "distance": 3,
+          "profiles": "all"
+        }
+      }
+    }
+  ]
+}

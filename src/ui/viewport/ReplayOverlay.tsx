@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
 import { useDemos } from "../dialogs/demosState";
-import { captionFor, DIALOG_TITLES, dialogFields, picksFor, stateAt, type TrackEvent } from "../track";
+import { captionFor, dialogFields, dialogTitle, picksFor, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
 
@@ -71,7 +71,7 @@ export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean 
 export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<typeof overlayFrame, "card" | "caption"> {
   if (!track.length || rev <= 0) return { card: null, caption: null };
   const made = stateAt(track, rev - 1).dialog?.dialog;
-  return { card: made ? { title: DIALOG_TITLES[made.kind], fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
+  return { card: made ? { title: dialogTitle(made), fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
 }
 
 export function ReplayOverlay() {

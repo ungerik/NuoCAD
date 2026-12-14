@@ -1,0 +1,19 @@
+{
+  "what": "slow: each piece of text between tags searched for its next `&` to the end of the file, so a file of many text pieces and no `&` read in quadratic time (400000 pieces: minutes)",
+  "found": "SVG fuzz, P2 (the linear-time case's whitespace between elements)",
+  "text": [
+    [
+      "<svg>",
+      1
+    ],
+    [
+      "<g/>\n",
+      400000
+    ],
+    [
+      "<line x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"/></svg>",
+      1
+    ]
+  ],
+  "budgetMs": 3000
+}

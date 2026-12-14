@@ -4,7 +4,7 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import { assetsOf, newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
@@ -18,10 +18,17 @@ export interface PickedFile {
   readonly handle?: unknown;
 }
 
+/** The kind of file a picker asks for (Insert SVG's drawings); without one it asks for a design. */
+export interface FileAccept {
+  readonly description: string;
+  readonly mime: string;
+  readonly extensions: readonly string[];
+}
+
 /** The browser's part, replaceable in tests. */
 export interface FileIO {
-  /** Asks for a file to open; null when the user cancels. */
-  pick(): Promise<PickedFile | null>;
+  /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
+  pick(accept?: FileAccept): Promise<PickedFile | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
    *  the user cancels. */
   save(suggestedName: string, bytes: Uint8Array, handle: unknown): Promise<{ name: string; handle: unknown } | null>;
@@ -52,6 +59,11 @@ function readPicked(bytes: Uint8Array): Promise<DesignRead> {
   return io.read ? io.read(bytes) : Promise.resolve(readDesignFile(bytes));
 }
 
+/** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
+export function pickFile(accept: FileAccept): Promise<PickedFile | null> {
+  return fileIO().pick(accept);
+}
+
 /** A design's name from its file name: the extension goes. */
 export function designName(fileName: string): string {
   return fileName.replace(/\.(nuocad|jsonl|json|zip)$/i, "") || "Untitled";
@@ -67,6 +79,8 @@ export async function saveDesign(as = false): Promise<boolean> {
   const doc = useStore.getState().doc;
   // The session track of this sitting goes in beside the log (sessions/<id>.jsonl); earlier sittings' stay as they were.
   const files = new Map(doc.project?.files ?? []);
+  // The images the canvases show (assets/<sha256>.<ext>), beside the log.
+  for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const track = recorder.text(logIdOf(r.log).first);
   if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
@@ -98,6 +112,7 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
   if (!r.ok) return s.say(`Save a Copy: ${r.error.what}`, true), false;
   const doc = useStore.getState().doc;
   const files = new Map([...(doc.project?.files ?? [])].filter(([name]) => !name.startsWith("sessions/")));
+  for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
   let written: { name: string; handle: unknown } | null;
   try {
@@ -138,7 +153,7 @@ export async function openFile(file: PickedFile): Promise<boolean> {
   const changed = useStore.getState().snapshot?.state.revision !== revision || useStore.getState().doc !== doc || voiceBusy();
   if (changed && !(await dropChanges("Open"))) return false;
   endTool();
-  const r = await s.replaceDocument({ kind: "open", log: read.project.log });
+  const r = await s.replaceDocument({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
   if (!r.ok) return s.say(`Open ${file.name}: ${r.error.what}`, true), false;
   replaced++;
   dropVoice(); // a note under way belongs to the design that closed (a refused file leaves it recording)
@@ -228,10 +243,11 @@ function aborted(e: unknown): boolean {
 function browserIO(): FileIO {
   const w = globalThis as unknown as FsWindow;
   return {
-    async pick() {
+    async pick(accept) {
       if (w.showOpenFilePicker) {
         try {
-          const [h] = await w.showOpenFilePicker({ types: [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }] });
+          const types = accept ? [{ description: accept.description, accept: { [accept.mime]: [...accept.extensions] } }] : [...TYPES, { description: "NuoCAD log", accept: { "application/jsonl": [".jsonl"] } }];
+          const [h] = await w.showOpenFilePicker({ types });
           if (!h) return null;
           const f = await h.getFile();
           return { name: h.name, bytes: new Uint8Array(await f.arrayBuffer()), handle: h };
@@ -243,7 +259,7 @@ function browserIO(): FileIO {
       return new Promise((resolve) => {
         const input = document.createElement("input");
         input.type = "file";
-        input.accept = `${PROJECT_EXTENSION},.jsonl,.zip`;
+        input.accept = accept ? accept.extensions.join(",") : `${PROJECT_EXTENSION},.jsonl,.zip`;
         input.onchange = async () => {
           const f = input.files?.[0];
           resolve(f ? { name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null);

@@ -11,13 +11,13 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1160 commands at the pin)
-filtered by the ledger's `scope` block (533 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (541 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-four (`sketch`,
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-five (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`; since 2026-12-04 the scope is one rule per namespace, porting
+  `occurrence`, `material`, `mesh`, `canvas`; since 2026-12-04 the scope is one rule per namespace, porting
   guide §1), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
@@ -47,6 +47,10 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 `sketch.export_dxf`), and all four keep theirs until stage 2 unifies the refusals: `sketch.inspect` and `sketch.solve`
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
 stage 2.
+
+**NuoCAD's own commands** (`solid.engrave`, 2026-12-13): ids upstream does not have are not in the overlay. They are
+implemented as the other mutating commands are, and `src/ops/own-commands.ts` holds the sentence, the params' JSON
+Schema and the toolbar place each has; `describe_command` shows them (the guide, §4 rule 11).
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
@@ -159,6 +163,12 @@ A trim along a path (`sketch.trim.path`, 2026-11-18) also records the drawn curv
 replay that would trim others. An edit of a sketch pattern (`sketch.pattern.rectangular` or `sketch.pattern.circular`
 with `pattern`, 2026-11-18) records no decision either and runs again on every replay; a new pattern records its copies
 and its pattern id, which an amend of its step keeps.
+An engrave (`solid.engrave`, 2026-12-13) cuts as an extrude's cut does: the groove's faces are
+`<makerStep>:<engraveStep>:<curveId>:<piece>`, the piece of the tool's section the face comes from (`wall:left` and
+`wall:right` as the curve runs, `floor` for a V's flat tip, a ball's round or a flat end mill's bottom), and the faces
+the tool's solid of revolution leaves where a curve starts, ends or turns a sharp corner are named by that place
+(`l1.start:wall`, `l1.end:floor`; where two curves meet, the first one's end; `s1.p2:wall` at a sharp joint inside a
+spline).
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -209,13 +219,17 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-13 with `--dry-run`
-at the `0d753a90` pin (no API key was available in the implementation session): 539 tools (533 catalogue
-+ 6 non-catalogue), 74 params schemas (68 authored, 6 generated from the command registry), 459 of 533 fell
-back to a draft from the params doc (789 params were opaque and carry only a description; every draft
-validates as JSON Schema), 582,980 bytes of serialised tool definitions (580,516 earlier the same day, before the ports
-at this pin: `all_bodies_touched`, the DXF layer-name rule and point merging; 518,642 on 2026-12-07 at `54dafd85`, before
-`solid.combine` and this pin's 40 new in-scope ids; 482,521 on 2026-12-04 at the same pin, before
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-14 with `--dry-run`
+at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
++ 6 non-catalogue), 87 params schemas (81 authored, 6 generated from the command registry), 454 of 541 fell
+back to a draft from the params doc (771 params were opaque and carry only a description; every draft
+validates as JSON Schema), 616,693 bytes of serialised tool definitions (616,552 the same day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
+came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
+took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
+plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this
+pin: `all_bodies_touched`, the DXF layer-name rule and point merging; 525,263 at `54dafd85` with `canvas.*` in scope;
+518,642 on 2026-12-07 at `54dafd85`, before `solid.combine`, `canvas.*` and this pin's 40 new in-scope ids; 482,521 on
+2026-12-04 at the same pin, before
 `surface.*` came into scope; 239,755 on 2026-12-01, before the scope became one rule per namespace and grew
 from 189 to 469 ids; 228,796 on 2026-11-24 at
 `578451de`, before upstream's params docs grew and five ids came into scope; 228,548 on 2026-11-23, before
@@ -235,7 +249,8 @@ understate the authored ones.
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
-  or overlap; 2026-12-13). Degrees and mm on
+  or overlap; 2026-12-13), and sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
+(a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
@@ -399,5 +414,6 @@ Draft-contract breaks, each an owner decision recorded in the ledger row's `note
 Draft until their units are ported: every `paramsSchema: null` entry (114 of 184; the schemas of the ported
 sketch vocabulary were authored 2026-11-18, and `tests/params-schema.test.ts` holds each to the keys its
 command takes and to every call the recorded sessions and oracle cases make), the cap-role
-rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`, the
-`to`/`through_all` extents.
+rule, blend-face roles, `parameters.*` and the `ExpressionEvaluator`. The extrude's `to`, `through_all`, `distance2`,
+`through_all2`, `taper` and `taper2` were ported 2026-12-14 (CHANGELOG "Extrude extents"); `to2`, `from`, `to_next`
+and the start offset stay refused.

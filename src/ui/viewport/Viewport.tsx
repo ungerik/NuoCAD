@@ -20,12 +20,22 @@ import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
-import { curvePolyline, profileAt } from "../sketch/geom";
+import { curvePolyline, pickSketch, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
+import { EmbossHandles } from "./EmbossHandles";
+import { InsertSvgGhost } from "./InsertSvgGhost";
+import { CanvasImages } from "./CanvasImages";
+import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
+import { TraceRegionOverlay } from "./TraceRegionOverlay";
+import { canvasAt, canvasDragCancel, canvasDragging, canvasDragMove, canvasDragPress, canvasDragRelease, canvasInFront, canvasPointsClick, canvasPointsMove } from "./canvasPick";
+import { canvasById, canvasMenuItems, placeCanvas } from "../canvasActions";
+import { rayOnPlane } from "../canvases";
+import { DECAL_HINT, PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCanvasPlacement, type PlacementTarget } from "../dialogs/canvas";
+import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
 import { modelRef, referenceAt } from "../sketch/reference";
@@ -35,20 +45,22 @@ import { trackLeave, trackPointer, TrackingOverlay } from "../sketch/TrackingOve
 import { curveChain } from "../sketch/chains";
 import { useIdlePointer } from "../sketch/readout";
 import { glyphDeletion } from "../sketch/annotate";
-import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
+import { activeSketch, projector, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
-import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { back, camera, fit, HOME, lookFrom, ontoSketch, originSize, pan, zoomAt, type V3 } from "./camera";
+import { arcballStep, OrbitDrag, orbitDragTurn, orbitFlip, orbitStep, pressKind, type PressFacts } from "./navigation";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
 import { setLineResolution } from "./lines";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
-import { pickAt, type Pick, type PickInput } from "./pick";
+import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
-import { minZoomDistance, onPlane, syncCamera, toScreen, view } from "./view";
+import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
+import { prefs } from "../prefs";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
@@ -78,19 +90,60 @@ function Sync() {
   return null;
 }
 
+/** Insert SVG with no sketch open takes the plane of the sketch it makes, as Create Sketch does. */
+function insertChoosesPlane(): boolean {
+  const s = useStore.getState();
+  return s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch;
+}
+
+/** Insert Canvas waits for the click that places its image: on a body face or an origin plane, whichever is nearer
+ *  (upstream's hits, nearest first: no x-ray planes), else the open sketch's plane. */
+function canvasChoosesPlane(): boolean {
+  return useStore.getState().dialog?.kind === "insertCanvas";
+}
+
+/** Where a click at (x, y) would place Insert Canvas's image (sketch_tools.rs, the canvas.insert click) and what the
+ *  pointer lights: the body face or origin plane under it, else the open sketch's plane; null over empty space with no
+ *  sketch open. A decal (the Decal tool, the canvas.decal click) goes on a body face alone. */
+function canvasPlacementAt(x: number, y: number): { target: PlacementTarget | null; hover: Sel | null } {
+  const s = useStore.getState();
+  const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
+  const input = pickInput();
+  const p = input ? pickAt(x, y, input) : null;
+  const r = rayAt(x, y);
+  const ray: Vec3 = [r.direction.x, r.direction.y, r.direction.z];
+  if (p?.sel.kind === "face") {
+    const sel = p.sel;
+    const body = s.snapshot?.bodies.find((b) => b.name === sel.body);
+    const mesh = body ? s.meshes.get(body.meshId) : undefined;
+    const face = faceRef(sel.body, sel.index);
+    return { target: placeOnFace(face?.ref ?? null, face?.label ?? "", mesh ? flatFaceNormal(mesh, sel.index) : null, [p.point.x, p.point.y, p.point.z]), hover: sel };
+  }
+  // A decal goes on a face alone: the planes are not picked, and empty space places nothing (upstream's tool).
+  if (decal) return { target: null, hover: null };
+  if (p?.sel.kind === "plane") return { target: placeOnPlane(p.sel.name, [p.point.x, p.point.y, p.point.z], ray), hover: p.sel };
+  const sk = activeSketch();
+  const on = sk ? rayOnPlane({ origin: [r.origin.x, r.origin.y, r.origin.z], direction: ray }, sk.frame) : null;
+  return { target: sk && on && on.t >= 0 ? placeOnSketch(sk.frame, on.at) : null, hover: null };
+}
+
 function pickInput(): PickInput | null {
   const s = useStore.getState();
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
-    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" ? ["plane", "face"]
+    s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "face"]
+    : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
+    : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
+    : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
-  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine";
-  const showPlanes = s.showOrigin || choosesPlane;
+  const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() || canvasChoosesPlane();
+  const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
+  const showPlanes = s.showOrigin || (choosesPlane && !decal);
   return {
     bodies: s.snapshot.bodies,
     meshes: s.meshes,
@@ -122,6 +175,16 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     if (!found) return;
     if ("refused" in found) return s.say(found.refused, true);
     toggleIntersectItem(found);
+    return;
+  }
+  if (d?.kind === "insertSvg") {
+    if (!insertChoosesPlane()) return;
+    if (p?.sel.kind === "plane") s.patchDialog({ plane: p.sel.name, planeLabel: `${p.sel.name} plane` });
+    if (p?.sel.kind === "face") {
+      const face = faceRef(p.sel.body, p.sel.index);
+      if (!face) return s.say("Insert SVG: this face has no stable reference yet (it was not made by an extrude)", true);
+      s.patchDialog({ plane: { face: face.ref }, planeLabel: face.label });
+    }
     return;
   }
   if (d?.kind === "redefine") {
@@ -176,12 +239,31 @@ function faceRef(body: string, index: number): { ref: { step: string; role: stri
   return f?.ref?.role !== undefined ? { ref: { step: f.ref.step, role: f.ref.role }, label: `${f.label} (${f.ref.role})` } : null;
 }
 
-/** The sketch the Extrude dialog takes its profiles from. */
+/** A body corner as To Object takes it: its step and role, and how the dialog names it. */
+function vertexRef(body: string, index: number): { ref: { step: string; role: string }; label: string } | null {
+  const v = useStore.getState().snapshot?.bodies.find((b) => b.name === body)?.vertices?.[index];
+  return v?.ref?.role !== undefined ? { ref: { step: v.ref.step, role: v.ref.role }, label: `${v.label} (${v.ref.role})` } : null;
+}
+
+/** The sketch the Extrude or Emboss dialog takes its profiles from. */
 function extrudeSketch(): SketchView | null {
   const s = useStore.getState();
   const d = s.dialog;
-  if (d?.kind !== "extrude" || !s.snapshot) return null;
+  if ((d?.kind !== "extrude" && d?.kind !== "emboss") || !s.snapshot) return null;
   return extrudeDialogSketch(d, s.preview?.snapshot.sketches ?? s.snapshot.sketches, s.snapshot.steps);
+}
+
+/** The Engrave dialog's sketch, as the preview shows it, and the drawn curve of it under (x, y). */
+function engraveSketch(): SketchView | null {
+  const s = useStore.getState();
+  const d = s.dialog;
+  if (d?.kind !== "engrave" || !d.sketch || !s.snapshot) return null;
+  return (s.preview?.snapshot.sketches ?? s.snapshot.sketches).find((k) => k.stepId === d.sketch) ?? null;
+}
+function engraveCurveUnder(x: number, y: number): string | null {
+  const sk = engraveSketch();
+  const hit = sk ? pickSketch(sk, projector(sk), x, y, { points: false, active: false }) : null;
+  return hit?.kind === "curve" && !sk!.curves.find((c) => c.id === hit.id)?.construction ? hit.id : null;
 }
 
 /** The profile of the Extrude dialog's sketch under (x, y). */
@@ -258,7 +340,8 @@ export function fitView(): void {
 }
 
 interface Drag {
-  readonly kind: "orbit" | "pan" | "zoom" | "click";
+  /** What the drag does; a middle drag with "A drag keeps the navigation it started with" off follows Shift. */
+  kind: "orbit" | "pan" | "zoom" | "click";
   /** The pointer that started the gesture: another one (a second finger) is ignored until it ends. */
   readonly pointerId: number;
   readonly button: number;
@@ -266,8 +349,31 @@ interface Drag {
   readonly y0: number;
   lastX: number;
   lastY: number;
-  readonly cam0: OrbitCamera;
   moved: boolean;
+  /** The free-orbit key flipped this drag's orbit style at its press (navigation.ts orbitFlip). */
+  readonly flip: boolean;
+  /** The orbit under way, for Shift's snap. */
+  readonly orbit: OrbitDrag;
+  /** Where the orbit last turned the view from: each move turns the camera as it is by the pointer's step since. */
+  ox: number;
+  oy: number;
+}
+
+/** Whether nothing is under the viewport pixel (x, y): no canvas, sketch geometry or glyph, body, plane or origin
+ *  (navigation.rs empty_space, for the Ctrl+left orbit). */
+function emptyAt(x: number, y: number): boolean {
+  if (canvasAt(x, y)) return false;
+  const sk = activeSketch();
+  if (sk && sketchSelAt(sk, x, y)) return false;
+  const input = pickInput();
+  return !(input && pickAt(x, y, input));
+}
+
+/** One step of an orbit drag (navigation.rs orbit_drag_styled): the pointer moved (dx, dy) to (x, y); `shift` is held
+ *  now. The camera as it is now turns, in the drag's style. */
+function orbitDragStep(d: Drag, x: number, y: number, dx: number, dy: number, shift: boolean): void {
+  camera.set(orbitDragTurn(d.orbit, camera.get(), { x, y, dx, dy }, { button: d.button, flip: d.flip, shift }, prefs(), view.width, view.height));
+  d.orbit.shownAs(camera.get());
 }
 
 export function Viewport() {
@@ -277,6 +383,7 @@ export function Viewport() {
   const setMode = (m: StickyMode) => useNavMode.setState({ mode: m });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [profileHover, setProfileHover] = useState<number | null>(null);
+  const [curveHover, setCurveHover] = useState<string | null>(null);
   useStore((s) => s.tool); // re-render when a tool starts or ends: picking and the hover depend on it
   // The busy cursor shows only for an edit slower than 250 ms: a quick one would make it flicker on every click.
   const editing = useStore((s) => s.busy);
@@ -292,6 +399,9 @@ export function Viewport() {
   const preview = useStore((s) => s.preview);
   const meshes = useStore((s) => s.meshes);
   const dialog = useStore((s) => s.dialog);
+  const insertPlane = useStore((s) => (s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || (s.dialog?.kind === "insertCanvas" && !s.dialog.decal));
+  // Insert Canvas shows the origin planes but picks the nearest of them and the faces (no x-ray).
+  const insertXray = useStore((s) => s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch);
   const hover = useStore((s) => s.hover);
   const selection = useStore((s) => s.selection);
   const hidden = useStore((s) => s.hiddenBodies);
@@ -380,6 +490,12 @@ export function Viewport() {
   const lit: Sel[] = useMemo(() => {
     if (dialog?.kind === "measure") return [...dialog.items];
     if (dialog?.kind === "combine" || dialog?.kind === "extrude") return pickedBodies(dialog);
+    if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
+      // The Target Face, found again on its body by its reference.
+      const f = dialog.face?.ref;
+      if (!f) return [];
+      return bodies.flatMap(({ view: b }) => b.faces.flatMap((x, k) => (x.ref?.step === f.step && x.ref.role === f.role ? [{ kind: "face" as const, body: b.name, index: k }] : [])));
+    }
     if (dialog?.kind !== "fillet") return [];
     const out: Sel[] = [];
     for (const { view: b } of bodies) {
@@ -389,8 +505,8 @@ export function Viewport() {
     }
     return out;
   }, [dialog, bodies]);
-  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => s.command === "solid.extrude" && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
-  const dialogSketch = dialog?.kind === "extrude" ? extrudeSketch()?.stepId : undefined;
+  const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
+  const dialogSketch = dialog?.kind === "extrude" || dialog?.kind === "emboss" ? extrudeSketch()?.stepId : dialog?.kind === "engrave" ? (dialog.sketch ?? undefined) : undefined;
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
@@ -399,12 +515,18 @@ export function Viewport() {
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
   const profileLit = useMemo((): SketchLit | undefined => {
-    if (dialog?.kind !== "extrude") return undefined;
+    if (dialog?.kind === "engrave") {
+      // The curves the groove follows: those picked, or every drawn curve while none is.
+      const sk = sketches.find((k) => k.stepId === dialogSketch);
+      const selected = new Set(dialog.curves.length ? dialog.curves : (sk?.curves ?? []).filter((c) => !c.construction).map((c) => c.id));
+      return { hover: dialog.pickFace ? null : curveHover, selected };
+    }
+    if (dialog?.kind !== "extrude" && dialog?.kind !== "emboss") return undefined;
     const sk = sketches.find((k) => k.stepId === dialogSketch);
     const picked = new Set(dialog.profiles.map(pickKey));
     const profiles = new Set((sk?.profiles ?? []).flatMap((p, i) => (picked.has(pickKey(p.pick)) ? [i] : [])));
     return { hover: null, selected: new Set(), profileHover, profiles };
-  }, [dialog, sketches, dialogSketch, profileHover]);
+  }, [dialog, sketches, dialogSketch, profileHover, curveHover]);
 
   const local = (e: { clientX: number; clientY: number }) => {
     const r = ref.current!.getBoundingClientRect();
@@ -414,19 +536,27 @@ export function Viewport() {
   const onPointerDown = (e: React.PointerEvent) => {
     if (drag.current && drag.current.pointerId !== e.pointerId) return; // one gesture at a time
     setMenu(null);
+    // A grip, handle or value box over the view owns its press (they stop it themselves; this keeps one that does not
+    // from starting an orbit under it).
+    if ((e.target as Element | null)?.closest?.(".extrude-grip, .place-grip, .canvas-value")) return;
     const { x, y } = local(e);
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     const s = useStore.getState();
-    let kind: Drag["kind"] = "click";
-    if (e.button === 1) kind = e.shiftKey ? "orbit" : "pan";
-    else if (e.button === 2) kind = "orbit";
-    else if (e.button === 0 && mode) kind = mode;
-    else if (e.button === 0 && (e.ctrlKey || e.metaKey) && !s.tool) kind = "orbit"; // Ctrl/Cmd + left drag orbits (navigation.rs:384-387)
-    drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, cam0: camera.get(), moved: false };
+    const ctrl = e.ctrlKey || e.metaKey;
+    // Ctrl/Cmd + left drag orbits from empty space only (navigation.rs ctrl_orbit); in Trace Region a Ctrl/Cmd+click adds
+    // or removes a region (#20798). Nothing under the pointer is looked for only when it decides that.
+    const facts: PressFacts = { button: e.button, shift: e.shiftKey, ctrl, alt: e.altKey, mode, tool: Boolean(s.tool), traceRegion: s.dialog?.kind === "traceCanvas", empty: false };
+    const needsEmpty = e.button === 0 && !mode && ctrl && !e.shiftKey && !e.altKey && !s.tool && !facts.traceRegion;
+    const press = needsEmpty ? { ...facts, empty: emptyAt(x, y) } : facts;
+    const kind: Drag["kind"] = pressKind(press);
+    // The free-orbit key counts at the press only, and only for an orbit whose binding does not need it.
+    const flip = kind === "orbit" && orbitFlip(prefs().free_orbit_key, press);
+    drag.current = { kind, pointerId: e.pointerId, button: e.button, x0: x, y0: y, lastX: x, lastY: y, moved: false, flip, orbit: new OrbitDrag(), ox: x, oy: y };
     if (kind === "click" && e.button === 0) recorder.pressAt(x, y);
     if (kind === "click" && s.tool) toolPress(x, y);
     // With no tool out, a press on the open sketch's geometry grabs it: moving past the click threshold drags it.
-    else if (kind === "click" && e.button === 0 && !e.shiftKey) dragPress(x, y);
+    // Else a press on a selected canvas grabs it (canvasPick.ts).
+    else if (kind === "click" && e.button === 0 && !e.shiftKey && !dragPress(x, y)) canvasDragPress(x, y);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -445,22 +575,45 @@ export function Viewport() {
       const dx = x - d.lastX, dy = y - d.lastY;
       d.lastX = x;
       d.lastY = y;
-      if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, x - d.x0, y - d.y0));
-      else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
+      // With "A drag keeps the navigation it started with" off, Shift held now decides a middle drag (#9557).
+      if (d.button === 1 && !prefs().nav_drag_keeps_mode && (d.kind === "orbit" || d.kind === "pan")) {
+        const kind = e.shiftKey ? "orbit" : "pan";
+        if (kind !== d.kind) [d.kind, d.ox, d.oy] = [kind, d.lastX, d.lastY];
+      }
+      if (d.kind === "orbit" && d.moved) {
+        orbitDragStep(d, x, y, x - d.ox, y - d.oy, e.shiftKey);
+        d.ox = x;
+        d.oy = y;
+      } else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
       // A Trim press that moves draws a path across the pieces to remove (sketch_tools.rs trim_drag_*).
       else if (d.kind === "click" && s.tool === "sketch.trim" && d.button === 0 && d.moved) trimDragTo(x, y);
       else if (d.kind === "click" && s.tool) toolMove(x, y, mods);
+      else if (d.kind === "click" && d.moved && canvasDragging()) canvasDragMove(x, y);
       else if (d.kind === "click" && d.moved) dragMove(x, y, mods);
       return;
     }
     if (s.tool) return toolMove(x, y, mods);
-    if (s.dialog?.kind === "extrude" && !s.dialog.pickTargets) {
-      // Over the extrude's arrow or its value box (ExtrudeArrow.tsx), nothing under them is hovered.
-      const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .canvas-value"));
+    // Insert Canvas draws its image where a click would place it.
+    if (s.dialog?.kind === "insertCanvas") {
+      const at = canvasPlacementAt(x, y);
+      useCanvasPlacement.setState({ target: at.target });
+      return s.setHover(at.hover);
+    }
+    // Calibrate and Straighten show where a click would land.
+    if (canvasPointsMove(x, y)) return s.setHover(null);
+    if ((s.dialog?.kind === "extrude" && !s.dialog.pickTargets && !s.dialog.pickTo) || (s.dialog?.kind === "emboss" && !s.dialog.pickFace)) {
+      // Over the extrude's or the emboss's arrow, the emboss's marker and ring, or a value box (ExtrudeArrow.tsx,
+      // EmbossHandles.tsx), nothing under them is hovered.
+      const onArrow = Boolean((e.target as Element).closest?.(".extrude-grip, .place-grip, .canvas-value"));
       const p = onArrow ? null : profileUnder(x, y);
       setProfileHover(p?.index ?? null);
       if (p || onArrow) return s.setHover(null);
+    }
+    if (s.dialog?.kind === "engrave" && !s.dialog.pickFace) {
+      const id = engraveCurveUnder(x, y);
+      setCurveHover(id);
+      if (id) return s.setHover(null);
     }
     const sk = activeSketch();
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
@@ -469,7 +622,10 @@ export function Viewport() {
       if (hit && (!s.dialog || hit.kind === "skcurve")) return s.setHover(hit);
     }
     const input = pickInput();
-    s.setHover(input ? (pickAt(x, y, input)?.sel ?? null) : null);
+    const p = input ? pickAt(x, y, input) : null;
+    // With no dialog out, a canvas in front of what else is there lights.
+    const c = s.dialog ? null : canvasAt(x, y);
+    s.setHover(c && (!p || p.sel.kind === "plane" || canvasInFront(x, y, c, p.point)) ? { kind: "canvas", id: c.id } : (p?.sel ?? null));
   };
 
   // A cancelled pointer (the browser took the gesture, the pen left) ends the drag without committing it.
@@ -477,6 +633,7 @@ export function Viewport() {
     if (drag.current && drag.current.pointerId !== e.pointerId) return;
     drag.current = null;
     dragCancel();
+    canvasDragCancel();
     trimDragCancel();
   };
 
@@ -493,11 +650,23 @@ export function Viewport() {
     if (!d) return;
     const { x, y } = local(e);
     const s = useStore.getState();
-    if (d.kind === "click" && d.button === 0) {
+    // A Ctrl/Cmd+left press on empty space that never moved was a Ctrl+click, not an orbit: it selects as one.
+    const ctrlClick = d.kind === "orbit" && d.button === 0 && !d.moved && !mode;
+    if (ctrlClick) recorder.pressAt(d.x0, d.y0);
+    if ((d.kind === "click" || ctrlClick) && d.button === 0) {
       recorder.releaseAt(x, y, d.moved);
       if (s.tool) return void toolClick(x, y, d.moved, { shift: e.shiftKey });
-      if (d.moved) return void dragRelease();
+      if (d.moved) return void (canvasDragging() ? canvasDragRelease() : dragRelease());
       dragCancel(); // a press that did not move is a click: it selects below
+      canvasDragCancel();
+      // Insert Canvas: the click places the image (or says why it cannot go there).
+      if (s.dialog?.kind === "insertCanvas") {
+        const target = canvasPlacementAt(x, y).target;
+        return target ? void placeCanvas(target) : s.say(s.dialog.decal ? DECAL_HINT : PLACE_HINT);
+      }
+      // Calibrate and Straighten take clicks on the image; so does Trace Region, Ctrl/Cmd or Shift adding or removing a
+      // region as they add to or take from a selection.
+      if (canvasPointsClick(x, y, e.ctrlKey || e.metaKey || e.shiftKey)) return;
       const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
       // The Extrude dialog takes profiles: a click on a closed region of its sketch adds or removes it.
       const dlg = s.dialog;
@@ -508,7 +677,33 @@ export function Viewport() {
         if (p?.sel.kind === "body") pickBody(p.sel.body);
         return;
       }
-      if (dlg?.kind === "extrude") {
+      if (dlg?.kind === "extrude" && dlg.pickTo) {
+        // To Object is the active input: a click picks a face or a corner by its step and role (dialogs.rs EXTRUDE_TO).
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
+        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say("Extrude: this face or corner has no stable reference yet (its step does not name it by a role)", true);
+        if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+        return;
+      }
+      if ((dlg?.kind === "emboss" || dlg?.kind === "engrave") && dlg.pickFace) {
+        // Target Face is the active input: a click picks a flat face by its step and role.
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        if (p?.sel.kind === "face") {
+          const face = faceRef(p.sel.body, p.sel.index);
+          if (!face) return s.say(`${dlg.kind === "emboss" ? "Emboss" : "Engrave"}: this face has no stable reference yet (its step does not name it by a role)`, true);
+          s.patchDialog({ face, pickFace: false });
+        }
+        return;
+      }
+      if (dlg?.kind === "engrave") {
+        // Curves is the active input: a click on a drawn curve of the sketch adds or removes it.
+        const id = engraveCurveUnder(x, y);
+        if (id) s.patchDialog({ curves: dlg.curves.includes(id) ? dlg.curves.filter((c) => c !== id) : [...dlg.curves, id] });
+        return;
+      }
+      if (dlg?.kind === "extrude" || dlg?.kind === "emboss") {
         const p = profileUnder(x, y);
         if (p) {
           const pick = p.sketch.profiles[p.index]!.pick;
@@ -539,7 +734,13 @@ export function Viewport() {
         if (hit) return s.select(hit, toggle ? "toggle" : "replace");
       }
       const input = pickInput();
-      clickPick(input ? pickAt(x, y, input) : null, toggle);
+      const p = input ? pickAt(x, y, input) : null;
+      // A canvas in front of what else is under the pointer selects (with no dialog out).
+      if (!dlg) {
+        const c = canvasAt(x, y);
+        if (c && (!p || p.sel.kind === "plane" || canvasInFront(x, y, c, p.point))) return s.select({ kind: "canvas", id: c.id }, toggle ? "toggle" : "replace");
+      }
+      clickPick(p, toggle);
       return;
     }
     if (d.button === 2 && !d.moved) {
@@ -556,6 +757,14 @@ export function Viewport() {
     // In a sketch its own geometry is picked first (viewport.rs): a body edge under a sketch curve does not take the menu.
     const own = sketching ? activeSketch() : null;
     const ownHit = own ? sketchSelAt(own, x, y) : null;
+    // A canvas in front of what else is there takes the menu (its browser row's items).
+    const canvasHere = !ownHit && !s.dialog ? canvasAt(x, y) : null;
+    const canvasView = canvasHere && (!p || p.sel.kind === "plane" || canvasInFront(x, y, canvasHere, p.point)) ? canvasById(canvasHere.id) : null;
+    if (canvasView) {
+      if (!s.selection.some((q) => q.kind === "canvas" && q.id === canvasView.id)) s.select({ kind: "canvas", id: canvasView.id });
+      setMenu({ x: cx, y: cy, items: [{ heading: canvasView.name }, ...canvasMenuItems(canvasView)] });
+      return;
+    }
     if (p && !ownHit && !s.selection.some((q) => sameSel(q, p.sel)) && p.sel.kind !== "plane") s.select(p.sel);
     let items: MenuItem[];
     if (sketching) {
@@ -629,7 +838,12 @@ export function Viewport() {
     // A trackpad swipe pans, Shift+swipe orbits; a wheel notch or a pinch zooms (gestures.ts, upstream #4834, #3446).
     const action = wheelAction(e, e.timeStamp);
     if (action === "pan") return camera.set(pan(c, -e.deltaX, -e.deltaY, view.height));
-    if (action === "orbit") return camera.set(orbit(c, -e.deltaX, -e.deltaY));
+    if (action === "orbit") {
+      // The trackpad's orbit takes the Orbit style preference; the free-orbit key is a mouse drag's (navigation.rs orbit).
+      const p = prefs();
+      const [dx, dy] = [-e.deltaX, -e.deltaY];
+      return camera.set(p.arcball_orbit ? arcballStep(c, x, y, dx, dy, view.width, view.height, p.arcball_sensitivity) : orbitStep(c, dx, dy, p, p.free_orbit));
+    }
     // Anchor: the face under the cursor, else the cursor ray on the plane through the target (navigation.rs:132-145).
     const input = pickInput();
     const hit = input ? pickAt(x, y, { ...input, accept: new Set(["face"]), planeSize: 0 }) : null;
@@ -684,7 +898,8 @@ export function Viewport() {
         <CameraAnimator />
         {/* An open sketch has its grid whatever the Grid switch says (viewport.rs build_sketch_scene). */}
         {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
-        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine") && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine"} hover={hover} />}
+        {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
+        <CanvasImages />
         {bodies.map(({ view: b, tint }) => {
           const m = meshOf(b.meshId);
           return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
@@ -697,6 +912,7 @@ export function Viewport() {
           return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;
         })}
         <ToolPreview />
+        {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
       </Canvas>
       <Compass />
       <NavBar mode={mode} setMode={setMode} />
@@ -713,7 +929,10 @@ export function Viewport() {
       <ReplayOverlay />
       <DragSnapOverlay />
       <ReferenceOverlay />
+      <CanvasPointsOverlay />
+      <TraceRegionOverlay />
       <ExtrudeArrow />
+      <EmbossHandles />
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />

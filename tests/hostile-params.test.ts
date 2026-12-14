@@ -14,6 +14,9 @@ import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { agentCall } from "./agent-call.js";
 import { SKETCH_EDIT_KEYS } from "../src/ops/sketchops.js";
 import { box, kernel, must, solver } from "./support.js";
+import { sha256Bytes } from "../src/ops/sha256.js";
+import { shapes } from "./image-fixtures.js";
+import { OWN_BY_ID } from "../src/ops/own-commands.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 interface Entry { effects: string; paramsSchema: { properties?: Record<string, unknown> } | null }
@@ -50,6 +53,10 @@ const design = (ops: PilotCadOps) => {
 /** One call, as an agent sends it (agent-call.ts): through execute, a read through the method execute names. */
 const call = (ops: PilotCadOps, id: string, params: unknown): Result<unknown> => agentCall(ops, id, params, meta(ops, `hostile ${id}`));
 
+/** A 40 × 20 PNG's header (the canvas seeds' image) and the asset name its bytes get. */
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+const PIC = `assets/${sha256Bytes(PNG)}.png`;
+
 /** The design the deeper calls start from: the rectangle's sketch with a free line, a circle held at R2 by a dimension,
  *  an arc, two free lines meeting at an end (for the curvature constraint), and last the YZ plane's trace projected as
  *  construction geometry (link j1, for sketch.break_link; last, so no other seed's ids move). */
@@ -61,6 +68,9 @@ function richer(): { ops: PilotCadOps; dimension: string } {
   must(ops.sketch.line({ points: [[120, 0], [130, 0], [138, 6]] }, meta(ops, "two free lines meeting at an end, l6 and l7")));
   const d = must(ops.sketch.dimension({ entities: ["c1"], type: "radius", value: 2 }, meta(ops, "R2")));
   must(ops.sketch.project({ refs: [{ plane: "YZ" }], construction: true }, meta(ops, "the YZ trace, link j1")));
+  // A canvas, Pic, on the open sketch's plane, away from its outlines (plan scans P3).
+  must(ops.addAsset(PNG));
+  must(ops.canvas.insert({ path: PIC, plane: "XY", center: [100, 100], width: 20, name: "Pic" }, meta(ops, "a reference image, Pic")));
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -133,6 +143,19 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.solve": () => ({}),
   // A shape with its typed dimensions in one step (upstream's id; NuoCAD built it before the id came into scope, 2026-12-04).
   "sketch.draw.dimensioned": () => ({ command: "sketch.line", params: { points: [[10, 120], [20, 120]] }, dimensions: { length: 10 } }),
+  // Plan scans to sketches, P1 (docs/plans/2026-12-13-plan-scans.md): a drawing's text in, and a read of its box.
+  "sketch.insert_svg": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/><circle cx="5" cy="5" r="2"/></svg>', at: [200, 200] }),
+  "sketch.insert_dxf": () => ({ text: "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n0\n20\n0\n11\n20\n21\n0\n0\nCIRCLE\n10\n5\n20\n5\n40\n2\n0\nENDSEC\n0\nEOF\n", at: [200, 200] }),
+  "sketch.drawing_bounds": () => ({ text: '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect width="20" height="10"/></svg>', fit: true }),
+  // Plan scans P3: canvases, on the canvas Pic and its image asset.
+  "canvas.insert": () => ({ path: PIC, plane: "XY", center: [150, 150], width: 20, angle: 10, opacity: 0.4, frame: "auto" }),
+  "canvas.edit": () => ({ canvas: "Pic", opacity: 0.8, center: [101, 101], width: 25 }),
+  "canvas.frame_sketch": () => ({ canvas: "Pic" }),
+  "canvas.calibrate": () => ({ canvas: "Pic", a: [100, 100], b: [110, 100], distance: 20 }),
+  "canvas.straighten": () => ({ canvas: "Pic", a: [100, 100], b: [110, 101], angle: 0 }),
+  "canvas.delete": () => ({ canvas: "Pic" }),
+  // Plan scans P4: Delete with the canvas selected, the lists upstream's app sends with it (delete.rs selection_params).
+  "selection.delete": () => ({ canvases: ["Pic"], items: [], occurrences: [], joints: [], all_bodies: false, preserve_projection_link: true }),
 };
 
 /** Implemented sketch commands without an authored schema: NuoCAD's own (no upstream id, so no catalogue entry), or an
@@ -207,6 +230,125 @@ describe("hostile params", () => {
       expect(problems).toEqual([]);
     });
   }
+});
+
+describe("hostile params: canvas.to_sketch on a picture it traces (plan scans P5)", () => {
+  // Value: protects=a hostile value reaching the tracer's own checks (the other keys valid, no sketch open, a picture
+  // with shapes) is a typed refusal or a trace that undoes; fails_when=a point list, a tolerance or a name past the
+  // params' checks throws in the tracer or the sketch it fills; why_new=richer()'s open sketch refuses every trace before
+  // its params are read; seam=cadops.ts traceCanvas; no_claim=what a landed trace draws.
+  const traced = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    const path = must(ops.addAsset(shapes())).asset;
+    must(ops.canvas.insert({ path, plane: "XY", center: [10, 5], width: 100, name: "Pic" }, meta(ops, "a drawing to trace")));
+    return ops;
+  };
+  const seed = { canvas: "Pic", at: [[-2.5, 5], [40, 5]], tolerance: 10, name: "Traced" };
+  it("the seeds land", () => {
+    const r = call(traced(), "canvas.to_sketch", seed);
+    expect(r.ok ? null : r.error.what).toBeNull();
+    const regions = call(traced(), "canvas.to_sketch", { canvas: "Pic", regions: [{ at: [-2.5, 5], tolerance: 0 }, { at: [40, 5], tolerance: 20 }], keep_small_contours: true, resolution: 256 });
+    expect(regions.ok ? null : regions.error.what).toBeNull();
+  });
+  it("canvas.to_sketch: a landing call with one key hostile at a time: a typed result", () => {
+    const keys = Object.keys(OVERLAY.entries["canvas.to_sketch"]!.paramsSchema!.properties ?? {});
+    expect(keys.sort()).toEqual(["at", "canvas", "keep_small_contours", "name", "regions", "resolution", "tolerance"]);
+    // `regions` (0d753a90) with its own seed, since it refuses `at` and `tolerance` beside it.
+    const regionSeed = { canvas: "Pic", regions: [{ at: [-2.5, 5], tolerance: 0 }, { at: [40, 5], tolerance: 20 }], keep_small_contours: true, resolution: 256, name: "Traced" };
+    const problems = sendAll("canvas.to_sketch", traced, (send) => {
+      for (const v of HOSTILE) for (const k of keys) send({ ...seed, [k]: v });
+      for (const v of HOSTILE) for (const k of ["canvas", "regions", "keep_small_contours", "resolution", "name"]) send({ ...regionSeed, [k]: v });
+      for (const v of HOSTILE) for (const k of ["at", "tolerance"]) send({ ...regionSeed, regions: [{ at: [-2.5, 5], tolerance: 0, [k]: v }] });
+      // Points at the image's edges and corners, and the regions upstream's test feeds (hostile_region_params_never_panic).
+      for (const at of [[-40, -20], [60, 30], [60, -20], [-40, 30], [-40.000001, 0], [1e-320, -1e-320], [-40, 30.5]]) send({ at, tolerance: 0 });
+      for (const tolerance of [0, 1e-300, 99.999, 100]) send({ at: [-2.5, 5], tolerance });
+    });
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("hostile params: solid.emboss on a box with a finished sketch on its top (plan scans P8)", () => {
+  // Value: protects=a hostile value reaching the emboss's own checks (the other keys valid, no sketch open, a body and a
+  // face) is a typed refusal or an emboss that undoes; fails_when=an offset, an angle, a face or a depth past the params'
+  // checks throws in the placement, the slab or the kernel; why_new=richer()'s open sketch refuses every solid command
+  // before its params are read; seam=cadops.ts emboss, replay.ts emboss; no_claim=what a landed emboss builds.
+  let ids = { sketch: "", block: "" };
+  const embossed = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
+    const sketch = must(ops.sketch.create({ plane: { face: { step: block.feature, role: "top" } } }, meta(ops, "the logo's sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [5, 5], p1: [15, 15] }, meta(ops, "the logo")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    ids = { sketch: sketch.feature, block: block.feature };
+    return ops;
+  };
+  const seed = () => ({ sketch: ids.sketch, profiles: "all", depth: 1, mode: "emboss", targets: ["Block"], face: { step: ids.block, role: "top" }, offset_x: 1, offset_y: 2, angle: 10 });
+  it("the seed lands, and fits its schema", () => {
+    const ops = embossed();
+    const r = call(ops, "solid.emboss", seed());
+    expect(r.ok ? null : r.error.what).toBeNull();
+    const ajv = new Ajv2020({ strict: false });
+    const v = ajv.compile(OVERLAY.entries["solid.emboss"]!.paramsSchema!);
+    expect(v(seed()) ? null : ajv.errorsText(v.errors)).toBeNull();
+  });
+  it("solid.emboss: a landing call with one key hostile at a time: a typed result", () => {
+    const keys = Object.keys(OVERLAY.entries["solid.emboss"]!.paramsSchema!.properties ?? {});
+    expect(keys.sort()).toEqual(["angle", "depth", "face", "mode", "offset_x", "offset_y", "profiles", "sketch", "targets"]);
+    const problems = sendAll("solid.emboss", embossed, (send) => {
+      for (const v of HOSTILE) for (const k of keys) send({ ...seed(), [k]: v });
+      // Extremes that pass the params' checks: the largest offsets and angle, a depth past the body, a face by index.
+      for (const extra of [{ offset_x: 1e6, offset_y: -1e6 }, { angle: 3600 }, { angle: -3600 }, { depth: 1e6 }, { depth: 1e-3 }, { face: { step: ids.block, index: 0 } }, { face: { step: ids.block, index: 999999 } }, { mode: "deboss", depth: 50 }]) send({ ...seed(), ...extra });
+    });
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("hostile params: solid.engrave on a box with a finished sketch on its top (plan scans P9)", () => {
+  // Value: protects=a hostile value reaching the engrave's own checks (the other keys valid, no sketch open, a body and a
+  // face) is a typed refusal or an engrave that undoes, its schema NuoCAD's own (src/ops/own-commands.ts: no overlay entry);
+  // fails_when=a tool's number, a curve id, a face or a target past the params' checks throws in the tool's section, the
+  // sweep or the kernel; why_new=new command (NuoCAD's own, so the overlay loop above does not reach it); seam=cadops.ts
+  // engrave, replay.ts engrave; no_claim=what a landed engrave cuts.
+  let ids = { sketch: "", block: "" };
+  const engraved = (): PilotCadOps => {
+    const ops = new PilotCadOps(kernel, solver);
+    const block = box(ops, { p1: [40, 30], distance: 10, name: "Block" }).extrude;
+    const sketch = must(ops.sketch.create({ plane: { face: { step: block.feature, role: "top" } } }, meta(ops, "the groove's sketch")));
+    must(ops.sketch.line({ points: [[5, 15], [35, 15]] }, meta(ops, "the groove")));
+    must(ops.sketch.arcThreePoint({ start: [10, 5], end: [30, 5], through: [20, 9] }, meta(ops, "a bow")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    ids = { sketch: sketch.feature, block: block.feature };
+    return ops;
+  };
+  const schema = OWN_BY_ID.get("solid.engrave")!.paramsSchema as { properties: Record<string, unknown> };
+  const seed = () => ({ sketch: ids.sketch, curves: ["l1", "a1"], tool: { shape: "v", angle: 60, depth: 1, tip_diameter: 0.2 }, targets: ["Block"], face: { step: ids.block, role: "top" } });
+  it("the seed lands, and fits its schema", () => {
+    const ops = engraved();
+    const r = call(ops, "solid.engrave", seed());
+    expect(r.ok ? null : r.error.what).toBeNull();
+    const ajv = new Ajv2020({ strict: false });
+    const v = ajv.compile(schema);
+    expect(v(seed()) ? null : ajv.errorsText(v.errors)).toBeNull();
+  });
+  it("solid.engrave: every key and the bare value, and a landing call with one key hostile at a time: a typed result", () => {
+    const keys = Object.keys(schema.properties);
+    expect(keys.sort()).toEqual(["curves", "face", "sketch", "targets", "tool"]);
+    const tools = [{ shape: "v", angle: 60, depth: 1 }, { shape: "ball", diameter: 2, depth: 1 }, { shape: "flat", diameter: 2, depth: 1 }];
+    const problems = sendAll("solid.engrave", engraved, (send) => {
+      for (const v of HOSTILE) {
+        for (const k of keys) send({ [k]: v });
+        send(v);
+        for (const k of keys) send({ ...seed(), [k]: v });
+        // Each tool's keys, one at a time.
+        for (const t of tools) for (const k of [...Object.keys(t), "tip_diameter", "radius"]) send({ ...seed(), tool: { ...t, [k]: v } });
+      }
+      // Extremes that pass the params' checks: a tool deeper than the body, the widest and narrowest V, the smallest
+      // tool, a huge ball (wider than the bow bends), a face by index, a tip wider than the groove's depth gives.
+      for (const tool of [{ shape: "flat", diameter: 2, depth: 1e6 }, { shape: "v", angle: 170, depth: 1 }, { shape: "v", angle: 10, depth: 9 }, { shape: "v", angle: 90, depth: 1e-3 }, { shape: "ball", diameter: 1e6, depth: 1 }, { shape: "v", angle: 90, depth: 1, tip_diameter: 1e6 }]) send({ ...seed(), tool });
+      for (const face of [{ step: ids.block, index: 0 }, { step: ids.block, index: 999999 }, { step: ids.block, role: "side:l1" }]) send({ ...seed(), face });
+    });
+    expect(problems).toEqual([]);
+  });
 });
 
 /** Sends each call of `calls` to a session from `fresh` and lists what is not a typed result: a throw, Internal, an

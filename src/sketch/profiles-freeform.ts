@@ -21,7 +21,7 @@ export interface FreeCurve {
 const SAMPLES = 32;
 
 /** The point and the first two derivatives of piece `k` at `t` (homogeneous de Casteljau for a rational piece). */
-function pieceAt(fc: FreeCurve, k: number, t: number): { p: Vec2; d1: Vec2; d2: Vec2 } {
+export function pieceAt(fc: FreeCurve, k: number, t: number): { p: Vec2; d1: Vec2; d2: Vec2 } {
   const pts = fc.pieces[k]!;
   const n = pts.length - 1;
   // Bernstein derivatives of the homogeneous curve (x·w, y·w, w).

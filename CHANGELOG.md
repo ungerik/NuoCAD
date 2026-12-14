@@ -28,7 +28,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     so a measure reads the body on screen. The newest demo picked plays, however the loads and the replay's begin
     finish, and the person's pace comes back after it.
   - A demo picked from Help › Demos… leaves the focus off the Help button, so Space stops it; a demo that cannot start
-    gives the focus back (a pick a later one replaced leaves it to that one). A demo shows its own bodies though the open design hid bodies of the same name.
+    gives the focus back (a pick a later one replaced leaves it to that one). A demo shows its own bodies though the
+    open design hid bodies of the same name.
   - The pointer reaches every pick of a step within the 1.5 s pause (an 8-point spline lost its last clicks), clicks a
     snapped line end, a centre-point slot's width and an ellipse's minor radius, and finds a body a later step changed.
     Two demos recorded again for it (their logs unchanged).
@@ -122,6 +123,346 @@ NuoCAD's own feature, not a port unit (no ledger row). The plan is "Feature demo
 - **`tests/sessions.test.ts` runs over `tests/sessions/` and `demos/`**, and checks every demo for its calls file,
   captions, no failed step or open conflict, unique titles and orders, and a line in `demos/README.md`.
   `tests/record.test.ts` covers the demo rules, `scripts/tests/run.sh` the CLI refusals.
+
+## Unreleased: plan scans read again at 0d753a90 (2026-12-13)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin the booleans branch (PR #45) moved to,
+merged into this branch. The nine units plan scans ported at `54dafd85` (`sketch.insert_svg`, `sketch.drawing_bounds` and
+the seven `canvas.*` commands) were read again at the new pin; each row's ledger note says what changed upstream and
+what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (533 at `0d753a90` plus `canvas.*`);
+`canvas.decal` came in on 2026-12-14, 541.
+
+- **Extrude extents** (upstream `crates/doc/src/eval.rs`'s Extrude arm, `extent_sides`, `second_side` and
+  `through_all_*`, `crates/engine/src/cmd/features.rs`'s params and `crates/ui-egui`'s Extrude dialog and arrows at
+  `0d753a90`): `solid.extrude` takes a taper (`taper`, `taper2`: the side walls drafted by OCCT, positive growing toward
+  the far end, each side of a symmetric or two-sided extrude drafted from the sketch's plane; oracle 05 at its analytic
+  totals), Through All (`through_all: true` or `extent: "through_all"`: past every body in scope, read again on each
+  rebuild, so a hole stays through when its body grows; a join stops on the far corner), Two Sides (`distance2`,
+  `through_all2`) and To Object (`to` as a point, a face or a corner, and `to_offset`). A point is recorded when the step
+  lands as the corner or the face parallel to the sketch there, by step and role, so the extrude follows that face
+  through amends and renames; a lost face is a conflict a rebind answers. Differences from upstream: To Object takes
+  faces parallel to the sketch, corners and points only (a slanted or curved face is refused in upstream's words);
+  a distance beside `through_all` or `to` is refused; a taper of a spline or ellipse wall is refused; `to2`,
+  `extend_to_face`, `start_offset`, `from`, `to_next`, `thin` and the other unported keys are refused by name. The
+  app's Extrude dialog offers Direction Two Sides, Extent Type Distance / To Object / All with a To Object pick and To
+  Offset, Extent Type 2 and Distance 2, Taper Angle and Taper Angle 2; the arrow stands at All's reach or the To
+  object's level, and Two Sides draws a second arrow with its own Distance 2 box (the taper handle is not ported).
+  Tests: `tests/extrude-extents.test.ts`, `tests/ui-extrude-extents.test.ts`, oracle cases 03 (now built with
+  `through_all` as sent) and 05, and the `extrude-extents` session.
+- **Emboss round a cylinder wall** (upstream `crates/feature-plastic/src/emboss.rs` `emboss_cylinder_at`, `emboss_impl`,
+  `infer_cylinder_emboss` and the cylinder branch of `emboss_project_pieces`, `features_more.rs`
+  `infer_emboss_selection`, `solidcore/crates/cad-geom/src/cylinder.rs`, and `ui-egui/src/place_gizmo/emboss.rs`
+  `Onto::Wall`, at `0d753a903ace19a2d8c0ddee6f98d845df70b223`): `solid.emboss` now takes a cylinder wall as its
+  `face` (a whole cylinder or sleeve, a bore, a partial wall such as a half tube). A sketch on a plane touching the wall
+  has its profiles wrapped round it, each keeping its length round the wall, so a profile of area A adds or takes
+  A·|rr² − r²|/(2r); a 40 mm badge across the back of a radius 10 cylinder wraps (+210). Any other sketch lays each
+  profile on the wall at its centroid. With no face, a sketch touching a cylinder wall the profiles reach wraps round
+  it unless a flat face in the sketch's plane holds them (#21195), and two bodies whose walls it touches are refused
+  until `targets` names one. Upstream's refusals keep their words: a profile past an end or round past a whole turn,
+  off a partial wall's edge, a depth through the axis or the tube's wall, a raised profile running into the body or a
+  sunk one breaking out of it, a depth not below the radius. The kernel seam gains `wrap` (OCCT edges on a
+  `Geom_CylindricalSurface`, sewn into a solid). `faceSurfaces` now reports a cylinder's angles, whether it goes all the
+  way round, whether its outer loop is a rectangle in angle and height, and points along its holes. The Emboss handles
+  stand on a wall Target Face and drag the profiles round it. Differences from upstream: the wall a sketch with no face
+  touches is found again at each replay, not recorded. OCCT's one face with a seam is read as upstream's two half faces:
+  the seam goes wherever the profiles leave room. A face all the way round is laid on the side facing the sketch,
+  since NuoCAD records the face, not the point it was picked at. A wall carrying an earlier emboss keeps profiles out
+  of the box round each hole (upstream reads the hole's edges exactly). The wrap is fused or cut, not rebuilt as
+  upstream's B-rep. Still refused as not ported: other curved faces (sphere, torus, free-form), walls that are not a
+  rectangle in angle and height (a notch, a slanted end), tangent rings (#22845, #21423), and a partial wall carrying on
+  onto a tangent flat. Tests: upstream's cylinder cases in `tests/emboss.test.ts` with their volumes, the wall handles
+  in `tests/ui-emboss.test.ts`, and the `emboss` session (a tag wrapped, amended and refused past the top; a band sunk
+  with no face).
+
+- **`canvas.decal`** (upstream `crates/engine/src/cmd/sketch_canvas.rs` `place(..., decal=true)`,
+  `crates/engine/src/cmd/sketch_face.rs` for the face pick and its refusals, and `crates/ui-egui/src/ref_images.rs` for the
+  cover, #25562, at `0d753a90`): an opaque image (opacity 1, named Decal1, Decal2…) on a body's flat face. It lands as a
+  `canvas.insert` step whose plane names the face by its step and role, so the decal follows the face through amends,
+  undo and renames, and edit, amend and delete are the canvas's own. The face is a point on it (`[x, y, z]` or
+  `{face: [x, y, z]}`, the point becoming `at`) or `{face: {step, role|index}}`; upstream's wording refuses a point on
+  two faces, on a curved face or on none. `canvas.insert` takes a face by a point too. The app gains SKETCH > INSERT >
+  Decal: one click on a face places it and opens the Edit card. The viewport draws any picture on a face (offset 0)
+  clipped to the face (`src/ui/decalCover.ts`), hidden with its body and in Wireframe, and whole while edited or while
+  Calibrate or Straighten pick its points. Differences from upstream: a canvas.insert step instead of its own command
+  in the log; the fixed copy `{face: {body, path, fixed}}` and body/index/path picks are refused; no URDF export.
+  Tests: `tests/canvas-decal.test.ts`, `tests/ui-decal-cover.test.ts`, the Decal case in `tests/ui-canvases.test.ts`,
+  and the `decals` session.
+
+- **Free orbit and roll** (upstream `crates/viewport/src/camera.rs`, `arcball.rs` and `crates/ui-egui/src/navigation.rs`
+  at `0d753a90`): the owner wanted to turn the model "as if grabbing a ball", relative to how they look at it, where a
+  drag recomputed from its start made the axes feel locked. Every orbit is now a step per pointer move applied to the
+  camera as it is. Preferences gain a Navigation page (Input > Navigation) with upstream's settings and defaults:
+  Orbit Turntable | Free (`free_orbit`; Free turns about the screen's own axes through both poles), Rounded Arcball
+  (FreeCAD) and its sensitivity, Turn around the vertical axis, Free orbit while holding (`free_orbit_key`: none, Alt,
+  Ctrl/Cmd, read at the press only and only where the binding does not need the key), Orbiting stands a rolled view
+  upright and A drag keeps the navigation it started with. The camera has a `roll` (absent in older recordings, which
+  load as upright): it is drawn and picked through, standard views, Home and Look At level it, Fit keeps it, a
+  rolled glide turns the shortest way, the compass turns the shortest way and squares to an axis (`turned_to`), the
+  arrow keys follow the screen through it, and "When a sketch ends: unless turned" counts it. Shift during an orbit
+  drag (not Shift+middle) snaps to the nearest axis or diagonal, and a free orbit's roll to a quarter turn. The
+  turntable's horizontal direction now matches upstream (`yaw + dx`; a Shift+swipe on the trackpad turns the other
+  way than before too). A Ctrl/Cmd+left press orbits only from empty space without Shift or Alt, as upstream's: a
+  Ctrl+click on geometry toggles the selection again. Differences from upstream: the turntable steps per move instead of
+  summing the drag from its start (a pitch held at a pole tilts back at once); Up and Down on an upright view stop at
+  the pole (upstream's step flips the view round there on every frame of a held arrow); with "A drag keeps the
+  navigation" off only Shift+middle changes mode mid-drag, the free-orbit key still being read at the press; no orbit
+  point, Roll key, Level View, navigator arrows or 3D mouse (`orbit_on_screen`), which NuoCAD does not have yet. Tests:
+  `tests/orbit.test.ts` (upstream's camera, arcball and navigation tests, the owner's case, the bindings) and the
+  Navigation page in `tests/preferences-window.test.ts`.
+- **`canvas.to_sketch` `regions`, `resolution` and `keep_small_contours`** (upstream 6117143f04, d06ad3b3f7, 3637f78718):
+  `regions` traces 1 to 64 picked regions together, each with its own colour tolerance (not with `at` or `tolerance`);
+  `resolution` sets the working picture's longest side (1 to 40,000,000 pixels, default 512, a smaller picture never
+  enlarged); `keep_small_contours`, with `regions`, keeps the small outlines the trace drops otherwise. Upstream's tests
+  are ported (`tests/canvas-trace.test.ts`), and the hostile-params seeds cover the new keys. The Trace Region dialog
+  still sends one tolerance for all its points.
+- **A photo's EXIF orientation** (upstream #19112, `crates/image-orientation`): a phone photo stored on its side with an
+  orientation tag now shows upright. `src/image/orientation.ts` reads the orientation from a JPEG's APP1 or a PNG's
+  `eXIf` chunk as upstream does (no decoding; a damaged, late or second block reads as upstream reads it); canvas.insert
+  records it in its step (only when it is not 1, so older steps show their image as stored, as upstream's older designs
+  do); the canvas is shaped, framed and calibrated by the picture as it shows, the insert's reply gives those pixels,
+  and Canvas to Sketch and the Trace Region preview trace the picture turned upright. The viewport draws such a photo
+  through a 2D canvas, whose `drawImage` applies the orientation. Upstream's tests are ported
+  (`tests/image-orientation.test.ts`).
+- **The SVG reader follows upstream's at `0d753a90`** (`src/sketch/svg.ts`, each change with upstream's test in
+  `tests/svg-import.test.ts`): a shape's lengths keep their unit, and a percentage is of the viewport it stands in (a
+  radius of its diagonal over √2); a `rect` keeps its rounded corners (`rx`, `ry`, each standing in for the other,
+  clamped to half the side); a nested `svg` is a viewport of its own, drawn in the box its `x`, `y`, `width`, `height`
+  and `viewBox` give it; what a reference draws stands in its own units; a nested `svg`, a `symbol` and the root fit
+  their `viewBox` as `preserveAspectRatio` says (so a root whose `viewBox` differs in shape from its `width` and
+  `height` is no longer stretched); and the characters references read again are bounded (#21468). The new `group` key
+  of `sketch.insert_svg` (a drawing as one sketch group) is refused until sketch groups are ported. No recorded session
+  moved.
+
+## Unreleased: plan scans to sketches (2026-12-13)
+
+**solidcraft commit:** `54dafd856a4ca349dfce7ece7446447405a3a761`, the ledger pin when these steps were ported. Steps of
+`docs/plans/2026-12-13-plan-scans.md`. The booleans branch since moved the pin to `0d753a90`; the entry above says what
+these units took from it.
+
+- **P0, canvases in scope.** The owner took `canvas.*` into the port's scope: six placement commands and
+  `canvas.to_sketch` (500 ids, from 493); `canvas.decal` stays out until appearances. The plan covers SVG import
+  with a filter set, SVG fuzzing, canvases, the tracer, a compute bridge for heavy local software (Unlimited-SVG,
+  later Wingwright's aerodynamics), booleans, emboss, NuoCAD's own engrave, and a three-view-to-solid mode. TODOS
+  gains the idea of calibrating a canvas from its dimension text.
+- **P1, SVG import (core).** `sketch.insert_svg` and `sketch.drawing_bounds` are ported (upstream's
+  `crates/io/src/svg.rs` and `crates/engine/src/cmd/sketch_import.rs` at `54dafd856a4c`). An SVG's text goes into the
+  open sketch as lines, circles, arcs, ellipses and control splines (a quadratic as its exact cubic), sized by
+  `width`, `height` or `scale`, read at a `dpi`, sized by its sheet with `size_from`, turned, placed by its origin or
+  middle, its runs of lines simplified, and held with `fixed`. The insert is a sketch edit: it replays from its
+  decision and an amend keeps its ids. `sketch.drawing_bounds` is a registry read that gives the box, the sheet, the
+  edge count and, with `fit`, the smallest Simplify distance that fits. Differences from upstream: `path` is refused
+  (the app sends the file's text); `plane` and `name` are refused (the insert goes into the open sketch); text is
+  left out with a warning; a DXF format is refused until `sketch.insert_dxf` is ported. NuoCAD's sketch limit and
+  the solver's are refused before anything is added: 2000 unknowns, 600 in one connected outline, and a bound on
+  the dense diagnosis, where each Fix adds two equations. The parser `readSvgDrawing` (`src/sketch/svg.ts`) gives
+  each piece with its source element and each element with its span, for the import dialog to reuse.
+- **P2, SVG fuzzing.** `tests/svg-fuzz.test.ts` sends generated SVGs (a grammar of every element, attribute and path
+  command the reader takes, each document in two spellings that must read the same) and mutated ones (a seed corpus
+  of an Inkscape plan, a logo, a CAD export and the reader tests' inputs, broken, truncated, nested thousands deep,
+  given huge paths, reference bombs and hostile numbers) through the reader, the planner, `sketch.insert_svg` and
+  `sketch.drawing_bounds`. Each case must be a drawing or a typed refusal that commits nothing, give the same answer
+  twice, replay to the same sketch, insert inside the box `drawing_bounds` gives, take `fit`'s `auto_simplify`, and
+  stay within a time budget; reading must grow linearly with the input. The default run is 300 cases with a fixed
+  seed; `SVG_FUZZ_ITERATIONS` and `SVG_FUZZ_SEED` run longer, and every input that failed is kept under
+  `tests/svg-fuzz/regressions/`. Fixed: an arc's flags written with nothing after them (`a1 1 0 011 1`, as svgo
+  writes them) dropped the arc, and text read through references was not counted as reference work (a 35 KB file
+  took over half a minute), both as upstream has them (to be filed upstream); the tokenizer searched for `&` from each piece of
+  text to the end of the file (quadratic); a drawing placed far outside the modelling range compared every point
+  with every other before it was refused; `sketch.drawing_bounds` refused `dpi: null`, which the insert and
+  upstream read as the default. Finding profiles among many overlapping curves takes seconds (TODOS).
+- **P1, the Insert SVG dialog and its filter set.** SKETCH › INSERT › Insert SVG (upstream's place and `svg` icon)
+  picks an `.svg` or `.svgz` file and opens INSERT SVG, ported from ui-egui `dialogs_insert_drawing.rs` at
+  `54dafd856a4c`: Place by (Middle or File origin), X, Y, Resolution, Width and Height (typing one sets Scale), Scale,
+  Angle, and Simplify with Auto from `sketch.drawing_bounds`' `fit`. NuoCAD adds Size from, Tolerance and Fixed, and,
+  with no sketch open, the plane of a new one (XY, XZ, YZ, or a plane or face picked in the view or the browser): OK
+  then logs two steps, `sketch.create` and the insert. A filter (`src/sketch/svgFilter.ts`) sorts the file's elements
+  into Text, Images (always left out), Hidden, Fill only, Hatching, Arrowheads and ticks and Tiny (under 0.5% of the
+  diagonal, editable), and into one row per stroke colour and per top-level group; an element any switched-off row
+  holds is left out, and a click on it in the dialog's preview keeps or removes it whatever the rows say. OK sends
+  the file's text with those elements cut out (a kept `<use>` of a removed element gets an untouched copy), logged as
+  "Insert SVG <file name>". The preview ghosts what is left out; a ghost of the placed drawing lies on the sketch
+  plane; the insert's warnings and the sketch's and solver's size refusals, with what fixes them, show before OK.
+- **P3, canvases (core).** `canvas.insert`, `canvas.edit`, `canvas.frame_sketch`, `canvas.calibrate`,
+  `canvas.straighten` and `canvas.delete` are ported (upstream's `crates/doc/src/canvas.rs` and
+  `crates/engine/src/cmd/sketch_canvas.rs` at `54dafd856a4ca349dfce7ece7446447405a3a761`): a reference image on a
+  plane, with upstream's defaults (width 100 mm, opacity 0.5), refusals (locked, anchored), Calibrate scaling about
+  `a`, Straighten turning the shorter way about `a`, `frame` (true, or `"auto"` in the open sketch's plane) and the
+  16 MiB cap. The image is a project asset, `assets/<sha256>.png|jpg`, stored once per hash and saved and reopened
+  with the `.nuocad` file; the core reads no files. The app adds bytes with the runtime's `asset.add`
+  (`store.addAsset`), and the MCP server, given a file path, reads it and inserts the canvas in one call. PNG and
+  JPEG are sniffed from their headers as upstream's `image_info` does, and a declared size over 2^27 pixels is
+  refused. An SVG is drawn into a PNG by the browser first (`src/ui/canvasSvg.ts`: longest side 1024 by default,
+  4096 at most, scripts, handlers, `foreignObject` and outside references taken out), for the Insert Canvas dialog
+  of P4. Canvas steps build no geometry; the snapshot, `get_state` and the session fingerprint list the canvases
+  with their world corners, and an anchored canvas follows its sketch's points after every solve, bound by step
+  and point ids so a rename keeps it. Frame Sketch lands its sketch, construction rectangle and anchor as one undo
+  step. Differences from upstream (the ledger rows' notes): `path` names an asset, `data` and `resolution` are
+  refused; planes are origin or explicit ones with a numeric offset (no faces or construction planes); no
+  components or decals; references are step ids or names. A recorded session (`tests/sessions/canvases`) uses every
+  command; calls files can carry assets.
+- **P4, canvases in the UI.** Ported from ui-egui `browser.rs`, `browser_canvas.rs` and `sketch_tools.rs` at
+  `54dafd856a4c`, with the registry regenerated so its seven `canvas.*` commands are listed (500 ids). Each visible
+  canvas is drawn as a textured quad on its corners, at its opacity and flip, under the sketch's lines and
+  see-through to picks (`src/ui/viewport/CanvasImages.tsx`). Its bytes are fetched once per asset, and a texture is
+  freed when nothing draws it. A missing asset is drawn as a hatched placeholder, and its browser row warns. An
+  anchored canvas follows its sketch while a sketch drag previews. Insert Canvas (SKETCH › INSERT, upstream's
+  `canvas` icon) picks a PNG, JPEG or SVG. An SVG is drawn into a PNG at the Resolution field. The dialog sets the
+  plane (XY, XZ, YZ or the open sketch's, which is the default), centre, width, angle, opacity, flip, name and frame
+  in the sketch, with a live preview. OK sends `asset.add`, then `canvas.insert`, and selects the new canvas. Edit
+  Canvas covers every `canvas.edit` key, plus Follow a frame (which runs Frame Sketch, or clears `anchor`). Calibrate
+  and Straighten take two clicks on the image, which snap to sketch points on its plane within 8 px, or typed points,
+  and show A/B markers and the result before OK. A selected canvas can be dragged on its plane, landing one
+  `canvas.edit` `center` step. A locked or anchored canvas refuses moves with upstream's reasons, and its fields and
+  menu items are greyed. The browser has a Canvases folder: an eye per row, a lock badge, double-click to edit,
+  rename in place, and upstream's context menu in its order (Canvas to Sketch and Trace Region came with P5).
+  Keys: Delete, F2 to rename, V to show or hide. Differences from upstream: a dialog places the image instead of
+  upstream's click-to-place tool; Edit, Calibrate and Straighten are dialogs with OK rather than a card that edits
+  live; viewport picking, dragging, snapping and the missing-image placeholder are NuoCAD's.
+- **P4, the canvas UI as upstream's** (solidcraft `0d753a903ace19a2d8c0ddee6f98d845df70b223`, ui-egui
+  `sketch_tools.rs`, `browser_canvas.rs` and `delete.rs`, engine `delete.rs` and `sketch_canvas.rs`). Insert Canvas now
+  places the picked image with one click, as upstream's tool does: on a flat body face, an origin plane (not one seen
+  edge-on) or, with a sketch open, anywhere on its plane. The image is drawn under the pointer first (NuoCAD's own),
+  "Frame in sketch" is kept between images (upstream's unpaged `frame_images_in_sketch`), and an image placed without
+  a frame opens the Edit card. `canvas.insert` takes `plane: {face: {step, role|index}}` as `sketch.create` does: the
+  face is recorded by its role and found again on every replay, so the canvas follows it through amends, undo, redo
+  and reopening; a face given by a point and construction planes are still refused (`construct.*` is not ported). The
+  Edit card is live: each change shows at once and lands as one `canvas.edit` when the card closes (Close, Esc, or
+  another dialog or tool), so an opening is one undo step as upstream's is; Undo while the card holds changes drops
+  them; ticking Follow frames the canvas at once with the changes so far as one step; an opacity slider joins the
+  field, Edit Sketch shows while the canvas follows a frame, and dragging the canvas in the view moves the card's
+  centre. `selection.delete` is ported for canvases (a locked one kept, its reason in `skipped`; nothing left to delete
+  refused; `dry_run`), and Delete sends it as upstream's app does. `param_warnings` stays out: upstream fills it only in
+  its warn parameter-check mode, which is not ported (bad params are refused). `tests/sessions/canvases` gains face
+  canvases and `selection.delete` (recorded again with only those calls added: the earlier entries did not move).
+- **P5, the canvas tracer.** `canvas.to_sketch` is ported from upstream's `crates/engine/src/cmd/canvas_sketch.rs`
+  and `schema/canvas.rs` at `54dafd856a4c` (`src/ops/canvasTrace.ts`). It reduces the canvas image to at most 512
+  pixels, tells the drawing from the background (Otsu, inverted on a dark border) or floods the regions at up to 64
+  picked `at` points within a colour `tolerance`, follows their outlines with marching squares, simplifies them,
+  sharpens corners and writes lines and G1 cubics on the canvas's plane, lying on the image. Images over 40
+  megapixels are refused from their header. The images are decoded by NuoCAD's own PNG and JPEG decoders
+  (`src/image`, no new dependency; PNG inflates with fflate), written to give the pixels upstream's `png` crate and
+  zune-jpeg give, with the `image` crate's Triangle resize: the same pixels in the browser, the worker and Node. The
+  trace lands as one undo step: a new sketch named `<canvas> sketch` on the canvas's plane (an anchored canvas's
+  sketch plane), the `canvas.to_sketch` step recording the curves it traced, and the sketch's finish, so replay and
+  reopen never decode or trace; an amend is refused (undo and trace again). Upstream's eleven tests are ported with
+  their tolerances. The browser's canvas menu enables Canvas to Sketch (the whole canvas) and Trace Region, a
+  dialog where a click on the canvas picks a region, Ctrl or Cmd+click adds one, with a Tolerance field and a live
+  preview of the outlines. Differences from upstream: the image is the canvas's asset; a JPEG cut off mid-scan can
+  differ from upstream's in its last blocks; NuoCAD's sketch and solver limits apply, as for an SVG insert.
+- **P6, the compute bridge and Unlimited-SVG.** A canvas's context menu has Vectorize with Unlimited-SVG...: the
+  picture, padded as the model card pads it, goes to `baidu/Unlimited-SVG` through the provider chosen on the new
+  Preferences › Compute page (an HF Inference Endpoint, the HF Space `akhaliq/Unlimited-SVG-ZeroGPU`, or the local
+  bridge), with progress, elapsed time and Cancel; the answer opens the Insert SVG dialog with the drawing placed on
+  the picture (the canvas's plane, centre, scale, angle and flip; an anchored canvas by its anchor) and the padding
+  and background switched off in its filter. The log records the SVG inserted, never the model call. `src/compute/`
+  is the `ComputeHost`, with `fetch` injected and no DOM, so it can move into an Electron main process; its errors
+  say what to do (auth, quota, a cold endpoint, timeout, a cut-off answer, a blocked request). `nuocad-bridge` (a
+  new bin) is a Node server on 127.0.0.1 with Host and Origin checks, pairing by a printed code for a bearer token, a
+  job API with server-sent events, `openai-chat` and `subprocess` adapters (for a local `vllm serve` and, later,
+  Wingwright's AeroSandbox runner) and a queue per adapter. Tokens stay in the browser's storage, never in a design,
+  the log or a session track. `docs/compute-bridge.md` documents it all.
+- **P8, emboss.** `solid.emboss` is ported for flat faces from upstream's `features_more.rs`, `eval_more.rs` and
+  `feature-plastic/src/emboss.rs` at `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the pin). A sketch's profiles are
+  raised (`mode: emboss`, joined) or sunk (`deboss`, cut) by `depth`, placed by `offset_x`, `offset_y` and `angle`
+  (degrees, about the middle of their bounds) without changing the sketch. With no `face` they go from the sketch's
+  plane into every body they meet, or the `targets`; a flat top with rounded edges or a pocket floor with rounded inside
+  corners is raised flat (#21195). With a `face` (`{step, role}` or `{step, index}`, recorded by role) they are laid on
+  that flat face, and a profile off it refuses the emboss with upstream's words, leaving the design as it was. An emboss
+  that changes nothing, or a join apart from its target, warns. A curved face, and a sketch tangent to a cylinder wall
+  the profiles reach (where upstream wraps them round the wall), are refused as not ported (TODOS). The kernel seam
+  gains `faceSlab` (a flat face swept along its normal) and `faceSurfaces` (each face's plane, cylinder or other
+  surface). A face a later step covered the point of (a second emboss on the same face) is found again as the one face
+  of the body in its plane. SOLID › CREATE › Emboss opens upstream's EMBOSS dialog (Profiles, Target Face, Depth 1 mm,
+  Type, Offset X, Offset Y, Angle, empty meaning none) with a live preview, and Edit Feature opens it again. Tests port
+  upstream's planar emboss cases with their volumes; `tests/sessions/emboss` records an emboss and a deboss.
+  The dialog has handles on the canvas (owner request): upstream's move marker, which drags the profiles across the
+  Target Face (or, with none, across the model in the sketch) as Offset X and Offset Y on the view's round step, and
+  its turn ring, which sets Angle in 5° steps, both free with Alt or Ctrl/Cmd and outlining the profiles' box while they
+  drag (`place_gizmo/emboss.rs` at the pin, planar faces; a curved face shows no handles). NuoCAD adds a depth arrow,
+  which upstream's Emboss lacks: the Extrude arrow, generalised with a scale, drawn at 10 times the depth (40 px at
+  least) so a drag changes the depth at a tenth of Extrude's rate on a 10 times finer step. It points out of the face
+  for Emboss and into the body for Deboss, and dragged back past the face it flips the Type. A value box beside its tip
+  takes the Depth typed.
+  A new Emboss or Deboss with no Target Face changes only the shown bodies: while some are hidden it names the shown
+  ones as its `targets`, and with none shown it says "No shown body to change: show one" (upstream `op_auto.rs`
+  `scope_targets` at the pin); an edit keeps what it was saved with. OK takes what the live preview built rather than
+  running the boolean again (upstream T-4536, which evaluates a window's Join ahead): the preview of an Emboss or
+  Extrude notes its step id, and OK of the same call at the same revision lands under it, so the replay memo serves
+  the build; OK pressed while that preview is out already waited for it. Not ported: stopping a stale build and the
+  250 ms quiet time (TODOS). A test moves an emboss by amend onto another face of its body and onto another body.
+- **P9, engrave.** `solid.engrave` is NuoCAD's own command (upstream solidcraft has none at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the pin). It cuts a groove along a sketch's curves (open or closed: lines,
+  arcs, circles, splines, ellipses; `curves` by id, by default every drawn curve) with a tool that turns about the
+  sketch's normal: `tool: {shape: "v", angle, depth, tip_diameter?} | {shape: "ball", diameter, depth} | {shape: "flat",
+  diameter, depth}`, plain numbers in mm and degrees (the V's included angle 10 to 170). The tool's section is swept
+  along each curve with its up held on the normal (`BRepOffsetAPI_MakePipeShell` in binormal mode) and united with the
+  tool's solid of revolution where a curve starts, ends or turns a sharp corner (no extra solid where curves meet
+  tangent, none on a closed curve), then cut as an extrude's cut is; with no `face` it cuts from the sketch's plane into
+  the bodies below (or the `targets`), with `face` into that flat face along the sketch's normal. The reply's `width` is
+  the groove's width at the face. Refused before anything lands: a curve bending tighter than the groove's half width
+  (`BadParams` at `/tool`, naming the curve, the place and the radius the tool needs), a tool as deep as a body it meets
+  is thick, curves off the picked face, a sketch not parallel to it, and a curved face or a sketch tangent to a cylinder
+  wall (cause `not_ported`, TODOS). The kernel seam gains two generic methods, `sweep(section, path, binormal)` and
+  `revolve(section, frame, axis, angle)`, for `solid.sweep` and `solid.revolve` later. NuoCAD's own commands get a
+  convention (porting guide §4 rule 11): no overlay entry or ledger row, the id allowlisted for the docs, and
+  `src/ops/own-commands.ts` giving the toolbar place, icon, sentence and JSON Schema `describe_command` shows. SOLID ›
+  CREATE › Engrave (after Emboss, its own icon) opens an ENGRAVE dialog: Sketch, Curves (all, or clicked in the
+  viewport), Target Face, Tool (V bit, Ball end, Flat end) with a cross-section picture, Angle and Tip Diameter or
+  Diameter, Depth, and the groove's Width, with a live preview; Edit Feature opens it again. Tests check each tool's
+  groove against its closed form (straight V, V with a tip, ball below, at and past its radius, flat end, circle by
+  Pappus, closed rectangle, arc, corner, ellipse and spline by their length); `tests/sessions/engrave` engraves with
+  each tool shape. A face's outline is now read with its edges in any order (a second groove on a face the first one
+  cut).
+- **Trace Region's regions, and sketch names in the Browser.** Trace Region now works as upstream's card does at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223` (`browser_canvas.rs`): a click picks the region there alone,
+  Ctrl/Cmd+click or Shift+click adds a region or takes out the one picked there (the pick is matched against the
+  regions' floods, so no duplicate row), and each region is a row with its colour, `Region N` (highlights it), its
+  tolerance and Remove. One Tolerance slider (and its field) sets every region's tolerance, as upstream keeps it
+  shared by a maintainer decision (`e7a621b5`); Trace sends `regions`, each with that tolerance. The view previews each
+  region as a fill in its row's colour, the highlighted one stronger, beside the outlines Trace makes. Not taken:
+  upstream's Resolution choice, its load meter and its Alt+wheel tolerance option. The Browser's sketch rows, the
+  timeline, the sketch's degrees-of-freedom line and Edit Canvas's frame hint now show a sketch's stored name (a traced
+  `Shapes sketch`, a renamed one), as upstream shows `feature.name`, and Sketch<n> by place only for a sketch with
+  none; references keep holding the step id, so a rename moves nothing. `tests/sessions/canvas-trace` gains a
+  `regions` trace and a rename of the extruded traced sketch.
+- **Insert SVG with no sketch open makes its sketch in the same step** (upstream `sketch_import.rs` at
+  `0d753a903ace19a2d8c0ddee6f98d845df70b223`). `sketch.insert_svg` takes upstream's `plane` (default XY; sketch.create's
+  forms, a body's flat face included) and `name`: with no sketch open it makes a sketch there and reports
+  `created_sketch`. The log keeps a `sketch.create` step and the insert step naming it, appended as one unit, so one
+  undo takes both and a refused insert leaves no empty sketch behind; an amend of `plane` or `name` on the insert is
+  refused (amend the `sketch.create` step). With a sketch open both are ignored, as upstream. The Insert SVG dialog sends
+  one call instead of `sketch.create` and then the insert. `tests/sessions/svg-insert-plane` records it.
+- **The Insert SVG dialog plans the drawing once** (upstream `dialogs_insert_drawing.rs` `preview_placement` at
+  `0d753a90`). The file is read and planned once for the filter and the fields that change what is inserted (Resolution,
+  Size from, Place by, Simplify, Tolerance), at the origin, scale 1 and angle 0; X, Y, Scale and Angle move that plan by
+  their similarity, checking each placed point against the modelling range, instead of planning the file again on every
+  keystroke. Upstream previews at a join tolerance of 1e-9 mm; NuoCAD plans at the command's tolerance, because the same
+  plan counts the sketch's and the solver's limits before OK and unjoined ends would count twice. At a scale other than 1
+  OK may join a gap the preview keeps, or keep one it joins; the core plans the insert itself on OK.
+- **`sketch.insert_dxf`, and `sketch.drawing_bounds` reads DXF** (upstream `crates/io/src/dxf.rs`, `dxf/binary.rs`,
+  `dxf/text_value.rs`, `sketch2d.rs` `bulge_arc` and `sketch_import.rs` at `0d753a903ace19a2d8c0ddee6f98d845df70b223`).
+  The new reader, `src/sketch/dxfRead.ts`, takes LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE and POLYLINE (bulges as arcs),
+  SPLINE, POINT and INSERT (blocks nested up to 16 deep), reads `$INSUNITS` into mm, follows a reversed extrusion
+  direction, leaves paper space out, and reads binary DXF. It refuses a DWG. The command takes sketch.insert_svg's
+  params (placement, tolerance, simplify, fixed, plane and name) except `dpi` and `size_from: viewbox`, which a DXF has
+  no use for. The core reads no files, so a binary DXF comes as base64 in `text`. A SPLINE with knots or weights becomes
+  Bézier pieces where upstream keeps a NURBS; elliptical arcs and conics are planned as cubic control splines; TEXT and
+  MTEXT are left out with a warning, as SVG text is. Upstream's reader and command tests are ported
+  (`tests/dxf-import.test.ts`); `tests/sessions/dxf-insert` records an ASCII and a base64 binary insert.
+- **SKETCH › INSERT › Insert DXF** (upstream's place and `sketch_dxf` icon; its window is `dialogs_insert_drawing.rs`'s
+  Place at `0d753a90`). The Insert SVG dialog opens for a picked `.dxf` (a binary one turned into its ASCII groups)
+  without the Resolution and Size from rows, as upstream's, and OK sends one `sketch.insert_dxf`. It keeps NuoCAD's
+  filter set where it applies (`src/sketch/dxfFilter.ts`): TEXT and MTEXT are Text, a layer that is off or frozen is
+  Hidden, a HATCH is Hatching (a solid one Fill only), DIMENSION and LEADER go with Arrowheads and ticks, and there is a
+  row per colour (ACI, BYLAYER from the LAYER table, or a true colour) and per layer. OK cuts the entities that are off
+  out of the text with the records they own.
+- **DXF fuzzing** (`tests/dxf-fuzz.test.ts`, after the SVG fuzzer). A corpus of DXFs (the other DXF tests' drawings,
+  the recorded session's, and seeds for knotted and weighted splines, elliptical arcs, a polyline mesh, block arrays,
+  MTEXT and a binary DXF in base64) is mutated: the pairing broken, groups swapped and repeated, hostile numbers and
+  codes, truncation, block bombs, counts far off, bytes of the binary file flipped. Every case must be a typed refusal
+  that commits nothing or a drawing that replays from its log, the same twice, inside its `drawing_bounds` box, with
+  the dialog's filter never throwing; 150 cases run by default (`DXF_FUZZ_ITERATIONS` and `DXF_FUZZ_SEED` for long
+  runs; 7500 cases over three seeds found nothing).
 
 ## Unreleased: ports at 0d753a90 (2026-12-13)
 

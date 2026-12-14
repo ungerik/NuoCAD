@@ -16,6 +16,7 @@ it; `scripts/check-port-docs.sh` fails while a file in this folder has no line.
 | [2026-11-22-mcp-library.md](2026-11-22-mcp-library.md) | the MCP support as a library an embedding app picks from and extends | decided; mostly built |
 | [2026-12-07-shell-redesign.md](2026-12-07-shell-redesign.md) | following upstream's redesigned UI shell, icons and palette | decided 2026-12-07; stage 1 (assets and tokens) built |
 | [2026-12-07-surfaces.md](2026-12-07-surfaces.md) | surface bodies, `surface.thicken`, revolve, loft and sweep | draft; S1 and S2 in progress |
+| [2026-12-13-plan-scans.md](2026-12-13-plan-scans.md) | plan scans to sketches: SVG and DXF import with a clutter filter, canvases (a background image placed, calibrated, straightened, traced, a decal on a face), vectorizing a scan through a compute bridge (Unlimited-SVG on Hugging Face or a local bridge), emboss and engrave, extrude extents (taper, Through All, Two Sides, To Object); three views to a solid | P0 to P9, P11 and P12 built 2026-12-14 (PR #47); P10 (three views to a solid) planned only |
 | [2026-12-13-ui-port-backlog.md](2026-12-13-ui-port-backlog.md) | upstream UI commits triaged at `0d753a90`, waiting to be ported | backlog |
 
 Outside this folder, read these too when a request touches them:

@@ -1,0 +1,65 @@
+// The wire between the app and `nuocad-bridge` (docs/compute-bridge.md): JSON over HTTP on 127.0.0.1, server-sent events
+// for a job's progress. Shared by the bridge (src/bridge/server.ts) and its client (compute/bridgeClient.ts).
+//
+//   GET    /v1/health            {ok, name, version, paired}; with the token also `adapters`
+//   POST   /v1/pair              {code} → {token}             (the code the bridge printed; once, short-lived)
+//   POST   /v1/jobs              {kind, input} → {id, adapter, status}
+//   GET    /v1/jobs/:id          the job's state (and its result or error once it ended)
+//   GET    /v1/jobs/:id/events   text/event-stream: `status`, `progress`, then `result` or `error`; history first
+//   DELETE /v1/jobs/:id          cancel (a running subprocess is killed)
+//
+// `svg.vectorize`'s input on the wire: {image_base64, temperature?, max_tokens?}; its result {svg, meta}.
+
+import type { ComputeErrorCode } from "./errors.js";
+import type { Progress } from "./types.js";
+
+export const BRIDGE_NAME = "nuocad-bridge";
+/** The port design.md gives the local MCP listener: the bridge serves compute and (later) MCP on one port. */
+export const DEFAULT_BRIDGE_PORT = 8765;
+export const DEFAULT_BRIDGE_URL = `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`;
+
+export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+
+export interface AdapterHealth {
+  readonly name: string;
+  readonly type: "openai-chat" | "subprocess";
+  readonly kinds: readonly string[];
+  /** "ready": it answered a check; "unreachable": it did not; "configured": nothing to check before a run. */
+  readonly status: "ready" | "unreachable" | "configured";
+  readonly detail?: string;
+  readonly queued: number;
+  readonly running: number;
+}
+
+export interface HealthReply {
+  readonly ok: true;
+  readonly name: typeof BRIDGE_NAME;
+  readonly version: string;
+  /** Whether the request carried a token the bridge accepts. */
+  readonly paired: boolean;
+  readonly adapters?: readonly AdapterHealth[];
+}
+
+export interface JobReply {
+  readonly id: string;
+  readonly kind: string;
+  readonly adapter: string;
+  readonly status: JobStatus;
+  readonly progress?: Progress | null;
+  readonly result?: unknown;
+  readonly error?: WireError | null;
+}
+
+export interface WireError {
+  readonly code: ComputeErrorCode;
+  readonly message: string;
+}
+
+/** One event on /v1/jobs/:id/events. */
+export type JobEvent =
+  | { readonly event: "status"; readonly data: { readonly status: JobStatus; readonly position?: number } }
+  | { readonly event: "progress"; readonly data: Progress }
+  | { readonly event: "result"; readonly data: unknown }
+  | { readonly event: "error"; readonly data: WireError };
+
+export const ERROR_CODES: readonly ComputeErrorCode[] = ["not_configured", "auth", "quota", "cold", "timeout", "cancelled", "malformed", "network", "unsupported", "too_large", "server"];

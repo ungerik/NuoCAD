@@ -1,9 +1,14 @@
 // The browser: the design as a tree (ui-egui browser.rs:277-1966, browser_model.rs). Root, Document Settings, Named
 // Views, Origin (with its eye and planes), Bodies, Sketches and the closed Features folder (features other than sketches,
 // shown when there are any); 22 px rows indented 14 px, fold arrow, eye column, icon and label (a long one ends in an
-// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it.
+// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it. The
+// Canvases folder (browser.rs:3465-3600) lists the reference images: an eye that shows or hides each (a canvas.edit
+// step, as upstream's), a lock badge, a warning when its image or its frame's sketch is gone, double-click to edit, F2
+// or Rename to rename in place, and upstream's context menu.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
+import { Menu, type MenuItem } from "./Menu";
 import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
@@ -11,11 +16,12 @@ import { Icon } from "../icons/Icon";
 import { useStore, type EdgePick, type PlaneName, type Sel } from "../store";
 import { camera, HOME, lookFrom } from "../viewport/camera";
 import { lookAtOpenedSketch } from "../viewTurns";
-import { featureFolder } from "./features";
+import { featureFolder, sketchNames } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/replay";
 import { pickBody } from "../dialogs/bodyPicks";
+import { extrudeExtentFields } from "../dialogs/calls";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -52,6 +58,11 @@ interface RowProps {
   onClick?: (e: React.MouseEvent) => void;
   onDoubleClick?: () => void;
   onHover?: (on: boolean) => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
+  /** Small marks after the label (a canvas's lock, a warning). */
+  badges?: ReactNode;
+  /** Shown in place of the label (a rename field). */
+  editor?: ReactNode;
 }
 
 function Row(p: RowProps) {
@@ -64,6 +75,7 @@ function Row(p: RowProps) {
       onDoubleClick={p.onDoubleClick}
       onPointerEnter={() => p.onHover?.(true)}
       onPointerLeave={() => p.onHover?.(false)}
+      onContextMenu={p.onContextMenu}
     >
       <span
         className="arrow"
@@ -88,18 +100,21 @@ function Row(p: RowProps) {
       <span className="bicon">
         <Icon id={p.icon} size={16} />
       </span>
-      <span
-        className="label"
-        onPointerEnter={(e) => {
-          // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
-          const el = e.currentTarget;
-          // A label that fits keeps no title of its own, so the row's hint shows through.
-          if (el.scrollWidth > el.clientWidth) el.title = p.title ? `${p.label}\n${p.title}` : p.label;
-          else el.removeAttribute("title");
-        }}
-      >
-        {p.label}
-      </span>
+      {p.editor ?? (
+        <span
+          className="label"
+          onPointerEnter={(e) => {
+            // A label cut short shows in full as its tooltip (browser.rs, upstream #3940).
+            const el = e.currentTarget;
+            // A label that fits keeps no title of its own, so the row's hint shows through.
+            if (el.scrollWidth > el.clientWidth) el.title = p.title ? `${p.label}\n${p.title}` : p.label;
+            else el.removeAttribute("title");
+          }}
+        >
+          {p.label}
+        </span>
+      )}
+      {p.badges}
     </div>
   );
 }
@@ -110,7 +125,10 @@ export function Browser() {
   const hidden = useStore((s) => s.hiddenBodies);
   const showOrigin = useStore((s) => s.showOrigin);
   const docName = useStore((s) => s.doc.name);
-  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true });
+  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true, canvases: true });
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const renaming = useCanvasRename((r) => r.id);
+  const missing = useMissingAssets((m) => m.names);
   const fold = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const s = useStore.getState();
   const isSel = (x: Sel) => selection.some((y) => JSON.stringify(y) === JSON.stringify(x));
@@ -156,7 +174,7 @@ export function Browser() {
               // A plane click feeds an open Create Sketch dialog (browser.rs:1562-1576), else selects it.
               const d = useStore.getState().dialog;
               if (d?.kind === "createSketch") void createSketchOn(p);
-              else if (d?.kind === "redefine") useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
+              else if (d?.kind === "redefine" || (d?.kind === "insertSvg" && !useStore.getState().snapshot?.state.activeSketch)) useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
               else void referenceBrowserPick({ kind: "plane", name: p }).then((taken) => taken || click({ kind: "plane", name: p })(e));
             }}
           />,
@@ -190,6 +208,7 @@ export function Browser() {
     if (sketches.length) {
       rows.push(<Row key="sketches" depth={1} icon="folder" label="Sketches" open={open["sketches"]} onFold={() => fold("sketches")} />);
       if (open["sketches"]) {
+        const names = sketchNames(snap!);
         sketches.forEach((k, i) => {
           const editing = snap?.state.activeSketch === k.stepId;
           const sel: Sel = { kind: "sketch", step: k.stepId };
@@ -197,7 +216,7 @@ export function Browser() {
             <Row key={`sk-${k.stepId}`}
               depth={2}
               icon="sketch"
-              label={`Sketch${i + 1}${editing ? "  (editing)" : ""}`}
+              label={`${names.get(k.stepId) ?? `Sketch${i + 1}`}${editing ? "  (editing)" : ""}`}
               editing={editing}
               selected={editing || isSel(sel)}
               onClick={click(sel)}
@@ -205,6 +224,42 @@ export function Browser() {
             />,
           );
         });
+      }
+    }
+    const canvases = snap?.state.canvases ?? [];
+    if (canvases.length) {
+      rows.push(<Row key="canvases" depth={1} icon="folder" label="Canvases" open={open["canvases"]} onFold={() => fold("canvases")} />);
+      if (open["canvases"]) {
+        for (const c of canvases) {
+          const sel: Sel = { kind: "canvas", id: c.id };
+          const gone = missing.has(c.asset) ? "its image is not in the file: open the design with its image, or insert it again" : c.anchor && !c.anchored ? "the sketch points its frame follows are gone: it stays where its own placement puts it" : null;
+          rows.push(
+            <Row key={`cv-${c.id}`}
+              depth={2}
+              icon="canvas"
+              label={c.name}
+              title={gone ?? (c.locked ? "locked" : c.anchor ? "follows a frame in a sketch" : "double-click to edit")}
+              eye={{ on: c.visible, toggle: () => void setCanvasVisible(c.id, !c.visible) }}
+              dim={!c.visible}
+              selected={isSel(sel)}
+              onClick={click(sel)}
+              onDoubleClick={() => editCanvas(c.id)}
+              onHover={(on) => s.setHover(on ? sel : null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (!isSel(sel)) s.select(sel);
+                setMenu({ x: e.clientX, y: e.clientY, items: canvasMenuItems(c) });
+              }}
+              badges={
+                <>
+                  {c.locked && <span className="badge" title="locked" aria-label="locked"><Padlock /></span>}
+                  {gone && <span className="badge warn" title={gone} aria-label={gone}>!</span>}
+                </>
+              }
+              {...(renaming === c.id ? { editor: <RenameField name={c.name} done={(name) => { useCanvasRename.setState({ id: null }); if (name !== null) void renameCanvas(c.id, name); }} /> } : {})}
+            />,
+          );
+        }
       }
     }
     const features = snap ? featureFolder(snap) : [];
@@ -220,13 +275,84 @@ export function Browser() {
     <div className="browser">
       <div className="head">BROWSER</div>
       <div className="rows">{rows}</div>
+      {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
+  );
+}
+
+function Padlock() {
+  return (
+    <svg width="11" height="12" viewBox="0 0 11 12" aria-hidden="true">
+      <rect x="1.5" y="5.5" width="8" height="6" rx="1" fill="var(--text_dim)" />
+      <path d="M3 5.5 V3.8 a2.5 2.5 0 0 1 5 0 V5.5" fill="none" stroke="var(--text_dim)" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+/** A canvas row's name being renamed (F2, Rename): Enter or leaving the field renames, Esc keeps the name. */
+function RenameField({ name, done }: { name: string; done: (name: string | null) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  const end = (v: string | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    done(v);
+  };
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  return (
+    <input
+      ref={ref}
+      className="rename"
+      aria-label="Canvas name"
+      defaultValue={name}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") end(e.currentTarget.value);
+        else if (e.key === "Escape") end(null);
+      }}
+      onBlur={(e) => end(e.currentTarget.value)}
+    />
   );
 }
 
 /** Edit Feature (lib.rs edit_feature): the open sketch's own item does nothing, as it is being edited already
  *  (edit_sketch); any other feature finishes the open sketch first (finish_sketch_for_edit), as starting Extrude does,
  *  so the edit is not made inside it and Cancel Sketch keeps its way back. */
+/** The profiles an extrude or emboss step builds, as its dialog lists them, and the default rule's regions when it names
+ *  none (only such a step is sent back as the default). */
+function stepProfiles(params: { readonly params: Record<string, unknown>; readonly picks?: readonly unknown[]; readonly nested?: true }): { profiles: ProfilePick[]; defaults: ProfilePick[] | undefined } {
+  const s = useStore.getState();
+  const p = params.params;
+  const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
+  // The profiles it builds: the regions its index or point picks or its default recorded, its {curves} and {point}
+  // picks, the default rule's regions on the sketch as it stands (a step that recorded "nested": loops inside are
+  // holes), or (a log written before defaults recorded, naming none) every profile of its sketch. An index is read in
+  // the current order only for a step that recorded none. A pick that names a region now is shown as that region's own
+  // pick, so the region lights; one that names none is kept as it is.
+  const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
+  const regions = sketch?.profiles ?? [];
+  const listed = (named ?? regions.map((_, i) => i)).flatMap((x): ProfilePick[] => {
+    if (typeof x === "number") return regions[x] ? [regions[x].pick] : [];
+    const curves = (x as { curves?: unknown }).curves, point = (x as { point?: unknown }).point;
+    if (Array.isArray(curves)) {
+      const hit = profileByCurves(regions.map((r) => r.curves), curves.map(String));
+      return ["index" in hit ? regions[hit.index]!.pick : { curves: curves.map(String) }];
+    }
+    if (Array.isArray(point) && point.length === 2) {
+      const at: Vec2 = [Number(point[0]), Number(point[1])], i = profileAtPoint(regions, at);
+      return [i >= 0 ? regions[i]!.pick : { point: at }];
+    }
+    return [];
+  });
+  const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
+  return { profiles: !named && params.nested && defaults ? defaults : listed, defaults };
+}
+
 export async function editFeature(step: string): Promise<void> {
   let s = useStore.getState();
   const open = s.snapshot?.state.activeSketch ?? null;
@@ -247,38 +373,60 @@ export async function editFeature(step: string): Promise<void> {
     if (r.ok && useStore.getState().snapshot?.state.activeSketch === step) lookAtOpenedSketch(step);
     return;
   }
+  if (params.command === "solid.engrave") {
+    const p = params.params;
+    const t = (p["tool"] ?? {}) as { shape?: unknown; angle?: unknown; tip_diameter?: unknown; diameter?: unknown; depth?: unknown };
+    const num = (v: unknown, unit: string, empty = "") => (typeof v === "number" ? `${v} ${unit}` : empty);
+    const f = p["face"] as { step?: unknown; role?: unknown } | undefined;
+    const face = f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
+    const shape = t.shape === "ball" || t.shape === "flat" ? t.shape : "v";
+    s.openDialog({
+      kind: "engrave",
+      sketch: String(p["sketch"]),
+      curves: Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
+      face,
+      shape,
+      angle: num(t.angle, "deg", "90 deg"),
+      tip: num(t.tip_diameter, "mm"),
+      diameter: num(t.diameter, "mm", "2 mm"),
+      depth: num(t.depth, "mm"),
+      editing: step,
+    });
+    return;
+  }
+  if (params.command === "solid.emboss") {
+    const p = params.params;
+    const { profiles, defaults } = stepProfiles(params);
+    const num = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : "");
+    const f = p["face"] as { step?: unknown; role?: unknown } | undefined;
+    const face = f && typeof f.step === "string" && typeof f.role === "string" ? { ref: { step: f.step, role: f.role }, label: f.role } : null;
+    s.openDialog({
+      kind: "emboss",
+      sketch: String(p["sketch"]),
+      profiles,
+      face,
+      depth: `${Number(p["depth"])} mm`,
+      mode: p["mode"] === "deboss" ? "deboss" : "emboss",
+      offsetX: num(p["offset_x"], "mm"),
+      offsetY: num(p["offset_y"], "mm"),
+      angle: num(p["angle"], "deg"),
+      editing: step,
+      ...(defaults ? { defaults } : {}),
+      ...(p["profiles"] === "all" ? { all: true as const } : {}),
+    });
+    return;
+  }
   if (params.command === "solid.extrude") {
     const p = params.params;
-    const sketch = s.snapshot?.sketches.find((k) => k.stepId === String(p["sketch"]));
-    // The profiles it builds: the regions its index or point picks or its default recorded, its {curves} and {point}
-    // picks, the default rule's regions on the sketch as it stands (a step that recorded "nested": loops inside are
-    // holes), or (a log written before defaults recorded, naming none) every profile of its sketch. An index is read in
-    // the current order only for a step that recorded none. A pick that names a region now is shown as that region's own
-    // pick, so the region lights; one that names none is kept as it is.
-    const named = params.picks ? [...params.picks] : Array.isArray(p["profiles"]) ? (p["profiles"] as unknown[]) : null;
-    const regions = sketch?.profiles ?? [];
-    const listed = (named ?? regions.map((_, i) => i)).flatMap((x): ProfilePick[] => {
-      if (typeof x === "number") return regions[x] ? [regions[x].pick] : [];
-      const curves = (x as { curves?: unknown }).curves, point = (x as { point?: unknown }).point;
-      if (Array.isArray(curves)) {
-        const hit = profileByCurves(regions.map((r) => r.curves), curves.map(String));
-        return ["index" in hit ? regions[hit.index]!.pick : { curves: curves.map(String) }];
-      }
-      if (Array.isArray(point) && point.length === 2) {
-        const at: Vec2 = [Number(point[0]), Number(point[1])], i = profileAtPoint(regions, at);
-        return [i >= 0 ? regions[i]!.pick : { point: at }];
-      }
-      return [];
-    });
-    const defaults = s.snapshot && p["profiles"] === undefined ? defaultRegions(s.snapshot, String(p["sketch"])) : undefined;
-    const profiles = !named && params.nested && defaults ? defaults : listed;
+    const { profiles, defaults } = stepProfiles(params);
     s.openDialog({
       kind: "extrude",
       sketch: String(p["sketch"]),
       profiles,
-      distance: `${Number(p["distance"])} mm`,
-      direction: p["extent"] === "symmetric" ? "symmetric" : "one",
+      distance: p["distance"] === undefined ? "10 mm" : `${Number(p["distance"])} mm`,
+      direction: p["extent"] === "symmetric" ? "symmetric" : p["distance2"] !== undefined || p["through_all2"] === true ? "two" : "one",
       reverse: p["direction"] === "negative",
+      ...extrudeExtentFields(p),
       editing: step,
       ...(p["operation"] === "join" || p["operation"] === "cut" || p["operation"] === "intersect" ? { operation: p["operation"] } : {}),
       ...(Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? (p["targets"] as unknown[]).map(String))] } : {}),

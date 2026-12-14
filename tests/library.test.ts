@@ -334,7 +334,7 @@ describe("the entries a host loads without a DOM", () => {
     expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts"]);
   });
 
-  for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts", "src/lib/mcp.ts", "src/lib/mcp-server.ts", "src/lib/nuocad-mcp.ts"]) {
+  for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts", "src/lib/mcp.ts", "src/lib/mcp-server.ts", "src/lib/nuocad-mcp.ts", "src/lib/nuocad-bridge.ts"]) {
     it(`${entry} loads nothing of the app and no UI package`, () => {
       const { files, packages } = closure(entry);
       expect([...files].map((f) => path.relative(ROOT, f)).filter((f) => f.startsWith("src/ui/"))).toEqual([]);
@@ -368,12 +368,12 @@ describe("vite.lib.config.ts, tsconfig.lib.json and package.json's exports", () 
   const bins = Object.keys(allEntries).filter((name) => Object.values(pkg.bin).includes(`./${build.outDir}/${name}.js`));
   const lib = { ...(build.lib as { entry: Record<string, string>; cssFileName: string }), entry: Object.fromEntries(Object.entries(allEntries).filter(([name]) => !bins.includes(name))) };
 
-  // Value: protects=the nuocad-mcp command ships: package.json's bin names a file the build writes, and that entry gets
+  // Value: protects=the nuocad-mcp and nuocad-bridge commands ship: package.json's bin names a file the build writes, and that entry gets
   // no export and no declaration (it reads package.json for its version, outside tsconfig.lib.json's rootDir);
   // fails_when=the bin path drifts from the entry's name, or the entry lands in exports or the declaration build (which
   // then fails on the JSON import); why_new=the bin is new; seam=none; no_claim=that it runs (scripts/package-check.sh).
   it("builds the bin package.json names, without an export or declarations", () => {
-    expect(bins).toEqual(["nuocad-mcp"]);
+    expect(bins).toEqual(["nuocad-mcp", "nuocad-bridge"]);
     for (const name of bins) {
       expect(Object.keys(pkg.exports)).not.toContain(`./${name}`);
       expect(tsLib.exclude ?? []).toContain(allEntries[name]);

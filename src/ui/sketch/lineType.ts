@@ -9,6 +9,7 @@
 
 import { create } from "zustand";
 import { useStore } from "../store";
+import { reloadOnHotUpdate } from "../hot";
 
 /** 0 normal, 1 construction (upstream's indices; 2 centerline and 3 infinite are not ported). */
 export type LineType = 0 | 1;
@@ -79,3 +80,5 @@ export async function chooseLineType(m: LineType): Promise<void> {
   await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.construction", params: { curves, value: m === 1 } }, `make ${curves.join(", ")} ${m === 1 ? "construction" : "normal"}`);
 }
 
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);
