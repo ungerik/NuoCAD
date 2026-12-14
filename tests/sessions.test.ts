@@ -208,6 +208,32 @@ describe("demos", () => {
   });
 });
 
+/** Commands no demo shows yet. The list may only shrink: a demo that shows one fails the gate until its name goes,
+ *  and a new command fails it until a demo shows it (demos/README.md). */
+const DEMO_UNCOVERED: ReadonlySet<string> = new Set([]);
+
+describe("demo coverage", () => {
+  // Value: protects=every construction command a log can name, and the op, amend and undo/redo entries, is shown by
+  // some demo in the gallery (owner, 2026-12-14: a handful of demos covering every major construction feature), and the
+  // list of gaps only shrinks; fails_when=a command is added without a demo that shows it, or a gap is closed without
+  // taking it off the list; why_new=the demo gallery's coverage (plan step D5); seam=the demos' logs against cadops.ts
+  // COMMAND_IDS; no_claim=which parameters a demo calls a command with.
+  it("shows every command and entry kind in some demo, and lists only real gaps", () => {
+    const seen = new Set<string>();
+    for (const file of demos) {
+      for (const e of load(file).entries as Entry[]) {
+        seen.add(`entry:${e.kind}`);
+        if (e.kind === "op") seen.add(e.command);
+      }
+    }
+    const wanted = [...[...COMMAND_IDS].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "head"].map((k) => `entry:${k}`)];
+    const missing = wanted.filter((c) => !seen.has(c) && !DEMO_UNCOVERED.has(c));
+    const closed = [...DEMO_UNCOVERED].filter((c) => seen.has(c));
+    expect(missing, "no demo shows these: add them to the demo of their group (demos/README.md)").toEqual([]);
+    expect(closed, "a demo shows these now: take them off DEMO_UNCOVERED").toEqual([]);
+  });
+});
+
 /** Commands a log never names: the queries, undo and redo (head entries) and Cancel Sketch (a retract of its opener). */
 // sketch.redefine lands as an amend of its sketch's sketch.create (owner decision 2026-11-19), never as an op of its own.
 const NOT_LOGGED: ReadonlySet<string> = new Set(["inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine"]);

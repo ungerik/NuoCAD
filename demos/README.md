@@ -49,6 +49,14 @@ the pointer as it does for a recording made by hand. Recording again keeps voice
 bun scripts/project.ts record demos/<name>.calls.json
 ```
 
+Keep its sketches well conditioned: drawn near their final shape, fixed or dimensioned before a large change. The CLI
+records under Bun and the tests record again under Node; a solve left near a borderline rank (an under-defined sketch
+pulled far, constraints AutoConstrain adds on top of ones that already imply them) can land differently in the last
+digits and fail the re-record check.
+
+Every command a log can hold must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
+that none shows. A new command goes into the demo of its group.
+
 Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the
 move is meant and say why in the commit.
@@ -58,3 +66,8 @@ move is meant and say why in the commit.
 | Demo | Group | Shows |
 |---|---|---|
 | `sketch-basics` | Sketch drawing | a sketch on XY, Line, Tangent Arc, the three circle tools, Center to Center Slot, Inscribed Polygon, Finish Sketch, Extrude: a mounting plate with holes |
+| `shapes-and-curves` | Sketch drawing | a sketch on XY, Midpoint Line, Center Point Arc, 3-Point Arc, Point, Circumscribed Polygon, Ellipse, the three rectangle tools, Overall Slot, Center Point Slot, Control Point Spline closed by a Line, Fit Point Spline, Finish Sketch, Extrude: a control panel tag with cut-outs |
+| `constraints` | Constraints and dimensions | a sketch on XY, Line, Tangent Arc, Fix/Unfix, Sketch Dimension (radius, angle, length, diameter, a horizontal distance), Control Point Spline, Horizontal/Vertical, Collinear, Tangent, Curvature, Perpendicular, Normal/Construction, Symmetry, Toggle Driven Dimension, Drag Sketch Geometry, AutoConstrain, Polygon, Coincident, Parallel, Draw Dimensioned Sketch Geometry, Concentric, MidPoint, Equal, Finish Sketch, Extrude: a spanner-like lever with a hex socket |
+| `sketch-editing` | Sketch editing | a sketch on XY, 2-Point Rectangle, Fillet, the three Chamfers, Line, Trim Along Path, Trim, Extend, Break, Delete, 3-Point Arc, Circular Pattern, Rounded Rectangle, Move/Copy, Offset, Normal/Construction, Mirror, Rectangular Pattern, Finish Sketch, Extrude: a mounting plate with a notch, a keyhole, an ear, a bolt circle, a window, mirrored slots and vents |
+| `solid-modeling` | Solid modeling | a sketch on XY, Extrude as a new body, a sketch on a face, Extrude Join and Cut from one sketch, Line and Tangent Arc, Extrude Symmetric, Extrude Intersect with a side profile, Combine Join, Edit Feature, Edit Sketch, Fillet, Undo and Redo: a pillow block |
+| `projected-geometry` | Reference geometry | a sketch on the base's top face, Project of its border, Sketch Dimension to the projected edges, Extrude join and cut; Intersect, Include 3D Geometry, Break Link, Redefine Sketch Plane, and an Edit Feature of the base that the projected border and the features on it follow: an angle bracket with a rib |

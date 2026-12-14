@@ -4,6 +4,17 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: feature demos, D5 six demos covering every construction command (2026-12-14)
+
+- **Five new demos** beside Sketch basics, several feature groups to a demo (owner: "a handful"): Shapes and curves (a
+  control panel tag), Constraints and dimensions (a lever), Sketch editing (a mounting plate), Solid modeling (a pillow
+  block), Sketching on a part (an angle bracket). Together they show every command a log can hold.
+- **A demo coverage gate** (`tests/sessions.test.ts`): every logged command and the op, amend and undo/redo entries
+  appear in some demo; the list of gaps may only shrink, and is empty.
+- Every demo is also a test that replays it as fast as possible without the UI and compares the picture of its
+  finished part with the stored one, besides the recorded-session checks.
+- Six NuoCAD faults the scripts worked around are listed in `TODOS.md` ("Faults found while scripting the demos").
+
 ## Unreleased: the demo gallery's pictures (2026-12-14)
 
 - **Help › Demos… is a large window of picture cards**, a grid by feature group; each card shows the finished part,

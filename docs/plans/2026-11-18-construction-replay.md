@@ -7,7 +7,7 @@ unit: only step 1 touches ledger rows (`file.save`, `file.new`). It sits beside 
 its first step, and it serves milestone 5 ("Human testing") by turning every hand session into a
 test. Its next part, feature demos (one scripted demo per feature group, played from a gallery and handed over as an
 editable design), is planned below in "Feature demos" (2026-12-13; D1, the demo corpus, D2, the generated track and
-the caption card, and D3, the gallery, built).
+the caption card, D3, the gallery, and D5, the other demos, built; D4, Take over, open).
 
 ## Where it came from (owner, 2026-11-18)
 
@@ -296,7 +296,7 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   and of a replay that would not begin stay out of the track (they can name other files); Export Video says the video
   stays on this machine until it is shared (the last risk above); a project entry named `__proto__` is refused.
 
-## Feature demos (planned 2026-12-13; D1 to D3 built)
+## Feature demos (planned 2026-12-13; D1, D2, D3 and D5 built)
 
 **What, and why.** For every feature group (sketch drawing, constraints and dimensions, sketch modify, offset and
 patterns, curves, reference geometry, solid features, booleans, history) one **demo**: a short, clean construction of a
@@ -476,6 +476,15 @@ something a person can try.
 - **D4. The hand-over.** Take over and Watch again in the replay bar, the truncated open, the name and saved state, the
    notes and track carried over, the UI test. Try it: take over mid-demo, change a dimension, undo back to the start.
 - **D5. The other demos** from the table, the demo coverage gate, and (if the owner agrees) the `AGENTS.md` rule.
+   **Built 2026-12-14**, ahead of D4 at the owner's word ("a handful of demos", several groups combined into one):
+   six demos instead of the table's nine, `demos/README.md` lists them (sketch basics; shapes and curves; constraints
+   and dimensions; sketch editing, which takes in offset and patterns; solid modeling, which takes in booleans and
+   history; sketching on a part). The coverage gate counts the commands a log can name (`COMMAND_IDS` less the
+   sessions gate's `NOT_LOGGED`) and the op, amend and head entries, with a `DEMO_UNCOVERED` list that may only
+   shrink and is empty. Each demo is the owner's "visual snapshot" test as well: the sessions lane replays it as fast
+   as possible without the UI and compares its picture of the finished part with the stored one. A demo must record
+   the same log under Bun (the CLI) and Node (vitest): a solve left near a borderline rank did not (the constraints
+   demo, rewritten). The `AGENTS.md` rule still waits for the owner.
 
 ### Demos: done when
 

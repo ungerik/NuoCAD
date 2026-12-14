@@ -108,10 +108,11 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: one scripted demo per feature group, watched in the app and then taken over as an editable
-  design, each also a regression test ("Feature demos" in
-  [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). The first,
-  Sketch basics, plays from Help › Demos…; Take over and the other groups' demos are next.
+- **Feature demos**: six scripted demos that together show every construction command, watched in the app and then
+  taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
+  finished part ("Feature demos" in
+  [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from
+  Help › Demos…; Take over is next.
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).
