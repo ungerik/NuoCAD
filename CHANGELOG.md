@@ -18,6 +18,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   bodies, an extrude's targets), and an extrude's region at its point. Sketch Pattern, Offset, Intersect and Redefine
   Sketch Plane steps show their dialog card. Three demos recorded again for it (their logs unchanged).
 - Take over before a demo's first step leaves no session track behind in the new design (each named the demo's log).
+- **The arrow keys after merging `main`:** main's port of upstream's arrow keys (`arrowTurn`, through a rolled view
+  too) turns left and right the way a mouse drag that way does, as the owner asked for the arrow keys on 2026-12-14;
+  up and down stay upstream's.
 - **Pre-landing review fixes:**
   - Take over closes the dialog and puts down the tool of the step it stops at, so a later replay of the design shows
     no demo dialog card over the person's own steps. A malformed line in a track is skipped, a track that ended earlier
@@ -46,7 +49,8 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   control panel tag), Constraints and dimensions (a lever), Sketch editing (a mounting plate), Solid modeling (a pillow
   block), Sketching on a part (an angle bracket). Together they show every command a log can hold.
 - **A demo coverage gate** (`tests/sessions.test.ts`): every logged command and the op, amend and undo/redo entries
-  appear in some demo; the list of gaps may only shrink, and is empty.
+  appear in some demo; the list of gaps may only shrink. It was empty; merging `main` (PR #47) put the eleven
+  plan-scans commands on it (SVG and DXF import, the canvas commands, emboss, engrave), whose demo is a TODO.
 - Every demo is also a test that replays it as fast as possible without the UI and compares the picture of its
   finished part with the stored one, besides the recorded-session checks.
 - **The dev server watches `demos/`**: a demo recorded while `bun run dev` runs now reaches Help › Demos…; it watched

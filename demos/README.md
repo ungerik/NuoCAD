@@ -9,7 +9,8 @@ plays it too. Every demo here is in the gallery: the app bundles this folder (`s
 Every demo is also a test. `tests/sessions.test.ts` gives each one the recorded sessions' checks (golden, file round
 trip, backwards, cold, path, undo/redo, the app's Open, re-record from its calls and the same generated track) and the
 demos' own: a title, a group and an order, a caption on every step, no refused call, no failed step and no open conflict
-at any entry, a track made for its log, and a line in the table below.
+at any entry, a track made for its log, its picture drawn again with at most 0.5 % of the pixels moved, and a line in
+the table below. `tests/handover.test.ts` opens each one cut at its first, middle and last step, as Take over does.
 
 ## A demo against a session
 
@@ -41,7 +42,8 @@ makes it a demo:
 Then record it, which writes `<name>.nuocad`, `<name>.golden.json` and `<name>.png` beside it: the last is the
 gallery's picture of the finished part, drawn from the home view (`src/runtime/thumbnail.ts`). The project also gets a session track
 generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
-card (Create Sketch, Extrude, Fillet, Combine) and a click at every point a sketch command places, so the replay shows
+card (Create Sketch, Extrude, Fillet, Combine, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), a click at
+every point a sketch command places and one at every face, edge or body a step picks in the model, so the replay shows
 the pointer as it does for a recording made by hand. Recording again keeps voice notes added with
 `bun scripts/project.ts audio` while the log comes out the same, and refuses (`E_AUDIO`) when it changed.
 
@@ -55,7 +57,8 @@ pulled far, constraints AutoConstrain adds on top of ones that already imply the
 digits and fail the re-record check.
 
 Every command a log can hold must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
-that none shows. A new command goes into the demo of its group.
+that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
+shows yet (the plan scans' import, canvas, emboss and engrave commands; `TODOS.md`, "Feature demos") and may only shrink.
 
 Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the
