@@ -5,6 +5,7 @@
 
 import { audioOf, removeAudio } from "./audio.js";
 import type { Project } from "./container.js";
+import { MAX_TRACK_EVENTS } from "./track-file.js";
 
 /** Kinds of track event that describe the view at a revision rather than the step about to be made: kept at the cut
  *  revision itself, where the tool, dialog, caption and picks belong to the step dropped (src/ui/track.ts keys them
@@ -48,22 +49,31 @@ function trackUpTo(text: string, revision: number): string | null {
   if (typeof from !== "number" || typeof to !== "number" || from > revision || revision <= 0) return null;
   const kept: string[] = [];
   // The dialog and tool the kept events leave out, and the time of the last one: the step that landed at the cut closed
-  // them at the cut revision, among the events dropped with the next step's, so the cut closes them again.
+  // them at the cut revision, among the events dropped with the next step's, so the cut closes them again. Only events
+  // a replay reads count (track.ts eventShapeOk: a dialog's card or null, a tool's id or null); a line it skips changes
+  // nothing.
   const open: Record<"dialog" | "tool", boolean> = { dialog: false, tool: false };
   let t = 0;
   for (const l of lines.slice(1)) {
-    let e: { rev?: unknown; kind?: unknown; t?: unknown; dialog?: unknown; tool?: unknown };
+    let e: unknown;
     try {
-      e = JSON.parse(l) as typeof e;
+      e = JSON.parse(l);
     } catch {
       continue;
     }
-    if (typeof e.rev !== "number" || !(e.rev < revision || (e.rev === revision && VIEW_KINDS.has(String(e.kind))))) continue;
+    if (e === null || typeof e !== "object" || Array.isArray(e)) continue;
+    const { rev, kind, t: at, dialog, tool } = e as Record<string, unknown>;
+    if (typeof rev !== "number" || typeof kind !== "string" || !(rev < revision || (rev === revision && VIEW_KINDS.has(kind)))) continue;
     kept.push(l);
-    if (typeof e.t === "number") t = Math.max(t, e.t);
-    if (e.kind === "dialog" || e.kind === "tool") open[e.kind] = e[e.kind] != null;
+    if (typeof at === "number") t = Math.max(t, at);
+    if (kind === "dialog" && (dialog === null || (typeof dialog === "object" && !Array.isArray(dialog)))) open.dialog = dialog !== null;
+    if (kind === "tool" && (tool === null || typeof tool === "string")) open.tool = tool !== null;
   }
-  if (open.dialog) kept.push(JSON.stringify({ rev: revision, t, kind: "dialog", dialog: null }));
-  if (open.tool) kept.push(JSON.stringify({ rev: revision, t, kind: "tool", tool: null }));
+  // A track that ended before the cut is left as it ended: the cut drops nothing of it, and a close past its end would
+  // make the replay refuse it.
+  const closes = revision <= to ? (["dialog", "tool"] as const).filter((k) => open[k]).map((k) => JSON.stringify({ rev: revision, t, kind: k, [k]: null })) : [];
+  // A full track (the recorder stops at the cap) gives its last events' places to the closes, which a replay reads first.
+  if (closes.length && kept.length + closes.length > MAX_TRACK_EVENTS) kept.length = MAX_TRACK_EVENTS - closes.length;
+  kept.push(...closes);
   return [JSON.stringify({ ...header, log: { ...header.log, to: Math.min(to, revision) } }), ...kept].join("\n") + "\n";
 }

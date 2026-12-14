@@ -127,7 +127,7 @@ describe("a demo taken over", () => {
   // none (the dialog stays open to the end of the track); why_new=the cuts above check which events stay, not the
   // dialog and tool they leave; seam=none (projectUpTo, then the track's last dialog and tool events); no_claim=how the
   // overlay draws a card.
-  it("closes the dialog and the tool of the step at the cut", () => {
+  it("closes the dialog and the tool of the step at the cut", async () => {
     const { project } = demo("solid-modeling.nuocad");
     const last = (events: readonly { kind: string }[], kind: string) => events.filter((e) => e.kind === kind).at(-1) as Record<string, unknown> | undefined;
     const to = logIdOf(project.log).revision;
@@ -141,6 +141,32 @@ describe("a demo taken over", () => {
       expect(last(parsed.events, "tool")?.["tool"] ?? null, `tool at ${rev}`).toBeNull();
       expect(parsed.events.every((e) => e.rev <= rev)).toBe(true);
     }
+    // Value (extension): protects=the cut reads a track a replay would read: a `null` or non-object line is skipped, not
+    // thrown on; a dialog event without its field is no close; a track that ended before the cut is left as it ended
+    // (a close past its end would make the replay refuse it); a full track keeps room for its closes; fails_when=
+    // projectUpTo throws on such a line, counts a malformed event as a close, or writes an event past the header's end
+    // or past the reader's cap (Codex at ship, 2026-12-14); why_new=the cuts above read only well-formed tracks;
+    // seam=projectUpTo; no_claim=the recorder's own cap.
+    const first = logIdOf(project.log).first;
+    const header = (to: number) => JSON.stringify({ kind: "track", schema: 1, id: "own", started: "2026-01-01T00:00:00.000Z", log: { first, from: 0, to } });
+    const withOwn = (lines: string[]): Project => ({ ...project, files: new Map([...project.files, ["sessions/own.jsonl", new TextEncoder().encode(lines.join("\n") + "\n")]]) });
+    const ownAfter = (p: Project, rev: number) => {
+      const cut = projectUpTo(p, rev);
+      const parsed = parseTrack(new TextDecoder().decode(cut.files.get("sessions/own.jsonl")), logIdOf(cut.log));
+      if (!parsed.ok) throw new Error(parsed.what);
+      return parsed.events;
+    };
+    const card = { kind: "fillet", radius: "1 mm", edges: [] };
+    const odd = withOwn([header(10), "null", "[1]", JSON.stringify({ rev: 1, t: 10, kind: { toString: null } }), JSON.stringify({ rev: 2, t: 20, kind: "dialog", dialog: card }), JSON.stringify({ rev: 3, t: 30, kind: "dialog" })]);
+    expect(last(ownAfter(odd, 4), "dialog")).toMatchObject({ rev: 4, dialog: null }); // the field-less event closed nothing
+    const ended = withOwn([header(2), JSON.stringify({ rev: 1, t: 10, kind: "tool", tool: "sketch.line" })]);
+    expect(ownAfter(ended, 4).map((e) => `${e.rev}:${e.kind}`)).toEqual(["1:tool"]);
+    const { MAX_TRACK_EVENTS } = await import("../src/project/track-file.js");
+    const full = withOwn([header(10), JSON.stringify({ rev: 1, t: 1, kind: "dialog", dialog: card }), ...Array.from({ length: MAX_TRACK_EVENTS }, (_, i) => JSON.stringify({ rev: 2, t: 2 + i, kind: "viewport", width: 800, height: 600 }))]);
+    const read = ownAfter(full, 4);
+    expect(read.length).toBe(MAX_TRACK_EVENTS);
+    expect(last(read, "dialog")?.["dialog"]).toBeNull();
+
     // The uncut track opened them there: the cut is what closes them.
     const whole = parseTrack(trackOf(project), logIdOf(project.log));
     expect(whole.ok && whole.events.some((e) => e.kind === "dialog" && e.rev === 3 && (e as { dialog: unknown }).dialog !== null)).toBe(true);

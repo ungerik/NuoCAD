@@ -685,6 +685,9 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     setReplayPlaying(playing) {
+      // A play stopped (Stop, a pause, a seek) drops the step it asked for and the runtime has not answered yet: the
+      // replay halts on the step shown, not one more.
+      if (!playing && get().replay?.playing) replayShows.cancel();
       set((s) => ({ replay: s.replay && { ...s.replay, playing } }));
     },
 

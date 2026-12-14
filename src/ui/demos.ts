@@ -49,8 +49,29 @@ export function setDemoCatalog(list: readonly Demo[]): void {
 
 /** A demo from its calls file and a loader for its project. */
 export function demoOf(name: string, calls: CallsFile, load: () => Promise<Uint8Array>, image?: string): Demo {
-  const commands = [...new Set(calls.calls.map((c) => label(c.call.op === "sketch.edit" ? c.call.command : c.call.op)))];
+  const commands = [...new Set(calls.calls.map((c) => callLabel(c.call)))];
   return { name, title: calls.title ?? name, group: calls.group ?? "", order: calls.order ?? 0, description: calls.description, steps: calls.calls.length, commands, load, ...(image ? { image } : {}) };
+}
+
+/** What a call is called on a gallery card: its command's label (a sketch command's, an `execute`'s command), or what
+ *  the history operations do (`amend` edits a step). */
+function callLabel(call: CallsFile["calls"][number]["call"]): string {
+  switch (call.op) {
+    case "sketch.edit":
+      return label(call.command);
+    case "execute":
+      return label(call.id);
+    case "amend":
+      return "Edit Step";
+    case "retract":
+      return "Delete Step";
+    case "undo":
+      return "Undo";
+    case "redo":
+      return "Redo";
+    default:
+      return label(call.op);
+  }
 }
 
 /** The gallery's demos from the bundler's view of demos/: the calls files by path, a loader per project file and the
@@ -70,18 +91,23 @@ const baseName = (p: string, ext: string) => p.slice(p.lastIndexOf("/") + 1).rep
 /** The pace the person had before a demo set its own; put back when the demo's replay ends. */
 let ownPace: Pace | null = null;
 
+/** The newest demo picked: a slower load of an earlier pick that finishes after it starts nothing. */
+let picked = 0;
+
 /** Plays a demo: its project read as Watch Recording reads a file, replayed at the demo pace from the start. False (the
  *  status line says why) when it could not be read or did not begin. */
 export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b)): Promise<boolean> {
   closeDemos();
   const s = useStore.getState();
+  const mine = ++picked;
   let bytes: Uint8Array;
   try {
     bytes = await demo.load();
   } catch (e) {
-    return s.say(`Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return mine === picked && s.say(`Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`, true), false;
   }
   const r = await read(bytes);
+  if (mine !== picked) return false;
   if (!r.ok) return s.say(`Demo ${demo.title}: ${r.code}: ${r.what}`, true), false;
   const own = ownPace ?? usePace.getState();
   usePace.setState(DEMO_PACE);

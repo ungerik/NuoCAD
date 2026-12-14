@@ -54,6 +54,13 @@ export function pointerAt(from: V3 | null, moves: readonly PointerMove[], t: num
   return { at: start, trail: [], pressing: false, done: true };
 }
 
+/** How much faster than `pointerAt`'s own pace the moves must run to end within `budgetMs`: 1 when they fit, more for
+ *  a step with many picks (an 8-point spline) whose glides would outlast the pause before the next step. */
+export function fitSpeed(moves: readonly PointerMove[], budgetMs: number): number {
+  const total = moves.reduce((n, m) => n + GLIDE_MS + (m.drag ? TRACE_MS : 0), 0);
+  return budgetMs > 0 && total > budgetMs ? total / budgetMs : 1;
+}
+
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const mix = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
@@ -89,7 +96,8 @@ export function ReplayOverlay() {
     let raf = 0;
     const tick = () => {
       // As fast as possible: no glide, the pointer sits on the last pick.
-      const p = pace.mode === "fast" ? pointerAt(from, moves, Infinity) : pointerAt(from, moves, performance.now() - t0, pace.mode === "recorded" ? pace.speed : 1);
+      // Even pace: every pick is reached within most of the pause after the step, however many it has.
+      const p = pace.mode === "fast" ? pointerAt(from, moves, Infinity) : pointerAt(from, moves, performance.now() - t0, pace.mode === "recorded" ? pace.speed : fitSpeed(moves, 0.8 * pace.intervalMs));
       if (p.at) lastAt = p.at;
       overlayFrame.pointer = p.at ? { ...project(p.at), pressing: p.pressing } : null;
       overlayFrame.trail = p.trail.map(project);

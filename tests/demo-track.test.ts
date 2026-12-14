@@ -31,6 +31,19 @@ describe("a demo's generated track", () => {
     expect(clicksOf("sketch.line", { points: ["nope", [1, 2]] }, XY)).toEqual([[1, 2]]); // an unknown id is no click
   });
 
+  // Value: protects=a point snapped while drawing is clicked where it snapped ("on:" and "x:" carry the place, "mid:" is
+  // the line's middle), a centre-point slot gets its width click beside its centre, and an ellipse its minor radius on
+  // the minor axis; fails_when=a snapped end, the slot's width or the ellipse's minor radius gets no click (Codex at ship,
+  // 2026-12-14: the wall line of Sketching on a part lost both ends); why_new=clicksOf read [x, y] and point ids only;
+  // seam=clicksOf; no_claim=the snap itself (sketchops.ts pointArg).
+  it("clicks snapped points, a centre-point slot's width and an ellipse's minor radius", () => {
+    const withLine = { ...XY, curves: [{ id: "l1", type: "line", start: "p1", end: "p2", construction: false }] } as unknown as SketchView;
+    expect(clicksOf("sketch.line", { points: ["on:l4:-30,32", "x:l1+l2:5.5,-2", "mid:l1"] }, withLine)).toEqual([[-30, 32], [5.5, -2], [5, 2.5]]);
+    expect(clicksOf("sketch.line", { points: ["mid:nope", "on:l1:a,b"] }, withLine)).toEqual([]); // nothing to place: no click
+    expect(clicksOf("sketch.slot.center_point", { center: [0, 0], end: [10, 0], width: 4 }, XY)).toEqual([[0, 0], [10, 0], [0, 2]]);
+    expect(clicksOf("sketch.ellipse", { center: [0, 0], major: [10, 0], minor_radius: 4 }, XY)).toEqual([[0, 0], [10, 0], [0, 4]]);
+  });
+
   // Value: protects=the dialog card of a generated step names what the call sent: Create Sketch, Extrude's distance,
   // direction, reverse, profiles and operation, Fillet's radius and edges, Combine's bodies; and a sketch command opens
   // none; fails_when=a value is lost or mislabelled on the card; why_new=D2; seam=dialogOf; no_claim=the dialog as the
@@ -144,6 +157,31 @@ describe("a demo's generated track", () => {
     expect(edge![2]).toBeCloseTo(2.5, 6); // a vertical corner edge's midpoint, though the combine renamed it
     expect([0, 20]).toContain(edge![0]);
     expect([0, 10]).toContain(edge![1]);
+  });
+
+  // Value: protects=an Intersect (or any pick) naming a body by the step that built it is clicked at that body after a
+  // later step (a fillet) changed it, as the runtime follows the reference; fails_when=the pick looks for a body whose
+  // step is still the builder and finds none (Codex at ship, 2026-12-14: the bracket of Sketching on a part);
+  // why_new=the picks test names bodies only right after they were built; seam=recordCalls; no_claim=the section drawn.
+  it("clicks a body a later step changed at its middle", () => {
+    const c = (intent: string, call: unknown) => ({ intent, say: intent, call: call as never });
+    const r = recordCalls(kernel, solver, {
+      title: "T", group: "G", order: 1, description: "d",
+      calls: [
+        c("box sketch", { op: "sketch.create", params: { plane: "XY" } }),
+        c("box", { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [-10, -5], p1: [10, 5] } }),
+        c("finish", { op: "sketch.finish", params: {} }),
+        c("extrude", { op: "solid.extrude", params: { distance: 5, name: "Box" } }),
+        c("round", { op: "solid.fillet", params: { edges: [{ step: "$3", role: "side:l1|side:l2" }], radius: 1 } }),
+        c("section sketch", { op: "sketch.create", params: { plane: "YZ" } }),
+        c("section", { op: "sketch.edit", command: "sketch.intersect", params: { refs: [{ body: { step: "$3" } }], construction: true } }),
+      ],
+    });
+    if (!r.ok || r.track === undefined) throw new Error(r.ok ? "no track" : r.what);
+    const t = parseTrack(r.track, logIdOf(r.log));
+    if (!t.ok) throw new Error(t.what);
+    const at = t.events.filter((e) => e.kind === "click" && e.rev === 6).map((e) => (e.kind === "click" ? e.at.map((v) => Math.round(v * 100) / 100 + 0) : []));
+    expect(at).toEqual([[0, 0, 2.5]]);
   });
 
   // Value: protects=recording a demo returns its track, made against the log it wrote, and a session gets none;

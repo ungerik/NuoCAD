@@ -907,6 +907,10 @@ expect "project: recording the same demo again keeps its voice notes" 0 "" -- bu
 expect "project: the kept voice note is still there" 0 "1 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
 printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"another sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"YZ"}}}]}\n' > "$P/demo-voiced.calls.json"
 expect "project: a changed demo log over voice notes → E_AUDIO" 1 "E_AUDIO" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+# A calls file whose title went (no demo any more) records the same log: the voice notes stay, the demo track goes.
+printf '{"description":"x","calls":[{"intent":"a sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-voiced.calls.json"
+expect "project: a demo recorded again without its title keeps its voice notes" 0 "" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: ... and drops only its demo track" 0 "0 session tracks, 1 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

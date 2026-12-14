@@ -219,7 +219,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
     const o = (v: unknown) => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
     if ("face" in r) return part("faces", o(r["face"]));
     if ("edge" in r) return part("edges", o(r["edge"]));
-    if ("body" in r) return middle(before.bodies.find((b) => b.step === o(r["body"])["step"]));
+    if ("body" in r) return middle(bodyBuiltBy(before, o(r["body"])["step"]));
     if ("step" in r) return part("edges", r); // a fillet names its edges bare
     return null;
   };
@@ -256,6 +256,14 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
   return out.filter((x): x is V3 => x !== null);
 }
 
+/** The body a step built, as it stands now: the body that step made, else the one a later step (a combine, a fillet)
+ *  carried its faces or edges into, as the runtime follows a `{body: {step}}` reference by the body's name (links.ts). */
+function bodyBuiltBy(before: Snapshot, step: unknown): BodyView | undefined {
+  if (typeof step !== "string") return undefined;
+  const from = (x: { ref: { step: string; role?: string } | null }) => x.ref !== null && (x.ref.step === step || (x.ref.role ?? "").split("|").some((r) => r.startsWith(`${step}:`)));
+  return before.bodies.find((b) => b.step === step) ?? before.bodies.find((b) => b.faces.some(from) || b.edges.some(from));
+}
+
 /** A role's parts, each named with the step it comes from: an extrude's own edge `side:l1|side:l2` and the same edge as a
  *  later combine names it, `<extrude>:side:l1|<extrude>:side:l2`, give the same parts. */
 function roleParts(step: string, role: string): string[] {
@@ -285,9 +293,20 @@ export function clicksOf(command: string, params: Record<string, unknown>, sketc
   const out: [number, number][] = [];
   const pointOf = (v: unknown): [number, number] | null => {
     if (isXY(v)) return [v[0], v[1]];
-    if (typeof v === "string") {
-      const p = points.get(v);
-      if (p) return [p[0], p[1]];
+    if (typeof v !== "string") return null;
+    const p = points.get(v);
+    if (p) return [p[0], p[1]];
+    // A snapped point (sketchops.ts pointArg): "on:<curve>:x,y" and "x:<a>+<b>:x,y" say where, "mid:<line>" is the
+    // middle of that line.
+    const at = /^(?:on|x):[^:]+:(-?[\d.e+-]+),(-?[\d.e+-]+)$/.exec(v);
+    if (at) {
+      const xy: [number, number] = [Number(at[1]), Number(at[2])];
+      return isXY(xy) ? xy : null;
+    }
+    if (v.startsWith("mid:")) {
+      const line = sketch.curves.find((c) => c.id === v.slice(4) && c.type === "line") as { start: string; end: string } | undefined;
+      const a = line && points.get(line.start), b = line && points.get(line.end);
+      if (a && b) return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     }
     return null;
   };
@@ -314,7 +333,15 @@ export function clicksOf(command: string, params: Record<string, unknown>, sketc
       const a = "sides" in o || "angle" in o || /polygon/.test(command) ? ((typeof o["angle"] === "number" ? o["angle"] : 90) * Math.PI) / 180 : 0;
       out.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
     }
-    const p0 = pointOf(o["p0"]), p1 = pointOf(o["p1"]);
+    // An ellipse's minor radius typed beside its axes: on the minor axis, a quarter turn from the major axis's end.
+    const major = pointOf(o["major"]);
+    if (c && major && typeof o["minor_radius"] === "number") {
+      const d = Math.hypot(major[0] - c[0], major[1] - c[1]) || 1;
+      out.push([c[0] - ((major[1] - c[1]) / d) * o["minor_radius"], c[1] + ((major[0] - c[0]) / d) * o["minor_radius"]]);
+    }
+    // A slot's two arc centres: p0 and p1 (centre to centre), or the centre and one end mirrored (centre point).
+    const end = pointOf(o["end"]);
+    const p0 = pointOf(o["p0"]) ?? (c && end ? ([2 * c[0] - end[0], 2 * c[1] - end[1]] as [number, number]) : null), p1 = pointOf(o["p1"]) ?? end;
     if (p0 && p1 && typeof o["width"] === "number") {
       const d = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
       const h = o["width"] / 2;

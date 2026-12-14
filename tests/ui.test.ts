@@ -4695,6 +4695,22 @@ describe("the replay's presentation", () => {
     expect(pointerAt([0, 0, 0], moves, GLIDE_MS / 4, 2).at![0]).toBeCloseTo(5, 6); // twice as fast
   });
 
+  // Value: protects=at the even pace a step with many picks (an 8-point spline) speeds its glides up so the pointer
+  // reaches the last pick before the next step, and a step whose glides fit keeps their pace; fails_when=the glides run
+  // at their own pace past the interval (Codex at ship, 2026-12-14: the spline of Constraints and dimensions lost its
+  // last clicks); why_new=the pointer test plays one step without a next one; seam=fitSpeed (the overlay passes it to
+  // pointerAt); no_claim=the frame loop.
+  it("fits a step's glides into the pause before the next step", async () => {
+    const { GLIDE_MS, fitSpeed, pointerAt } = await import("../src/ui/viewport/ReplayOverlay.js");
+    const spline = Array.from({ length: 8 }, (_, i) => ({ to: [[i * 10, 0, 0] as [number, number, number]], drag: false }));
+    const budget = 0.8 * 1500;
+    const speed = fitSpeed(spline, budget);
+    expect(speed).toBeCloseTo((8 * GLIDE_MS) / budget, 9);
+    expect(pointerAt([0, 0, 0], spline, budget, speed)).toMatchObject({ at: [70, 0, 0], done: true });
+    expect(fitSpeed(spline.slice(0, 2), budget)).toBe(1);
+    expect(fitSpeed(spline, 0)).toBe(1);
+  });
+
   // Value: protects=the recorder keeps a click in model coordinates on the open sketch's plane and a drag as its thinned
   // path, at the revision before the step they make, and the card names the dialog a step was made with and its values;
   // fails_when=a pick lands at the revision after its step (the player would draw it a step late), a drag keeps every

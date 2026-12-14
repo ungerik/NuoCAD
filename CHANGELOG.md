@@ -18,6 +18,24 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   bodies, an extrude's targets), and an extrude's region at its point. Sketch Pattern, Offset, Intersect and Redefine
   Sketch Plane steps show their dialog card. Three demos recorded again for it (their logs unchanged).
 - Take over before a demo's first step leaves no session track behind in the new design (each named the demo's log).
+- **Pre-landing review fixes:**
+  - Take over closes the dialog and puts down the tool of the step it stops at, so a later replay of the design shows
+    no demo dialog card over the person's own steps. A malformed line in a track is skipped, a track that ended earlier
+    is left as it ended, and a full track keeps room for the closes.
+  - Space and the banner's buttons wait while Export Video records the demo, as the replay bar does. A stopped play
+    returns at once, so a cancelled export no longer holds the lock through a long voice note.
+  - Stop halts on the step shown even while the worker still answers the next one. The newest demo picked plays, however
+    the loads finish.
+  - A demo picked from Help › Demos… leaves the focus off the Help button, so Space stops it; a demo that cannot start
+    gives the focus back. A demo shows its own bodies though the open design hid bodies of the same name.
+  - The pointer reaches every pick of a step within the 1.5 s pause (an 8-point spline lost its last clicks), clicks a
+    snapped line end, a centre-point slot's width and an ellipse's minor radius, and finds a body a later step changed.
+    Two demos recorded again for it (their logs unchanged).
+  - A demo whose sketch grows past the view is framed whole, unless the view was turned by hand.
+  - The gallery cards name Redefine Sketch Plane, Edit Step, Undo and Redo rather than the raw operations.
+  - The badge's dot stops pulsing under reduced motion.
+  - `bun scripts/project.ts record` keeps a project's voice notes and other files while its log comes out the same, also
+    for a calls file that lost its title.
 
 ## Unreleased: feature demos, D5 six demos covering every construction command (2026-12-14)
 

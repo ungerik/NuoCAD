@@ -14,7 +14,7 @@ import { sessionsOf } from "../project/container";
 import { useStore, type AppState } from "./store";
 import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
 import { camera, type OrbitCamera } from "./viewport/camera";
-import { fitBodies } from "./viewport/Viewport";
+import { fitBodies, fitViewIfOutside } from "./viewport/Viewport";
 import type { Snapshot } from "../runtime/protocol";
 
 /** How the player paces its steps; kept between replays. */
@@ -26,7 +26,18 @@ let run = 0;
 let ends = 0;
 
 const now = (): number => (globalThis.performance?.now() ?? Date.now());
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** The waits of a play under way (a step's pause, a voice note's end): a pause or the replay's end cuts them short, so a
+ *  stopped play returns at once rather than when a long note would have ended (the export waits for it). */
+const sleepers = new Set<() => void>();
+const sleep = (ms: number) =>
+  new Promise<void>((r) => {
+    const done = () => (clearTimeout(timer), sleepers.delete(done), r());
+    const timer = setTimeout(done, ms);
+    sleepers.add(done);
+  });
+const wake = () => {
+  for (const done of [...sleepers]) done();
+};
 /** Resolves once the step just adopted has been drawn (the next animation frame), or at once without a DOM. */
 const drawn = () => new Promise<void>((r) => (globalThis.requestAnimationFrame ? globalThis.requestAnimationFrame(() => r()) : setTimeout(r, 0)));
 
@@ -70,6 +81,10 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
   }
   const rp = useStore.getState().replay;
   if (!rp) return (kept = null), false;
+  // A watched file (a demo) is not the open design: the bodies and projections the person hid there, by name, would
+  // hide the file's own of the same name. Its replay shows them all until a recorded display says otherwise.
+  base = log ? { ...own, hiddenBodies: new Set(), hiddenProjected: new Set() } : own;
+  if (log) showOwn(base);
   useStore.getState().setReplayTrack(tracks, tracks.length > 0);
   const n = rp.histories.everything.length;
   // The voice notes: a watched file's own; the open design's, this sitting's included (src/ui/voice.ts adds them there).
@@ -99,6 +114,9 @@ type Display = { hiddenBodies: ReadonlySet<string>; showOrigin: boolean; hiddenP
 
 /** The person's own display settings while a replay shows the recorded ones; put back when it ends. */
 let kept: Display | null = null;
+/** The display a replay shows before its track's first display event: the person's own, without what they hid in the
+ *  open design when the replay is of a watched file. */
+let base: Display | null = null;
 /** Whether the display on the screen is a recorded one (showDisplay), which a revision before the track's first display
  *  event replaces by the person's own. */
 let recordedShown = false;
@@ -163,8 +181,8 @@ export function applyTrack(): void {
   if (at.display) {
     showDisplay(at.display);
     recordedShown = true;
-  } else if (recordedShown && kept) {
-    showOwn(kept);
+  } else if (recordedShown && base) {
+    showOwn(base);
     recordedShown = false;
   }
 }
@@ -180,19 +198,33 @@ export function newFeature(before: Snapshot | null, after: Snapshot | null): { s
   return bodies.length ? { bodies } : null;
 }
 
+/** For a track without cameras: the view the player last framed, and whether the person has turned it since (then a
+ *  sketch growing past the view no longer moves it). */
+let framed: OrbitCamera | null = null;
+let turned = false;
+
 // The view follows the shown entry; a camera the player did not place lets go of the recording. With no camera recorded,
 // it turns to each new feature instead. The store moves the position in the same update that adopts the prefix's
 // snapshot, so the previous state holds the design before the step.
 useStore.subscribe((n, p) => {
   const a = n.replay, b = p.replay;
   // A replay that begins or ends forgets the camera the last one placed: it is not this replay's to compare against.
-  if (!a !== !b) placed = null;
+  if (!a !== !b) (placed = null), (framed = null), (turned = false);
   if (a && (a.at !== b?.at || a.history !== b?.history || (a.follow && !b?.follow) || a.track !== b?.track)) applyTrack();
   if (!a || !b || a.at === b.at) return;
   if (a.track.some((e) => e.kind === "camera")) return;
+  const goal = camera.goal();
+  if (framed && !near(goal, framed) && !near(goal, camera.projected(framed))) turned = true;
   const f = newFeature(p.snapshot, n.snapshot);
-  if (f && "sketch" in f) n.requestLookAtSketch();
-  else if (f) fitBodies(f.bodies);
+  if (f && "sketch" in f) {
+    n.requestLookAtSketch();
+    framed = null; // the Look At lands in a later frame: its view is taken as the player's at the next step
+  } else if (f) {
+    fitBodies(f.bodies);
+    framed = camera.goal();
+  } else if (!turned && fitViewIfOutside()) framed = camera.goal();
+  // Neither: the view stays as it is; a step after a Look At takes the view it finds as the one the player framed.
+  else if (!framed) framed = goal;
 });
 camera.subscribe(() => {
   const rp = useStore.getState().replay;
@@ -215,11 +247,13 @@ export function setFollow(follow: boolean): void {
 export async function stopReplay(): Promise<void> {
   run++;
   ends++;
+  wake();
   clearReplayAudio();
   // The person's own display comes back while the replay still stands, so the session recorder (which ignores what
   // happens during a replay) does not take it for a change of theirs.
   if (kept && useStore.getState().replay) showOwn(kept);
   kept = null;
+  base = null;
   recordedShown = false;
   await useStore.getState().endReplay();
 }
@@ -292,6 +326,7 @@ export async function grow(upTo: number, stopped: () => boolean = () => false): 
 
 export function pause(): void {
   run++;
+  wake();
   silence();
   useStore.getState().setReplayPlaying(false);
   void useStore.getState().growReplay(0, null);

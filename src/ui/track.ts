@@ -13,7 +13,9 @@ import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
 import { back, camera, type OrbitCamera, type V3 } from "./viewport/camera";
 import { onPlane, view } from "./viewport/view";
-import { serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
+import { MAX_TRACK_EVENTS, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
+
+export { MAX_TRACK_EVENTS };
 
 export { logIdOf, serializeTrack, TRACK_SCHEMA, type LogId, type TrackHeader } from "../project/track-file";
 
@@ -118,8 +120,6 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createS
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
 
-/** At most this many events in one track: past it, recording stops (a day of orbiting is not a design). */
-export const MAX_TRACK_EVENTS = 100_000;
 
 export type TrackParse = { readonly ok: true; readonly header: TrackHeader; readonly events: TrackEvent[] } | { readonly ok: false; readonly what: string };
 

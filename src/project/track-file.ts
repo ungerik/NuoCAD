@@ -4,6 +4,10 @@
 
 export const TRACK_SCHEMA = 1;
 
+/** At most this many events in one track: past it, recording stops (a day of orbiting is not a design), and a reader
+ *  takes no more (src/ui/track.ts parseTrack). */
+export const MAX_TRACK_EVENTS = 100_000;
+
 export interface TrackHeader {
   readonly kind: "track";
   readonly schema: number;

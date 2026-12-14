@@ -30,6 +30,9 @@ beforeEach(async () => {
   replay = await import("../src/ui/replay.js");
 });
 
+/** How long the test runtime takes to answer a replay.show (ms): a slow worker. */
+let showDelayMs = 0;
+
 function runtime(): Transport {
   let rt: CadRuntime | null = null;
   const t: Transport = {
@@ -38,7 +41,8 @@ function runtime(): Transport {
     postMessage(message) {
       const { id, body } = message as Envelope<Request>;
       rt ??= new CadRuntime(kernel, solver);
-      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: rt!.handle(body) } }), 0);
+      const answer = rt.handle(body);
+      setTimeout(() => t.onmessage?.({ data: { nuocad: 1, id, body: answer } }), body.kind === "replay.show" ? showDelayMs : 0);
     },
   };
   queueMicrotask(() => t.onmessage?.({ data: { nuocad: 1, kind: "ready" } }));
@@ -47,6 +51,7 @@ function runtime(): Transport {
 
 const live: MountedNuoCAD[] = [];
 afterEach(async () => {
+  showDelayMs = 0;
   if (useStore.getState().replay) await replay.stopReplay();
   for (const m of live.splice(0)) m.unmount();
   document.body.innerHTML = "";
@@ -87,6 +92,14 @@ describe("the demo catalog", () => {
     expect(basics.image, "its picture is bundled").toMatch(/sketch-basics.*\.png|^data:image\/png/);
     expect(basics.commands).toEqual(["Create Sketch", "Line", "Tangent Arc", "Center Diameter Circle", "2-Point Circle", "3-Point Circle", "Center to Center Slot", "Inscribed Polygon", "Finish Sketch", "Extrude"]);
     expect((await basics.load()).length).toBe(fs.statSync(path.join(DEMOS, "sketch-basics.nuocad")).size);
+    // Value (extension): protects=a card names a command run through `execute` by its label and the history operations
+    // by what they do; fails_when=the raw op names (execute, amend, undo, redo) show (Codex at ship, 2026-12-14);
+    // why_new=the commands checked above are all sketch and solid ops; seam=demoOf; no_claim=the card's layout.
+    const solids = list.find((d) => d.name === "solid-modeling")!.commands;
+    expect(solids).toEqual(expect.arrayContaining(["Edit Step", "Undo", "Redo"]));
+    const projected = list.find((d) => d.name === "projected-geometry")!.commands;
+    expect(projected).toContain("Redefine Sketch Plane");
+    expect([...solids, ...projected].filter((c) => ["execute", "amend", "undo", "redo"].includes(c))).toEqual([]);
 
     const file = (title: string | undefined, group: string, order: number) => ({ ...(title === undefined ? {} : { title }), group, order, description: "d", calls: [] });
     const load = async () => new Uint8Array();
@@ -303,8 +316,10 @@ describe("the demo banner", () => {
     expect(camera.goal().yaw).not.toBeCloseTo(before, 6);
     expect(useStore.getState().replay?.playing).toBe(true);
     replay.setPace({ mode: "fast" });
-    await until(() => useStore.getState().replay?.at === 11);
+    // The play ends after the last step is drawn (and its notes heard): wait for that, not for the step alone.
+    await until(() => useStore.getState().replay?.at === 11 && useStore.getState().replay?.playing === false);
     expect(useStore.getState().replay?.at).toBe(11);
+    await until(() => banner()?.textContent?.includes("Demo finished") === true);
     expect(banner()!.textContent).toContain("Demo finished");
   });
 
@@ -405,6 +420,13 @@ describe("the demo banner", () => {
     expect(space(document.body)).toBe(false);
     await new Promise((r) => setTimeout(r, 20));
     expect(useStore.getState().replay?.playing).toBe(true);
+    // Stopped or at its end, every button of the banner but × waits for the export too.
+    demos.stopDemo();
+    await until(() => button("Resume") !== null);
+    expect([button("Resume")!.disabled, button("Continue from here myself")!.disabled]).toEqual([true, true]);
+    await replay.seek(11);
+    await until(() => button("Watch again") !== null);
+    expect([button("Take over the design")!.disabled, button("Watch again")!.disabled, button("×")?.disabled ?? document.querySelector<HTMLButtonElement>(".demo-close")!.disabled]).toEqual([true, true, false]);
     useExporting.setState(false, true);
   });
 
@@ -456,5 +478,96 @@ describe("the demo banner", () => {
     expect(useStore.getState().snapshot!.state.revision).toBe(3);
     expect(useStore.getState().doc.name).toBe("Sketch basics (from demo)");
     file.setFileIO(null);
+  });
+
+  // Value: protects=two demos picked in quick succession play the newer one, however the loads finish, and the person's
+  // pace comes back after it; Stop halts on the step shown even while the worker still answers the next one; a stopped
+  // play returns at once rather than after its pause; fails_when=a slow earlier load replaces the newer demo, a late
+  // answer moves the step after Stop, or a play keeps waiting out its interval after a pause (the export waits for it)
+  // (Codex at ship, 2026-12-14); why_new=the play tests pick one demo at a time and answer at once; seam=playDemo, pause
+  // and play over a runtime whose replay.show answers late; no_claim=the frame timing.
+  it("plays the newest demo picked, and stops on the step shown", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    replay.setPace({ mode: "fast" });
+    const [basics, other] = ["sketch-basics", "constraints"].map((n) => demos.useDemos.getState().list.find((d) => d.name === n)!);
+    const slow = { ...basics!, load: async () => (await new Promise((r) => setTimeout(r, 60)), basics!.load()) };
+    const [first, second] = await Promise.all([demos.playDemo(slow), demos.playDemo(other!)]);
+    expect([first, second, demos.useDemos.getState().playing?.demo.name]).toEqual([false, true, "constraints"]);
+    demos.stopDemo();
+
+    // A stopped play returns at once, though its pause before the next step is 1.5 s long.
+    await until(() => useStore.getState().replay?.playing === false);
+    const waiting = replay.play();
+    await new Promise((r) => setTimeout(r, 30));
+    demos.stopDemo();
+    expect(await Promise.race([waiting.then(() => "returned"), new Promise((r) => setTimeout(() => r("still waiting"), 400))])).toBe("returned");
+
+    // Stop while the worker still answers the step asked for: the replay stays on the step shown.
+    replay.setPace({ mode: "fast" });
+    showDelayMs = 80;
+    const at = useStore.getState().replay!.at;
+    void replay.play();
+    await new Promise((r) => setTimeout(r, 20));
+    demos.stopDemo();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(useStore.getState().replay?.at).toBe(at);
+    await replay.stopReplay();
+    expect(replay.usePace.getState().mode).toBe("fast");
+  });
+
+  // Value: protects=a demo shows its bodies though the person hid bodies of the same name in their own design, and their
+  // hidden set is back when the demo ends; a demo that cannot start gives the focus back to the button that opened the
+  // gallery; fails_when=the person's hidden "Plate" hides the demo's Plate, the hidden set is lost after, or focus stays
+  // on the page after a failed start (Codex at ship, 2026-12-14); why_new=the gallery tests start from a design with
+  // nothing hidden and demos that start; seam=the mounted app; no_claim=the drawing of a hidden body.
+  it("shows the demo's own bodies, and gives the focus back when a demo cannot start", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    useStore.setState({ hiddenBodies: new Set(["Plate"]) });
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    expect([...useStore.getState().hiddenBodies]).toEqual([]);
+    await replay.stopReplay();
+    expect([...useStore.getState().hiddenBodies]).toEqual(["Plate"]);
+
+    const broken = { ...basics, name: "broken", load: async () => { throw new Error("offline"); } };
+    demos.setDemoCatalog([broken]);
+    await until(() => document.querySelector(".demos-link") !== null);
+    const link = document.querySelector<HTMLButtonElement>(".demos-link")!;
+    link.focus();
+    link.click();
+    await until(() => document.activeElement?.className === "demo-card");
+    document.querySelector<HTMLButtonElement>(".demo-card")!.click();
+    await until(() => document.activeElement === link);
+    expect(document.activeElement).toBe(link);
+    expect(useStore.getState().status?.text).toBe("Demo Sketch basics: offline");
+  });
+
+  // Value: protects=a replayed design that grows past the view (a 220 mm sketch at the open design's zoom) is framed
+  // whole, and a design in view is left as it is; fails_when=the demo keeps the person's zoom with the part cut off
+  // (Codex at ship, 2026-12-14); why_new=the replay framed only a new sketch or a new body; seam=fitViewIfOutside, which
+  // the replay calls after a step without a recorded camera unless the person turned the view; no_claim=the glide.
+  it("frames a design that grows past the view", async () => {
+    await mounted();
+    const { camera, DEFAULT_CAMERA } = await import("../src/ui/viewport/camera.js");
+    const { syncCamera, view } = await import("../src/ui/viewport/view.js");
+    const { fitViewIfOutside } = await import("../src/ui/viewport/Viewport.js");
+    view.width = 800;
+    view.height = 600;
+    const close = { ...DEFAULT_CAMERA, target: [0, 0, 0] as [number, number, number], distance: 60 };
+    camera.set(close);
+    syncCamera(camera.get());
+    await useStore.getState().mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [-5, -5], p1: [5, 5] } }, "a small one");
+    expect(fitViewIfOutside()).toBe(false);
+    await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [-110, -50], p1: [110, 50] } }, "a large one");
+    expect(fitViewIfOutside()).toBe(true);
+    expect(camera.goal().distance).toBeGreaterThan(close.distance);
+    camera.set(camera.goal());
+    syncCamera(camera.get());
+    expect(fitViewIfOutside()).toBe(false);
   });
 });
