@@ -891,12 +891,12 @@ with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
 PY
 expect "project: check warns about a voice-note index it cannot read" 0 "warning: " -- bun "$S/project.ts" check "$P/newer-notes.nuocad"
 
-# Value: protects=recording a demo writes its generated track into the project, keeps the voice notes added to it while
+# Value: protects=recording a demo writes its generated track into the project and its gallery picture beside it, keeps the voice notes added to it while
 # the calls record the same log, and refuses to record a changed log over them (they are keyed to its revisions);
 # fails_when=a re-record drops a demo's voice notes, or keeps them on a log whose steps moved; why_new=feature demos D2
 # (the generated track); seam=scripts/project.ts record; no_claim=the track's events (tests/demo-track.test.ts).
 printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"a sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-voiced.calls.json"
-expect "project: record writes a demo's track" 0 "" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: record writes a demo's track and its picture" 0 "and $P/demo-voiced.png" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
 expect "project: a recorded demo holds its track" 0 "1 session tracks" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
 expect "project: audio onto a demo" 0 "added voice note" -- bun "$S/project.ts" audio "$P/demo-voiced.nuocad" "$P/note.wav" --at 1
 expect "project: recording the same demo again keeps its voice notes" 0 "" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"

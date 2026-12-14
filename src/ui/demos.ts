@@ -26,6 +26,8 @@ export interface Demo {
   readonly steps: number;
   /** The commands it shows, by their labels, in the order it first uses them. */
   readonly commands: readonly string[];
+  /** The URL of its picture of the finished part (`demos/<name>.png`, src/runtime/thumbnail.ts), when it has one. */
+  readonly image?: string;
   /** Its project file's bytes (fetched when picked). */
   load(): Promise<Uint8Array>;
 }
@@ -44,19 +46,20 @@ export function setDemoCatalog(list: readonly Demo[]): void {
 }
 
 /** A demo from its calls file and a loader for its project. */
-export function demoOf(name: string, calls: CallsFile, load: () => Promise<Uint8Array>): Demo {
+export function demoOf(name: string, calls: CallsFile, load: () => Promise<Uint8Array>, image?: string): Demo {
   const commands = [...new Set(calls.calls.map((c) => label(c.call.op === "sketch.edit" ? c.call.command : c.call.op)))];
-  return { name, title: calls.title ?? name, group: calls.group ?? "", order: calls.order ?? 0, description: calls.description, steps: calls.calls.length, commands, load };
+  return { name, title: calls.title ?? name, group: calls.group ?? "", order: calls.order ?? 0, description: calls.description, steps: calls.calls.length, commands, load, ...(image ? { image } : {}) };
 }
 
-/** The gallery's demos from the bundler's view of demos/: the calls files by path, and a loader per project file. A
- *  calls file without its project, or one that is no demo, is left out. */
-export function catalogOf(calls: Readonly<Record<string, CallsFile>>, projects: Readonly<Record<string, () => Promise<Uint8Array>>>): Demo[] {
+/** The gallery's demos from the bundler's view of demos/: the calls files by path, a loader per project file and the
+ *  pictures' URLs. A calls file without its project, or one that is no demo, is left out. */
+export function catalogOf(calls: Readonly<Record<string, CallsFile>>, projects: Readonly<Record<string, () => Promise<Uint8Array>>>, images: Readonly<Record<string, string>> = {}): Demo[] {
   const byName = new Map(Object.entries(projects).map(([p, load]) => [baseName(p, ".nuocad"), load] as const));
+  const imageOf = new Map(Object.entries(images).map(([p, url]) => [baseName(p, ".png"), url] as const));
   return Object.entries(calls).flatMap(([p, file]) => {
     const name = baseName(p, ".calls.json");
     const load = byName.get(name);
-    return load && file.title !== undefined ? [demoOf(name, file, load)] : [];
+    return load && file.title !== undefined ? [demoOf(name, file, load, imageOf.get(name))] : [];
   });
 }
 

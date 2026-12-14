@@ -4,6 +4,18 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the demo gallery's pictures (2026-12-14)
+
+- **Help › Demos… is a large window of picture cards**, a grid by feature group; each card shows the finished part,
+  then its title, step count, what it builds and the commands it shows (owner request: not a vertical list).
+- **`bun scripts/project.ts record` draws a demo's picture** (`demos/<name>.png`, 640 × 400): the display meshes the
+  viewport draws, from the home view, shaded in the theme's body colour with its dark edges on a transparent
+  background (`src/runtime/thumbnail.ts`, a small software renderer, so recording needs no browser; PNGs written by
+  `src/project/png.ts`). The app bundles the pictures with the demos.
+- Tests: `tests/thumbnail.test.ts` (PNG round trip, a block drawn fitted with dark edges on a clear background); the
+  sessions lane draws each demo's picture again and fails when more than 0.5 % of its pixels moved;
+  `tests/demos.test.ts` checks the bundled picture and the card.
+
 ## Unreleased: the viewport's mouse orbit (2026-12-14)
 
 - **A mouse drag that orbits turns the view the other way left-right** (owner request; upstream's direction until now).

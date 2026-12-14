@@ -72,7 +72,7 @@ async function helpItems(): Promise<string[]> {
 }
 
 describe("the demo catalog", () => {
-  // Value: protects=the app bundles every demo of demos/ with what the gallery lists (title, group, step count, the
+  // Value: protects=the app bundles every demo of demos/ with what the gallery shows (its picture, title, group, step count, the
   // commands it shows by label) and loads its project from the bundled file; a calls file that is no demo or has no
   // project is left out; groups come in the order of their first demo; fails_when=a demo is missing from the app, a
   // count or label is wrong, or a session's calls file shows up as a demo; why_new=D3 (the gallery); seam=appDemos over
@@ -84,6 +84,7 @@ describe("the demo catalog", () => {
     expect(list.map((d) => d.name).sort()).toEqual(names.sort());
     const basics = list.find((d) => d.name === "sketch-basics")!;
     expect(basics).toMatchObject({ title: "Sketch basics", group: "Sketch drawing", order: 1, steps: 11 });
+    expect(basics.image, "its picture is bundled").toMatch(/sketch-basics.*\.png|^data:image\/png/);
     expect(basics.commands).toEqual(["Create Sketch", "Line", "Tangent Arc", "Center Diameter Circle", "2-Point Circle", "3-Point Circle", "Center to Center Slot", "Inscribed Polygon", "Finish Sketch", "Extrude"]);
     expect((await basics.load()).length).toBe(fs.statSync(path.join(DEMOS, "sketch-basics.nuocad")).size);
 
@@ -92,7 +93,9 @@ describe("the demo catalog", () => {
     const made = demos.catalogOf(
       { "/d/b.calls.json": file("B", "Solids", 5), "/d/a.calls.json": file("A", "Sketch", 1), "/d/c.calls.json": file("C", "Sketch", 7), "/d/s.calls.json": file(undefined, "x", 0), "/d/lost.calls.json": file("L", "x", 0) },
       { "/d/a.nuocad": load, "/d/b.nuocad": load, "/d/c.nuocad": load, "/d/s.nuocad": load },
+      { "/d/a.png": "a.png" },
     );
+    expect(made.map((d) => d.image ?? null).sort()).toEqual(["a.png", null, null]);
     expect(made.map((d) => d.name).sort()).toEqual(["a", "b", "c"]);
     demos.setDemoCatalog(made);
     expect(demos.useDemos.getState().list.map((d) => d.title)).toEqual(["A", "C", "B"]);
@@ -120,15 +123,16 @@ describe("Help › Demos… in the mounted app", () => {
     await until(() => document.querySelector(".demos") !== null);
     expect(document.querySelector(".menu")).toBeNull();
     expect(document.querySelector(".demos h3")?.textContent).toBe("Sketch drawing");
-    expect(document.querySelector(".demo-row .demo-title")?.textContent).toBe("Sketch basics");
-    expect(document.querySelector(".demo-row .demo-steps")?.textContent).toBe("11 steps");
-    expect(document.activeElement?.className).toBe("demo-row"); // the keyboard went into the window
+    expect(document.querySelector(".demo-card .demo-title")?.textContent).toBe("Sketch basics");
+    expect(document.querySelector(".demo-card .demo-steps")?.textContent).toBe("11 steps");
+    expect(document.activeElement?.className).toBe("demo-card"); // the keyboard went into the window
+    expect(document.querySelector<HTMLImageElement>(".demo-card img")?.alt).toBe("Sketch basics: the finished part");
 
     const { useVoice } = await import("../src/ui/voice.js");
     const saves: string[] = [];
     const file = await import("../src/ui/file.js");
     file.setFileIO({ pick: async () => null, save: async (name: string) => (saves.push(name), { name, handle: null }), confirm: () => true });
-    const row = document.querySelector<HTMLElement>(".demo-row")!;
+    const row = document.querySelector<HTMLElement>(".demo-card")!;
     row.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
     row.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", bubbles: true }));
     await new Promise((r) => setTimeout(r, 20));
@@ -159,8 +163,8 @@ describe("Help › Demos… in the mounted app", () => {
     await useStore.getState().mutate({ op: "sketch.create", params: { plane: "XY" } }, "my own sketch");
     replay.setPace({ mode: "fast" });
     demos.openDemos();
-    await until(() => document.querySelector(".demo-row") !== null);
-    document.querySelector<HTMLButtonElement>(".demo-row")!.click();
+    await until(() => document.querySelector(".demo-card") !== null);
+    document.querySelector<HTMLButtonElement>(".demo-card")!.click();
     await until(() => useStore.getState().replay?.playing === true);
     expect(document.querySelector(".demos")).toBeNull();
     expect(replay.usePace.getState()).toMatchObject(demos.DEMO_PACE);

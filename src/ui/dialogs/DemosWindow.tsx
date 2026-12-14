@@ -1,5 +1,6 @@
-// Help › Demos… (docs/plans/2026-11-18-construction-replay.md, "Feature demos", D3): the demos by feature group, each
-// with what it builds, its step count and the commands it shows. Picking one closes the window and plays the demo over
+// Help › Demos… (docs/plans/2026-11-18-construction-replay.md, "Feature demos", D3): a large window with the demos as
+// cards by feature group, each led by its picture of the finished part, then what it builds, its step count and the
+// commands it shows. Picking one closes the window and plays the demo over
 // the open design, which the replay leaves untouched. Modal, as Preferences: the rest of the app is inert meanwhile.
 
 import { useEffect, useRef } from "react";
@@ -56,14 +57,19 @@ export function DemosWindow() {
           {demoGroups(list).map(({ group, demos }) => (
             <section key={group}>
               <h3>{group}</h3>
-              {demos.map((d) => (
-                <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-row" onClick={() => void playDemo(d)}>
-                  <span className="demo-title">{d.title}</span>
-                  <span className="demo-steps">{d.steps} steps</span>
-                  <span className="demo-desc">{d.description}</span>
-                  <span className="demo-commands">{d.commands.join(" · ")}</span>
-                </button>
-              ))}
+              <div className="demo-grid">
+                {demos.map((d) => (
+                  <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={`Watch "${d.title}": ${d.steps} steps`} onClick={() => void playDemo(d)}>
+                    <span className="demo-picture">{d.image ? <img src={d.image} alt={`${d.title}: the finished part`} draggable={false} /> : <span className="demo-nopicture">{d.title}</span>}</span>
+                    <span className="demo-head">
+                      <span className="demo-title">{d.title}</span>
+                      <span className="demo-steps">{d.steps} steps</span>
+                    </span>
+                    <span className="demo-desc">{d.description}</span>
+                    <span className="demo-commands">{d.commands.join(" · ")}</span>
+                  </button>
+                ))}
+              </div>
             </section>
           ))}
           {list.length === 0 && <div className="prefs-none">No demos in this build</div>}

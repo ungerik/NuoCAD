@@ -467,7 +467,12 @@ something a person can try.
    (`src/ui/dialogs/DemosWindow.tsx`) is modal as Preferences is (the file keys and the voice note key step aside,
    Esc closes it, an open menu closes). The demo pace is evenly spaced at 1.5 s with growing features and voice
    notes (`DEMO_PACE`); the person's own pace comes back when the demo's replay ends, however it ends. The link,
-   "New to NuoCAD? Watch a demo", shows while the design has no step and nothing is under way.
+   "New to NuoCAD? Watch a demo", shows while the design has no step and nothing is under way (at the top of the
+   viewport, clear of the navigation bar). **Changed 2026-12-14 (owner):** the window is a large modal with the demos
+   as cards in a grid by group, each led by a picture of the finished part. `record` draws the picture
+   (`demos/<name>.png`, `src/runtime/thumbnail.ts`): the display meshes the viewport draws, from the home view, in the
+   theme's body and edge colours on a transparent background, by a small software renderer, so no browser is needed;
+   the sessions lane draws it again and fails when more than 0.5 % of the pixels moved.
 - **D4. The hand-over.** Take over and Watch again in the replay bar, the truncated open, the name and saved state, the
    notes and track carried over, the UI test. Try it: take over mid-demo, change a dimension, undo back to the start.
 - **D5. The other demos** from the table, the demo coverage gate, and (if the owner agrees) the `AGENTS.md` rule.

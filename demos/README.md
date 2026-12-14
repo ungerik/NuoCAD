@@ -38,7 +38,8 @@ makes it a demo:
 }
 ```
 
-Then record it, which writes `<name>.nuocad` and `<name>.golden.json` beside it. The project also gets a session track
+Then record it, which writes `<name>.nuocad`, `<name>.golden.json` and `<name>.png` beside it: the last is the
+gallery's picture of the finished part, drawn from the home view (`src/runtime/thumbnail.ts`). The project also gets a session track
 generated from the calls (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`): each step's caption, the tool, the dialog
 card (Create Sketch, Extrude, Fillet, Combine) and a click at every point a sketch command places, so the replay shows
 the pointer as it does for a recording made by hand. Recording again keeps voice notes added with

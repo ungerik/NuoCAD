@@ -24,8 +24,10 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { checkGolden, compareFingerprints, fingerprint, goldenOf, goldenText, historyOf, LogPlayer, replayLog, type Fingerprint, type Golden } from "../src/ops/player.js";
 import { newProject, readProject, writeProject } from "../src/project/container.js";
+import { decodeOwnPng } from "../src/project/png.js";
 import { logIdOf } from "../src/project/track-file.js";
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
+import { demoThumbnail, THUMB_HEIGHT, THUMB_WIDTH } from "../src/runtime/thumbnail.js";
 import { demoProblem, isDemo, recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
@@ -171,6 +173,27 @@ describe("demos", () => {
       expect(track, "a demo's project holds its generated track: record it again").toBeDefined();
       const header = JSON.parse(new TextDecoder().decode(track).split("\n")[0]!) as { log: { first: string; to: number } };
       expect(header.log).toMatchObject({ first: logIdOf(project.log).first, to: golden.entries.length });
+    });
+
+    // Value: protects=every demo carries the gallery's picture of its finished part, of the size the gallery shows, and
+    // it still shows what the demo builds; fails_when=a demo is recorded without its picture, or a change moves what the
+    // part looks like without the picture being drawn again; why_new=the gallery's pictures (owner, 2026-12-14);
+    // seam=demoThumbnail over the demo's log; no_claim=how the picture looks in the app's theme.
+    it(`${nameOf(file)} has the gallery's picture of its finished part`, () => {
+      // Drawn again from the log, it differs from the stored one in few pixels (a tessellation or float change moves
+      // an edge by a sample); more, and the part looks otherwise: record the demo again and look at the picture.
+      const picture = file.replace(/\.nuocad$/, ".png");
+      expect(fs.existsSync(picture), "a demo's picture is recorded beside it: record it again").toBe(true);
+      const stored = decodeOwnPng(new Uint8Array(fs.readFileSync(picture)));
+      const fresh = decodeOwnPng(demoThumbnail(kernel, solver, load(file).project.log));
+      expect([stored.width, stored.height]).toEqual([THUMB_WIDTH, THUMB_HEIGHT]);
+      let moved = 0, drawn = 0;
+      for (let i = 0; i < fresh.rgba.length; i += 4) {
+        if (fresh.rgba[i + 3]! > 0) drawn++;
+        if ([0, 1, 2, 3].some((c) => Math.abs(fresh.rgba[i + c]! - stored.rgba[i + c]!) > 24)) moved++;
+      }
+      expect(drawn / (THUMB_WIDTH * THUMB_HEIGHT), "the part fills the picture").toBeGreaterThan(0.15);
+      expect(moved / (THUMB_WIDTH * THUMB_HEIGHT), "pixels that moved").toBeLessThan(0.005);
     });
   }
 

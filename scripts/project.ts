@@ -13,7 +13,8 @@
 //                    or a demo to demos/ (a calls file with a title: demos/README.md). A demo's project also holds
 //                    the session track generated for it (sessions/demo.jsonl: captions, tools, dialogs, clicks); its
 //                    voice notes are kept when the log comes out the same, and a changed log refuses (E_AUDIO) until
-//                    they are removed, since they are keyed to the old revisions
+//                    they are removed, since they are keyed to the old revisions; and <name>.png, the gallery's
+//                    picture of the finished part (src/runtime/thumbnail.ts)
 //   audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]
 //                    adds a voice note to a project (src/project/audio.ts addAudio): the clip (webm, ogg, m4a, mp3,
 //                    wav, aac, flac) as an asset, played by a replay once it shows <revision>, before the step after
@@ -31,6 +32,7 @@ import { newProject, readDesignFile, sessionsOf, writeProject, type Project } fr
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
+import { demoThumbnail } from "../src/runtime/thumbnail.js";
 
 const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]\n";
 
@@ -81,7 +83,9 @@ if (cmd === "record") {
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);
   fs.writeFileSync(goldenPath(out), goldenText(goldenOf(new LogPlayer(kernel, solver), entries)));
-  process.stdout.write(`wrote ${out} and ${goldenPath(out)}: ${entries.length} entries\n`);
+  const picture = r.track === undefined ? null : out.replace(/\.nuocad$/, ".png");
+  if (picture) fs.writeFileSync(picture, demoThumbnail(kernel, solver, r.log));
+  process.stdout.write(`wrote ${out}, ${goldenPath(out)}${picture ? ` and ${picture}` : ""}: ${entries.length} entries\n`);
   process.exit(0);
 }
 const { project, zip } = readFile(file);
