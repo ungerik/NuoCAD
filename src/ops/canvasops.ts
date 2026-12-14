@@ -40,6 +40,9 @@ export type CanvasCommand = keyof typeof CANVAS_KEYS;
 /** canvas.decal's keys (upstream CanvasDecalParams): canvas.insert's, with `face` for `plane`. It is no canvas step: a
  *  decal lands as a canvas.insert step on its face (cadops.ts insertDecal), as upstream's is a canvas on a face. */
 export const DECAL_KEYS = ["angle", "at", "center", "face", "flip", "frame", "name", "offset", "opacity", "path", "resolution", "width"] as const;
+/** The commands whose `path` names a canvas image: an asset of the design, which the MCP server makes of a file path
+ *  given there (src/mcp/tools.ts repeats this set: src/lib/mcp.ts loads no op layer). */
+export const IMAGE_PATH_COMMANDS: ReadonlySet<string> = new Set(["canvas.decal", ...Object.entries(CANVAS_KEYS).filter(([, keys]) => (keys as readonly string[]).includes("path")).map(([id]) => id)]);
 /** Upstream's decal opacity (place: `if decal { 1.0 } else { 0.5 }`) and the start of its names. */
 export const DEFAULT_DECAL_OPACITY = 1;
 export const DECAL_NAME = "Decal";

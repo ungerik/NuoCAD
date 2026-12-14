@@ -64,17 +64,19 @@ export interface SseEvent {
 
 /** The events of a text/event-stream body (the WHATWG rules: `event:`, `data:` lines joined by newlines, `id:`, comments
  *  and blank-line dispatch). `onBytes` is called on every chunk (a keep-alive comment counts). Lines over `maxLine`
- *  characters are refused, so a server cannot grow a buffer without end. */
+ *  characters are refused, and so are events whose `data:` lines add up to more, so a server cannot grow a buffer
+ *  without end. */
 export async function* sseEvents(body: ReadableStream<Uint8Array>, onBytes?: (n: number) => void, maxLine = 16 * 2 ** 20): AsyncGenerator<SseEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  let event = "", data: string[] = [], id: string | undefined;
+  let event = "", data: string[] = [], size = 0, id: string | undefined;
   const dispatch = (): SseEvent | null => {
     if (!data.length && !event) return null;
     const e: SseEvent = { event: event || "message", data: data.join("\n"), ...(id !== undefined ? { id } : {}) };
     event = "";
     data = [];
+    size = 0;
     return e;
   };
   try {
@@ -102,7 +104,11 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, onBytes?: (n:
         let value = colon < 0 ? "" : line.slice(colon + 1);
         if (value.startsWith(" ")) value = value.slice(1);
         if (field === "event") event = value;
-        else if (field === "data") data.push(value);
+        else if (field === "data") {
+          size += value.length + 1;
+          if (size > maxLine) throw new ComputeError("malformed", "The provider sent a stream event too long to read.");
+          data.push(value);
+        }
         else if (field === "id") id = value;
       }
       if (buf.length > maxLine) throw new ComputeError("malformed", "The provider sent a stream line too long to read.");

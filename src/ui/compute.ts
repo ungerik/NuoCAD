@@ -110,9 +110,10 @@ export function setComputeSettings(patch: Partial<ComputeSettings>): void {
 }
 
 /** What the Preferences window's Cancel puts back: the settings as they were (pairing apart: a code is used up once, so
- *  the token it gave is kept). */
+ *  the token it gave is kept; and an HF token removed with Forget Token stays removed). */
 export function restoreComputeSettings(saved: ComputeSettings): void {
-  setComputeSettings({ ...saved, bridgeToken: computeSettings().bridgeToken });
+  const now = computeSettings();
+  setComputeSettings({ ...saved, hfToken: now.hfToken ? saved.hfToken : "", bridgeToken: now.bridgeToken });
 }
 
 /** Restore page defaults: every field back to its default, the tokens kept (Forget removes them). */

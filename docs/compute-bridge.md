@@ -143,9 +143,16 @@ the app has paired with it. It is the helper design.md plans for local MCP ("Loc
 its compute role: the MCP relay joins the same process later, on the same port (8765), behind the same checks
 (`/mcp` answers 501 until then).
 
+The package is `nuocad`, private and installed from its packed tarball (docs/library.md), not from a registry:
+install it first, then run the command in that project with `npx --no-install`, so npx never fetches a public package
+of the same name:
+
 ```
-npx nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]
+npm install <path-to>/nuocad-<version>.tgz
+npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]
 ```
+
+(`./node_modules/.bin/nuocad-bridge` is the same command.)
 
 It prints its adapters, the web origins it allows and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
 running, stops the programs it started (only those), and exits.
@@ -155,16 +162,22 @@ running, stops the programs it started (only those), and exits.
 - **Loopback only.** It listens on `127.0.0.1`, never another interface.
 - **Host check.** A request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` is refused (403) before
   anything else: a page under another name that resolves to 127.0.0.1 (DNS rebinding) gets nothing.
-- **Origin check.** A request with an `Origin` outside `allowedOrigins` is refused (403). The default list is the
-  app's dev and preview servers (`http://localhost:5173`, `http://127.0.0.1:5173`, ports 4173 too); add the hosted
-  app's origin in the config. A request with no `Origin` comes from a local program, not a web page; it still needs
-  the token. Preflights are answered for allowed origins, with `Access-Control-Allow-Private-Network: true` for
-  browsers that send the older Private Network Access preflight.
+- **Origin check.** A request with an `Origin` outside `allowedOrigins` is refused (403), without
+  `Access-Control-Allow-Origin`, so the page sees only a CORS failure: the bridge's terminal names the refused origin
+  and says to add it to `allowedOrigins` (a refused Host is named there too). The default list is the app's dev and
+  preview servers (`http://localhost:5173`, `http://127.0.0.1:5173`, ports 4173 too); add the hosted app's origin in
+  the config. A request with no `Origin` comes from a local program, not a web page; it still needs the token.
+  Preflights are answered for allowed origins, with `Access-Control-Allow-Private-Network: true` for browsers that
+  send the older Private Network Access preflight.
 - **Pairing.** The bridge prints a code (8 characters, `XXXX-XXXX`, no 0/O or 1/I) valid for `pairingCodeMinutes`
   (5). Preferences › Compute › Local bridge sends it once to `POST /v1/pair` and keeps the bearer token it gets (32
   random bytes). A code works once; five wrong tries burn it; an expired or burnt code is replaced by a new one
   printed in the terminal. The bridge keeps only each token's SHA-256, in its state file
   (`~/.config/nuocad/bridge-tokens.json`, mode 0600) so a restart keeps the pairing; `--unpair` forgets them all.
+  The state file is the source of truth: a running bridge reads it again when it changed, so `--unpair` revokes the
+  tokens of a bridge that is running too, at its next request, and the bridge's next pairing does not bring them
+  back. If `--unpair` cannot write the file it says so and exits 1: the pairings stay. With `"stateFile": null` the
+  pairings live only in the running bridge, and stopping it forgets them.
 - **Every job needs the token** (`/v1/jobs*` answer 401 without it). `/v1/health` answers without it but lists the
   adapters only with it.
 - **Caps.** A job's request body is capped (`maxRequestBytes`, 48 MiB; 413), the pairing body at 4 KB; a program's
@@ -266,10 +279,10 @@ LD_LIBRARY_PATH="$VLLM_CUDNN_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   --host 127.0.0.1 --port 10000
 ```
 
-Then `npx nuocad-bridge` (its default adapter calls that server), pair in Preferences › Compute › Local bridge, and
-Test Connection: it answers with the adapter's state (`ready`, `serves Unlimited-SVG`). The vLLM server may run on
-another machine: point `baseUrl` at it (with `apiKey` if it has `--api-key`); the bridge still runs beside the
-browser.
+Then `npx --no-install nuocad-bridge` in the project where the `nuocad` tarball is installed (above; its default
+adapter calls that server), pair in Preferences › Compute › Local bridge, and Test Connection: it answers with the
+adapter's state (`ready`, `serves Unlimited-SVG`). The vLLM server may run on another machine: point `baseUrl` at it
+(with `apiKey` if it has `--api-key`); the bridge still runs beside the browser.
 
 ### Writing a subprocess adapter
 

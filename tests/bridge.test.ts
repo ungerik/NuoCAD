@@ -10,8 +10,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { parseArgs } from "../src/bridge/cli.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { main, parseArgs } from "../src/bridge/cli.js";
 import { openAiChatAdapter, vectorizeInput } from "../src/bridge/adapters.js";
 import { defaultSettings, parseSettings, takesKind, type AdapterConfig, type BridgeSettings, type OpenAiChatAdapterConfig } from "../src/bridge/config.js";
 import { Pairing } from "../src/bridge/pairing.js";
@@ -128,9 +128,9 @@ const alive = (pid: number) => {
   }
 };
 
-async function until(what: () => boolean, ms = 5000): Promise<void> {
+async function until(what: () => boolean | Promise<boolean>, ms = 5000): Promise<void> {
   const end = Date.now() + ms;
-  while (!what()) {
+  while (!(await what())) {
     if (Date.now() > end) throw new Error("timed out waiting");
     await new Promise((r) => setTimeout(r, 10));
   }
@@ -188,10 +188,11 @@ async function fakeOpenAi(): Promise<{ base: string; seen: { headers: http.Incom
 describe("who may call", () => {
   // Value: protects=the bridge answers only its own loopback name and the app's origins: a page elsewhere (or a DNS
   // rebinding name pointing at 127.0.0.1) is refused before anything runs; the preflight grants Private Network
-  // Access; fails_when=a Host or Origin check is dropped or reordered, or the listener binds beyond loopback;
-  // why_new=new; seam=createBridge's request checks.
+  // Access; the terminal names a refused origin or Host (the page sees only a CORS failure) and says what to change;
+  // fails_when=a Host or Origin check is dropped or reordered, the listener binds beyond loopback, or a refusal is
+  // silent; why_new=new, the log line from code review 2026-12-14; seam=createBridge's request checks.
   it("refuses another Host and another Origin, and answers the app's preflight", async () => {
-    const { bridge, port } = await start();
+    const { bridge, port, lines } = await start();
     expect((await call(port, "/v1/health")).json).toEqual({ ok: true, name: "nuocad-bridge", version: "test", paired: false });
     expect((await call(port, "/v1/health", { headers: { Host: `localhost:${port}` } })).status).toBe(200);
     for (const host of [`evil.example:${port}`, "127.0.0.1", `127.0.0.1:${port + 1}`, `[::1]:${port}`]) {
@@ -200,6 +201,8 @@ describe("who may call", () => {
     }
     const evil = await call(port, "/v1/pair", { method: "POST", headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, body: "{}" });
     expect([evil.status, evil.json.error.message, evil.headers["access-control-allow-origin"]]).toEqual([403, expect.stringContaining("not allowed"), undefined]);
+    expect(lines).toContainEqual(expect.stringMatching(/^refused a request from the origin "https:\/\/evil\.example": .*add it to allowedOrigins/));
+    expect(lines).toContainEqual(`refused a request for Host "evil.example:${port}": the bridge answers only at 127.0.0.1:${port} or localhost:${port}`);
     const ok = await call(port, "/v1/health", { headers: { Origin: "http://localhost:5173" } });
     expect([ok.status, ok.headers["access-control-allow-origin"]]).toEqual([200, "http://localhost:5173"]);
     const pre = await call(port, "/v1/jobs", { method: "OPTIONS", headers: { Origin: "http://127.0.0.1:5173", "Access-Control-Request-Method": "POST", "Access-Control-Request-Private-Network": "true" } });
@@ -280,6 +283,58 @@ describe("who may call", () => {
     fs.writeFileSync(file, JSON.stringify({ tokens: [r.token, "x".repeat(64), 7] }));
     expect(new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).accepts(r.token)).toBe(false);
   });
+
+  // Value: protects=`nuocad-bridge --unpair` (its own process, its own Pairing over the state file) revokes the tokens
+  // of a bridge that is running, at its next request; fails_when=the running bridge checks tokens only against what it
+  // read at its start; why_new=code review 2026-12-14; seam=Pairing.accepts over a state file another Pairing wrote.
+  it("revokes a running bridge's tokens when another process unpairs", async () => {
+    const file = path.join(temp(), "tokens.json");
+    const { port, token } = await paired({ stateFile: file });
+    const health = async () => (await call(port, "/v1/health", { headers: authed(token) })).json.paired;
+    expect(await health()).toBe(true);
+    new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).unpairAll(); // what --unpair does
+    expect(await health()).toBe(false);
+    const job = await call(port, "/v1/jobs", { method: "POST", headers: authed(token), body: JSON.stringify({ kind: "aero.polar", input: { mode: "echo" } }) });
+    expect([job.status, job.json.error.message]).toEqual([401, expect.stringMatching(/does not know this token/)]);
+  });
+
+  // Value: protects=a pairing after an outside --unpair writes the state file with only the new token: the running
+  // bridge does not write the revoked hashes back; fails_when=pair() writes its in-memory set over the file another
+  // process emptied; why_new=code review 2026-12-14; seam=Pairing.pair over a state file another Pairing wrote.
+  it("does not bring revoked tokens back when the running bridge pairs again", async () => {
+    const file = path.join(temp(), "tokens.json");
+    const { bridge, url, codes, token } = await paired({ stateFile: file });
+    new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).unpairAll();
+    bridge.pairing.code();
+    const next = await pairBridge(env, url, codes.at(-1)!);
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).tokens).toHaveLength(1);
+    const restarted = new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined });
+    expect([restarted.accepts(token), restarted.accepts(next)]).toEqual([false, true]);
+  });
+
+  // Value: protects=an --unpair that cannot write the state file fails loudly (unpairAll throws, the command exits 1
+  // and says the apps are NOT forgotten) instead of reporting success while every token still works;
+  // fails_when=writeState swallows the error; why_new=code review 2026-12-14; seam=Pairing.unpairAll, cli main;
+  // no_claim=Windows, and root (who writes into a read-only directory).
+  it("fails loudly when --unpair cannot write the state file", async () => {
+    if (process.platform === "win32" || process.getuid?.() === 0) return;
+    const dir = temp(), file = path.join(dir, "tokens.json"), config = path.join(temp(), "bridge.json");
+    fs.writeFileSync(config, JSON.stringify({ stateFile: file }));
+    const p = new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined });
+    const r = p.pair(p.code());
+    if (!("token" in r)) throw new Error("not paired");
+    fs.chmodSync(dir, 0o500); // the file stays readable, nothing in its directory can be written
+    const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      expect(() => new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).unpairAll()).toThrow(/EACCES/);
+      expect(await main(["--unpair", "--config", config])).toBe(1);
+      expect(said.mock.calls.map((c) => String(c[0])).join("")).toMatch(/the paired apps are NOT forgotten: cannot write .*tokens\.json: EACCES/);
+    } finally {
+      said.mockRestore();
+      fs.chmodSync(dir, 0o700);
+    }
+    expect(new Pairing({ ttlMs: 60_000, stateFile: file, print: () => undefined }).accepts(r.token)).toBe(true);
+  });
 });
 
 describe("jobs", () => {
@@ -335,19 +390,22 @@ describe("jobs", () => {
   // code), an exit without a result (with stderr's tail), a timeout, a flood past the output cap; fails_when=a
   // crash reads as success or hangs, or a runaway program is left running; why_new=new; seam=subprocessAdapter.
   it("reports a program's failures, and stops one that runs over", async () => {
-    const dir = temp();
-    const { url, token } = await paired({ adapters: { aero: runner({ kinds: ["aero.polar"] } as never), slow: runner({ kinds: ["aero.slow"], timeoutSeconds: 0.3 } as never), loud: runner({ kinds: ["aero.loud"], maxOutputBytes: 20_000 } as never) } });
+    // The slow program is a shell that writes its pid first thing, then becomes `sleep` (same pid): it gets that far
+    // long before the 0.3 s limit, where Node's start-up on a loaded machine may not.
+    const pidFile = path.join(temp(), "slow.pid");
+    const slowCommand = ["/bin/sh", "-c", 'echo $$ > "$0"; exec sleep 60', pidFile];
+    const { url, token } = await paired({ adapters: { aero: runner({ kinds: ["aero.polar"] } as never), slow: runner({ kinds: ["aero.slow"], timeoutSeconds: 0.3, command: slowCommand } as never), loud: runner({ kinds: ["aero.loud"], maxOutputBytes: 20_000 } as never) } });
     const run = (kind: string, input: Record<string, unknown>) => failure(runOnBridge(env, url, token, { kind: kind as "aero.x", input }));
     const quota = await run("aero.polar", { mode: "error", code: "quota" });
     expect([quota.code, quota.message]).toEqual(["quota", "adapter aero: the solver did not converge"]);
     expect((await run("aero.polar", { mode: "error", code: "bogus" })).code).toBe("server");
     const crash = await run("aero.polar", { mode: "crash" });
     expect(crash.message).toMatch(/exited with 3 without a result: Traceback: something broke/);
-    const pidFile = path.join(dir, "slow.pid");
-    const slow = await run("aero.slow", { mode: "sleep", pidFile });
+    const slow = await run("aero.slow", {});
     expect([slow.code, slow.message]).toEqual(["timeout", expect.stringMatching(/0.3 s limit/)]);
-    const pid = await pidIn(pidFile);
-    await until(() => !alive(pid));
+    // No pid (no file, or an empty one): the stop came before the shell wrote it, and the shell is gone with it.
+    const pid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, "utf8")) : 0;
+    if (pid) await until(() => !alive(pid));
     const loud = await run("aero.loud", { mode: "flood" });
     expect([loud.code, loud.message]).toEqual(["too_large", expect.stringMatching(/more than 20000 bytes/)]);
     expect((await run("cfd.run", {})).message).toMatch(/no adapter of this bridge runs cfd.run/);
@@ -414,7 +472,8 @@ describe("jobs", () => {
   // Value: protects=the request caps (a body past maxRequestBytes is refused before it is read whole) and the
   // result TTL; fails_when=a huge upload is buffered, or results pile up for ever; why_new=new; seam=readJson, end().
   it("caps bodies, and drops results after their time", async () => {
-    const { port, token } = await paired({ maxRequestBytes: 2000, resultTtlMinutes: 0.002 });
+    // 1.5 s: long enough that the record is still there right after the job, short enough to wait for.
+    const { port, token } = await paired({ maxRequestBytes: 2000, resultTtlMinutes: 1.5 / 60 });
     const big = JSON.stringify({ kind: "aero.polar", input: { mode: "echo", pad: "x".repeat(5000) } });
     const r = await call(port, "/v1/jobs", { method: "POST", headers: authed(token), body: big });
     expect([r.status, r.json.error.code]).toEqual([413, "too_large"]);
@@ -424,9 +483,9 @@ describe("jobs", () => {
     expect((await call(port, "/v1/jobs", { method: "POST", headers: authed(token), body: JSON.stringify({ kind: "../etc" }) })).json.error.code).toBe("malformed");
     const id = (await call(port, "/v1/jobs", { method: "POST", headers: authed(token), body: JSON.stringify({ kind: "aero.polar", input: { mode: "echo" } }) })).json.id;
     await call(port, `/v1/jobs/${id}/events`, { headers: authed(token) });
-    expect((await call(port, `/v1/jobs/${id}`, { headers: authed(token) })).status).toBe(200);
-    await new Promise((res) => setTimeout(res, 250));
-    expect((await call(port, `/v1/jobs/${id}`, { headers: authed(token) })).status).toBe(404);
+    const record = () => call(port, `/v1/jobs/${id}`, { headers: authed(token) });
+    expect((await record()).status).toBe(200);
+    await until(async () => (await record()).status === 404);
   });
 
   // Value: protects=the bridge stops only what it started: on close its running programs are killed, another

@@ -754,4 +754,24 @@ describe("an SVG drawn into a PNG (src/ui/canvasSvg.ts, upstream canvas_svg.rs)"
     expect(clean).toContain("url(#g)");
     expect(svgSize(clean)).toEqual({ width: 10, height: 10 });
   });
+
+  // Review findings: the DOCTYPE pattern backtracked exponentially on brackets in quotes (40 pairs ran for minutes), and
+  // the script, url( and comment patterns scanned to the end for each start that does not close (quadratic). The bound
+  // is generous: each case below took seconds or more before; it takes milliseconds now.
+  it("cleans a crafted DOCTYPE and runs of unclosed tags in time linear in their length", () => {
+    const doctype = `<!DOCTYPE ${'"[]"'.repeat(40)}'['><svg width='10' height='10'/>`;
+    expect(isSvg(bytes(doctype))).toBe(true);
+    expect(cleanSvg(doctype)).toBe("<svg width='10' height='10'/>");
+    const head = '<svg width="10" height="10">';
+    for (const run of ["<script", "<svg:script>", "<foreignObject", "url(", "<!--"]) {
+      const text = head + run.repeat(50_000);
+      const t0 = performance.now();
+      const p = prepareSvg(bytes(text), 10);
+      expect(performance.now() - t0, run).toBeLessThan(1000);
+      expect(p.ok && p.pixels, run).toEqual([10, 10]);
+    }
+    // What does not close stays as it was: the browser refuses the file, as it did.
+    expect(cleanSvg(head + "<script".repeat(3))).toBe(head + "<script".repeat(3));
+    expect(cleanSvg(head + "<svg:script>".repeat(3))).toBe(head);
+  });
 });

@@ -94,7 +94,7 @@ export function ComputePage() {
             )}
           </div>
           <Answer c={pairing} />
-          <div className="prow pnote">Start the bridge with <code>npx nuocad-bridge</code>; it prints a pairing code valid for a few minutes. Its config file says what it runs (docs/compute-bridge.md).</div>
+          <div className="prow pnote">Install the packed NuoCAD tarball, then start the bridge with <code>npx --no-install nuocad-bridge</code>; it prints a pairing code valid for a few minutes. Its config file says what it runs (docs/compute-bridge.md).</div>
         </>
       )}
       {s.provider !== "none" && (

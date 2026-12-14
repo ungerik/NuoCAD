@@ -125,6 +125,8 @@ const json = (res: http.ServerResponse, status: number, body: unknown) => {
   res.end(text);
 };
 const refuse = (res: http.ServerResponse, status: number, code: WireError["code"], message: string) => json(res, status, { error: { code, message } });
+/** A request header for the terminal: quoted, cut short (a page chooses it). */
+const shown = (v: string | undefined) => (v === undefined ? "(none)" : JSON.stringify(v.slice(0, 200)));
 
 /** The body as JSON, refused past `cap` bytes (by Content-Length at once, else as it arrives). */
 function readJson(req: http.IncomingMessage, cap: number): Promise<{ ok: true; value: unknown } | { ok: false; status: number; message: string }> {
@@ -238,11 +240,18 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
 
   const server = http.createServer(async (req, res) => {
     try {
-      // Host first: a name that is not this loopback listener is refused before anything else is read.
-      if (!allowedHost(req.headers.host)) return refuse(res, 403, "auth", `the bridge answers only at 127.0.0.1:${port} or localhost:${port}`);
+      // Host first: a name that is not this loopback listener is refused before anything else is read. A refusal is
+      // logged, since the page sees only a CORS failure (a refused origin gets no Access-Control-Allow-Origin).
+      if (!allowedHost(req.headers.host)) {
+        log(`refused a request for Host ${shown(req.headers.host)}: the bridge answers only at 127.0.0.1:${port} or localhost:${port}`);
+        return refuse(res, 403, "auth", `the bridge answers only at 127.0.0.1:${port} or localhost:${port}`);
+      }
       const origin = req.headers.origin;
       if (origin !== undefined) {
-        if (!settings.allowedOrigins.includes(origin)) return refuse(res, 403, "auth", `the origin ${origin} is not allowed: add it to allowedOrigins in the bridge's config file`);
+        if (!settings.allowedOrigins.includes(origin)) {
+          log(`refused a request from the origin ${shown(origin)}: if that is NuoCAD, add it to allowedOrigins in the bridge's config file`);
+          return refuse(res, 403, "auth", `the origin ${origin} is not allowed: add it to allowedOrigins in the bridge's config file`);
+        }
         res.setHeader("Access-Control-Allow-Origin", origin);
         res.setHeader("Vary", "Origin");
       }

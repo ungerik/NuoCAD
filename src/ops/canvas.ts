@@ -51,6 +51,23 @@ export function shownPixels(c: { readonly pixels: readonly [number, number]; rea
   return shownSize(c.pixels, c.orientation);
 }
 
+/** Past a `<!…>` declaration whose body starts at `k`, in a text of `length` characters whose `j`th is `code(j)` (bytes
+ *  or a string): its internal subset (`[…]`) and quoted strings may hold `>`. The text's end when it does not close. One
+ *  pass, so a declaration crafted to make a pattern backtrack costs no more than its length (cleanSvg uses it too). */
+export function afterDeclaration(code: (j: number) => number, length: number, k: number): number {
+  let depth = 0, quote: number | null = null;
+  for (let j = k; j < length; j++) {
+    const c = code(j);
+    if (quote !== null) {
+      if (c === quote) quote = null;
+    } else if (c === 0x22 || c === 0x27) quote = c;
+    else if (c === 0x5b) depth++;
+    else if (c === 0x5d) depth = Math.max(0, depth - 1);
+    else if (c === 0x3e && depth === 0) return j + 1;
+  }
+  return length;
+}
+
 /** Upstream is_svg: whether `bytes` look like an SVG file rather than a PNG or JPEG. After a byte-order mark, white space
  *  and the prolog (an XML declaration, processing instructions, comments and a DOCTYPE, however long), the root element is
  *  `svg` (a namespace prefix allowed). A gzipped file counts too, so it can be refused as a compressed SVG. */
@@ -63,26 +80,12 @@ export function isSvg(bytes: Uint8Array): boolean {
     for (let j = k; j + end.length <= bytes.length; j++) if (at(end, j)) return j + end.length;
     return bytes.length;
   };
-  /** Past a `<!…>` declaration from `k`, whose internal subset (`[…]`) and quoted strings may hold `>`. */
-  const afterDeclaration = (k: number) => {
-    let depth = 0, quote: number | null = null;
-    for (let j = k; j < bytes.length; j++) {
-      const c = bytes[j]!;
-      if (quote !== null) {
-        if (c === quote) quote = null;
-      } else if (c === 0x22 || c === 0x27) quote = c;
-      else if (c === 0x5b) depth++;
-      else if (c === 0x5d) depth = Math.max(0, depth - 1);
-      else if (c === 0x3e && depth === 0) return j + 1;
-    }
-    return bytes.length;
-  };
   const space = (c: number | undefined) => c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d;
   for (;;) {
     while (space(bytes[i])) i++;
     if (at("<?", i)) i = after(i + 2, "?>");
     else if (at("<!--", i)) i = after(i + 4, "-->");
-    else if (at("<!", i)) i = afterDeclaration(i + 2);
+    else if (at("<!", i)) i = afterDeclaration((j) => bytes[j]!, bytes.length, i + 2);
     else break;
   }
   if (bytes[i] !== 0x3c) return false;

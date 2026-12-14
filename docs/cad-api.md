@@ -223,7 +223,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
 + 6 non-catalogue), 87 params schemas (81 authored, 6 generated from the command registry), 454 of 541 fell
 back to a draft from the params doc (771 params were opaque and carry only a description; every draft
-validates as JSON Schema), 616,552 bytes of serialised tool definitions (613,656 the same day before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
+validates as JSON Schema), 616,693 bytes of serialised tool definitions (616,552 the same day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
 plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this

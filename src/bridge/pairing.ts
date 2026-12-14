@@ -2,6 +2,8 @@
 // its terminal; the app sends it once to POST /v1/pair and gets a bearer token it keeps in its preferences. A code is
 // single-use, lasts `ttlMs`, and is burnt after MAX_WRONG wrong tries; the next code is printed when one is asked for.
 // The bridge keeps only each token's SHA-256 (in its state file when it has one), so a copy of that file pairs nobody.
+// The state file is the source of truth: `nuocad-bridge --unpair` rewrites it from another process, so a running bridge
+// reads it again whenever it changed before it checks a token or writes the file.
 
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
@@ -23,19 +25,30 @@ export interface PairingOptions {
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+/** What tells one version of the state file from the next (a write replaces the file: a new inode), "none" without one. */
+function stamp(f: string): string {
+  try {
+    const s = fs.statSync(f);
+    return `${s.ino}:${s.size}:${s.mtimeMs}`;
+  } catch {
+    return "none";
+  }
+}
 /** A code as typed: upper case, without spaces or dashes. */
 export const normalCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 export class Pairing {
   private current: { code: string; until: number; wrong: number } | null = null;
   private readonly tokens = new Set<string>();
+  /** The stamp of the state file as this Pairing last read or wrote it. */
+  private seen = "";
   private readonly now: () => number;
   private readonly random: (n: number) => Uint8Array;
 
   constructor(private readonly o: PairingOptions) {
     this.now = o.now ?? (() => Date.now());
     this.random = o.random ?? ((n) => new Uint8Array(randomBytes(n)));
-    for (const h of this.readState()) this.tokens.add(h);
+    this.reload();
   }
 
   /** The code in force, a new one (printed) when there is none or it expired. */
@@ -71,20 +84,40 @@ export class Pairing {
     }
     this.current = null;
     const token = Buffer.from(this.random(32)).toString("base64url");
+    // Another process may have unpaired since the last read: its file stands, with only this token added.
+    this.reload();
     this.tokens.add(sha(token));
-    this.writeState();
+    try {
+      this.writeState();
+    } catch {
+      // Not kept across a restart: the app pairs again then.
+    }
     return { token };
   }
 
   /** Whether `token` was given by a pairing. */
   accepts(token: string | null): boolean {
-    return token !== null && token.length >= 16 && this.tokens.has(sha(token));
+    if (token === null || token.length < 16) return false;
+    this.reload();
+    return this.tokens.has(sha(token));
   }
 
-  /** Forgets every pairing (`nuocad-bridge --unpair`). */
+  /** Forgets every pairing (`nuocad-bridge --unpair`; a running bridge reads the emptied file at its next request).
+   *  Throws when the state file cannot be written: the pairings would stay. */
   unpairAll(): void {
     this.tokens.clear();
     this.writeState();
+  }
+
+  /** The tokens' hashes from the state file again, when it changed since this Pairing last read or wrote it. */
+  private reload(): void {
+    const f = this.o.stateFile;
+    if (!f) return;
+    const at = stamp(f);
+    if (at === this.seen) return;
+    this.seen = at;
+    this.tokens.clear();
+    for (const h of this.readState()) this.tokens.add(h);
   }
 
   private readState(): string[] {
@@ -98,16 +131,19 @@ export class Pairing {
     }
   }
 
+  /** Throws when the file cannot be written. */
   private writeState(): void {
     const f = this.o.stateFile;
     if (!f) return;
+    fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+    const tmp = `${f}.${process.pid}.tmp`;
     try {
-      fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
-      const tmp = `${f}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, `${JSON.stringify({ tokens: [...this.tokens] }, null, 1)}\n`, { mode: 0o600 });
       fs.renameSync(tmp, f);
-    } catch {
-      // Not kept across a restart: the app pairs again then.
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      throw e;
     }
+    this.seen = stamp(f);
   }
 }

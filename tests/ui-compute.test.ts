@@ -171,6 +171,20 @@ describe("Preferences › Compute", () => {
     expect(parseComputeSettings('{"provider":"gpu","temperature":9,"hfToken":5,"space":"o/s"}')).toEqual({ ...DEFAULT_COMPUTE, space: "o/s" });
     expect(parseComputeSettings("not json")).toEqual(DEFAULT_COMPUTE);
   });
+
+  // Value: protects=a token removed with Forget Token stays removed when the window is then cancelled, as a pairing
+  // made in it stays made; fails_when=Cancel puts the forgotten token back into the settings and the browser's
+  // storage; why_new=review finding; seam=restoreComputeSettings.
+  it("keeps a forgotten HF token forgotten on Cancel", () => {
+    setComputeSettings({ provider: "hfSpace", hfToken: HF });
+    openPreferences("Compute");
+    const el = render(ComputePage);
+    act(() => button(el, "Forget Token").click());
+    expect(computeSettings().hfToken).toBe("");
+    act(() => pressPrefsButton("cancel"));
+    expect(computeSettings()).toMatchObject({ provider: "hfSpace", hfToken: "" });
+    expect(store.data.get(COMPUTE_KEY)).not.toContain(HF);
+  });
 });
 
 // ---- the vectorize flow ---------------------------------------------------------------------------------------------

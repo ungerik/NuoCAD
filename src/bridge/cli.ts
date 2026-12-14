@@ -5,12 +5,12 @@
 //   --config <file>     the config (default ~/.config/nuocad/bridge.json; none: one openai-chat adapter to
 //                       http://127.0.0.1:10000/v1, the README's `vllm serve`)
 //   --port <n>          the port (default the config's, else 8765)
-//   --unpair            forgets every paired app, then exits
+//   --unpair            forgets every paired app (a running bridge too, at its next request), then exits
 //   --example-config    prints an example config, then exits
 //
 // It prints a pairing code; NuoCAD's Preferences › Compute takes it once and keeps the token it gets. Ctrl+C stops the
 // bridge: running jobs are cancelled and the programs it started are killed.
-// Exit 0 stopped · 1 the config is refused or the port is taken · 2 usage.
+// Exit 0 stopped · 1 the config is refused, the port is taken or --unpair cannot write the state file · 2 usage.
 
 import fs from "node:fs";
 import { version } from "../../package.json";
@@ -86,7 +86,16 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   }
   const settings = loaded.settings;
   if (unpair) {
-    new Pairing({ ttlMs: 60_000, stateFile: settings.stateFile, print: () => undefined }).unpairAll();
+    if (settings.stateFile === null) {
+      process.stderr.write("nuocad-bridge: the config has no stateFile, so pairings live only in a running bridge: stop it to forget them\n");
+      return 0;
+    }
+    try {
+      new Pairing({ ttlMs: 60_000, stateFile: settings.stateFile, print: () => undefined }).unpairAll();
+    } catch (e) {
+      process.stderr.write(`nuocad-bridge: the paired apps are NOT forgotten: cannot write ${settings.stateFile}: ${e instanceof Error ? e.message : String(e)}\n`);
+      return 1;
+    }
     process.stderr.write("nuocad-bridge: every paired app is forgotten; pair again from Preferences › Compute\n");
     return 0;
   }

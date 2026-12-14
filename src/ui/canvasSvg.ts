@@ -13,7 +13,7 @@
 //
 // The pure parts (cleanSvg, svgSize, rasterSize, prepareSvg) take text and give text; rasterizeSvg alone needs a DOM.
 
-import { isSvg } from "../ops/canvas";
+import { afterDeclaration, isSvg } from "../ops/canvas";
 
 export { isSvg };
 
@@ -38,9 +38,24 @@ export type Rasterized =
   | { readonly ok: true; readonly png: Uint8Array; readonly pixels: readonly [number, number] }
   | { readonly ok: false; readonly error: string };
 
-/** The root `<svg …>` start tag's attributes, from the first element after any prolog; null when there is none. */
+/** `text` without its comments, as `<!--[\s\S]*?-->` takes them (one that does not close stays), in one pass: the
+ *  pattern scans to the end for each `<!--` that does not close. */
+function withoutComments(text: string): string {
+  let out = "", from = 0;
+  for (let i; (i = text.indexOf("<!--", from)) !== -1; ) {
+    const end = text.indexOf("-->", i + 4);
+    if (end === -1) break;
+    out += text.slice(from, i);
+    from = end + 3;
+  }
+  return out + text.slice(from);
+}
+
+/** The root `<svg …>` start tag's attributes, from the first element after any prolog; null when there is none. The
+ *  text is cut after its last `>`, so a start tag that does not close fails at once instead of scanning to the end. */
 function rootAttributes(text: string): Map<string, string> | null {
-  const m = /<(?:[A-Za-z_][\w.-]*:)?svg(\s[^>]*)?\/?>/.exec(text.replace(/<!--[\s\S]*?-->/g, ""));
+  const bare = withoutComments(text);
+  const m = /<(?:[A-Za-z_][\w.-]*:)?svg(\s[^>]*)?\/?>/.exec(bare.slice(0, bare.lastIndexOf(">") + 1));
   if (!m) return null;
   const attrs = new Map<string, string>();
   for (const a of (m[1] ?? "").matchAll(/([A-Za-z_:][\w.:-]*)\s*=\s*("([^"]*)"|'([^']*)')/g)) attrs.set(a[1]!, a[3] ?? a[4] ?? "");
@@ -89,19 +104,93 @@ export function rasterSize(size: SvgSize, side: number = DEFAULT_SIDE): readonly
 /** Whether a reference may stay: a fragment in this document, or an inline raster image. */
 const safeRef = (v: string) => /^\s*(#|data:image\/(png|jpeg|gif|webp);)/i.test(v);
 
+/** `text` with each `<!DOCTYPE …>` taken out, read as isSvg reads a declaration (quoted strings and the internal subset
+ *  may hold `>`); one that does not close runs to the end. A pattern for it backtracks exponentially on brackets in quotes
+ *  (`<!DOCTYPE "[]""[]"…'['>`); this is one pass. */
+function withoutDoctype(text: string): string {
+  const re = /<!DOCTYPE/gi;
+  let out = "", from = 0;
+  for (let m; (m = re.exec(text)); ) {
+    out += text.slice(from, m.index);
+    from = re.lastIndex = afterDeclaration((j) => text.charCodeAt(j), text.length, m.index + 2);
+  }
+  return out + text.slice(from);
+}
+
+/** `text` with each `script` and `foreignObject` element taken out with what it holds: from its start tag to the first
+ *  `/>` or end tag of its name after it, as `<(name)\b[\s\S]*?(?:\/>|<\/\1\s*>)` takes them, a start with neither
+ *  left for withoutTags. That pattern scans to the end for each start that does not close, so a file full of unclosed
+ *  `<script` costs its length squared; here the end tags are found once and each search goes on from the last. */
+function withoutElements(text: string): string {
+  const ends = new Map<string, { readonly at: [number, number][]; next: number }>();
+  for (const m of text.matchAll(/<\/((?:[\w.-]+:)?(?:script|foreignObject))\s*>/gi)) {
+    const name = m[1]!.toLowerCase();
+    if (!ends.has(name)) ends.set(name, { at: [], next: 0 });
+    ends.get(name)!.at.push([m.index, m.index + m[0].length]);
+  }
+  const re = /<((?:[\w.-]+:)?(?:script|foreignObject))\b/gi;
+  let out = "", from = 0, slash = -2;
+  for (let m; (m = re.exec(text)); ) {
+    const k = re.lastIndex;
+    if (slash !== -1 && slash < k) slash = text.indexOf("/>", k);
+    const close = ends.get(m[1]!.toLowerCase());
+    while (close && close.next < close.at.length && close.at[close.next]![0] < k) close.next++;
+    const tag = close?.at[close.next];
+    const end = slash !== -1 && (!tag || slash < tag[0]) ? slash + 2 : tag ? tag[1] : -1;
+    if (end === -1) continue;
+    out += text.slice(from, m.index);
+    from = re.lastIndex = end;
+  }
+  return out + text.slice(from);
+}
+
+/** `text` with each `script` or `foreignObject` start or end tag left over taken out, to its first `>`: one pass. */
+function withoutTags(text: string): string {
+  const re = /<\/?(?:[\w.-]+:)?(?:script|foreignObject)\b/gi;
+  let out = "", from = 0;
+  for (let m; (m = re.exec(text)); ) {
+    const gt = text.indexOf(">", re.lastIndex);
+    if (gt === -1) break;
+    out += text.slice(from, m.index);
+    from = re.lastIndex = gt + 1;
+  }
+  return out + text.slice(from);
+}
+
+/** `text` with each `url(…)` but a fragment or an inline raster image made `none`, a `url(` taken as
+ *  `url\(\s*(['"]?)([^)'"]*)\1\s*\)` takes it. That pattern scans to the end for each `url(` that does not close
+ *  (`url(url(url(…`); here the search for the end of the reference goes on from the last. */
+function withoutFarUrls(text: string): string {
+  const re = /url\(\s*(['"]?)/gi;
+  const stops = (c: string | undefined) => c === ")" || c === "'" || c === '"';
+  let out = "", from = 0, stop = -2;
+  for (let m; (m = re.exec(text)); ) {
+    const k = re.lastIndex, q = m[1]!;
+    if (stop !== -1 && stop < k) for (stop = k; stop < text.length && !stops(text[stop]); stop++);
+    if (stop === text.length) stop = -1;
+    if (stop === -1) break;
+    let end = stop;
+    if (q !== "" && text[end++] !== q) continue;
+    while (q !== "" && /\s/.test(text[end] ?? "")) end++;
+    if (text[end] !== ")") continue;
+    out += text.slice(from, m.index) + (safeRef(text.slice(k, stop)) ? text.slice(m.index, end + 1) : "none");
+    from = re.lastIndex = end + 1;
+  }
+  return out + text.slice(from);
+}
+
 /** The SVG with everything that could run or reach past the file taken out: `script`, `foreignObject` (HTML inside an
  *  SVG), the DOCTYPE (and so entities), `on…` event attributes, `href`/`xlink:href` other than a fragment or an inline
- *  raster image, `@import`, and `url(…)` other than a fragment or an inline raster image. What is left draws as before. */
+ *  raster image, `@import`, and `url(…)` other than a fragment or an inline raster image. What is left draws as before.
+ *  Linear in the text's length: each pattern left fails at a start without scanning on past the next match's. */
 export function cleanSvg(text: string): string {
-  return text
-    .replace(/<!DOCTYPE(?:[^[>]|\[[\s\S]*?\])*>/gi, "")
-    .replace(/<((?:[\w.-]+:)?(?:script|foreignObject))\b[\s\S]*?(?:\/>|<\/\1\s*>)/gi, "")
-    .replace(/<\/?(?:[\w.-]+:)?(?:script|foreignObject)\b[^>]*>/gi, "")
-    .replace(/\s(?:[\w.-]+:)?on[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "")
-    .replace(/(\s(?:xlink:)?href\s*=\s*)("([^"]*)"|'([^']*)')/gi, (all, pre: string, _q, d?: string, s?: string) =>
-      safeRef(d ?? s ?? "") ? all : `${pre}"#"`)
-    .replace(/@import[^;]*;?/gi, "")
-    .replace(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi, (all, _q, u: string) => (safeRef(u) ? all : "none"));
+  return withoutFarUrls(
+    withoutTags(withoutElements(withoutDoctype(text)))
+      .replace(/\s(?:[\w.-]+:)?on[a-z]+\s*=\s*("[^"]*"|'[^']*')/gi, "")
+      .replace(/(\s(?:xlink:)?href\s*=\s*)("([^"]*)"|'([^']*)')/gi, (all, pre: string, _q, d?: string, s?: string) =>
+        safeRef(d ?? s ?? "") ? all : `${pre}"#"`)
+      .replace(/@import[^;]*;?/gi, ""),
+  );
 }
 
 /** The cleaned SVG ready to draw at its picture's size: the root's `width` and `height` set to the pixels (a missing

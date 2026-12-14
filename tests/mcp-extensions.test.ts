@@ -17,7 +17,10 @@ import { callTool, definePrompt, defineResource, nuocadTools, toolContext, type 
 import { createServer, nodeFileHandlers, nodeImageReader } from "../src/lib/mcp-server.js";
 import { defineCommand, length, object } from "../src/lib/sdk.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
+import { IMAGE_PATH_COMMANDS as TOOLS_IMAGE_PATH_COMMANDS } from "../src/mcp/tools.js";
+import { IMAGE_PATH_COMMANDS } from "../src/ops/canvasops.js";
 import { ANALYSE, AREA, PLATE, registerFixture } from "./extension-fixture.js";
+import { encodePng } from "./image-fixtures.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 /** The plate's body after its last entry (tests/sessions/plate.golden.json). */
@@ -298,6 +301,46 @@ describe("the file tool", () => {
     // A name that only starts with two dots is inside the directory (code review 2026-12-14).
     fs.copyFileSync(path.join(dir, "plan.png"), path.join(dir, "..scan.png"));
     expect((await insert("..scan.png", await revision())).structured).toMatchObject({ canvas: expect.any(String) });
+  });
+
+  // Value: protects=canvas.decal's `path` names an image file as canvas.insert's does (execute and batch), and an amend
+  // of a canvas's step to a new image file reads that file too; fails_when=only canvas.insert's path is read, so the core
+  // is handed a file path and refuses it, saying the MCP server reads files; why_new=code review 2026-12-14 (the reader
+  // knew canvas.insert alone); seam=nuocadTools with nodeImageReader over a temp directory; no_claim=how a decal draws.
+  it("reads a decal's image file, and the new image file of an amended canvas", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-images-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const calls = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/sessions/canvases.calls.json"), "utf8")) as { assets: string[] };
+    fs.writeFileSync(path.join(dir, "plan.png"), Buffer.from(calls.assets[0]!, "base64"));
+    fs.writeFileSync(path.join(dir, "small.png"), encodePng(4, 2, new Uint8Array(4 * 2 * 4).fill(200)));
+    const ctx = toolContext(await loadCadRuntime());
+    const tools = nuocadTools({ images: nodeImageReader({ root: dir }) });
+    const revision = async () => ((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision;
+    const canvases = async () => ((await callTool(tools, "get_state", {}, ctx)).structured as { canvases: { name: string; asset: string; pixels: number[] }[] }).canvases;
+    // A 30 × 30 × 10 box: decals go on its top face.
+    const box = [["sketch.create", { plane: "XY" }], ["sketch.rectangle.two_point", { p0: [0, 0], p1: [30, 30] }], ["sketch.finish", {}], ["solid.extrude", { distance: 10, name: "Box" }]] as const;
+    expect((await callTool(tools, "batch", { steps: box.map(([id, params]) => ({ id, params })), intent: "a box", expected_revision: await revision() }, ctx)).isError).toBeFalsy();
+
+    const decal = await callTool(tools, "execute", { id: "canvas.decal", params: { path: "plan.png", face: [15, 15, 10], width: 20 }, intent: "a label", expected_revision: await revision() }, ctx);
+    expect(decal.structured).toMatchObject({ canvas: expect.any(String), name: "Decal1" });
+    const batched = await callTool(tools, "batch", { steps: [{ id: "canvas.decal", params: { path: "plan.png", face: [5, 5, 10], width: 5 } }], intent: "another label", expected_revision: await revision() }, ctx);
+    expect(batched.structured).not.toHaveProperty("error");
+    expect((await canvases()).map((c) => [c.name, c.pixels])).toEqual([["Decal1", [40, 20]], ["Decal2", [40, 20]]]);
+
+    const step = (decal.structured as { canvas: string }).canvas;
+    const amended = await callTool(tools, "amend", { step_id: step, params: { path: "small.png" }, intent: "a smaller label", expected_revision: await revision() }, ctx);
+    expect(amended.structured).not.toHaveProperty("error");
+    const [first, second] = await canvases();
+    expect(first).toMatchObject({ name: "Decal1", pixels: [4, 2], asset: expect.stringMatching(/^assets\/[0-9a-f]{64}\.png$/) });
+    expect(first!.asset).not.toBe(second!.asset);
+    // A file the reader refuses is refused at the amend's path, the design as it was.
+    expect((await callTool(tools, "amend", { step_id: step, params: { path: "missing.png" }, intent: "a label", expected_revision: await revision() }, ctx)).structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("no such file"), context: { pointer: "/params/path" } } });
+    expect((await canvases())[0]!.pixels).toEqual([4, 2]);
+  });
+
+  // The MCP tools layer repeats the op layer's set of commands whose `path` names an image (it loads no op layer).
+  it("reads image files for every command the op layer says takes one", () => {
+    expect([...TOOLS_IMAGE_PATH_COMMANDS].sort()).toEqual([...IMAGE_PATH_COMMANDS].sort());
   });
 
   // Value: protects=a link inside the directory to a file outside it is never followed out: doc.open of it is refused

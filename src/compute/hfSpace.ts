@@ -17,6 +17,7 @@
 
 import { ComputeError, fetchFailure, httpError, redact } from "./errors.js";
 import { bearer, Deadline, readCapped, sseEvents } from "./net.js";
+import { MAX_ANSWER_CHARS } from "./openaiChat.js";
 import { DEFAULT_IDLE_MS, DEFAULT_TIMEOUT_MS, UNLIMITED_SVG_MAX_TOKENS, type ComputeEnv, type RunOptions, type SvgVectorizeInput, type SvgVectorizeOutput } from "./types.js";
 import { extractSvg } from "./extract.js";
 
@@ -121,6 +122,7 @@ export async function vectorizeSpace(env: ComputeEnv, space: string, token: stri
               all.raw = "";
             }
             all.raw += p.add;
+            if (all.raw.length > MAX_ANSWER_CHARS) throw new ComputeError("too_large", "The model's answer grew past 16 MB: stopped.");
             takeChars += p.add.length;
             all.tokens++;
             opts.onProgress?.({ phase: "streaming", message: `${who} is drawing${takes > 1 ? ` (call ${takes})` : ""}…`, tokens: all.tokens, chars: all.raw.length });

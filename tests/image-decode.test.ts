@@ -128,10 +128,10 @@ describe("hostile images", () => {
     const idat = encodePng(1, 1, new Uint8Array([0, 0, 0, 255])).slice(33, -12);
     refusesWith(() => decodePng(pngOf([["IHDR", header(0, 10)], ["IDAT", idat.slice(8, -4)], ["IEND", new Uint8Array()]])), "no valid size");
     refusesWith(() => decodePng(pngOf([["IHDR", header(10, 10, 3, 6)], ["IDAT", idat.slice(8, -4)], ["IEND", new Uint8Array()]])), "colour type 6 at 3 bits");
-    // 100 000 × 100 000 declared: refused from the header against the cap, before anything is inflated or allocated.
-    const t0 = performance.now();
-    refusesWith(() => decodeImage(pngOf([["IHDR", header(100_000, 100_000)], ["IDAT", new Uint8Array([0x78, 0x9c, 3, 0])], ["IEND", new Uint8Array()]]), MAX_TRACE_PIXELS * 4), "larger than the decoder takes");
-    expect(performance.now() - t0).toBeLessThan(100);
+    // 100 000 × 100 000 declared: refused from the header against the cap, before anything is inflated or allocated. Its
+    // image data is no zlib stream and its picture more bytes than an array holds, so a decoder that read the data first
+    // would refuse with "not a zlib stream", and one that allocated first would throw a RangeError.
+    refusesWith(() => decodeImage(pngOf([["IHDR", header(100_000, 100_000)], ["IDAT", new Uint8Array([0, 0])], ["IEND", new Uint8Array()]]), MAX_TRACE_PIXELS * 4), "larger than the decoder takes");
     // A palette picture with no palette, and an unknown critical chunk.
     refusesWith(() => decodePng(pngOf([["IHDR", header(1, 1, 8, 3)], ["IEND", new Uint8Array()]])), "palette");
     refusesWith(() => decodePng(pngOf([["IHDR", header(1, 1)], ["ABCD", new Uint8Array(1)], ["IEND", new Uint8Array()]])), "critical chunk ABCD");
@@ -169,6 +169,28 @@ describe("hostile images", () => {
     const twelve = jpg.slice();
     twelve[sof + 4] = 12;
     refusesWith(() => decodeJpeg(twelve), "8-bit");
+  });
+
+  it("refuses a JPEG of more than 100 scans (zune-jpeg's cap), so empty scans cannot multiply the work", () => {
+    // A scan with no data still decodes every block of its components (the bits past its marker read as zeros): a small
+    // file declaring a large picture and repeating one empty scan cost scans × blocks before the cap.
+    const jpg = fixture("progressive-420.jpg");
+    const sos = markerAt(jpg, 0xda);
+    const scan = jpg.slice(sos, sos + 2 + ((jpg[sos + 2]! << 8) | jpg[sos + 3]!));
+    /** The headers before the first scan, the frame declaring `side` × `side`, then that scan's header `n` times with no
+     *  data, then EOI. */
+    const emptyScans = (n: number, side: number) => {
+      const out = new Uint8Array(sos + n * scan.length + 2);
+      out.set(jpg.subarray(0, sos));
+      const sof = markerAt(out, 0xc2);
+      out.set([side >> 8, side & 255, side >> 8, side & 255], sof + 5);
+      for (let k = 0; k < n; k++) out.set(scan, sos + k * scan.length);
+      out.set([0xff, 0xd9], out.length - 2);
+      return out;
+    };
+    expect(decodeJpeg(emptyScans(100, 37)).width).toBe(37);
+    refusesWith(() => decodeJpeg(emptyScans(101, 37)), "more than 100 scans");
+    refusesWith(() => decodeImage(emptyScans(5000, 2000), MAX_TRACE_PIXELS * 4), "more than 100 scans");
   });
 
   it("never throws anything but a refusal on mutated files", () => {

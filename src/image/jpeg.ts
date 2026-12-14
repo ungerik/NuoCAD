@@ -11,8 +11,8 @@
 // end of the data or a marker read as zeros, and a code no table has stops the scan, the picture keeping what was
 // decoded: in a baseline picture the rest of the row of MCUs keeps what the row before left in zune-jpeg's row buffer,
 // and the rows after it are grey (128), from where zune-jpeg had written its pixels. A header that breaks the format, a
-// table a scan needs and does not have, arithmetic coding, lossless or hierarchical frames, 12-bit samples and component
-// counts other than 1, 3 and 4 are refused.
+// table a scan needs and does not have, arithmetic coding, lossless or hierarchical frames, 12-bit samples, component
+// counts other than 1, 3 and 4, and more than 100 scans (zune-jpeg's cap) are refused.
 //
 // One known difference: zune-jpeg pads the data's end with up to four zero bytes and then reads on with a counter that
 // wraps, so the last block or two before a cut in a file that ends mid-scan can differ from upstream's (a progressive
@@ -41,6 +41,11 @@ interface Huffman {
 }
 
 const FAST_BITS = 9;
+
+/** The most scans a file may have: zune-jpeg's max_scans default, its cap against a file of many scans (every scan, even
+ *  one with no data, decodes each block of its components, the bits past a marker read as zeros). Upstream applies it to
+ *  progressive files; here it applies to every file, a baseline one needing no more than one scan per component. */
+const MAX_SCANS = 100;
 
 function buildHuffman(counts: Uint8Array, values: Uint8Array): Huffman {
   const fast = new Uint16Array(1 << FAST_BITS);
@@ -356,6 +361,7 @@ export function decodeJpeg(b: Uint8Array, maxBytes = Infinity): Rgba8 {
           if (ss === 0 && ah === 0 && !c.dcTable) fail("a scan needs a DC Huffman table the file does not have");
           if ((ss > 0 || !f.progressive) && !c.acTable) fail("a scan needs an AC Huffman table the file does not have");
         }
+        if (scans === MAX_SCANS) fail(`it has more than ${MAX_SCANS} scans`);
         const bits = new Bits(b, pos);
         decodeScan(f, scomps, bits, qt, restartInterval, ss, se, ah, al);
         pos = bits.pos;

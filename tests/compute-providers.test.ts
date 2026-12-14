@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { ComputeError, redact } from "../src/compute/errors.js";
 import { createComputeHost } from "../src/compute/host.js";
-import { chatCompletionsUrl, vectorizeOpenAiChat, type OpenAiChatTarget } from "../src/compute/openaiChat.js";
+import { chatCompletionsUrl, MAX_ANSWER_CHARS, vectorizeOpenAiChat, type OpenAiChatTarget } from "../src/compute/openaiChat.js";
 import { checkSpace, spacePayload, spaceUrl, vectorizeSpace } from "../src/compute/hfSpace.js";
 import { fromBase64, sseEvents, toBase64 } from "../src/compute/net.js";
 import type { ComputeEnv, Progress } from "../src/compute/types.js";
@@ -93,6 +93,22 @@ describe("plumbing", () => {
     for await (const e of sseEvents(stream(["event: a\r", "\ndata: 1\r\ndata: 2\r\n", "\r\n: comment\n\nid: 7\ndata", ": x\n\nevent: end\n\n"]))) got.push(e);
     expect(got).toEqual([{ event: "a", data: "1\n2" }, { event: "message", data: "x", id: "7" }, { event: "end", data: "", id: "7" }]);
     // The last event id carries on to later events, as the spec says.
+  });
+
+  // Value: protects=a server cannot grow one event without end by sending `data:` lines and never the blank line that
+  // ends it (each line under the line cap); fails_when=the event's lines pile up unbounded; why_new=review finding;
+  // seam=sseEvents.
+  it("refuses an event whose data lines add up past the cap", async () => {
+    const line = `data: ${"x".repeat(10)}\n`;
+    const read = async (text: string) => {
+      const got = [];
+      for await (const e of sseEvents(stream([text]), undefined, 32)) got.push(e);
+      return got;
+    };
+    // The same lines as separate events are fine: the cap is per event.
+    expect(await read(`${line}\n`.repeat(5))).toHaveLength(5);
+    const e = await failure(read(line.repeat(5)));
+    expect([e.code, e.message]).toEqual(["malformed", expect.stringMatching(/stream event too long/)]);
   });
 
   // Value: protects=no token reaches a message, whatever a server echoes; fails_when=a body that repeats the header
@@ -270,6 +286,24 @@ describe("HF Space (Gradio)", () => {
     expect((await failure(vectorizeSpace(unauth.env, "o/s", TOKEN, { image: IMAGE }))).code).toBe("auth");
     expect((await failure(vectorizeSpace(space([]).env, "nonsense", "", { image: IMAGE }))).code).toBe("not_configured");
     expect(await checkSpace(space([]).env, "o/s", "")).toMatch(/offers \/generate/);
+  });
+
+  // Value: protects=the Space's drawing is capped as the Endpoint's answer is (16 MB over all its calls), so a model
+  // that never closes the SVG cannot grow the text without end; fails_when=the adds pile up unbounded; why_new=review
+  // finding; seam=vectorizeSpace.
+  it("stops a drawing that grows past the answer cap", async () => {
+    // One 1 MB `add` event, sent again and again: each event stays small, their sum passes the cap.
+    const chunk = new TextEncoder().encode(gen({ add: "a".repeat(2 ** 20), tokens: 1 }));
+    let sent = 0;
+    const { env } = fake((url) => {
+      if (url.endsWith("/upload")) return jsonReply({ path: "/p" });
+      if (url.endsWith("/generate")) return jsonReply({ event_id: "e" });
+      const body = new ReadableStream<Uint8Array>({ pull: (ctl) => (sent++ < 2 * MAX_ANSWER_CHARS / 2 ** 20 ? ctl.enqueue(chunk) : ctl.close()) });
+      return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    });
+    const e = await failure(vectorizeSpace(env, "o/s", "", { image: IMAGE }));
+    expect([e.code, e.message]).toEqual(["too_large", expect.stringMatching(/grew past 16 MB/)]);
+    expect(sent).toBeLessThan(2 * MAX_ANSWER_CHARS / 2 ** 20); // stopped at the cap, not at the stream's end
   });
 
   it("cancels a queued call", async () => {
