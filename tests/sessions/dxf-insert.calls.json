@@ -1,0 +1,125 @@
+{
+  "description": "sketch.insert_dxf: an ASCII DXF in mm (a closed polyline with two bulges as arcs, a block of one hole inserted twice, a TEXT label left out with a warning) inserted with no sketch open as a sketch named Gasket, in one step and one undo; its place amended; dpi and size_from viewbox refused (SVG-only); undo and redo; the gasket extruded; a DWG refused; a binary DXF in inches, sent as base64, inserted fixed onto the extrude's top face as a sketch named Mark.",
+  "calls": [
+    {
+      "intent": "Insert DXF gasket.dxf",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_dxf",
+        "params": {
+          "text": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nHOLE\n70\n0\n10\n0\n20\n0\n0\nCIRCLE\n8\nHOLES\n10\n0\n20\n0\n40\n3\n0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nOUTLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n40\n20\n0\n42\n1\n10\n40\n20\n20\n10\n0\n20\n20\n42\n1\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n10\n20\n10\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n30\n20\n10\n0\nTEXT\n8\nNOTES\n10\n15\n20\n5\n40\n2\n1\nGASKET\n0\nENDSEC\n0\nEOF\n",
+          "name": "Gasket"
+        }
+      }
+    },
+    {
+      "intent": "the gasket further right",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "text": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nHOLE\n70\n0\n10\n0\n20\n0\n0\nCIRCLE\n8\nHOLES\n10\n0\n20\n0\n40\n3\n0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nOUTLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n40\n20\n0\n42\n1\n10\n40\n20\n20\n10\n0\n20\n20\n42\n1\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n10\n20\n10\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n30\n20\n10\n0\nTEXT\n8\nNOTES\n10\n15\n20\n5\n40\n2\n1\nGASKET\n0\nENDSEC\n0\nEOF\n",
+          "at": [
+            10,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a resolution for the DXF",
+      "refused": "BadParams",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "text": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nHOLE\n70\n0\n10\n0\n20\n0\n0\nCIRCLE\n8\nHOLES\n10\n0\n20\n0\n40\n3\n0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nOUTLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n40\n20\n0\n42\n1\n10\n40\n20\n20\n10\n0\n20\n20\n42\n1\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n10\n20\n10\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n30\n20\n10\n0\nTEXT\n8\nNOTES\n10\n15\n20\n5\n40\n2\n1\nGASKET\n0\nENDSEC\n0\nEOF\n",
+          "dpi": 300
+        }
+      }
+    },
+    {
+      "intent": "sized by its sheet",
+      "refused": "BadParams",
+      "call": {
+        "op": "amend",
+        "stepId": "$0",
+        "params": {
+          "text": "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nHOLE\n70\n0\n10\n0\n20\n0\n0\nCIRCLE\n8\nHOLES\n10\n0\n20\n0\n40\n3\n0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nOUTLINE\n90\n4\n70\n1\n10\n0\n20\n0\n10\n40\n20\n0\n42\n1\n10\n40\n20\n20\n10\n0\n20\n20\n42\n1\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n10\n20\n10\n0\nINSERT\n8\nHOLES\n2\nHOLE\n10\n30\n20\n10\n0\nTEXT\n8\nNOTES\n10\n15\n20\n5\n40\n2\n1\nGASKET\n0\nENDSEC\n0\nEOF\n",
+          "size_from": "viewbox"
+        }
+      }
+    },
+    {
+      "intent": "not the gasket after all",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "the gasket back",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "done drawing",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the gasket 2 mm thick",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "distance": 2,
+          "profiles": "all",
+          "name": "Gasket body"
+        }
+      }
+    },
+    {
+      "intent": "a DWG renamed .dxf",
+      "refused": "BadParams",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_dxf",
+        "params": {
+          "text": "AC1032\u0000\u0000\u0000",
+          "plane": "XY"
+        }
+      }
+    },
+    {
+      "intent": "Insert DXF mark.dxf",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.insert_dxf",
+        "params": {
+          "text": "QXV0b0NBRCBCaW5hcnkgRFhGDQoaAABTRUNUSU9OAAJIRUFERVIACSRJTlNVTklUUwBGAQAARU5EU0VDAABTRUNUSU9OAAJFTlRJVElFUwAATFdQT0xZTElORQAIMABaBAAAAEYBAAoAAAAAAAAAABQAAAAAAAAAAAoAAAAAAADgPxQAAAAAAAAAAAoAAAAAAADgPxQAAAAAAADgPwoAAAAAAAAAABQAAAAAAADgPwBFTkRTRUMAAEVPRgA=",
+          "plane": {
+            "face": {
+              "step": "$7",
+              "role": "top"
+            }
+          },
+          "name": "Mark",
+          "at": [
+            14,
+            3.65
+          ],
+          "fixed": true
+        }
+      }
+    },
+    {
+      "intent": "done marking",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    }
+  ]
+}

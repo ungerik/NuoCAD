@@ -143,7 +143,7 @@ describe("refusals that keep the log clean", () => {
     const { rect, extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const f = must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: CORNER }], radius: 2 }, meta(ops, "a corner")));
     const revision = ops.getState().revision;
-    for (const params of [{ taper: 10 }, { extent: "symetric" }, { direction: "up" }, { distance: "5" }, { distance: Number.POSITIVE_INFINITY }, { distance: 1e308 }, { extent: "symmetric", direction: "negative" }]) {
+    for (const params of [{ taper: 95 }, { taper2: 5 }, { extent: "symetric" }, { direction: "up" }, { distance: "5" }, { distance: Number.POSITIVE_INFINITY }, { distance: 1e308 }, { extent: "symmetric", direction: "negative" }]) {
       refused(ops.amend(extrude.feature, params, meta(ops, "a malformed amend")), "BadParams");
     }
     refused(ops.amend(rect.feature, { p1: [0, 30] }, meta(ops, "a degenerate corner")), "BadParams");

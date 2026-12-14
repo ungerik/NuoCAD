@@ -26,8 +26,8 @@ const CASES: readonly { name: string; waits?: string }[] = [
   { name: "66-sketch-linkage" },
 ];
 
-/** The cases whose recipes join, cut or combine bodies. */
-const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "13-combine-join"];
+/** The cases whose recipes join, cut or combine bodies, or extrude past a plain distance (03 Through All, 05 a taper). */
+const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join"];
 
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
 function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
@@ -190,24 +190,27 @@ describe("the recipe translator", () => {
     expect(() => extrude({ distance: 1, thin: { thickness: 1 } })).toThrow(RecipeUnsupported);
   });
 
-  // Value: protects=an extrude input NuoCAD has not ported (a second side, a taper) is refused before it is sent, and no
-  // body is made; fails_when=adapt drops the input and NuoCAD builds a plain distance extrude (the case would then measure
-  // a different part, or pass for the wrong reason); why_new=every case extrudes by a distance; seam=none; no_claim=what
-  // NuoCAD does with these once the extent package ports them (join/cut/intersect and through_all are sent since the
-  // booleans landed: the boolean cases above).
-  it("refuses the extrude inputs NuoCAD does not take yet, building nothing", () => {
+  // Value: protects=a second side and a taper reach NuoCAD as upstream's translator writes them (recipe.rs extent:
+  // `distance2` from side2, `taper` from taper_deg), with no rewrite: two sides of 2 and 3 mm build the plain 5 mm prism
+  // moved down 3, and a 3° taper outward grows the 5 mm prism; fails_when=adapt drops or rewrites the input (the case
+  // would measure a different part), or the second side goes the wrong way; why_new=these inputs were refused before the
+  // extent package; seam=PilotCadOps.execute and extent.ts extrudeSpan; no_claim=the tapered volume's value (oracle 05
+  // checks one against upstream's analytic total).
+  it("sends a second side and a taper as upstream's script does, and NuoCAD builds them", () => {
     const recipe = read("25-sketch-triangle", "recipe.json") as { features: Record<string, unknown>[] };
-    const variants: [Record<string, unknown>, RegExp][] = [
-      [{ extent: { type: "two_sides", side1: 2, side2: 3 } }, /distance2/],
-      [{ extent: { type: "distance", distance: 5, taper_deg: 3 } }, /taper/],
-    ];
-    for (const [change, why] of variants) {
+    const run = (change: Record<string, unknown>) => {
       const ops = new PilotCadOps(kernel, solver);
-      const script = toScript({ ...recipe, features: [recipe.features[0], { ...recipe.features[1], ...change }] });
-      expect(() => runScript(ops, script), why.source).toThrow(RecipeUnsupported);
-      expect(() => runScript(new PilotCadOps(kernel, solver), script), why.source).toThrow(why);
-      expect(ops.getState().bodies, why.source).toEqual([]);
-    }
+      runScript(ops, toScript({ ...recipe, features: [recipe.features[0], { ...recipe.features[1], ...change }] }));
+      return ops.getState().bodies[0]!.measures;
+    };
+    const plain = run({ extent: { type: "distance", distance: 5 } });
+    const two = run({ extent: { type: "two_sides", side1: 2, side2: 3 } });
+    expect(Math.abs(two.volume_mm3 - plain.volume_mm3)).toBeLessThanOrEqual(1e-6 * plain.volume_mm3);
+    expect(two.bbox.min[2]).toBeCloseTo(-3, 9);
+    expect(two.bbox.max[2]).toBeCloseTo(2, 9);
+    const tapered = run({ extent: { type: "distance", distance: 5, taper_deg: 3 } });
+    expect(tapered.volume_mm3).toBeGreaterThan(plain.volume_mm3);
+    expect(tapered.bbox.max[2]).toBeCloseTo(5, 9);
   });
 
   // Value: protects=a recipe's point id names the point NuoCAD mints for sketch.point (created.points, not curves), so a

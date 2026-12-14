@@ -292,6 +292,7 @@ export type ComponentOps = NamespaceOps<"component">;
 export type OccurrenceOps = NamespaceOps<"occurrence">;
 export type MaterialOps = NamespaceOps<"material">;
 export type MeshOps = NamespaceOps<"mesh">;
+export type CanvasOps = NamespaceOps<"canvas">;
 
 export interface CadOps {
   readonly sketch: SketchOps;
@@ -318,6 +319,7 @@ export interface CadOps {
   readonly occurrence: OccurrenceOps;
   readonly material: MaterialOps;
   readonly mesh: MeshOps;
+  readonly canvas: CanvasOps;
 
   /** The long tail: any in-scope id, validated against the overlay's paramsSchema. */
   execute<Id extends CommandId>(id: Id, params: ParamsOf<Id>, meta: Meta): Result<OpResult>;

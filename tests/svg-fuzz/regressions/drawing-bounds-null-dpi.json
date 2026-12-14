@@ -1,0 +1,8 @@
+{
+  "what": "bounds: sketch.drawing_bounds refused `dpi: null` where sketch.insert_svg (and upstream's dpi_of, in both) reads null as the default",
+  "found": "SVG fuzz seed 2, grammar case 646",
+  "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20mm\" height=\"10mm\" viewBox=\"0 0 20 10\"><rect width=\"20\" height=\"10\"/><circle cx=\"5\" cy=\"5\" r=\"2\"/></svg>",
+  "params": {
+    "dpi": null
+  }
+}

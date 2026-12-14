@@ -8,9 +8,10 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { ErrorBase } from "../ops/errors.js";
-import { newProject, readDesignFile, writeProject, type Project } from "../project/container.js";
+import { assetsOf, newProject, readDesignFile, writeProject, type Project } from "../project/container.js";
 import type { ToolContext } from "./context.js";
-import type { CommandHandler } from "./tools.js";
+import type { CommandHandler, ImageReader } from "./tools.js";
+import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
 
 export interface FileHandlersOptions {
   /** The directory every path is resolved in and confined to. */
@@ -22,6 +23,12 @@ export interface FileHandlersOptions {
 }
 
 /** The file handlers, sharing one notion of the design's current file: a save to a new path or an open moves it. */
+/** Whether `rel`, a path.relative from the root, names something below the root: not the root itself, not a step out of
+ *  it (`..`, `../x`), not another drive. A name that only starts with two dots (`..scan.png`) is inside. */
+export function isBelow(rel: string): boolean {
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
 export function nodeFileHandlers(options: FileHandlersOptions): Record<string, CommandHandler> {
   const root = fs.realpathSync(options.root);
   let current: { file: string | null; project: Project | null } = { file: options.file ? path.resolve(options.root, options.file) : null, project: options.project ?? null };
@@ -39,7 +46,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       return refuse(`${given}: ${exists ? "no such file" : "its directory does not exist"}`, pointer, given);
     }
     const rel = path.relative(root, real);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) return refuse(`${given} is outside ${root}, the directory this server reads and writes`, pointer, given);
+    if (!isBelow(rel)) return refuse(`${given} is outside ${root}, the directory this server reads and writes`, pointer, given);
     return real;
   };
 
@@ -53,7 +60,12 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // Checked after the await, right before the write, so the directory is the one written in.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
-    const project = { ...(current.project ?? newProject(r.log)), log: r.log };
+    // The images the canvases show go beside the log: a bare log cannot carry them.
+    const assets = Object.entries(r.assets ?? {});
+    if (ext === ".jsonl" && assets.length) return refuse(`${given}: the design shows images (its canvases' assets), which a bare log cannot hold: save it as a project (.nuocad)`, "/path", given);
+    const files = new Map(current.project?.files ?? []);
+    for (const [name, bytes] of assets) files.set(name, bytes);
+    const project: Project = { ...(current.project ?? newProject(r.log)), log: r.log, files };
     const bytes = ext === ".nuocad" ? writeProject(project) : new TextEncoder().encode(r.log);
     // Written beside the target under a fresh name (created, never followed if something is there) and renamed over it,
     // so a failed write never leaves half a design.
@@ -75,7 +87,7 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (typeof target !== "string") return target;
     const read = readDesignFile(new Uint8Array(fs.readFileSync(target)));
     if (!read.ok) return { structured: null, error: { code: "BadParams", what: `${given}: ${read.code}: ${read.what}`, recovery: "open another file; the design that was open stays as it was", sideEffects: "none", context: { pointer: "/path", code: read.code } } };
-    const r = await ctx.request({ kind: "open", log: read.project.log });
+    const r = await ctx.request({ kind: "open", log: read.project.log, assets: assetsOf(read.project) });
     if (r.kind !== "opened") return { structured: null, error: r.kind === "failed" ? r.error : { code: "Internal", what: `unexpected runtime answer ${r.kind}`, recovery: "retry", sideEffects: "unknown", context: {} } };
     if (!r.ok) return { structured: null, error: r.error };
     current = { file: target, project: read.zip ? read.project : null };
@@ -84,4 +96,34 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
   };
 
   return { "file.save": save, "doc.open": open };
+}
+
+/** The most bytes an image file the server reads for canvas.insert may have before its bytes are checked: a little over
+ *  the canvas cap, so an image just over it is refused with its size (canvas.ts tooLarge). */
+const MAX_IMAGE_READ = MAX_CANVAS_BYTES + 1;
+
+/** Reads an image file for canvas.insert, confined to `root` as the file handlers are (nuocadTools' `images`): the
+ *  server puts its bytes in the design's assets and the command names the asset, so an agent inserts a canvas from a file
+ *  path in one call. */
+export function nodeImageReader(options: { readonly root: string }): ImageReader {
+  const root = fs.realpathSync(options.root);
+  return async (given: string) => {
+    let real: string;
+    try {
+      real = fs.realpathSync(path.resolve(root, given));
+    } catch {
+      return { error: { code: "BadParams", what: `${given}: no such file`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+    }
+    const rel = path.relative(root, real);
+    if (!isBelow(rel)) return { error: { code: "BadParams", what: `${given} is outside ${root}, the directory this server reads`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+    const refuse = (what: string, recovery: string) => ({ error: { code: "BadParams" as const, what, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
+    try {
+      const stat = fs.statSync(real);
+      if (!stat.isFile()) return refuse(`${given} is not a file`, `name an image file inside ${root}`);
+      if (stat.size > MAX_IMAGE_READ) return refuse(`${given}: ${tooLarge(stat.size)}`, "give a smaller image; nothing was changed");
+      return { bytes: new Uint8Array(fs.readFileSync(real)) };
+    } catch (e) {
+      return refuse(`${given} cannot be read: ${e instanceof Error ? e.message : String(e)}`, `name an image file inside ${root} this server may read`);
+    }
+  };
 }

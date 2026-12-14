@@ -10,6 +10,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
+import { OWN_COMMANDS } from "../src/ops/own-commands.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
@@ -512,7 +513,9 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
-    expect(COMMANDS.length).toBe(533); // the in-scope ids of the vendored registry at 0d753a90
+    // The in-scope ids of the vendored registry at 0d753a90, canvas.* (canvas.decal since 2026-12-14) included, and
+    // NuoCAD's own (src/ops/own-commands.ts).
+    expect(COMMANDS.length).toBe(541 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
@@ -540,8 +543,8 @@ describe("command model", () => {
     expect(ids("SKETCH", "FINISH SKETCH")).toEqual(["sketch.finish", "sketch.cancel"]);
     expect(ids("SOLID", "MODIFY")).toEqual(["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]);
     const unported = SKETCH_PANELS.flatMap((p) => ids("SKETCH", p)).filter((id) => !IMPLEMENTED.has(id));
-    // SKETCH › INSERT has nothing ported yet; every other sketch panel promotes only working commands.
-    expect(unported).toEqual(["sketch.insert_dxf", "sketch.insert_svg"]);
+    // Every sketch panel promotes only working commands (SKETCH › INSERT: Insert DXF and Insert SVG).
+    expect(unported).toEqual([]);
   });
 
   // Value: protects=upstream #3940, #2758 and #3356 (ported at e94900933daf): Solve Sketch is for agents only and never
@@ -642,13 +645,14 @@ describe("icons", () => {
     expect(COMMANDS.filter((c) => c.icon === "placeholder").map((c) => c.id)).toEqual([]);
   });
 
-  // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out, are drawing
-  // only, and each is used; fails_when=a vendoring run brings in a master NuoCAD also draws (delete NuoCAD's), or a
-  // drawing goes unused or carries markup beyond drawing; why_new=NuoCAD draws its own icons; seam=none;
-  // no_claim=how the drawings look (TODOS "Review NuoCAD's own icons").
-  it("draws NuoCAD's own icons only for masters the brand licence keeps out", () => {
+  // Value: protects=NuoCAD's own icons stand in only where upstream's brand licence keeps a master out or for NuoCAD's
+  // own commands (src/ops/own-commands.ts), are drawing only, and each is used; fails_when=a vendoring run brings in a
+  // master NuoCAD also draws (delete NuoCAD's), or a drawing goes unused or carries markup beyond drawing; why_new=NuoCAD
+  // draws its own icons; seam=none; no_claim=how the drawings look (TODOS "Review NuoCAD's own icons").
+  it("draws NuoCAD's own icons only for masters the brand licence keeps out, and for its own commands", () => {
     const notVendored = /not vendored, \d+ masters[^:]*:([^]*)$/.exec(fs.readFileSync(path.join(ICONS, "SOURCE.md"), "utf8"))![1]!;
-    const listed = new Set([...notVendored.matchAll(/`([a-z]+\/[a-z0-9_]+)`/g)].map((m) => m[1]!));
+    // NuoCAD's own commands draw their own icon too: upstream has no master for them.
+    const listed = new Set([...[...notVendored.matchAll(/`([a-z]+\/[a-z0-9_]+)`/g)].map((m) => m[1]!), ...OWN_COMMANDS.map((c) => `model/${c.icon}`)]);
     const own = fs.readdirSync(path.join(OWN_ICONS, "svg")).flatMap((d) => fs.readdirSync(path.join(OWN_ICONS, "svg", d)).map((f) => `${d}/${f.replace(/\.svg$/, "")}`));
     expect(own.length).toBeGreaterThan(0);
     expect(own.filter((m) => !listed.has(m))).toEqual([]);
@@ -935,9 +939,10 @@ describe("app state and sketch tools", () => {
     const landingUnderDialog = dragRelease();
     useStore.getState().openDialog({ kind: "createSketch" });
     const dialogCall: OpCall = { op: "sketch.edit", command: "sketch.point", params: { point: [1, 1] } };
-    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision); // the revision the dialog asked at
     useStore.getState().requestPreview(dialogCall);
     await landingUnderDialog;
+    // A preview asked while an edit is in flight waits for it to land and is built on the design as it then stands.
+    const asked = previewKey(dialogCall, useStore.getState().snapshot?.state.revision);
     // A reset after the landing (the bug) runs in the same callback that answers this preview, so it never shows as asked.
     for (let i = 0; i < 50 && useStore.getState().previewFor !== asked; i++) await new Promise((r) => setTimeout(r, 2));
     expect(useStore.getState().previewFor).toBe(asked);
@@ -1327,7 +1332,7 @@ describe("app state and sketch tools", () => {
     let failing = false;
     const defect = { code: "Internal" as const, what: "runtime defect", recovery: "", sideEffects: "unknown" as const, context: {} };
     rt.handle = (req) => {
-      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance);
+      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance!);
       if (req.kind === "preview" && failing) return { kind: "failed", error: defect };
       return handle(req);
     };

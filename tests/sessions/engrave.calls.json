@@ -1,0 +1,25 @@
+{
+  "description": "Engrave (plan scans P9, NuoCAD's own solid.engrave): a 60 x 40 x 10 block with a sketch on its top face holding an open corner of two lines, a circle, an arc and a control point spline; the corner cut with a 90 degree V (no face, by curve ids), the circle with a ball on the picked top face, the arc and the spline with a flat end mill limited to the block; the V amended to a narrower, deeper one; a ball wider than the circle bends, a mill through the block and an unknown curve refused; the block amended taller, the grooves following; undo, redo.",
+  "calls": [
+    { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [60, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Block" } } },
+    { "intent": "the marks' sketch on the top", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } }, "name": "Marks" } } },
+    { "intent": "an open corner", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[5, 10], [25, 10], [25, 30]] } } },
+    { "intent": "a ring", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [40, 20], "radius": 8 } } },
+    { "intent": "a bow", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [30, 34], "end": [55, 34], "through": [42.5, 37] } } },
+    { "intent": "a wave", "call": { "op": "sketch.edit", "command": "sketch.spline.control_point", "params": { "points": [[30, 5], [38, 10], [46, 3], [54, 8]] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "V-cut the corner", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "$4", "curves": ["l1", "l2"], "tool": { "shape": "v", "angle": 90, "depth": 1.5 } } } },
+    { "intent": "a round groove round the ring, on the top face", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "$4", "curves": ["c1"], "tool": { "shape": "ball", "diameter": 3, "depth": 1 }, "face": { "step": "$3", "role": "top" } } } },
+    { "intent": "mill the bow and the wave", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "Marks", "curves": ["a1", "s1"], "tool": { "shape": "flat", "diameter": 1.5, "depth": 0.8 }, "targets": ["Block"] } } },
+    { "intent": "a sharper, deeper V", "call": { "op": "amend", "stepId": "$10", "params": { "tool": { "shape": "v", "angle": 60, "depth": 2, "tip_diameter": 0.2 } } } },
+    { "intent": "a ball wider than the ring bends", "refused": "BadParams", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "$4", "curves": ["c1"], "tool": { "shape": "ball", "diameter": 20, "depth": 9 } } } },
+    { "intent": "a mill through the block", "refused": "BadParams", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "$4", "curves": ["l1"], "tool": { "shape": "flat", "diameter": 2, "depth": 10 } } } },
+    { "intent": "a curve the sketch lacks", "refused": "BadParams", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "$4", "curves": ["l9"], "tool": { "shape": "flat", "diameter": 2, "depth": 1 } } } },
+    { "intent": "a taller block", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 12 } } },
+    { "intent": "not that tall", "call": { "op": "undo" } },
+    { "intent": "taller after all", "call": { "op": "redo" } }
+  ]
+}

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>Gear logo</title>
+  <defs>
+    <linearGradient id="g1" x1="0" x2="1"><stop offset="0" stop-color="#f60"/><stop offset="1" stop-color="#c30"/></linearGradient>
+    <path id="tooth" d="M-14-230h28l6 40h-40z"/>
+    <clipPath id="clip"><circle cx="256" cy="256" r="240"/></clipPath>
+  </defs>
+  <g fill="url(#g1)" fill-rule="evenodd" clip-path="url(#clip)">
+    <path d="M256 56C145.5 56 56 145.5 56 256s89.5 200 200 200 200-89.5 200-200S366.5 56 256 56zm0 80c66.3 0 120 53.7 120 120s-53.7 120-120 120-120-53.7-120-120 53.7-120 120-120z"/>
+    <path d="M196.6 220.4l59.4-34.3 59.4 34.3v68.6L256 323.3l-59.4-34.3z M256 216a40 40 0 1 0 .01 0Z"/>
+    <g transform="translate(256 256)">
+      <use xlink:href="#tooth"/>
+      <use xlink:href="#tooth" transform="rotate(45)"/>
+      <use xlink:href="#tooth" transform="rotate(90)"/>
+      <use xlink:href="#tooth" transform="rotate(135)"/>
+      <use xlink:href="#tooth" transform="rotate(180)"/>
+      <use xlink:href="#tooth" transform="rotate(225)"/>
+      <use xlink:href="#tooth" transform="rotate(270)"/>
+      <use xlink:href="#tooth" transform="rotate(315)"/>
+    </g>
+    <path d="M100,420Q256,380 412,420T460,470"/>
+  </g>
+</svg>

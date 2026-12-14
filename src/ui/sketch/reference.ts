@@ -19,7 +19,7 @@ import { toWorld } from "../viewport/scene";
 import { project } from "../viewport/view";
 import { curvePolyline } from "./geom";
 import { drawingLineType } from "./lineType";
-import { featureList } from "../shell/features";
+import { sketchName as sketchNameOf } from "../shell/features";
 
 /** The click tools that take model references (Intersect is a dialog: actions.ts DIALOG_COMMANDS). */
 export const REFERENCE_TOOLS: ReadonlySet<string> = new Set(["sketch.project", "sketch.include_3d"]);
@@ -92,12 +92,10 @@ export function sourceSketches(): SketchView[] {
   return snap.sketches.filter((k) => k.stepId !== open && k.finished && !consumed.has(k.stepId) && (order.get(k.stepId) ?? Infinity) < at);
 }
 
-/** A sketch as the browser and timeline name it (`Sketch2`), or by the name it was given. */
+/** A sketch as the browser and timeline name it: by the name it was given, else `Sketch2`. */
 function sketchName(stepId: string): string {
   const snap = useStore.getState().snapshot;
-  const named = snap?.steps.find((x) => x.stepId === stepId)?.params["name"];
-  if (typeof named === "string") return named;
-  return snap ? (featureList(snap).find((f) => f.step === stepId)?.name ?? "a sketch") : "a sketch";
+  return (snap && sketchNameOf(snap, stepId)) ?? "a sketch";
 }
 
 /** Another sketch's point or curve under (x, y): the nearest point of any source sketch, else the nearest curve. */

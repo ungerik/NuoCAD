@@ -15,11 +15,14 @@ import { endRunningCommand } from "./shell/Toolbar";
 import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
 import { dragCancel } from "./sketch/drag";
+import { canvasDragCancel } from "./viewport/canvasPick";
+import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
 import { newDesign, openDesign, saveDesign } from "./file";
 import { stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
-import { camera, orbit, ORBIT_RAD_PER_PX, pan } from "./viewport/camera";
+import { camera, pan } from "./viewport/camera";
+import { arrowTurn } from "./viewport/navigation";
 import { deleteSketchSelection, fitView } from "./viewport/Viewport";
 import { view } from "./viewport/view";
 import { useNavMode } from "./viewport/NavBar";
@@ -43,13 +46,6 @@ export const HOLD_DEG_PER_S = 90;
 /** An arrow turning the view that is still down (ViewportState::key_hold). */
 let hold: { key: string; shift: boolean; since: number; last: number } | null = null;
 
-/** The orbit, in pixels, that turns the view `deg` degrees for an arrow key: left and right about the up axis, up raising
- *  the eye (view_navigation.rs turn: "up" is +pitch). */
-function arrowOrbit(key: string, deg: number): [number, number] {
-  const a = (deg * Math.PI) / 180 / ORBIT_RAD_PER_PX;
-  return [key === "ArrowLeft" ? -a : key === "ArrowRight" ? a : 0, key === "ArrowUp" ? a : key === "ArrowDown" ? -a : 0];
-}
-
 /** One frame of a held arrow (navigation.rs step_key_hold): past a tap it turns the view by the frame's time. The turn
  *  moves where the tap's step is going rather than cancelling it (upstream cancels it, so a press just past a tap
  *  ended short of its step), so a press is one step plus the steady turn. Returns whether an arrow is still held. */
@@ -58,8 +54,7 @@ export function stepKeyHold(now: number): boolean {
   const dt = Math.min(0.1, Math.max(0, (now - hold.last) / 1000));
   hold.last = now;
   if (now - hold.since < TAP_MS || dt <= 0) return true;
-  const [dx, dy] = arrowOrbit(hold.key, (hold.shift ? 2 : 1) * HOLD_DEG_PER_S * dt);
-  camera.retarget(orbit(camera.goal(), dx, dy));
+  camera.retarget(arrowTurn(camera.goal(), hold.key, (hold.shift ? 2 : 1) * HOLD_DEG_PER_S * dt));
   return true;
 }
 
@@ -137,6 +132,7 @@ export function installKeys(): () => void {
         if (useNavMode.getState().mode) return useNavMode.setState({ mode: null });
         if (s.replay && !s.dialog && !s.sbox) return void stopReplay();
         if (dragCancel()) return; // the drag is dropped; the geometry stays where it was
+        if (canvasDragCancel()) return; // a canvas being dragged stays where it was
         if (s.sbox) return s.openSBox(null);
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
@@ -171,8 +167,27 @@ export function installKeys(): () => void {
         if (s.selection.some((x) => x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons")) return resetToolPending(), void deleteSketchSelection();
         // A line's midpoint alone is no entity to delete: says so rather than nothing (upstream delete.rs skips it).
         if (s.selection.some((x) => x.kind === "skmid")) return s.say("A midpoint belongs to its line: select the line itself to delete it");
+        // Canvases picked: canvas.delete, the locked ones left out (upstream delete.rs `canvases`).
+        const canvases = selectedCanvases();
+        if (canvases.length) return void deleteCanvases(canvases.map((c) => c.id));
         const f = s.selection.find((x) => x.kind === "feature");
         if (f && f.kind === "feature") resetToolPending(), void s.mutate({ op: "retract", stepId: f.step }, "delete the selected feature");
+        return;
+      }
+      case "F2": {
+        // Rename the canvas picked (upstream's F2), in its browser row.
+        const c = selectedCanvases().at(-1);
+        if (!c || e.repeat || s.dialog) return;
+        e.preventDefault();
+        return useCanvasRename.setState({ id: c.id });
+      }
+      case "v":
+      case "V": {
+        // Show/Hide the canvases picked (upstream's V); with none picked V is no key of NuoCAD's.
+        const picked = selectedCanvases();
+        if (!picked.length || e.shiftKey) break;
+        e.preventDefault();
+        if (!e.repeat && !s.dialog) for (const c of picked) void setCanvasVisible(c.id, !c.visible);
         return;
       }
       case "Enter": {
@@ -191,8 +206,9 @@ export function installKeys(): () => void {
         // menu has the arrows (it takes Up and Down; Left and Right do nothing behind it).
         if (e.repeat || s.menus > 0) return;
         // A tap turns from where a step in flight is going, so taps add up in the one animation.
-        const [dx, dy] = arrowOrbit(e.key, e.shiftKey ? 90 : 15);
-        camera.animateTo(orbit(camera.goal(), dx, dy));
+        // Upright, left and right turn about the up axis and up raises the eye; rolled, they follow the screen
+        // (navigation.ts arrowTurn, view_navigation.rs turn).
+        camera.animateTo(arrowTurn(camera.goal(), e.key, e.shiftKey ? 90 : 15));
         return startHold(e.key, e.shiftKey, e.timeStamp ?? performance.now());
       }
     }

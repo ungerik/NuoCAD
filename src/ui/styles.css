@@ -133,6 +133,9 @@ input, select, textarea { font: inherit; }
 .brow.dim .label { color: var(--text_dim); }
 .brow.dim .bicon { opacity: 0.4; }
 .brow.editing .label { color: var(--sketch_accent); }
+.brow .badge { flex: none; display: flex; align-items: center; margin-left: 4px; font-size: 11px; }
+.brow .badge.warn { color: var(--error); font-weight: 700; }
+.brow .rename { flex: 1; min-width: 0; height: 18px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--accent); border-radius: 3px; padding: 0 3px; }
 .browser .rail { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
 
 /* ---- viewport ------------------------------------------------------------------------------------------------- */
@@ -156,6 +159,8 @@ input, select, textarea { font: inherit; }
 .canvas-value .lbl { color: var(--text_dim); font-size: 11.5px; }
 .canvas-value input { width: 72px; height: 20px; font-size: 12px; border: 1px solid var(--border); border-radius: 3px; background: var(--panel); color: var(--text); padding: 0 4px; }
 .canvas-value input:focus { outline: 1px solid var(--accent); }
+/* The turn ring's readout beside its grip while it turns (place_gizmo/look.rs angle_label). */
+.canvas-readout { position: absolute; padding: 2px 5px; background: var(--panel); border: 1px solid var(--manipulator); border-radius: 4px; color: var(--text); font-size: 12px; white-space: nowrap; pointer-events: none; z-index: 5; }
 .dof.error { color: var(--error); }
 .hvhint { position: absolute; font-size: 10px; font-weight: 600; color: var(--sketch_accent); pointer-events: none; }
 /* Sketch annotations (viewport.rs glyphs, dim_view.rs): 15 px glyph boxes, 12 pt dimension text on a viewport-coloured box. */
@@ -344,6 +349,78 @@ input, select, textarea { font: inherit; }
 .pseg button.on { background: var(--accent_soft); color: var(--accent); font-weight: 600; }
 .pseg small { font-size: 10.5px; font-weight: normal; color: var(--text_dim); }
 .prefs-none { color: var(--text_dim); padding: 12px 4px; }
+/* Preferences › Compute (dialogs/ComputePage.tsx): one row is the whole page. */
+.compute-page { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.prow:has(> .compute-page) { padding: 0; }
+.prow .pwide, .prow .pcode { height: 24px; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; }
+.prow .pwide { flex: 1; min-width: 0; max-width: 420px; }
+.prow .pcode { width: 110px; text-transform: uppercase; letter-spacing: 0.08em; }
+.prow.pnote { color: var(--text_dim); font-size: 12px; line-height: 16px; padding: 2px 4px 2px 184px; }
+.prow.pnote.good { color: var(--text); }
+.prow.pnote.bad { color: var(--error); }
+/* Vectorize with Unlimited-SVG (dialogs/VectorizeDialog.tsx): the voice panel's frame, two columns. */
+.voicepanel.vectorize { width: 400px; z-index: 45; }
+.voicepanel.vectorize .body { grid-template-columns: max-content 1fr; }
+.voicepanel.vectorize .body .full { grid-column: 1 / span 2; }
+.voicepanel.vectorize .elapsed { font-variant-numeric: tabular-nums; }
+.voicepanel.vectorize .status { min-height: 18px; }
+.voicepanel.vectorize .error { color: var(--error); font-size: 12.5px; }
+.voicepanel.vectorize .footer { gap: 6px; }
+
 .prefs-footer { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-top: 1px solid var(--border); background: var(--panel); border-radius: 0 0 6px 6px; }
 .prefs-footer .spacer { flex: 1; }
 .prefs-footer .btn:disabled { opacity: 0.5; }
+
+/* Insert SVG (dialogs/InsertSvgDialog.tsx): wider for the filter rows and the preview of the file. */
+.dialog.insert-svg { max-width: 440px; }
+.dialog.insert-svg .body { grid-template-columns: minmax(92px, max-content) 170px; }
+.dialog.insert-svg input[type="text"], .dialog.insert-svg select, .dialog.insert-svg .chip { width: 170px; }
+.dialog.insert-svg .file { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+.dialog.insert-svg .seg { display: flex; gap: 2px; }
+.dialog.insert-svg .seg .btn { min-width: 0; flex: 1; padding: 0 4px; font-size: 12px; }
+.dialog.insert-svg .btn[aria-pressed="true"] { background: var(--accent_soft); border-color: var(--accent); }
+.dialog.insert-svg .pair { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.dialog.insert-svg .pair input[type="text"] { width: 100px; }
+.dialog.insert-svg label { font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
+.dialog.canvas-dialog { max-width: 440px; }
+.dialog.canvas-dialog .body { grid-template-columns: minmax(92px, max-content) 200px; }
+.dialog.canvas-dialog input[type="text"] { width: 200px; }
+.dialog.canvas-dialog .file { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.dialog.canvas-dialog .seg { display: flex; gap: 2px; }
+.dialog.canvas-dialog .seg .btn { min-width: 0; flex: 1; padding: 0 4px; font-size: 12px; }
+.dialog.canvas-dialog .trace-regions { list-style: none; margin: 0; padding: 0; max-height: 196px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.dialog.canvas-dialog .trace-regions li { display: flex; align-items: center; gap: 8px; }
+.dialog.canvas-dialog .trace-regions .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dialog.canvas-dialog .trace-regions .btn { min-width: 0; padding: 0 6px; font-size: 12px; }
+.dialog.canvas-dialog .trace-regions .tol { font-size: 12px; color: var(--text_dim); font-variant-numeric: tabular-nums; }
+.dialog.canvas-dialog .trace-regions .remove { margin-left: auto; }
+.dialog.canvas-dialog .trace-tolerance { display: flex; align-items: center; gap: 6px; width: 200px; }
+.dialog.canvas-dialog .trace-tolerance input[type="range"] { flex: 1; min-width: 0; }
+.dialog.canvas-dialog .trace-tolerance input[type="text"] { width: 56px; }
+.dialog.canvas-dialog .btn[aria-pressed="true"] { background: var(--accent_soft); border-color: var(--accent); }
+.dialog.canvas-dialog .pair { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.dialog.canvas-dialog .pair input[type="text"] { width: 97px; }
+/* The Edit card's opacity: a slider taking the room left by its field. */
+.dialog.canvas-dialog .pair.opacity input[type="range"] { flex: 1; min-width: 0; }
+.dialog.canvas-dialog .pair.opacity input[type="text"] { width: 56px; }
+.dialog.canvas-dialog label { font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
+.dialog.canvas-dialog .lbl.next { color: var(--accent); font-weight: 600; }
+.svg-filter { display: flex; flex-direction: column; gap: 4px; }
+.svg-filter fieldset { border: 1px solid var(--border); border-radius: 3px; margin: 0; padding: 2px 6px 4px; }
+.svg-filter legend { font-size: 11.5px; color: var(--text_dim); padding: 0 3px; }
+.svg-filter .row { display: flex; align-items: center; gap: 6px; height: 20px; }
+.svg-filter .row.empty { color: var(--text_dim); }
+.svg-filter .row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.svg-filter .row .count { color: var(--text_dim); font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
+.svg-filter .swatch { width: 12px; height: 12px; border-radius: 2px; border: 1px solid var(--border); flex: none; background: repeating-linear-gradient(45deg, transparent 0 2px, var(--text_dim) 2px 3px); }
+.svg-filter .tiny { display: flex; align-items: center; gap: 2px; color: var(--text_dim); }
+.dialog.insert-svg .svg-filter .tiny input[type="text"] { width: 44px; height: 18px; }
+.svg-preview { display: flex; flex-direction: column; gap: 4px; }
+.svg-preview svg { width: 100%; height: 200px; background: var(--field); border: 1px solid var(--border); border-radius: 3px; }
+.svg-preview path { fill: none; vector-effect: non-scaling-stroke; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.svg-preview .kept path, .svg-preview path.kept { stroke: var(--text); }
+.svg-preview .gone path, .svg-preview path.gone { stroke: var(--text_dim); opacity: 0.35; stroke-dasharray: 3 2; }
+.svg-preview path.hit { stroke: transparent; stroke-width: 8; stroke-dasharray: none; opacity: 1; cursor: pointer; }
+.svg-preview g:hover path:not(.hit) { stroke: var(--accent); opacity: 1; }
+.svg-preview .caption { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text_dim); }
+.svg-preview .caption .btn { min-width: 0; height: 20px; font-size: 12px; }

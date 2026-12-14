@@ -8,8 +8,9 @@
 
 import { prefs, type SketchExitView } from "./prefs";
 import { useStore } from "./store";
-import { camera, type OrbitCamera } from "./viewport/camera";
+import { axes, camera, dot, type OrbitCamera } from "./viewport/camera";
 import { standardView } from "./viewport/gestures";
+import { reloadOnHotUpdate } from "./hot";
 
 /** The views around opening the open sketch: from before it, and the one facing it then (null until the look-at runs). */
 let preSketch: { readonly sketch: string; readonly before: OrbitCamera; readonly facing: OrbitCamera | null } | null = null;
@@ -37,10 +38,9 @@ export function facedSketch(sketch: string, facing: OrbitCamera): void {
  *  rounding of the animation that turned the view (prefs.rs same_orientation). */
 export function sameOrientation(a: OrbitCamera, b: OrbitCamera): boolean {
   const near = Math.cos((0.5 * Math.PI) / 180);
-  const forward = (c: OrbitCamera) => [Math.cos(c.pitch) * Math.cos(c.yaw), Math.cos(c.pitch) * Math.sin(c.yaw), Math.sin(c.pitch)];
-  const right = (c: OrbitCamera) => [-Math.sin(c.yaw), Math.cos(c.yaw), 0];
-  const dot = (u: number[], v: number[]) => u[0]! * v[0]! + u[1]! * v[1]! + u[2]! * v[2]!;
-  return dot(forward(a), forward(b)) > near && dot(right(a), right(b)) > near;
+  // The screen's own axes, so a roll counts as a turn (and a pole's heading and roll trade places without one).
+  const p = axes(a), q = axes(b);
+  return dot(p.back, q.back) > near && dot(p.right, q.right) > near;
 }
 
 /** The view to turn to when a sketch ends with the camera at `now`, or null to leave it (prefs.rs view_after): `before`
@@ -92,3 +92,6 @@ useStore.subscribe((n, p) => {
   if (open && !was && !n.replay) extrudeOpened();
   else if (!open && was) extrudeClosed();
 });
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

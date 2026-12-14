@@ -9,6 +9,7 @@ import type { EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
+import type { ImageAsset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
@@ -18,6 +19,8 @@ import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
+import type { InsertSvgState } from "./dialogs/insertSvg";
+import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -40,7 +43,9 @@ export type Sel =
   | { readonly kind: "skcurve"; readonly id: string }
   | { readonly kind: "skcons"; readonly id: string }
   /** The middle of a line of the sketch being edited, `id` the line's (upstream Sel::SketchMidpoint, #5159). */
-  | { readonly kind: "skmid"; readonly id: string };
+  | { readonly kind: "skmid"; readonly id: string }
+  /** A canvas (a reference image: its canvas.insert step id), picked in the browser or the viewport. */
+  | { readonly kind: "canvas"; readonly id: string };
 
 export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -66,14 +71,36 @@ export function picksEdge(pick: EdgePick, ref: EntityRef): boolean {
   return r.step === ref.step && (r.role ?? r.index) === (ref.role ?? ref.index);
 }
 
+/** What an extrude runs to (solid.extrude `to`): a face or a corner of a body, by its step and role. */
+export type ExtrudeTo = { readonly face: { readonly step: string; readonly role: string } } | { readonly vertex: { readonly step: string; readonly role: string } };
+
 export type Dialog =
   | { readonly kind: "createSketch" }
   | {
       readonly kind: "extrude";
       readonly sketch: string | null;
       readonly distance: string;
-      readonly direction: "one" | "symmetric";
+      /** Direction (dialogs_dense.rs): One Side, Two Sides (a second side the other way) or Symmetric. */
+      readonly direction: "one" | "two" | "symmetric";
       readonly reverse: boolean;
+      /** Extent Type (dialogs_dense.rs EXTENT_TYPES): Distance when absent, To Object (`to`) or All (Through All). */
+      readonly extent?: "distance" | "to" | "all";
+      /** To Object's object: a face or a corner of a body by its step and role, and how the dialog names it. */
+      readonly to?: { readonly ref: ExtrudeTo; readonly label: string } | null;
+      /** To Offset: how far past the To object (empty: none). */
+      readonly toOffset?: string;
+      /** To Object is the active input: a click in the view picks a face or a corner instead of a region. */
+      readonly pickTo?: boolean;
+      /** Two Sides' Extent Type 2: Distance 2 when absent, or All. */
+      readonly extent2?: "distance" | "all";
+      /** Two Sides' Distance 2 (negative turns the second side to the first side's way). */
+      readonly distance2?: string;
+      /** Taper Angle and Taper Angle 2 (Advanced): degrees, positive growing the profile toward the far end; empty: none. */
+      readonly taper?: string;
+      readonly taper2?: string;
+      /** Edit Extrude: the step's own keys past distance, extent and direction (through_all, to, distance2, the tapers…),
+       *  which an edit that drops one sets to null (calls.ts amendShape). */
+      readonly held?: readonly string[];
       /** Picked profiles, each by the pick that names it alone (SketchView profiles' `pick`: its curves, or a point
        *  inside it where another region has the same curves), as the command takes them. */
       readonly profiles: readonly ProfilePick[];
@@ -93,6 +120,41 @@ export type Dialog =
       readonly targets?: readonly string[];
       /** Target Bodies is the active input: a click in the view or on a browser row picks a body instead of a region. */
       readonly pickTargets?: boolean;
+    }
+  | {
+      /** Engrave (NuoCAD's own solid.engrave): the sketch, its Curves (empty: every drawn curve; a click on a curve of the
+       *  sketch adds or removes it), Target Face (a flat face by its step and role, optional), the tool's shape and its
+       *  fields (Angle and Tip Diameter for a V, Diameter for a ball or a flat end mill) and Depth. `pickFace`: Target Face
+       *  is the active input, so a click picks a face, not a curve. */
+      readonly kind: "engrave";
+      readonly sketch: string | null;
+      readonly curves: readonly string[];
+      readonly face: { readonly ref: { readonly step: string; readonly role: string }; readonly label: string } | null;
+      readonly pickFace?: boolean;
+      readonly shape: "v" | "ball" | "flat";
+      readonly angle: string;
+      readonly tip: string;
+      readonly diameter: string;
+      readonly depth: string;
+      readonly editing?: string;
+    }
+  | {
+      /** Emboss (dialogs.rs Kind::Emboss, tool_definitions.rs Kind::Emboss): Profiles (as Extrude's), Target Face (a flat
+       *  face by its step and role, optional), Depth, Type (Emboss or Deboss), and Offset X, Offset Y and Angle, each left
+       *  out of the call while empty. `pickFace`: Target Face is the active input, so a click picks a face, not a region. */
+      readonly kind: "emboss";
+      readonly sketch: string | null;
+      readonly profiles: readonly ProfilePick[];
+      readonly defaults?: readonly ProfilePick[];
+      readonly all?: true;
+      readonly face: { readonly ref: { readonly step: string; readonly role: string }; readonly label: string } | null;
+      readonly pickFace?: boolean;
+      readonly depth: string;
+      readonly mode: "emboss" | "deboss";
+      readonly offsetX: string;
+      readonly offsetY: string;
+      readonly angle: string;
+      readonly editing?: string;
     }
   | {
       /** Combine (dialogs.rs Kind::Combine): Target Body, Tool Bodies, Operation (Join, Cut, Intersect) and Keep Tools;
@@ -125,7 +187,16 @@ export type Dialog =
   | PatternDialogState
   /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
    *  distances as typed, Flip and Chain. */
-  | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean };
+  | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean }
+  /** Insert SVG (dialogs_insert_drawing.rs, with NuoCAD's filter set): the file, its placement and the filter's settings
+   *  (dialogs/insertSvg.ts). */
+  | InsertSvgState
+  /** The canvas dialogs (dialogs/canvas.ts): Insert Canvas, Edit Canvas, Calibrate, Straighten and Trace Region. */
+  | InsertCanvasState
+  | EditCanvasState
+  | CalibrateCanvasState
+  | StraightenCanvasState
+  | TraceCanvasState;
 
 export interface Status {
   readonly text: string;
@@ -248,11 +319,20 @@ export interface AppState {
   requestFit(): void;
   /** Replaces the document with a log file's (Open) or an empty one (New Design), after the mutations queued so far; the
    *  selection, dialog, preview and hidden bodies belonging to the old design go. A refused file leaves it as it was. */
-  replaceDocument(req: { kind: "open"; log: string } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
+   *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it. */
+  addAsset(bytes: Uint8Array): Promise<Result<ImageAsset>>;
+  /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
+   *  behind the mutations: what it reads does not depend on the design. */
+  read(id: string, params: Record<string, unknown>): Promise<Result<unknown>>;
+  /** An asset's bytes by name (a canvas's image, for the viewport to draw), answered by the runtime, not queued behind
+   *  the mutations: an asset never changes once added. */
+  asset(name: string): Promise<Result<Uint8Array>>;
   /** sketch.inspect of a sketch, after the mutations queued so far (the Sketch Report window). */
   inspectSketch(sketch: string): Promise<Result<SketchInspected>>;
   /** The document's log file and the revision it holds, after the mutations queued so far (Save). */
-  fetchLog(): Promise<{ ok: true; log: string; revision: number } | { ok: false; error: ErrorBase }>;
+  fetchLog(): Promise<{ ok: true; log: string; revision: number; assets: Readonly<Record<string, Uint8Array>> } | { ok: false; error: ErrorBase }>;
   setDoc(doc: DocFile): void;
   /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
   beginReplay(log?: { text: string; source: string }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
@@ -310,6 +390,7 @@ export const useStore = create<AppState>()((set, get) => {
     const steps = new Set(snap.state.steps.flatMap((s) => (s.status === "retracted" ? [] : [s.stepId])));
     const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
     const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
+    const canvases = new Set((snap.state.canvases ?? []).map((c) => c.id));
     // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
     // anew, so the old index would light, and preselect for Fillet, another one.
     const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
@@ -324,6 +405,7 @@ export const useStore = create<AppState>()((set, get) => {
         : x.kind === "face" || x.kind === "edge" || x.kind === "vertex" ? meshOf.has(x.body) && meshOf.get(x.body) === before.get(x.body)
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
+        : x.kind === "canvas" ? canvases.has(x.id)
         : true,
       ),
       ...also?.(s),
@@ -335,7 +417,12 @@ export const useStore = create<AppState>()((set, get) => {
     queued++;
     set({ busy: true });
     const done = queue.then(run, run).finally(() => {
-      if (--queued === 0) set({ busy: false });
+      if (--queued === 0) {
+        set({ busy: false });
+        // A preview asked for while the edit was out runs now, after the caller's own continuation: an OK that closes its
+        // dialog drops it there (openDialog), so the feature just committed is not built again on top of itself.
+        setTimeout(flushPreview, 0);
+      }
     });
     queue = done.catch(() => undefined);
     return done;
@@ -365,12 +452,16 @@ export const useStore = create<AppState>()((set, get) => {
           set({ preview: { snapshot: r.preview, meshes }, previewError: null, previewFor: answers });
         } else failed(r.error.what);
       } else if (r.kind === "failed" && current()) failed(r.error.what);
-      if (previewPending !== undefined) {
-        const next = previewPending;
-        previewPending = undefined;
-        runPreview(next);
-      }
+      flushPreview();
     });
+  };
+
+  /** Runs the preview asked for while another was out or an edit was in flight, once neither is. */
+  const flushPreview = (): void => {
+    if (previewInFlight || get().busy || previewPending === undefined) return;
+    const next = previewPending;
+    previewPending = undefined;
+    runPreview(next);
   };
 
   return {
@@ -480,8 +571,13 @@ export const useStore = create<AppState>()((set, get) => {
 
     requestPreview(call) {
       if (call && get().replay) return;
-      if (previewInFlight) previewPending = call;
-      else runPreview(call);
+      // While an edit is in flight the design is about to change: a preview now would build on a revision about to go.
+      if (previewInFlight || get().busy) previewPending = call;
+      else {
+        // This request is newer than any still waiting for an edit to land.
+        previewPending = undefined;
+        runPreview(call);
+      }
     },
 
     setTheme(t) {
@@ -607,6 +703,32 @@ export const useStore = create<AppState>()((set, get) => {
       return enqueue(run);
     },
 
+    addAsset(bytes) {
+      const c = client;
+      if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
+      return enqueue(async () => {
+        const r = await c.request({ kind: "asset.add", bytes });
+        if (r.kind === "asset.added") return r.ok ? { ok: true as const, value: r.asset } : { ok: false as const, error: r.error };
+        return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+      });
+    },
+
+    async read(id, params) {
+      const c = client;
+      if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
+      const r = await c.request({ kind: "read", id, params });
+      if (r.kind === "read") return r.ok ? { ok: true as const, value: r.value } : { ok: false as const, error: r.error };
+      return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+    },
+
+    async asset(name) {
+      const c = client;
+      if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
+      const r = await c.request({ kind: "asset", name });
+      if (r.kind === "asset") return r.ok ? { ok: true as const, value: r.bytes } : { ok: false as const, error: r.error };
+      return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
+    },
+
     inspectSketch(sketch) {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
@@ -622,7 +744,7 @@ export const useStore = create<AppState>()((set, get) => {
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
         const r = await c.request({ kind: "log" });
-        if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision };
+        if (r.kind === "log") return { ok: true as const, log: r.log, revision: r.revision, assets: r.assets ?? {} };
         return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
       });
     },
@@ -712,3 +834,7 @@ export const useStore = create<AppState>()((set, get) => {
     },
   };
 });
+
+// The store holds the runtime connection, made once at start: a dev server hot update that runs this module again would
+// leave a fresh store that never hears the runtime is ready ("Starting the CAD runtime…" for good), so it reloads the page.
+if (import.meta.hot) import.meta.hot.dispose(() => location.reload());

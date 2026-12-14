@@ -38,7 +38,8 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "nuocad-mcp": "./dist/lib/nuocad-mcp.js"
+    "nuocad-mcp": "./dist/lib/nuocad-mcp.js",
+    "nuocad-bridge": "./dist/lib/nuocad-bridge.js"
   },
   "files": [
     "dist/lib",

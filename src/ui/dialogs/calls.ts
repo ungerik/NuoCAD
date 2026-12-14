@@ -2,18 +2,53 @@
 // run yet. Ported from ui-egui dialogs.rs apply_commands (extrude :3852-3956, fillet :3973-4038).
 
 import type { OpCall } from "../../runtime/protocol";
-import { parseLength } from "../sketch/snap";
-import type { Dialog } from "../store";
+import { parseAngle, parseLength } from "../sketch/snap";
+import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
+import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
-  const distance = parseLength(d.distance);
-  if (distance === null) return "Distance must be a length such as 10 or 10 mm (expressions are not ported to NuoCAD yet)";
-  if (distance === 0) return "extrude distance is zero";
-  const reverse = d.reverse !== distance < 0;
-  const params: Record<string, unknown> = { distance: Math.abs(distance) };
+  const extent = d.extent ?? "distance";
+  if (d.direction === "symmetric" && extent === "to") return "To Object runs one way: choose One Side or Two Sides";
+  const params: Record<string, unknown> = {};
+  let reverse = d.reverse;
+  if (extent === "distance") {
+    const distance = parseLength(d.distance);
+    if (distance === null) return "Distance must be a length such as 10 or 10 mm (expressions are not ported to NuoCAD yet)";
+    if (distance === 0) return "extrude distance is zero";
+    reverse = d.reverse !== distance < 0;
+    params["distance"] = Math.abs(distance);
+  } else if (extent === "all") params["through_all"] = true;
+  else {
+    // To Object (dialogs.rs apply): the object and, when filled, the offset past it.
+    if (!d.to) return "select the To object: click a face parallel to the sketch, or a corner";
+    params["to"] = d.to.ref;
+    const offset = d.toOffset?.trim() ? parseLength(d.toOffset) : 0;
+    if (offset === null) return "To Offset must be a length such as 5 or 5 mm";
+    if (offset !== 0) params["to_offset"] = offset;
+  }
+  // To Object runs toward its object: no direction of its own.
   if (d.direction === "symmetric") params["extent"] = "symmetric";
-  else if (reverse) params["direction"] = "negative";
+  else if (reverse && extent !== "to") params["direction"] = "negative";
+  // Two Sides (dialogs.rs apply): Distance 2 for a Distance second side, through_all2 for All.
+  if (d.direction === "two") {
+    if ((d.extent2 ?? "distance") === "all") params["through_all2"] = true;
+    else {
+      const d2 = parseLength(d.distance2 ?? "");
+      if (d2 === null) return "Distance 2 must be a length such as 10 or 10 mm";
+      if (d2 === 0) return "Distance 2 must not be zero";
+      params["distance2"] = d2;
+    }
+  }
+  // Taper Angle when filled and not zero; Taper Angle 2 with a Distance second side.
+  const taper = d.taper?.trim() ? parseAngle(d.taper) : 0;
+  if (taper === null) return "Taper Angle must be an angle such as 5 or 5 deg";
+  if (taper !== 0) params["taper"] = taper;
+  if (d.direction === "two" && params["distance2"] !== undefined && d.taper2?.trim()) {
+    const taper2 = parseAngle(d.taper2);
+    if (taper2 === null) return "Taper Angle 2 must be an angle such as 5 or 5 deg";
+    params["taper2"] = taper2;
+  }
   // Operation and the Target Bodies (dialogs.rs:7874, extrude_targets): picked for Join and Cut; an edited Intersect keeps
   // the targets it has without an input for them, as upstream keeps them in the dialog's extra.
   const operation = d.operation ?? "new";
@@ -27,14 +62,43 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   // the sketch through Edit Sketch, where curve picks would stop matching an outline that changed.
   const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
   if (d.editing) return { op: "amend", stepId: d.editing, params: { ...amendShape(params, d), profiles: asDefault ? null : profiles } };
-  return { op: "solid.extrude", params: { sketch: d.sketch!, ...(params as { distance: number }), ...(asDefault ? {} : { profiles }) } };
+  return { op: "solid.extrude", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles }) } };
 }
+
+/** Edit Extrude's fields for where a step runs (the inverse of extrudeCall's): Extent Type, the To object and its offset,
+ *  the second side and the tapers. A recorded To point (on no body) has no object to show: the dialog asks for one. */
+export function extrudeExtentFields(p: Readonly<Record<string, unknown>>): Partial<Extract<Dialog, { kind: "extrude" }>> {
+  const out: { -readonly [K in keyof Extract<Dialog, { kind: "extrude" }>]?: Extract<Dialog, { kind: "extrude" }>[K] } = {};
+  const text = (v: unknown, unit: string) => (typeof v === "number" ? `${v} ${unit}` : undefined);
+  if (p["through_all"] === true || p["extent"] === "through_all") out.extent = "all";
+  if (p["to"] !== undefined) {
+    out.extent = "to";
+    const to = p["to"] as Record<string, { step?: unknown; role?: unknown }>;
+    const kind = "face" in to ? "face" : "vertex" in to ? "vertex" : null;
+    const ref = kind ? to[kind] : undefined;
+    out.to = kind && typeof ref?.step === "string" && typeof ref.role === "string" ? { ref: { [kind]: { step: ref.step, role: ref.role } } as ExtrudeTo, label: `${kind === "face" ? "Face" : "Corner"} ${ref.role}` } : null;
+    if (p["to_offset"] !== undefined) out.toOffset = text(p["to_offset"], "mm")!;
+  }
+  if (p["through_all2"] === true) out.extent2 = "all";
+  if (p["distance2"] !== undefined) out.distance2 = text(p["distance2"], "mm")!;
+  if (p["taper"] !== undefined) out.taper = text(p["taper"], "deg")!;
+  if (p["taper2"] !== undefined) out.taper2 = text(p["taper2"], "deg")!;
+  const held = EXTENT_KEYS.slice(3).filter((k) => p[k] !== undefined);
+  if (held.length) out.held = held;
+  return out;
+}
+
+/** The keys that say where an extrude runs: an edit sends each, null for one that goes away. */
+const EXTENT_KEYS = ["distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2"] as const;
 
 /** Edit Extrude's amend of the shape keys: keys that go away are set to null (DocumentLog.fold removes them). Operation and
  *  targets go along once the dialog has an operation (the step had one, or it was chosen), so a plain edit of a new
  *  body's extrude amends what it always did. */
 function amendShape(params: Record<string, unknown>, d: Extract<Dialog, { kind: "extrude" }>): Record<string, unknown> {
-  const shape: Record<string, unknown> = { distance: params["distance"], extent: params["extent"] ?? null, direction: params["direction"] ?? null };
+  // distance, extent and direction always go (as they did before the other keys came); the others when the step holds
+  // them or the edit sets them, so an edit of an extrude by a distance amends what it always did.
+  const sent = EXTENT_KEYS.filter((k, i) => i < 3 || params[k] !== undefined || d.held?.includes(k));
+  const shape: Record<string, unknown> = Object.fromEntries(sent.map((k) => [k, params[k] ?? null]));
   if (d.operation !== undefined) Object.assign(shape, { operation: params["operation"] ?? null, targets: params["targets"] ?? null });
   return shape;
 }
@@ -47,6 +111,84 @@ export function combineCall(d: Extract<Dialog, { kind: "combine" }>): OpCall | s
   const params = { target: d.target, tools, operation: d.operation, keep_tools: d.keepTools };
   if (d.editing) return { op: "amend", stepId: d.editing, params };
   return { op: "solid.combine", params };
+}
+
+/** Upstream's dialog.no_shown_body_show_one (assets/locales/en.json): a new Emboss with no Target Face while every body is
+ *  hidden. */
+export const NO_SHOWN_BODY = "No shown body to change: show one";
+
+/** The bodies the view shows, in the design's order, when some are hidden; null when every body is shown (upstream
+ *  shown_scope, crates/engine/src/cmd/features.rs). A hidden name no body has any more (renamed, undone) hides nothing. */
+export function shownScope(bodies: readonly { readonly name: string }[], hidden: ReadonlySet<string>): string[] | null {
+  if (bodies.every((b) => !hidden.has(b.name))) return null;
+  return bodies.filter((b) => !hidden.has(b.name)).map((b) => b.name);
+}
+
+/** The Emboss dialog's call (dialogs.rs Kind::Emboss apply): the profiles as Extrude sends them, the depth, the mode, the
+ *  face when one is picked, and the offsets and angle when their fields are filled (upstream leaves an empty one out).
+ *  `shown` (shownScope): a new Emboss with no Target Face changes only the shown bodies, named as its `targets`, and with
+ *  none shown it has nothing to change (upstream op_auto.rs scope_targets); an edit keeps what it was saved with. */
+export function embossCall(d: Extract<Dialog, { kind: "emboss" }>, shown: readonly string[] | null = null): OpCall | string {
+  const depth = parseLength(d.depth);
+  if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
+  const params: Record<string, unknown> = { depth, mode: d.mode };
+  for (const [key, text, parse, what] of [["offset_x", d.offsetX, parseLength, "Offset X must be a length such as 5 or 5 mm"], ["offset_y", d.offsetY, parseLength, "Offset Y must be a length such as 5 or 5 mm"], ["angle", d.angle, parseAngle, "Angle must be an angle such as 30 or 30 deg"]] as const) {
+    if (!text.trim()) continue;
+    const v = parse(text);
+    if (v === null) return what;
+    params[key] = v;
+  }
+  if (d.face) params["face"] = { step: d.face.ref.step, role: d.face.ref.role };
+  if (d.editing) {
+    // Keys that go away are set to null (DocumentLog.fold removes them).
+    const shape = { offset_x: null, offset_y: null, angle: null, face: null, ...params };
+    if (d.all) return { op: "amend", stepId: d.editing, params: { ...shape, profiles: "all" } };
+    if (!d.profiles.length) return "select a profile: click a closed region of the sketch";
+    const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
+    return { op: "amend", stepId: d.editing, params: { ...shape, profiles: asDefault ? null : profilePicks(d.profiles) } };
+  }
+  if (!d.profiles.length) return d.sketch ? "select a profile: click a closed region of the sketch" : "select a profile: finish a sketch with a closed loop first";
+  // With a Target Face the emboss changes that face's body only, so it is left as it is.
+  if (shown && !d.face) {
+    if (!shown.length) return NO_SHOWN_BODY;
+    params["targets"] = [...shown];
+  }
+  const asDefault = d.defaults !== undefined && sameRegions(d.profiles, d.defaults);
+  return { op: "execute", id: "solid.emboss", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles: profilePicks(d.profiles) }) } };
+}
+
+/** The Engrave dialog's call (NuoCAD's own solid.engrave): the sketch, its picked curves (none: every drawn curve, the
+ *  key left out), the tool as its shape takes it (a V's empty Tip Diameter left out), and the face when one is picked. */
+export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | string {
+  const depth = parseLength(d.depth);
+  if (depth === null || depth <= 0) return "Depth must be a positive length such as 1 or 1 mm (expressions are not ported to NuoCAD yet)";
+  let tool: Record<string, unknown>;
+  if (d.shape === "v") {
+    const angle = parseAngle(d.angle);
+    if (angle === null || angle < V_ANGLE_MIN || angle > V_ANGLE_MAX) return `Angle must be the V's included angle, from ${V_ANGLE_MIN} to ${V_ANGLE_MAX} deg`;
+    tool = { shape: "v", angle, depth };
+    if (d.tip.trim()) {
+      const tip = parseLength(d.tip);
+      if (tip === null || tip < 0) return "Tip Diameter must be a length such as 0.2 or 0.2 mm, or empty";
+      if (tip > 0) tool["tip_diameter"] = tip;
+    }
+  } else {
+    const diameter = parseLength(d.diameter);
+    if (diameter === null || diameter <= 0) return "Diameter must be a positive length such as 2 or 2 mm";
+    tool = { shape: d.shape, diameter, depth };
+  }
+  const params: Record<string, unknown> = { tool };
+  if (d.curves.length) params["curves"] = [...d.curves];
+  if (d.face) params["face"] = { step: d.face.ref.step, role: d.face.ref.role };
+  // Keys that go away are set to null (DocumentLog.fold removes them).
+  if (d.editing) return { op: "amend", stepId: d.editing, params: { curves: null, face: null, ...params } };
+  if (!d.sketch) return "select curves: finish a sketch with the lines to engrave first";
+  return { op: "execute", id: "solid.engrave", params: { sketch: d.sketch, ...params } };
+}
+
+/** Region picks as the commands take them. */
+function profilePicks(picks: readonly ProfilePick[]): unknown[] {
+  return picks.map((p) => ("curves" in p ? { curves: [...p.curves] } : { point: [p.point[0], p.point[1]] }));
 }
 
 /** Whether two region selections name the same regions (each by its pick), in any order. */

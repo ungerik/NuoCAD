@@ -81,6 +81,14 @@ export function assetName(bytes: Uint8Array, ext: string): string {
   return `assets/${sha256Bytes(bytes)}.${ext}`;
 }
 
+/** The assets of a project, by name (`assets/<sha256>.<ext>`, hash-checked when the file was read): what Open hands the
+ *  runtime with the log, so the canvases' images come back. */
+export function assetsOf(project: Project): Record<string, Uint8Array> {
+  const out: Record<string, Uint8Array> = {};
+  for (const [name, bytes] of project.files) if (ASSET.test(name)) out[name] = bytes;
+  return out;
+}
+
 /** The session tracks of a project, by id (`sessions/<id>.jsonl`). */
 export function sessionsOf(project: Project): Map<string, string> {
   const out = new Map<string, string>();

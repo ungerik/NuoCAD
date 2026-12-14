@@ -1,6 +1,6 @@
 // CadOps: sketch.create, the sketch editing commands (sketchops.ts: drawing, constraints, dimensions, delete),
-// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.combine and
-// inspect.measure, the display reads and live
+// sketch.finish and sketch.cancel, solid.extrude (with profile picks, and join/cut/intersect), solid.fillet, solid.combine,
+// solid.emboss and inspect.measure, the display reads and live
 // preview the UI runtime uses, plus the log-level verbs every mutation needs (amend, retract,
 // resolve, undo, redo, get_state, get_operation) and the generic execute(id, params). Every mutation
 // takes `intent`, `expected_revision` (required) and `operationId` (idempotency key).
@@ -10,13 +10,20 @@
 //
 // solid.combine and the extrude's operation and targets adapt solidcraft crates/engine/src/cmd/features.rs (combine,
 // extrude_from) at 54dafd856a4ca349dfce7ece7446447405a3a761 (MIT OR Apache-2.0, taken under MIT; see NOTICE and
-// ATTRIBUTION.md): behaviour, not the Rust.
+// ATTRIBUTION.md): behaviour, not the Rust. solid.emboss adapts solidcraft crates/engine/src/cmd/features_more.rs (emboss)
+// at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): its parameters, defaults and refusals.
+//
+// The extrude's extent keys (through_all, to, to_offset, distance2, through_all2, taper, taper2) adapt solidcraft
+// crates/engine/src/cmd/features.rs (the solid.extrude params doc, extent_param) and crates/engine/src/schema/features.rs
+// (ExtrudeParams) at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same licence): their checks and refusals' wording.
 
 import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
+import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
+import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
@@ -27,22 +34,29 @@ import { inspectSketch, solvedReport, type SketchInspected as InspectReport, typ
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { canonical, NESTED, pointPick, edgeDecision, extrudeMayName, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
-import { badParams, conflict, disabled, evaluationFailed, fail, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
+import { badParams, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
-import { flipAxis, keepFacing, parseFacePlane } from "./sketchplane.js";
+import { flipAxis, keepFacing, parseFacePlane, parseFaceRef } from "./sketchplane.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
 import { sketchesOf } from "./views.js";
+import { curvePieces, grooveWidth, mm, tightBend, toolError, type EngraveTool, type PathPiece } from "./engrave.js";
 import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
+import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
+import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
+import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
+import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
+import { AssetStore, type ImageAsset } from "./assets.js";
+import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 
 export interface Meta {
@@ -82,6 +96,40 @@ export interface OpResult {
   readonly skipped?: TrimmedPath["skipped"];
   /** sketch.offset (upstream OffsetResult.sides): each side's signed distance, its copies and the dimension driving it. */
   readonly sides?: readonly OffsetSide[];
+  /** sketch.insert_svg (upstream DrawingInserted): the sketch the drawing went into (its sketch.create step id), the new
+   *  sketch made for it (its step id; null when it went into a sketch that was open), the curves and the sketch texts it added (none:
+   *  sketch text is not ported, and `warnings` counts the texts left out), the points it fixed (with `fixed: true`), and
+   *  the sketch's solve afterwards (null when the solver did not run). */
+  readonly sketch?: string;
+  readonly created_sketch?: string | null;
+  readonly curves?: number;
+  readonly texts?: number;
+  readonly fixed?: number;
+  readonly info?: { readonly solved: boolean; readonly dof: number } | null;
+  /** Canvas commands (upstream CanvasPlaced, CanvasEdited, CanvasCalibrated, CanvasStraightened, CanvasDeleted and
+   *  CanvasFramed): the canvas (its canvas.insert step id; `name` its name on insert, or the framing sketch's name), an
+   *  inserted image's size in pixels and the frame `frame: true` drew, Calibrate's new width, Straighten's new angle and
+   *  the turn it made (degrees), the canvas Delete removed, and the sketch points Frame Sketch tied the corners to. */
+  readonly canvas?: string;
+  readonly pixels?: readonly [number, number];
+  readonly frame?: CanvasFramed;
+  readonly width?: number;
+  readonly angle?: number;
+  readonly turned?: number;
+  /** canvas.delete: the canvas's id; selection.delete (upstream SelectionDeleteResult): the features it deleted, by name
+   *  (none: NuoCAD's deletes canvases only), with `deleted_canvases`, `deleted_joints`, `would_fail` and `skipped`. */
+  readonly deleted?: string | readonly string[];
+  /** selection.delete: the canvases it deleted, by their canvas.insert step ids (NuoCAD's; upstream lists none). */
+  readonly deleted_canvases?: readonly string[];
+  readonly deleted_joints?: readonly string[];
+  readonly would_fail?: readonly string[];
+  readonly bottom_left?: string;
+  readonly bottom_right?: string;
+  readonly top_left?: string;
+  /** canvas.to_sketch (upstream CanvasTraced): with `sketch`, `name`, `canvas`, `curves` and `info`, how many outlines the
+   *  picture held and how many of them were holes. */
+  readonly outlines?: number;
+  readonly holes?: number;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -116,6 +164,15 @@ export const MAX_BATCH_STEPS = 200;
 /** The most steps one extension builder may generate. */
 export const MAX_GENERATED_STEPS = 500;
 
+/** Upstream CanvasFrame: the sketch a canvas was framed in, its name, and the points its corners follow. */
+export interface CanvasFramed {
+  readonly sketch: string;
+  readonly name: string;
+  readonly bottom_left: string;
+  readonly bottom_right: string;
+  readonly top_left: string;
+}
+
 export interface State {
   readonly revision: number;
   readonly head: number;
@@ -123,6 +180,8 @@ export interface State {
   readonly bodies: readonly { readonly name: string; readonly step: string; readonly measures: Measures }[];
   readonly conflicts: readonly Conflict[];
   readonly activeSketch: string | null;
+  /** The canvases (reference images), as the viewport draws them (canvas.ts CanvasView). */
+  readonly canvases: readonly CanvasView[];
 }
 
 /** A body as the UI runtime draws it: the opaque kernel body and the roles of the step that built it. */
@@ -317,6 +376,24 @@ export interface SketchEditParams {
    *  unless `chain: false`; `symmetric` or `distance2` add the other side; `flip` reverses the primary side. Each side is
    *  driven by an offset dimension, listed in the reply's `sides`. */
   "sketch.offset": { curves: string[]; distance: number; side?: [number, number]; chain?: boolean; direction?: "one_side" | "symmetric"; symmetric?: boolean; distance2?: number; flip?: boolean; instances?: number; sketch?: string };
+  /** An SVG drawing's curves into the open sketch (upstream sketch.insert_svg; src/sketch/drawing.ts): `text` the file's
+   *  text (`path` is refused: the core reads no files); sized by `width`, else `height`, else `scale` (the drawn geometry's
+   *  box, or with `size_from: "viewbox"` the sheet's), turned by `angle` degrees about the file's origin (or with
+   *  `align: "center"` its middle), placed at `at`; its pixels read at `dpi`; ends within `tolerance` mm joined; runs of
+   *  lines followed within `simplify` mm; every point it adds fixed with `fixed`. With no sketch open it goes into a new
+   *  sketch on `plane` (default XY) called `name`, made in the same undo step (cadops.ts insertDrawing). */
+  "sketch.insert_svg": {
+    text: string; path?: null; at?: [number, number]; scale?: number; width?: number; height?: number; dpi?: number; size_from?: "geometry" | "viewbox";
+    angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: unknown; name?: string; sketch?: string;
+  };
+  /** A DXF drawing's entities into the open sketch (upstream sketch.insert_dxf; src/sketch/dxfRead.ts): `text` the file's
+   *  text, or a binary DXF's bytes in base64 (`path` is refused: the core reads no files); its units by `$INSUNITS`,
+   *  blocks expanded; placed, joined, simplified and fixed as sketch.insert_svg is, with no `dpi` and no sheet (a DXF has
+   *  neither). With no sketch open it goes into a new sketch on `plane` called `name`, in the same undo step. */
+  "sketch.insert_dxf": {
+    text: string; path?: null; at?: [number, number]; scale?: number; width?: number; height?: number; dpi?: null; size_from?: "geometry";
+    angle?: number; align?: "origin" | "center"; tolerance?: number; simplify?: number; fixed?: boolean; plane?: unknown; name?: string; sketch?: string;
+  };
 }
 
 /** What a live preview built: the draft's result and the design as it would be, never an entry. */
@@ -417,6 +494,11 @@ export interface CadOps {
     patternRectangular: Edit<"sketch.pattern.rectangular">;
     patternCircular: Edit<"sketch.pattern.circular">;
     offset: Edit<"sketch.offset">;
+    insertSvg: Edit<"sketch.insert_svg">;
+    insertDxf: Edit<"sketch.insert_dxf">;
+    /** sketch.drawing_bounds, a read (src/ops/commands/sketch.drawing_bounds.ts): an SVG drawing's box, its sheet and its
+     *  edges, before it is inserted. */
+    drawingBounds(params: DrawingBoundsParams): Result<DrawingBounds>;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     /** sketch.export_dxf, a read (dxfops.ts): the sketch as DXF text, no log entry. */
     exportDxf(params: ExportDxfParams): Result<DxfExport>;
@@ -429,11 +511,27 @@ export interface CadOps {
     solve(params: { sketch?: string }): Result<SketchSolved>;
   };
   readonly solid: {
-    extrude(params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string }, meta: Meta): Result<OpResult>;
+    extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
     fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
     measure(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }>;
+  };
+  /** Canvases, reference images on planes (canvasops.ts). */
+  readonly canvas: {
+    insert(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    edit(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    frameSketch(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    calibrate(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    straighten(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    toSketch(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** Upstream canvas.decal: an opaque image on a body's flat face, landed as a canvas.insert step on it. */
+    decal(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  };
+  /** Upstream selection.delete, the canvases part (selectionops.ts). */
+  readonly selection: {
+    delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
@@ -459,13 +557,19 @@ const KEYS = {
   "sketch.edit": ["sketch"],
   "sketch.inspect": ["sketch"],
   "sketch.solve": ["sketch"],
-  "solid.extrude": ["sketch", "distance", "extent", "direction", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
+  "solid.extrude": ["sketch", "distance", "extent", "direction", "through_all", "to", "to_offset", "distance2", "through_all2", "taper", "taper2", "profiles", "name", "operation", "targets", "touching", "all_bodies_touched"],
   "solid.fillet": ["edges", "radius"],
   "solid.combine": ["target", "tools", "operation", "keep_tools"],
+  "solid.emboss": ["sketch", "profiles", "depth", "mode", "targets", "face", "offset_x", "offset_y", "angle"],
+  // NuoCAD's own (upstream has no engrave; guide §4): no overlay entry, its schema in src/ops/own-commands.ts.
+  "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "inspect.measure": ["body"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
   "edit.redo": [],
+  ...CANVAS_KEYS,
+  "canvas.decal": DECAL_KEYS,
+  "selection.delete": SELECTION_DELETE_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
@@ -491,6 +595,29 @@ export const WARNINGS_LIMIT = 20;
 export const MAX_FILLET_REFS = 1000;
 /** The most bodies a combine's tools or an extrude's targets may name (upstream caps picks at 1000). */
 export const MAX_BODY_REFS = 1000;
+/** The largest turn an emboss's `angle` may give, in degrees (ten whole turns; whole turns change nothing). */
+export const MAX_EMBOSS_ANGLE = 3600;
+
+/** solid.emboss's params (upstream EMBOSS_CONTRACT; `face` a reference instead of upstream's point). */
+export interface EmbossParams {
+  sketch?: string;
+  profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
+  depth: number;
+  mode?: "emboss" | "deboss";
+  targets?: string[];
+  face?: EntityRef;
+  offset_x?: number;
+  offset_y?: number;
+  angle?: number;
+}
+/** solid.engrave's params (NuoCAD's own command: src/ops/own-commands.ts holds its schema). */
+export interface EngraveParams {
+  sketch?: string;
+  curves?: string[];
+  tool: EngraveTool;
+  targets?: string[];
+  face?: EntityRef;
+}
 /** Points one sketch.line may chain, and entities one list param may name (upstream's 10 000). */
 export const MAX_LIST = 10_000;
 
@@ -502,6 +629,9 @@ export interface OpsOptions {
   readonly random?: () => number;
   /** A replayer to share, so its memo serves several documents built from one log (a replay's prefixes). */
   readonly replayer?: Replayer;
+  /** The design's assets (canvas images): a document built from a file's log gets the file's; a replay's prefixes share
+   *  the open document's. Default: an empty store. */
+  readonly assets?: AssetStore;
 }
 
 /** The commands a log may name, as the pilot implements them: a loaded op entry naming another is refused. */
@@ -531,11 +661,15 @@ export function commandKeys(id: string): readonly string[] | undefined {
   return Object.hasOwn(KEYS, id) ? KEYS[id as KeyedCommand] : undefined;
 }
 
+/** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
+ *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
+const AHEAD_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss"]);
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map() };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
@@ -547,14 +681,26 @@ export class PilotCadOps implements CadOps {
   /** The extension step whose rebuild may amend and retract the steps it owns (owned steps are locked otherwise). */
   private regenerating: string | null = null;
   private previews = 0;
+  /** Set while preview() runs its mutation (a trial inside a commit sets `draft` too, but is no preview). */
+  private previewing = false;
+  /** The step id the last preview of an AHEAD_COMMANDS call built under, with the call and the revision it answered
+   *  (`key`): OK of the same call at the same revision lands under it, so the replay memo hands it what the preview
+   *  built instead of running the boolean again (upstream T-4536, crates/ui-egui/src/op_auto.rs OpCheck::joined). */
+  private ahead: { key: string; stepId: string } | null = null;
+  /** While a mutation of an AHEAD_COMMANDS call runs: its key, and whether it is a preview. Its first minted step id is
+   *  the ahead one (mintStep). */
+  private aheadMint: { key: string; preview: boolean } | null = null;
 
   /** The clock entries are stamped with and step ids are minted from (ms since the epoch), and the randomness of a
    *  step id: a test passes fixed ones so that building a design twice gives the same log. */
   private readonly now: () => number;
   private readonly random: () => number;
+  /** The design's assets (assets.ts): the images its canvases name. */
+  readonly assets: AssetStore;
 
   constructor(kernel: GeometryKernel, solver: SketchSolver, options: OpsOptions = {}) {
     this.replayer = options.replayer ?? new Replayer(kernel, solver);
+    this.assets = options.assets ?? new AssetStore();
     this.now = options.now ?? Date.now;
     this.random = options.random ?? Math.random;
   }
@@ -578,6 +724,20 @@ export class PilotCadOps implements CadOps {
   }
 
   private mintStep(): string {
+    const want = this.aheadMint;
+    this.aheadMint = null;
+    if (want) {
+      const ahead = this.ahead;
+      // A preview of the same call at the same revision builds under the same id again (and hits the memo); the commit
+      // takes it once. An id the log already holds is never taken twice.
+      if (ahead?.key === want.key && !this.log.all().some((e) => (e.entry as { stepId?: unknown }).stepId === ahead.stepId)) {
+        if (!want.preview) this.ahead = null;
+        return ahead.stepId;
+      }
+      const stepId = mintStepId(this.now(), this.random);
+      if (want.preview) this.ahead = { key: want.key, stepId };
+      return stepId;
+    }
     return mintStepId(this.now(), this.random);
   }
 
@@ -677,6 +837,9 @@ export class PilotCadOps implements CadOps {
     patternRectangular: this.editOp("sketch.pattern.rectangular"),
     patternCircular: this.editOp("sketch.pattern.circular"),
     offset: this.editOp("sketch.offset"),
+    insertSvg: this.insertDrawing("sketch.insert_svg"),
+    insertDxf: this.insertDrawing("sketch.insert_dxf"),
+    drawingBounds: (params: DrawingBoundsParams): Result<DrawingBounds> => this.read("sketch.drawing_bounds", params) as Result<DrawingBounds>,
     exportDxf: (params: ExportDxfParams): Result<DxfExport> => this.read("sketch.export_dxf", params) as Result<DxfExport>,
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
     solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
@@ -729,7 +892,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly solid = {
-    extrude: (params: { sketch?: string; distance: number; extent?: "distance" | "symmetric"; direction?: "positive" | "negative"; profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[]; name?: string; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; touching?: "one_body"; all_bodies_touched?: boolean }, meta: Meta): Result<OpResult> =>
+    extrude: (params: ExtrudeParams, meta: Meta): Result<OpResult> =>
       this.mutate("solid.extrude", params, meta, () => {
         const bad = paramsError("solid.extrude", params);
         if (bad) return fail(bad);
@@ -752,15 +915,30 @@ export class PilotCadOps implements CadOps {
         const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
         if (name !== undefined && taken.has(name)) return fail(badParams("solid.extrude", "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
-        const p: Record<string, unknown> = { sketch, distance: params.distance, ...(name !== undefined ? { name } : {}) };
-        if (params.extent) p["extent"] = params.extent;
-        if (params.direction) p["direction"] = params.direction;
+        const p: Record<string, unknown> = { sketch, ...(params.distance !== undefined ? { distance: params.distance } : {}), ...(name !== undefined ? { name } : {}) };
+        for (const k of EXTENT_KEYS) if (params[k] !== undefined) p[k] = params[k];
         if (params.profiles !== undefined) p["profiles"] = params.profiles;
         if (params.operation !== undefined) p["operation"] = params.operation;
         if (params.targets !== undefined) p["targets"] = params.targets;
         if (params.touching !== undefined) p["touching"] = params.touching;
         if (params.all_bodies_touched !== undefined) p["all_bodies_touched"] = params.all_bodies_touched;
-        return this.appendOp("solid.extrude", p, meta, this.mintStep(), composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p)));
+        // To Object: a point is recorded as the corner or face there (by step and role, so it follows them), or as the
+        // point when it is on no body.
+        if (params.to !== undefined) {
+          const to = this.extrudeTo("solid.extrude", sketch, params.to);
+          if (!to.ok) return to;
+          p["to"] = to.value;
+        }
+        const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.targetsDecision(p));
+        const stepId = this.mintStep();
+        // An extrude that reads the model or leans its walls is tried first: one that would not build (a To object where
+        // it starts, a slanted To face, a taper that closes the profile, nothing for Through All to cut) is refused, and the
+        // design is left as it was, as upstream refuses it.
+        if (extentTried(p)) {
+          const tried = this.trial("solid.extrude", () => this.appendOp("solid.extrude", p, meta, stepId, decided), stepId);
+          if ("error" in tried) return fail(tried.error);
+        }
+        return this.appendOp("solid.extrude", p, meta, stepId, decided);
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => {
@@ -788,6 +966,87 @@ export class PilotCadOps implements CadOps {
         if (params.keep_tools !== undefined) p["keep_tools"] = params.keep_tools;
         return this.appendOp("solid.combine", p, meta, this.mintStep(), this.combineDecision(p));
       }),
+    /**
+     * Upstream solid.emboss: closed profiles of a sketch (a logo, text, a plate outline) raised `depth` from the sketch's
+     * plane and joined to the bodies they touch (`mode: emboss`, the default), or sunk `depth` into them and cut (`deboss`);
+     * `targets` limits the bodies. With `face` (a face of a step's body, by role or index) they are laid on that face of
+     * that body instead: a flat face along the sketch's normal; a cylinder wall wrapped round it when the sketch touches
+     * the wall, else each profile at its centroid's place on the wall; a profile that runs off the face refuses the emboss.
+     * With no face, a sketch tangent to a cylinder wall the profiles reach wraps them round it (unless a flat face in the
+     * sketch's plane holds them all), the wall's body the one changed. `offset_x`, `offset_y` (mm; on a wrap, round the
+     * wall and along it) and `angle` (degrees, counter-clockwise about the middle of the profiles' bounds) place the
+     * profiles without changing the sketch. Any other curved face is refused as not ported; so is any emboss that would not
+     * build: nothing lands.
+     */
+    emboss: (params: EmbossParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.emboss", params, meta, () => {
+        const bad = paramsError("solid.emboss", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.emboss", "a sketch is being edited", "sketch.finish"));
+        const sketch = params.sketch ?? this.lastSketch();
+        if (!sketch) return fail(disabled("solid.emboss", "no finished sketch on the path", "sketch.create, sketch.rectangle.two_point, sketch.finish"));
+        const unusable = this.sketchError(sketch, "solid.emboss");
+        if (unusable) return fail(unusable);
+        const picks = this.profilePicksError("solid.emboss", sketch, params.profiles);
+        if (picks) return fail(picks);
+        if (!this.state.bodies.size) return fail(disabled("solid.emboss", "no body to emboss", "solid.extrude"));
+        const targets = this.targetsError("solid.emboss", "/targets", params.targets);
+        if (targets) return fail(targets);
+        const p: Record<string, unknown> = { sketch, depth: params.depth };
+        for (const k of ["profiles", "mode", "targets", "offset_x", "offset_y", "angle"] as const) if (params[k] !== undefined) p[k] = params[k];
+        if (params.face !== undefined) {
+          const face = this.embossFace("solid.emboss", "solid.emboss", params.face, params.targets);
+          if (!face.ok) return face;
+          p["face"] = face.value;
+        }
+        const decided = composeDecided(this.extrudeDecision(p)?.["profiles"], this.embossTargetsDecision(p));
+        // Tried on a copy first: an emboss that would not build (a profile off its face, a seam or an end of a wall in the way) is refused, and
+        // the design is left as it was (upstream refuses it as a whole).
+        const stepId = this.mintStep();
+        const tried = this.trial("solid.emboss", () => this.appendOp("solid.emboss", p, meta, stepId, decided), stepId);
+        if ("error" in tried) return fail(tried.error);
+        return this.appendOp("solid.emboss", p, meta, stepId, decided);
+      }),
+    /**
+     * NuoCAD's own solid.engrave (upstream has none): a groove cut along curves of a sketch (open or closed: lines, arcs,
+     * circles, splines, ellipses; by default every drawn curve) by a tool turning about the sketch's normal, as a CNC
+     * engraving bit cuts: a V (`angle` included, `depth`, `tip_diameter`), a ball (`diameter`, `depth`; deeper than its
+     * radius the groove's walls run straight up) or a flat end mill (`diameter`, `depth`). The groove runs `depth` into
+     * the bodies below the sketch's plane (`targets` limits them), or with `face` into that flat face of that body, the
+     * curves laid on it along the sketch's normal. The reply's `width` is the groove's width at the face. A curve bending
+     * tighter than the groove's half width, a tool as deep as the body is thick, curves off the face and a curved face are
+     * refused; nothing lands.
+     */
+    engrave: (params: EngraveParams, meta: Meta): Result<OpResult> =>
+      this.mutate("solid.engrave", params, meta, () => {
+        const bad = paramsError("solid.engrave", params);
+        if (bad) return fail(bad);
+        if (this.state.openSketch) return fail(disabled("solid.engrave", "a sketch is being edited", "sketch.finish"));
+        // A sketch named by its name is recorded by its step id, so a later rename keeps the engrave on it.
+        const sketch = params.sketch === undefined ? this.lastSketch() : (this.sketchByKey(params.sketch) ?? params.sketch);
+        if (!sketch) return fail(disabled("solid.engrave", "no finished sketch on the path", "sketch.create, sketch.line, sketch.finish"));
+        const unusable = this.sketchError(sketch, "solid.engrave");
+        if (unusable) return fail(unusable);
+        const path = this.engravePathError("solid.engrave", sketch, params.curves, params.tool);
+        if (path) return fail(path);
+        if (!this.state.bodies.size) return fail(disabled("solid.engrave", "no body to engrave", "solid.extrude"));
+        const targets = this.targetsError("solid.engrave", "/targets", params.targets);
+        if (targets) return fail(targets);
+        const p: Record<string, unknown> = { sketch, tool: params.tool };
+        for (const k of ["curves", "targets"] as const) if (params[k] !== undefined) p[k] = params[k];
+        if (params.face !== undefined) {
+          const face = this.embossFace("solid.engrave", "solid.engrave", params.face, params.targets);
+          if (!face.ok) return face;
+          p["face"] = face.value;
+        }
+        const decided = composeDecided(undefined, this.embossTargetsDecision(p));
+        // Tried on a copy first, as an emboss is: an engrave that would not build is refused and nothing lands.
+        const stepId = this.mintStep();
+        const tried = this.trial("solid.engrave", () => this.appendOp("solid.engrave", p, meta, stepId, decided), stepId);
+        if ("error" in tried) return fail(tried.error);
+        const r = this.appendOp("solid.engrave", p, meta, stepId, decided);
+        return r.ok ? ok({ ...r.value, width: grooveWidth(params.tool) }) : r;
+      }),
   };
 
   /** spec/cad-api.ts EditOps: the namespace listCommands names for edit.undo and edit.redo. */
@@ -799,6 +1058,459 @@ export class PilotCadOps implements CadOps {
   readonly inspect = {
     measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => this.read("inspect.measure", params) as Result<{ bodies: { name: string; measures: Measures }[] }>,
   };
+
+  /**
+   * Canvases, reference images on planes (upstream sketch_canvas.rs; canvasops.ts, canvas.ts): Insert, Edit, Frame
+   * Sketch, Calibrate, Straighten and Delete, each one step (Undo takes it back). A canvas is named by its canvas.insert
+   * step id or its name, and recorded by its step id. They build no geometry; get_state and the snapshot list them.
+   */
+  readonly canvas = {
+    insert: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.insert", params, meta, () => this.insertCanvas(params, meta)),
+    edit: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.edit", params, meta, () => this.editCanvas(params, meta)),
+    frameSketch: (params: Record<string, unknown>, meta: Meta): Result<OpResult> =>
+      this.mutate("canvas.frame_sketch", params, meta, () => {
+        const c = this.canvasCall("canvas.frame_sketch", params);
+        if (!c.ok) return c;
+        if (this.draft) return fail(disabled("canvas.frame_sketch", "a preview shows one step, and Frame Sketch draws a rectangle as steps of its own", "canvas.frame_sketch itself"));
+        const name = typeof params["name"] === "string" ? params["name"] : undefined;
+        return this.inUnit(meta, (next) => this.frameInSketch(c.value.id, name, next, meta));
+      }),
+    calibrate: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.calibrate", params, meta, () => this.changeCanvas("canvas.calibrate", params, meta)),
+    straighten: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.straighten", params, meta, () => this.changeCanvas("canvas.straighten", params, meta)),
+    delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.delete", params, meta, () => this.changeCanvas("canvas.delete", params, meta)),
+    toSketch: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.to_sketch", params, meta, () => this.traceCanvas(params, meta)),
+    decal: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.decal", params, meta, () => this.insertDecal(params, meta)),
+  };
+
+  /**
+   * Upstream selection.delete, the part NuoCAD has ported (selectionops.ts): the canvases named, each a canvas.delete, as
+   * one change (Undo takes them back together). A locked canvas stays, its reason in `skipped` (#12310); nothing left to
+   * delete refuses the call with the first reason. `dry_run` says what would happen and changes nothing.
+   */
+  readonly selection = {
+    delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("selection.delete", params, meta, () => this.deleteSelection(params, meta)),
+  };
+
+  private deleteSelection(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "selection.delete";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const keys = (params["canvases"] as string[] | null | undefined) ?? [];
+    const all = [...this.state.canvases.values()];
+    const targets: CanvasState[] = [];
+    const skipped: string[] = [];
+    for (const [i, k] of keys.entries()) {
+      // By step id, then by name, as canvas.delete finds it (upstream find).
+      const c = this.state.canvases.get(k) ?? all.find((x) => x.name === k);
+      if (!c) return fail(badParams(id, `/canvases/${i}`, `a canvas on the path: its canvas.insert step id or its name (no canvas \`${k}\`)`, k));
+      if (targets.includes(c)) continue;
+      if (c.locked) {
+        const why = lockedReason(c);
+        if (!skipped.includes(why)) skipped.push(why);
+        continue;
+      }
+      targets.push(c);
+    }
+    if (!targets.length) return fail(canvasRefused(id, skipped[0] ?? "nothing to delete"));
+    const report = { deleted: [] as string[], deleted_canvases: targets.map((c) => c.id), deleted_joints: [] as string[], would_fail: [] as string[], skipped };
+    if (params["dry_run"] === true) {
+      const s = this.log;
+      return ok({ revision: s.revision, head: s.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...report });
+    }
+    const r = this.inUnit(meta, (next) => {
+      let last: Result<OpResult> = fail(internal("nothing deleted"));
+      for (const c of targets) {
+        last = this.changeCanvas("canvas.delete", { canvas: c.id }, next(`${meta.intent} (${c.name})`));
+        if (!last.ok) return last;
+      }
+      return last;
+    });
+    if (!r.ok) return r;
+    const { canvas: _c, ...rest } = r.value;
+    void _c;
+    return ok({ ...rest, ...report, operationId: meta.operationId });
+  }
+
+  /** An image's bytes into the design's assets (assets.ts), checked as a canvas image: the asset's name for
+   *  canvas.insert's `path`, its format and size. Not a step: an asset no step names is not saved. */
+  addAsset(bytes: Uint8Array): Result<ImageAsset> {
+    return this.assets.addImage(bytes);
+  }
+
+  /** The canvases as the viewport draws them (canvas.ts CanvasView), anchors read against the sketches as solved now. */
+  canvases(): CanvasView[] {
+    return canvasViews(this.state.canvases.values(), (id) => {
+      const s = this.state.sketches.get(id);
+      return s ? { frame: s.frame, model: s.model, name: this.sketchLabel(id) } : undefined;
+    });
+  }
+
+  /** The asset names the log's live entries name (canvas.insert's `path`, as sent or amended): what a save keeps. */
+  assetNames(): string[] {
+    const out = new Set<string>();
+    for (const r of this.log.all()) {
+      const e = r.entry;
+      if ((e.kind === "op" && e.command === "canvas.insert") || e.kind === "amend") {
+        const path = e.params["path"];
+        if (typeof path === "string" && this.assets.has(path)) out.add(path);
+      }
+    }
+    return [...out].sort();
+  }
+
+  /** A sketch's name as a canvas reply says it: its name, else its sketch.create step id. */
+  private sketchLabel(id: string): string {
+    const name = this.folded.steps.find((s) => s.stepId === id)?.params["name"];
+    return typeof name === "string" ? name : id;
+  }
+
+  /** A canvas command's params checked and its canvas found (by step id, then by name, as upstream's find), with the
+   *  params to record (the canvas by its step id). */
+  private canvasCall(id: CanvasCommand, params: Record<string, unknown>): Result<{ id: string; canvas: Readonly<CanvasState>; recorded: Record<string, unknown> }> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const key = params["canvas"] as string;
+    const canvas = this.state.canvases.get(key) ?? [...this.state.canvases.values()].find((c) => c.name === key);
+    if (!canvas) return fail(badParams(id, "/canvas", `a canvas on the path: its canvas.insert step id or its name (no canvas \`${key}\`)`, key));
+    const recorded: Record<string, unknown> = { canvas: canvas.id };
+    for (const [k, v] of Object.entries(params)) {
+      if (k === "canvas" || (v === null && k !== "anchor")) continue;
+      recorded[k] = (k === "a" || k === "b" || k === "center") ? point2(v) : v;
+    }
+    return ok({ id: canvas.id, canvas, recorded });
+  }
+
+  /** Upstream canvas.decal (add_decal): canvas.insert on the face `face` names, opaque and named Decal<n> unless the call
+   *  says otherwise. It lands as a canvas.insert step: upstream's decal is a canvas on a face (its one list of canvases,
+   *  Canvas::on_face), which the viewport draws as part of the body's look. */
+  private insertDecal(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "canvas.decal";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const { face, ...rest } = params;
+    const names = new Set([...this.state.canvases.values()].map((c) => c.name));
+    const name = typeof rest["name"] === "string" ? rest["name"] : freeCanvasName(names, DECAL_NAME);
+    return this.insertCanvas({ ...rest, plane: decalPlane(face), opacity: rest["opacity"] ?? DEFAULT_DECAL_OPACITY, name }, meta, id);
+  }
+
+  /** Upstream canvas.insert: the image asset `path` placed on its plane, with Frame Sketch's rectangle as well when
+   *  `frame` asks (one undo step). The step records the image's format and size, so a replay needs no asset. `called`:
+   *  the command the call named, which its refusals name (canvas.decal sends its call here as canvas.insert's). */
+  private insertCanvas(params: Record<string, unknown>, meta: Meta, called: "canvas.insert" | "canvas.decal" = "canvas.insert"): Result<OpResult> {
+    const id = "canvas.insert";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const image = this.assets.image(params["path"] as string);
+    if (!image) return fail(badParams(called, "/path", "an image asset this design holds: put the image's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", params["path"]));
+    const p: Record<string, unknown> = { path: image.asset };
+    for (const k of ["plane", "offset", "center", "at", "width", "angle", "flip", "opacity"]) {
+      const v = params[k];
+      if (v === undefined || v === null) continue;
+      p[k] = k === "center" ? point2(v) : k === "plane" && typeof v === "string" ? originPlaneName(v) : v;
+    }
+    // A face picked by a point on it (upstream's {face: [x, y, z]}, canvas.decal's `face`) is recorded as the face there,
+    // by its step and role, so the canvas follows that face; the point centres the image unless the call places it.
+    const point = facePoint(p["plane"]);
+    if (point) {
+      const found = this.replayer.faceAtPoint(this.state, point);
+      if ("error" in found) return fail(canvasRefused(called, found.error));
+      p["plane"] = { face: found.face };
+      if (p["at"] === undefined && p["center"] === undefined) p["at"] = point;
+    }
+    // A face by its step and role, as sketch.create records it (an index becomes the role it names now).
+    const onFace = parseFacePlane(p["plane"]) !== null;
+    if (onFace) {
+      const placed = this.placedPlane(id, p["plane"], undefined);
+      if (!placed.ok) return placed;
+      p["plane"] = placed.value.plane;
+    }
+    // The name is fixed when the step lands, so a later insert or delete never renames this one.
+    p["name"] = typeof params["name"] === "string" ? params["name"] : freeCanvasName(new Set([...this.state.canvases.values()].map((c) => c.name)));
+    // The orientation is recorded only when it turns the image (upstream skips 1), so older steps read as they did.
+    const decided = { format: image.format, pixels: [...image.pixels], ...(image.orientation !== undefined && image.orientation !== 1 ? { orientation: image.orientation } : {}) };
+    // The reply's pixels are the image's as it shows (upstream CanvasPlaced, #19112).
+    const shown = shownPixels(image);
+    const stepId = this.mintStep();
+    const reply = (r: Result<OpResult>, frame?: CanvasFramed): Result<OpResult> => {
+      if (!r.ok) return r;
+      // The frame's fields go under `frame` (upstream CanvasPlaced), not beside the canvas's.
+      const { sketch: _s, bottom_left: _bl, bottom_right: _br, top_left: _tl, ...rest } = r.value;
+      void _s, void _bl, void _br, void _tl;
+      return ok({ ...rest, feature: stepId, canvas: stepId, name: p["name"] as string, pixels: shown, ...(frame ? { frame } : {}), operationId: meta.operationId });
+    };
+    const frame = params["frame"] ?? false;
+    // A canvas on a face is tried first: a face that holds no canvas (curved, gone) is refused, not logged as a failed
+    // step, as a sketch on a face is.
+    if (onFace) {
+      const tried = this.trial(id, () => this.appendOp(id, p, meta, stepId, decided), stepId);
+      if ("error" in tried) return fail(tried.error);
+    }
+    if (frame === false) return reply(this.appendOp(id, p, meta, stepId, decided));
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and `frame` draws a rectangle as steps of its own", "canvas.insert itself"));
+    return this.inUnit(meta, (next) => {
+      const placed = this.appendOp(id, p, next(), stepId, decided);
+      if (!placed.ok) return placed;
+      const built = this.notBuilt(id, placed.value);
+      if (built) return fail(built);
+      // "auto": framed in the sketch being edited only when the image lies on its plane; otherwise a free image.
+      const open = this.state.openSketch;
+      const c = this.state.canvases.get(stepId)!;
+      if (frame === "auto" && !(open && this.cornersInSketch(c, open))) return reply(placed);
+      const framed = this.frameInSketch(stepId, undefined, next, meta);
+      if (!framed.ok) return framed;
+      const f = framed.value;
+      return reply(framed, { sketch: f.sketch!, name: f.name!, bottom_left: f.bottom_left!, bottom_right: f.bottom_right!, top_left: f.top_left! });
+    });
+  }
+
+  /** Upstream canvas.edit: the canvas's placement, look, name, lock or anchor. An anchor names its sketch by step id or
+   *  name (recorded as the step id) and is checked against the sketch as it is solved now. */
+  private editCanvas(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "canvas.edit";
+    const call = this.canvasCall(id, params);
+    if (!call.ok) return call;
+    const { canvas, recorded } = call.value;
+    const anchor = recorded["anchor"];
+    if (anchor !== undefined && anchor !== null) {
+      const a = anchor as Record<string, unknown>;
+      const sketch = this.sketchByKey(a["sketch"] as string);
+      if (!sketch || !this.state.sketches.has(sketch)) return fail(badParams(id, "/anchor/sketch", "a sketch on the path that built: its sketch.create step id or its name", a["sketch"]));
+      recorded["anchor"] = { sketch, bottom_left: a["bottom_left"], bottom_right: a["bottom_right"], ...(a["top_left"] != null ? { top_left: a["top_left"] } : {}) };
+    }
+    const dry = cloneCanvas(canvas);
+    const why = runCanvasStep(id, canvas.id, recorded, undefined, new Map([[canvas.id, dry]]));
+    if ("error" in why) return fail(canvasRefused(id, why.error));
+    if (dry.anchor && anchor != null) {
+      const sk = this.state.sketches.get(dry.anchor.sketch)!;
+      const held = anchorFrame(dry, dry.anchor, sk.model, this.sketchLabel(dry.anchor.sketch));
+      if (!Array.isArray(held)) return fail(canvasRefused(id, held.error));
+    }
+    const r = this.appendOp(id, recorded, meta);
+    return r.ok ? ok({ ...r.value, canvas: canvas.id }) : r;
+  }
+
+  /** Upstream calibrate, straighten and delete: checked on a copy of the canvas as replay runs them, then appended. */
+  private changeCanvas(id: "canvas.calibrate" | "canvas.straighten" | "canvas.delete", params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const call = this.canvasCall(id, params);
+    if (!call.ok) return call;
+    const { canvas, recorded } = call.value;
+    const dry = cloneCanvas(canvas);
+    const done = runCanvasStep(id, canvas.id, recorded, undefined, new Map([[canvas.id, dry]]));
+    if ("error" in done) return fail(canvasRefused(id, done.error));
+    const r = this.appendOp(id, recorded, meta);
+    if (!r.ok) return r;
+    const extra: Partial<OpResult> =
+      id === "canvas.calibrate" ? { canvas: canvas.id, width: dry.width }
+      : id === "canvas.straighten" ? { canvas: canvas.id, angle: (dry.angle * 180) / Math.PI, turned: ((done.turned ?? 0) * 180) / Math.PI }
+      : { deleted: canvas.id };
+    return ok({ ...r.value, ...extra });
+  }
+
+  /** Upstream corners_in_sketch: the bottom-left, bottom-right and top-left corners of the canvas's frame (unmirrored) in
+   *  the coordinates of sketch `sketch`, or null when the image does not lie on that sketch's plane. */
+  private cornersInSketch(c: Readonly<CanvasState>, sketch: string): [Vec2, Vec2, Vec2] | null {
+    const sk = this.state.sketches.get(sketch);
+    if (!sk) return null;
+    const world = canvasCorners(c).map((p) => toWorld(c.frame, p));
+    const tolerance = 1e-6 * (1 + Math.max(c.width, canvasHeight(c)));
+    if (!world.every((w) => Math.abs(distanceAlong(sk.frame, w)) <= tolerance)) return null;
+    const k = world.map((w) => toLocal(sk.frame, w));
+    return c.flip ? [k[1]!, k[0]!, k[2]!] : [k[0]!, k[1]!, k[3]!];
+  }
+
+  /**
+   * Upstream frame_canvas: a construction rectangle exactly around the canvas's image, and the canvas anchored to its
+   * bottom-left, bottom-right and top-left corners, so the sketch's dimensions and constraints place, turn and size the
+   * image. Into the sketch being edited (the image must lie on its plane; inside a closed outline of four lines there,
+   * the image fills that outline instead of getting a rectangle), else into a new sketch on the canvas's plane, named
+   * `name` (default `<canvas> frame`), which is finished. Runs inside a unit: a refusal takes everything back.
+   */
+  private frameInSketch(canvasId: string, name: string | undefined, next: (intent?: string) => Meta, meta: Meta): Result<OpResult> {
+    const id = "canvas.frame_sketch";
+    const c = this.state.canvases.get(canvasId)!;
+    const dry = runCanvasStep(id, canvasId, { canvas: canvasId }, { anchor: { sketch: "-", bottom_left: "-", bottom_right: "-" } }, new Map([[canvasId, cloneCanvas(c)]]));
+    if ("error" in dry) return fail(canvasRefused(id, dry.error));
+    const recorded = { canvas: canvasId, ...(name !== undefined ? { name } : {}) };
+    const framed = (anchor: CanvasAnchor & { top_left: string }, sketchName: string): Result<OpResult> => {
+      const r = this.appendOp(id, recorded, next(), this.mintStep(), { anchor });
+      if (!r.ok) return r;
+      return ok({ ...r.value, canvas: canvasId, sketch: anchor.sketch, name: sketchName, bottom_left: anchor.bottom_left, bottom_right: anchor.bottom_right, top_left: anchor.top_left, operationId: meta.operationId });
+    };
+    const open = this.state.openSketch;
+    let sketch: string, corners: [Vec2, Vec2, Vec2], sketchName: string;
+    if (open) {
+      sketchName = this.sketchLabel(open);
+      const k = this.cornersInSketch(c, open);
+      if (!k) return fail(canvasRefused(id, `${c.name} does not lie on the plane of sketch \`${sketchName}\`: put it on that plane, or finish the sketch to frame it in a new one`));
+      // Inside a closed outline of four lines (a rectangle drawn there, projected edges): the image fills it.
+      const fill = fillOutline(this.state.sketches.get(open)!.model, k);
+      if (fill) return framed({ sketch: open, bottom_left: fill[0], bottom_right: fill[1], top_left: fill[2] }, sketchName);
+      sketch = open;
+      corners = k;
+    } else {
+      // The frame unmirrored: a mirrored image's bottom-left corner is the frame's bottom-right.
+      const k = canvasCorners(c);
+      corners = c.flip ? [k[1], k[0], k[2]] : [k[0], k[1], k[3]];
+      sketchName = name !== undefined && name.trim() ? name : this.freeSketchName(`${c.name} frame`);
+      const made = this.sketch.create({ plane: { origin: c.frame.origin, x_dir: c.frame.xDir, y_dir: c.frame.yDir }, name: sketchName }, next());
+      if (!made.ok) return made;
+      sketch = made.value.feature;
+    }
+    // Its own points: a corner landing on a point of the sketch is tied to it only when asked.
+    const drawn = this.sketch.rectangleThreePoint({ p0: corners[0], p1: corners[1], p2: corners[2], construction: true, connect: false } as never, next());
+    if (!drawn.ok) return drawn;
+    const notDrawn = this.notBuilt("sketch.rectangle.three_point", drawn.value);
+    if (notDrawn) return fail(notDrawn);
+    if (!open) {
+      const finished = this.sketch.finish({}, next());
+      if (!finished.ok) return finished;
+      const notFinished = this.notBuilt("sketch.finish", finished.value);
+      if (notFinished) return fail(notFinished);
+    }
+    // Its sides run bottom-left to bottom-right, …, top-left to bottom-left.
+    const model = this.state.sketches.get(sketch)?.model;
+    const side = (k: number) => {
+      const curve = model?.curves.find((x) => x.id === drawn.value.created?.curves[k]);
+      return curve?.type === "line" ? curve : undefined;
+    };
+    const bottom = side(0), left = side(3);
+    if (!bottom || !left) return fail(internal("could not read the corners of the frame drawn"));
+    return framed({ sketch, bottom_left: bottom.start, bottom_right: bottom.end, top_left: left.start }, sketchName);
+  }
+
+  /**
+   * An amend of a canvas step: its keys checked as the command checks them (the canvas it changes stays the same), an
+   * insert's new image read from the assets (the step records its format and size), and tried first: refused when the step
+   * would fail (a locked or anchored canvas, say). Frame Sketch is not amended: its rectangle is steps of its sketch.
+   */
+  private amendCanvas(command: CanvasCommand, stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    if (command === "canvas.to_sketch") return fail(badParams("amend", "/stepId", "a step with something to change: the curves Canvas to Sketch traced are what it recorded when it landed (undo it and trace again, or edit its sketch)", stepId));
+    const bad = this.amendError(command, stepId, params);
+    if (bad) return fail(bad);
+    const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+    if (command === "canvas.frame_sketch") return fail(badParams("amend", "/stepId", "a step with something to change: Frame Sketch's rectangle is steps of its sketch (undo or retract it, or clear the canvas's anchor with canvas.edit)", stepId));
+    const sent: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(params)) sent[k] = v !== null && (k === "a" || k === "b" || k === "center") ? point2(v) : v !== null && k === "plane" && typeof v === "string" ? originPlaneName(v) : v;
+    if (command === "canvas.insert" && parseFacePlane(sent["plane"])) {
+      const placed = this.placedPlane("amend", sent["plane"], undefined);
+      if (!placed.ok) return placed;
+      sent["plane"] = placed.value.plane;
+    }
+    let decided = step.decided;
+    if (command === "canvas.insert") {
+      for (const k of ["frame", "resolution"]) if (params[k] != null) return fail(badParams("amend", `/${k}`, "absent: an amend changes the inserted image's step; frame it with canvas.frame_sketch", params[k]));
+      delete sent["frame"], delete sent["resolution"];
+      if (params["name"] === null) return fail(badParams("amend", "/name", "a name (a canvas keeps one)", null));
+      if (typeof params["path"] === "string" && params["path"] !== step.params["path"]) {
+        const image = this.assets.image(params["path"]);
+        if (!image) return fail(badParams("amend", "/path", "an image asset this design holds: put the image's bytes in first (the runtime's asset.add request)", params["path"]));
+        decided = { format: image.format, pixels: [...image.pixels], ...(image.orientation !== undefined && image.orientation !== 1 ? { orientation: image.orientation } : {}) };
+      }
+    } else if ("canvas" in params && params["canvas"] !== step.params["canvas"]) {
+      return fail(badParams("amend", "/canvas", `unchanged (${String(step.params["canvas"])}): the step changes that canvas`, params["canvas"]));
+    }
+    const anchor = sent["anchor"];
+    if (anchor !== null && typeof anchor === "object") {
+      const a = anchor as Record<string, unknown>;
+      const sketch = this.sketchByKey(a["sketch"] as string);
+      if (!sketch) return fail(badParams("amend", "/anchor/sketch", "a sketch on the path: its sketch.create step id or its name", a["sketch"]));
+      sent["anchor"] = { ...a, sketch };
+    }
+    const entry: Entry = { kind: "amend", stepId, params: json(sent), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+    const outer = this.draft;
+    this.draft = { state: this.state };
+    try {
+      const r = this.appendEntry(entry, meta, stepId);
+      if (!r.ok) return r;
+      const after = this.draft.state.steps.find((x) => x.stepId === stepId);
+      if (after?.status === "failed") return fail(canvasRefused("amend", after.error ?? "the step would fail"));
+    } finally {
+      this.draft = outer;
+    }
+    return this.appendEntry(entry, meta, stepId);
+  }
+
+  /**
+   * Upstream canvas.to_sketch (canvas_sketch.rs; canvasTrace.ts): the canvas's picture traced into a new sketch on the
+   * canvas's plane (an anchored canvas's: its anchor sketch's, where its frame shows it), lying exactly on the image, as
+   * lines and cubic control splines; with `at`, only the colour regions around those points. One undo step: the
+   * sketch.create, one canvas.to_sketch step that adds the curves, and the sketch.finish. The tracer runs once, here: the
+   * step records what it decided (its points and curves, a SketchDecision), so a replay or a reload never decodes or traces
+   * the picture again, and the sketch does not change when the canvas does later (as upstream: the curves are the sketch's).
+   */
+  private traceCanvas(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "canvas.to_sketch";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and Canvas to Sketch makes a sketch of its own", "canvas.to_sketch itself"));
+    if (this.state.openSketch) return fail(canvasRefused(id, "finish the sketch being edited first"));
+    const all = [...this.state.canvases.values()];
+    const key = params["canvas"];
+    const c = key == null ? all.at(-1) : (this.state.canvases.get(key as string) ?? all.find((x) => x.name === key));
+    if (!c) return fail(canvasRefused(id, all.length ? "no such canvas" : "the design has no canvas (Insert > Canvas first)"));
+    const bytes = this.assets.get(c.asset);
+    if (!bytes) return fail(canvasRefused(id, `the design does not hold ${c.name}'s image (${c.asset}): open the file with its assets, or insert the image again`));
+    const refused = traceRefusal(bytes);
+    if (refused) return fail(canvasRefused(id, refused));
+    const points = params["at"] == null ? null : tracePoints(params["at"])!;
+    const tolerance = typeof params["tolerance"] === "number" ? params["tolerance"] : DEFAULT_TRACE_TOLERANCE;
+    // `regions` (each point with its own tolerance) or the `at` points sharing `tolerance` (paramsError refuses both).
+    const picked = Array.isArray(params["regions"]) ? (params["regions"] as { at: unknown; tolerance: number }[]).map((r): TraceRegion => ({ at: point2(r.at)!, tolerance: r.tolerance })) : null;
+    const regions = picked ?? (points ? sharedTolerance(points, tolerance) : null);
+    const keepSmall = params["keep_small_contours"] === true;
+    const resolution = typeof params["resolution"] === "number" ? params["resolution"] : WORK_RES;
+    const img = loadTraceImage(bytes, resolution, c.orientation);
+    if (!img) return fail(canvasRefused(id, "the canvas image cannot be read"));
+    // An anchored canvas is traced where its frame shows it: into its sketch's plane, through the frame's corners.
+    let placement: TracePlacement = { kind: "own", center: c.center, width: c.width, angle: c.angle, flip: c.flip };
+    let frame: Frame = c.frame;
+    const anchor = c.anchor ? this.state.sketches.get(c.anchor.sketch) : undefined;
+    if (c.anchor && anchor) {
+      const corners = anchorFrame(c, c.anchor, anchor.model, this.sketchLabel(c.anchor.sketch));
+      if (Array.isArray(corners)) (placement = { kind: "frame", corners }), (frame = anchor.frame);
+    }
+    const traced = tracePicture(img, placement, regions, keepSmall);
+    if ("error" in traced) return fail(canvasRefused(id, traced.error));
+    const given = typeof params["name"] === "string" ? params["name"] : undefined;
+    const name = given ?? this.freeSketchName(`${c.name} sketch`);
+    return this.inUnit(meta, (next) => {
+      const made = this.sketch.create({ plane: { origin: frame.origin, x_dir: frame.xDir, y_dir: frame.yDir }, name }, next());
+      if (!made.ok) return made;
+      const sketch = made.value.feature;
+      const recorded: Record<string, unknown> = { canvas: c.id, sketch, ...(given !== undefined ? { name: given } : {}), ...(points ? { at: points.length === 1 && point2(params["at"]) ? points[0] : points } : {}), ...(typeof params["tolerance"] === "number" ? { tolerance } : {}), ...(picked ? { regions: picked.map((r) => ({ at: r.at, tolerance: r.tolerance })) } : {}), ...(typeof params["keep_small_contours"] === "boolean" ? { keep_small_contours: params["keep_small_contours"] } : {}), ...(typeof params["resolution"] === "number" ? { resolution } : {}) };
+      const stepId = this.mintStep();
+      const m = next();
+      const tried = this.trial(id, () => this.appendOp(id, recorded, m, stepId, { traced: { curves: traced.curves, join: traced.join } }), stepId, false, sketch);
+      if ("error" in tried) return fail(tried.error);
+      const r = this.appendOp(id, recorded, m, stepId, tried.decided);
+      if (!r.ok) return r;
+      const notAdded = this.notBuilt(id, r.value);
+      if (notAdded) return fail(notAdded);
+      const finished = this.sketch.finish({}, next());
+      if (!finished.ok) return finished;
+      const report = r.value.evaluation.sketch;
+      return ok({
+        ...r.value,
+        sketch,
+        name,
+        canvas: c.id,
+        curves: r.value.created?.curves.length ?? 0,
+        outlines: traced.outlines,
+        holes: traced.holes,
+        info: report && report.solver !== "error" && report.dof >= 0 ? { solved: report.status === "ok", dof: report.dof } : null,
+        revision: finished.value.revision,
+        head: finished.value.head,
+        operationId: meta.operationId,
+      });
+    });
+  }
+
+  /** Upstream free_sketch_name: `name` if no sketch has it (ASCII case ignored), else the first free `name (2)`, … */
+  private freeSketchName(name: string): string {
+    if (!this.sketchNamedLike(name)) return name;
+    for (let n = 2; ; n++) if (!this.sketchNamedLike(`${name} (${n})`)) return `${name} (${n})`;
+  }
+
 
   /**
    * A read-only command of the registry (src/ops/commands/): looked up by id, its params validated against its schema,
@@ -877,6 +1589,8 @@ export class PilotCadOps implements CadOps {
       case "solid.extrude": return this.solid.extrude(params as { sketch?: string; distance: number }, meta);
       case "solid.fillet": return this.solid.fillet(params as { edges: EntityRef[]; radius: number }, meta);
       case "solid.combine": return this.solid.combine(params as { target: string; tools: string[] }, meta);
+      case "solid.emboss": return this.solid.emboss(params as unknown as EmbossParams, meta);
+      case "solid.engrave": return this.solid.engrave(params as unknown as EngraveParams, meta);
       case "edit.undo":
       case "edit.redo": {
         const bad = shapeError(id, params);
@@ -889,7 +1603,14 @@ export class PilotCadOps implements CadOps {
         if (def?.effects === "file-io") return fail(badParams(id, "/", "a file command: the host runs it (the MCP file tool), since the runtime holds no files", undefined));
         if (def?.effects === "external") return fail(badParams(id, "/", "an external command: the host runs it (the MCP external tool); the runtime never does", undefined));
         if (def?.build) return this.extensionStep(def, params, meta);
+        if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
+        if (id === "selection.delete") return this.selection.delete(params, meta);
+        if (id === "canvas.decal") return this.canvas.decal(params, meta);
+        if (isCanvasCommand(id)) {
+          const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
+          return this.canvas[m[id]](params, meta);
+        }
         return fail(unknownCommand(id, nearestCommand(id)));
       }
     }
@@ -903,9 +1624,18 @@ export class PilotCadOps implements CadOps {
       if (locked) return fail(locked);
       const ext = REGISTRY.get(target.value.command);
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
+      if (isCanvasCommand(target.value.command)) return this.amendCanvas(target.value.command, stepId, params, meta);
       if (target.value.command === "solid.extrude") params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
+      // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
+      // the extrude: it reads the model as it stands at its place.
+      if (target.value.command === "solid.extrude" && params["to"] !== undefined && params["to"] !== null) {
+        const sketch = String(params["sketch"] ?? this.folded.steps.find((s) => s.stepId === stepId)!.params["sketch"]);
+        const to = this.extrudeTo("amend", sketch, params["to"], stepId);
+        if (!to.ok) return to;
+        params = { ...params, to: to.value };
+      }
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       // A new plane or flip moves the sketch: checked and tried as Redefine Sketch Plane does (a face before the sketch,
       // named by its role, and every step of the sketch still building there). An omitted flip keeps the recorded one.
@@ -942,6 +1672,15 @@ export class PilotCadOps implements CadOps {
         if ("error" in tried) return fail(tried.error);
         return this.appendEntry(entry(kept ?? tried.decided), meta, stepId);
       }
+      // An extrude that reads the model or leans its walls is tried first, as it is when it lands.
+      if (step.command === "solid.extrude") {
+        const merged: Record<string, unknown> = { ...step.params, ...params };
+        for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+        if (extentTried(merged)) {
+          const tried = this.trial(step.command, () => this.appendEntry(entry(kept), meta, stepId), stepId);
+          if ("error" in tried) return fail(tried.error);
+        }
+      }
       return this.appendEntry(entry(kept), meta, stepId);
     });
   }
@@ -969,7 +1708,12 @@ export class PilotCadOps implements CadOps {
       if (!c) return fail(badParams("resolve", "/conflictKey", `one of ${this.state.conflicts.map((x) => x.conflictKey).join(", ") || "(no open conflicts)"}`, key));
       const owner = this.folded.steps.find((s) => s.stepId === c.ownerStep);
       // A projection or a sketch on a face names faces, corners, bodies and sketch entities, not only edges.
-      const kind = owner ? referenceKind(owner, c.ref) : "edge";
+      // An emboss's face is its one reference.
+      const onFace = owner?.command === "solid.emboss" || owner?.command === "solid.engrave";
+      // An extrude's one reference is its To face or corner.
+      const toObject = owner?.command === "solid.extrude" ? parseToObject(owner.params["to"]) : null;
+      const onTo = toObject !== null && !("point" in toObject);
+      const kind = onFace ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : owner ? referenceKind(owner, c.ref) : "edge";
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
@@ -978,7 +1722,21 @@ export class PilotCadOps implements CadOps {
       // A projection's references (an edge's too) and a sketch's face name geometry before the sketch; a fillet's edges may
       // be rebound to a later producer (guide §6).
       const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create");
-      if ("rebind" in choice && linked) {
+      if ("rebind" in choice && onFace) {
+        // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
+        const targets = owner.params["targets"];
+        const face = this.embossFace("resolve", owner.command as "solid.emboss" | "solid.engrave", choice.rebind, Array.isArray(targets) ? (targets as string[]) : undefined, keptMakers(targets, owner.decided?.["targets"]));
+        if (!face.ok) return face;
+        const order = this.folded.steps.map((s) => s.stepId);
+        if (order.indexOf(face.value.step) > order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a face of a body built before step ${owner.stepId}`, choice.rebind));
+        if (canonical(face.value) !== canonical(choice.rebind)) decided = { rebind: face.value };
+      } else if ("rebind" in choice && onTo && owner) {
+        // Checked as the extrude checks its To object, built before the extrude.
+        const to = this.extrudeTo("resolve", String(owner.params["sketch"]), { [kind]: choice.rebind }, owner.stepId);
+        if (!to.ok) return to;
+        const named = to.value[kind];
+        if (canonical(named) !== canonical(choice.rebind)) decided = { rebind: named as EntityRef };
+      } else if ("rebind" in choice && linked) {
         const sketch = owner.command === "sketch.create" ? owner.stepId : String(owner.params["sketch"]);
         const to = this.sketchNamed(kind, choice.rebind);
         const refused = this.rebindError(kind, to, sketch);
@@ -995,7 +1753,7 @@ export class PilotCadOps implements CadOps {
       const entry: Entry = { kind: "resolution", conflictKey: key, choice: json(choice), ...(decided ? { decided: json(decided) } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
       // A rebind of a projection or of a sketch's face is tried first, as Redefine Sketch Plane is: one the step cannot
       // build on (a curved face for a sketch, a source that projects to nothing) is refused, not logged as a failed step.
-      if ("rebind" in choice && linked) {
+      if ("rebind" in choice && (linked || onFace || onTo)) {
         const outer = this.draft;
         this.draft = { state: this.state };
         try {
@@ -1043,6 +1801,7 @@ export class PilotCadOps implements CadOps {
       bodies: [...this.state.bodies].map(([name, b]) => ({ name, step: b.step, measures: structuredClone(this.replayer.measure(b.body)) })),
       conflicts: structuredClone([...this.state.conflicts]),
       activeSketch: this.state.openSketch,
+      canvases: this.canvases(),
     };
   }
 
@@ -1100,7 +1859,7 @@ export class PilotCadOps implements CadOps {
     };
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
-      const nested = s.command === "solid.extrude" && s.decided?.["profiles"] === NESTED;
+      const nested = (s.command === "solid.extrude" || s.command === "solid.emboss") && s.decided?.["profiles"] === NESTED;
       let bodyNames: { target?: string; tools?: string[]; targets?: string[] } | undefined;
       if (s.command === "solid.combine") {
         const target = nameOf(s.decided?.["target"], s.params["target"]);
@@ -1108,7 +1867,7 @@ export class PilotCadOps implements CadOps {
           ? s.params["tools"].map((t, i) => nameOf(Array.isArray(s.decided?.["tools"]) ? s.decided["tools"][i] : undefined, t))
           : [];
         bodyNames = { target, tools };
-      } else if (s.command === "solid.extrude" && Array.isArray(s.params["targets"])) {
+      } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
       }
@@ -1134,12 +1893,14 @@ export class PilotCadOps implements CadOps {
   preview(run: (meta: Meta) => Result<OpResult>): Result<Preview> {
     const meta: Meta = { intent: "preview", expected_revision: this.log.revision, operationId: `~preview-${++this.previews}` };
     this.draft = { state: this.state };
+    this.previewing = true;
     try {
       const r = run(meta);
       if (!r.ok) return r;
       return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false) });
     } finally {
       this.draft = null;
+      this.previewing = false;
     }
   }
 
@@ -1164,6 +1925,41 @@ export class PilotCadOps implements CadOps {
         if ("error" in tried) return fail(tried.error);
         return this.appendOp(command, p, meta, stepId, tried.decided);
       });
+  }
+
+  /**
+   * A drawing insert (upstream sketch_import.rs insert): into the open sketch, or the sketch `sketch` names, as any sketch
+   * edit; with no sketch open and none named, into a new sketch on `plane` (default XY, any plane sketch.create takes)
+   * called `name`, and the reply's `created_sketch` names it. The new sketch is an ordinary sketch.create step and the
+   * insert an ordinary sketch edit on it, logged as one unit: one undo takes both back, a refused insert leaves no empty
+   * sketch, and replay and amend treat each as the step it is (canvas.to_sketch makes its sketch the same way). With a
+   * sketch open, `plane` and `name` are left out of the step, as upstream ignores them there.
+   */
+  private insertDrawing<C extends InsertDrawingCommand>(command: C): (params: SketchEditParams[C], meta: Meta) => Result<OpResult> {
+    const edit = this.editOp(command);
+    return (params, meta) => {
+      const p = params as unknown as Record<string, unknown>;
+      if (p === null || typeof p !== "object" || Array.isArray(p)) return edit(params, meta);
+      if (this.state.openSketch || (p["sketch"] !== undefined && p["sketch"] !== null)) {
+        const { plane: _plane, name: _name, ...rest } = p;
+        void _plane, void _name;
+        return edit(rest as never, meta);
+      }
+      return this.mutate(command, params, meta, () => {
+        const bad = paramsError(command, params);
+        if (bad) return fail(bad);
+        if (this.draft) return fail(disabled(command, "a preview shows one step, and with no sketch open the insert makes a sketch of its own", `sketch.create first, then ${command}`));
+        const { plane, name, ...rest } = p;
+        return this.inUnit(meta, (next) => {
+          const made = this.sketch.create({ plane: plane ?? "XY", ...(name !== undefined && name !== null ? { name: name as string } : {}) }, next());
+          if (!made.ok) return made;
+          const sketch = made.value.feature;
+          const r = edit({ ...rest, sketch } as never, next());
+          if (!r.ok) return r;
+          return ok({ ...r.value, created_sketch: sketch, operationId: meta.operationId });
+        });
+      });
+    };
   }
 
   /** Runs `append` on a copy of the log: the refusal when the sketch edit it lands would fail (or, with `solves`, when its
@@ -1490,7 +2286,15 @@ export class PilotCadOps implements CadOps {
       const tail = since.slice(-CHANGELOG_LIMIT);
       return fail(conflict(meta.expected_revision, this.log.revision, tail.map(historyEntry), since.length - tail.length));
     }
-    const r = run();
+    // A dialog's call that its preview built ahead: the preview notes the step id, OK of the same call takes it.
+    const ahead = AHEAD_COMMANDS.has(id) && this.aheadMint === null && (!this.draft || this.previewing) && !this.unit;
+    if (ahead) this.aheadMint = { key: canonical([id, request, this.log.revision]), preview: this.previewing };
+    let r: Result<OpResult>;
+    try {
+      r = run();
+    } finally {
+      if (ahead) this.aheadMint = null;
+    }
     if (r.ok && !this.draft) {
       this.committed.set(meta.operationId, { result: structuredClone(r.value), request: fingerprint });
       if (this.committed.size > COMMITTED_LIMIT) this.committed.delete(this.committed.keys().next().value!);
@@ -1684,16 +2488,16 @@ export class PilotCadOps implements CadOps {
     return this.state.steps.filter((s) => ids.has(s.stepId) && s.status !== "retracted");
   }
 
-  /** An extrude may build from a sketch.create that built and whose last finish solved. */
-  private sketchError(sketch: string): ErrorBase | null {
+  /** An extrude (an emboss, an engrave: `command`) may build from a sketch.create that built and whose last finish solved. */
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" = "solid.extrude"): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     if (!create || create.status !== "ok") {
       const usable = this.state.steps.filter((s) => s.command === "sketch.create" && s.status === "ok").map((s) => s.stepId);
       return unresolvedReference({ step: sketch }, sketch, usable, "sketches");
     }
     const last = this.finishesOf(sketch).at(-1);
-    if (!last) return disabled("solid.extrude", `sketch ${sketch} is not finished`, "sketch.finish");
-    if (last.status !== "ok") return disabled("solid.extrude", `sketch ${sketch} did not solve (${last.error ?? "failed"})`, "an amend or retract of its geometry");
+    if (!last) return disabled(command, `sketch ${sketch} is not finished`, "sketch.finish");
+    if (last.status !== "ok") return disabled(command, `sketch ${sketch} did not solve (${last.error ?? "failed"})`, "an amend or retract of its geometry");
     return null;
   }
 
@@ -1779,11 +2583,21 @@ export class PilotCadOps implements CadOps {
         // The bodies it targets are read again when what decides them changes: its targets, its operation, its sketch (the
         // face a join's sketch is on).
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
+        const targets = changed("targets") || changed("operation") || changed("sketch") || changed("all_bodies_touched") || changed("to") ? this.targetsDecision(merged, kept) : step.decided?.["targets"];
         return composeDecided(profiles, targets);
       }
       case "solid.combine":
         return changed("target") || changed("tools") ? this.combineDecision(merged, step, params) : step.decided;
+      case "solid.emboss": {
+        const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        const targets = changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"];
+        return composeDecided(profiles, targets);
+      }
+      case "solid.engrave": {
+        const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
+        return composeDecided(undefined, changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"]);
+      }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "sketch.dimension": {
@@ -1921,6 +2735,11 @@ export class PilotCadOps implements CadOps {
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
     const bad = paramsError(command as KeyedCommand, merged);
     if (bad) return { ...bad, context: { ...bad.context, amend: stepId } };
+    if (command === "sketch.insert_svg" || command === "sketch.insert_dxf") {
+      for (const k of ["plane", "name"]) {
+        if (params[k] !== undefined && params[k] !== null) return badParams("amend", `/${k}`, "absent: the sketch an insert made with none open is a sketch.create step of its own; amend that step's plane or name", params[k]);
+      }
+    }
     if ((isSketchEdit(command) || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
       return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
     }
@@ -1951,6 +2770,36 @@ export class PilotCadOps implements CadOps {
       }
       if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
         return badParams("amend", "/name", "a name no other body uses", params["name"]);
+      }
+    }
+    if (command === "solid.emboss" || command === "solid.engrave") {
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      if ("sketch" in params && params["sketch"] !== current["sketch"]) {
+        const unusable = this.sketchError(String(params["sketch"]), command);
+        if (unusable) return unusable;
+      }
+      if (command === "solid.engrave" && ["sketch", "curves", "tool"].some((k) => k in params)) {
+        const path = this.engravePathError("amend", String(merged["sketch"]), merged["curves"] as string[] | undefined, merged["tool"] as EngraveTool);
+        if (path) return path;
+      }
+      const same = (v: unknown) => v !== undefined && canonical(params["profiles"] ?? null) === canonical(v);
+      const kept = !("profiles" in params) || same(current["profiles"]) || same(recordedPicks(step));
+      if (command === "solid.emboss" && (("sketch" in params && params["sketch"] !== current["sketch"]) || !kept)) {
+        const picks = this.profilePicksError("amend", String(merged["sketch"]), merged["profiles"]);
+        if (picks) return picks;
+      }
+      const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
+      if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
+        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
+        if (refused) return refused;
+      }
+      if (("face" in params && canonical(params["face"] ?? null) !== canonical(current["face"] ?? null)) || ("targets" in params && merged["face"] !== undefined)) {
+        if (merged["face"] !== undefined) {
+          const face = this.embossFace("amend", command, merged["face"], merged["targets"] as string[] | undefined, keptTargets);
+          if (!face.ok) return face.error;
+          const order = this.folded.steps.map((s) => s.stepId);
+          if (order.indexOf(face.value.step) > order.indexOf(stepId)) return badParams("amend", "/face", `a face of a body built before step ${stepId}: the ${command === "solid.engrave" ? "engrave" : "emboss"} reads the body as it stands at its place`, params["face"]);
+        }
       }
     }
     if (command === "solid.combine" && (("target" in params && params["target"] !== current["target"]) || ("tools" in params && canonical(params["tools"]) !== canonical(current["tools"])))) {
@@ -2030,7 +2879,7 @@ export class PilotCadOps implements CadOps {
     if (!producer || !producer.topology) return this.unknownProducer(ref);
     if (wholeBody) return null;
     if (!NAMED_STEPS.has(producer.command)) {
-      return badParams(id, pointer, `edges of a solid.extrude, solid.fillet or solid.combine step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
+      return badParams(id, pointer, `edges of a solid.extrude, solid.fillet, solid.combine, solid.emboss or solid.engrave step: the edges of a ${producer.command} result have no stable roles yet; use {all: <step>} or the extrude's edge roles`, ref);
     }
     const hit = producer.topology.edges.find((e) => (ref.role !== undefined ? e.role === ref.role : e.index === ref.index));
     return hit ? numberedRole(id, pointer, hit.role, "edge", ref.step) : unresolvedReference(ref, ref.step, producer.topology.edges.map((e) => e.role));
@@ -2153,6 +3002,66 @@ export class PilotCadOps implements CadOps {
     return null;
   }
 
+  /** An engrave's curves the sketch does not have or cannot cut along: an id it lacks, a construction curve, a point
+   *  (no curve at all), and a curve bending tighter than the tool's groove is half wide (the swept groove would fold over
+   *  itself), refused with where and the least radius the tool needs. */
+  private engravePathError(id: string, sketch: string, curves: readonly string[] | undefined, tool: EngraveTool): ErrorBase | null {
+    const sk = this.state.sketches.get(sketch);
+    if (!sk) return null;
+    const m = sk.model;
+    const picked: SketchCurve[] = [];
+    if (curves) {
+      for (const [i, cid] of curves.entries()) {
+        const c = m.curves.find((x) => x.id === cid);
+        if (!c) return badParams(id, `/curves/${i}`, `a curve of sketch ${sketch} (${m.curves.filter((x) => !x.construction).map((x) => x.id).slice(0, 20).join(", ") || "it has none"})`, cid);
+        if (c.construction) return badParams(id, `/curves/${i}`, "a drawn curve: a construction curve guides the sketch and cuts nothing", cid);
+        picked.push(c);
+      }
+    } else picked.push(...m.curves.filter((c) => !c.construction));
+    if (!picked.length) return disabled(id, `sketch ${sketch} has no drawn curves to engrave`, "sketch.line, sketch.arc, sketch.spline");
+    const pieces: PathPiece[] = picked.flatMap((c) => curvePieces(m, c).map((segment) => ({ curveId: c.id, segment })));
+    const w = grooveWidth(tool) / 2;
+    const tight = tightBend(pieces, w * (1 + 1e-9));
+    if (!tight) return null;
+    const e = badParams(id, "/tool", `a tool whose groove is narrower than twice the tightest bend's radius: curve ${tight.curveId} bends with a radius of ${mm(tight.radius)} mm at (${mm(tight.at[0])}, ${mm(tight.at[1])}), so the groove's half width must be less than ${mm(tight.radius)} mm (it is ${mm(w)} mm)`, tool);
+    return { ...e, context: { ...e.context, curve: tight.curveId, at: tight.at, radius: tight.radius, min_radius: w } };
+  }
+
+  /**
+   * An emboss's face as its step records it: a face picked by index named by its role, refused when its step built no
+   * body or has no such face, when its role holds a position number (POSITIONAL_ROLE), or when `targets` names any body but the
+   * face's own (upstream: an emboss on a picked face has that one target). `kept`: names the step already held, by maker.
+   */
+  private embossFace(id: string, command: "solid.emboss" | "solid.engrave", face: unknown, targets: readonly string[] | undefined, kept?: ReadonlyMap<string, string>): Result<{ step: string; role: string }> {
+    const ref = parseFaceRef(face);
+    if (!ref) return fail(badParams(id, "/face", "{step, role} or {step, index}: a face of a step that built a body", brief(face)));
+    const producer = this.state.steps.find((s) => s.stepId === ref.step);
+    if (!producer?.topology) return fail(unresolvedReference(ref, ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
+    const unstable = positionalRoles(id, "/face/step", producer, "face", ref.step);
+    if (unstable) return fail(unstable);
+    const hit = producer.topology.faces.find((f) => (ref.role !== undefined ? f.role === ref.role : f.index === ref.index));
+    if (!hit) return fail(unresolvedReference(ref, ref.step, producer.topology.faces.map((f) => f.role)));
+    const numbered = numberedRole(id, "/face", hit.role, "face", ref.step);
+    if (numbered) return fail(numbered);
+    if (targets !== undefined) {
+      const part = producer.bodies?.find((b) => b.topology.faces.some((f) => f.role === hit.role));
+      const maker = part?.maker ?? this.state.makerOf.get(ref.step);
+      const name = part?.name ?? producer.bodyName;
+      const named = targets.length === 1 ? (kept?.get(targets[0]!) ?? this.bodyMaker(targets[0]!)) : undefined;
+      if (targets.length !== 1 || named !== maker) return fail(badParams(id, "/targets", `absent, or [${name}]: ${command === "solid.engrave" ? "an engrave" : "an emboss"} on a face changes the face's body only`, targets));
+    }
+    return ok({ step: ref.step, role: hit.role });
+  }
+
+  /** What an emboss's targets mean, recorded when it lands: the maker of each body it names; undefined when it names none
+   *  (every body before it, or its face's body). */
+  private embossTargetsDecision(params: Record<string, unknown>, kept?: ReadonlyMap<string, string>): string[] | undefined {
+    const targets = params["targets"];
+    if (!Array.isArray(targets) || !targets.length) return undefined;
+    const makers = targets.map((t) => kept?.get(String(t)) ?? this.bodyMaker(String(t)));
+    return makers.every((m) => m !== undefined) ? (makers as string[]) : undefined;
+  }
+
   /** What an extrude's targets mean, recorded when it lands: the maker of each body it names, or for a join from a sketch on
    *  a body's face that names none, that body's (upstream stores the face's body as the join's targets). Undefined for a
    *  new body, and for a join, cut or intersect whose scope is every body before it. */
@@ -2174,7 +3083,57 @@ export class PilotCadOps implements CadOps {
     const on = res && "rebind" in res ? res.rebind : face;
     const part = this.state.steps.find((s) => s.stepId === on.step)?.bodies?.find((b) => b.topology.faces.some((f) => (on.role !== undefined ? f.role === on.role : f.index === on.index)));
     const maker = part?.maker ?? this.state.makerOf.get(on.step);
-    return maker ? [maker] : undefined;
+    if (!maker) return undefined;
+    // Upstream: a join To Object from a face joins the body its To face or corner is on as well.
+    const to = this.toMaker(params["to"]);
+    return to && to !== maker ? [maker, to] : [maker];
+  }
+
+  /** The maker of the body an extrude's `to` face or corner is on, as the design stands; undefined for a point. */
+  private toMaker(value: unknown): string | undefined {
+    const to = parseToObject(value);
+    const ref = to && "face" in to ? to.face : to && "vertex" in to ? to.vertex : null;
+    if (!ref) return undefined;
+    const part = this.state.steps.find((s) => s.stepId === ref.step)?.bodies?.find((b) => (("face" in to! ? b.topology.faces : b.topology.vertices) ?? []).some((x) => x.role === ref.role));
+    return part?.maker ?? this.state.makerOf.get(ref.step);
+  }
+
+  /**
+   * An extrude's `to` as the step records it: a point `[x, y, z]` becomes the corner there, else the face there parallel
+   * to the sketch (Replayer toAtPoint), else `{point}`; `{face}` and `{vertex}` by their step and role (an index becomes
+   * the role it names now). `before`: the To object must be built before that step (an amend or a rebind).
+   */
+  private extrudeTo(id: string, sketch: string, value: unknown, before?: string): Result<Record<string, unknown>> {
+    const to = parseToObject(value);
+    if (!to) return fail(badParams(id, "/to", "a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}", brief(value)));
+    let named: Record<string, unknown>;
+    if ("point" in to) {
+      if (!Array.isArray(value)) return ok({ point: [...to.point] });
+      const frame = this.state.sketches.get(sketch)?.frame;
+      if (!frame) return ok({ point: [...to.point] });
+      const found = this.replayer.toAtPoint(this.state, to.point, frame.normal);
+      if ("error" in found) return fail(sketchRefused(id, found.error));
+      named = found.to as Record<string, unknown>;
+    } else {
+      const kind = "face" in to ? "face" : "vertex";
+      const ref = "face" in to ? to.face : to.vertex;
+      const producer = this.state.steps.find((s) => s.stepId === ref.step);
+      if (!producer?.topology) return fail(unresolvedReference(ref, ref.step, this.state.steps.filter((s) => s.topology).map((s) => s.stepId), "steps"));
+      const unstable = positionalRoles(id, `/to/${kind}/step`, producer, kind, ref.step);
+      if (unstable) return fail(unstable);
+      const all = kind === "face" ? producer.topology.faces : (producer.topology.vertices ?? []);
+      const hit = all.find((x) => (ref.role !== undefined ? x.role === ref.role : x.index === ref.index));
+      if (!hit) return fail(unresolvedReference(ref, ref.step, all.map((x) => x.role)));
+      const numbered = numberedRole(id, `/to/${kind}`, hit.role, kind, ref.step);
+      if (numbered) return fail(numbered);
+      named = { [kind]: { step: ref.step, role: hit.role } };
+    }
+    const ref = (named["face"] ?? named["vertex"]) as { step: string } | undefined;
+    if (before !== undefined && ref) {
+      const order = this.folded.steps.map((s) => s.stepId);
+      if (order.indexOf(ref.step) > order.indexOf(before)) return fail(badParams(id, "/to", `a face or corner of a body built before step ${before}: the extrude reads the model as it stands at its place`, brief(value)));
+    }
+    return ok(named);
   }
 
   /** A combine's bodies: its target and each tool a body of the design. On amend, an unchanged target or kept tool may
@@ -2299,6 +3258,11 @@ export class PilotCadOps implements CadOps {
     } catch (e) {
       warnings.unshift(`no change report for this entry: ${e instanceof Error ? e.message : String(e)}`);
     }
+    // An inserted drawing's own warnings (the texts it left out) come first, as upstream's DrawingInserted.warnings.
+    if (step?.status === "ok" && (step.command === "sketch.insert_svg" || step.command === "sketch.insert_dxf")) {
+      const params = folded.steps.find((s) => s.stepId === feature)?.params;
+      if (params) warnings.unshift(...insertDrawingWarnings(step.command, params));
+    }
     // Every result names the document's open problems; past WARNINGS_LIMIT it counts the rest (get_state lists them).
     if (warnings.length > WARNINGS_LIMIT) warnings.splice(WARNINGS_LIMIT, Infinity, `${warnings.length - WARNINGS_LIMIT} more open conflicts and unbuilt steps: see get_state`);
     const created = step?.sketch?.created;
@@ -2325,6 +3289,7 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),
       // The sides the step made, as it recorded them: a later step may have released them since.
       ...(op?.command === "sketch.offset" && step?.status === "ok" && created ? { sides: offsetSides(sketchDecision(op) ?? { constraints: [] }, created.curves) } : {}),
+      ...((op?.command === "sketch.insert_svg" || op?.command === "sketch.insert_dxf") && step?.status === "ok" && created ? insertDrawingReply(op.params, created, step.sketch?.report) : {}),
       evaluation,
       warnings,
       operationId: meta.operationId,
@@ -2377,14 +3342,16 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
   if (id === "amend") return null; // the target command's keys are checked on the merged params
   const allowed: readonly string[] = KEYS[id];
   for (const [k, v] of Object.entries(params)) {
+    const unported = NOT_PORTED_KEYS[id]?.[k];
+    if (unported && !allowed.includes(k)) return badParams(id, `/${k}`, unported, v);
     if (!allowed.includes(k)) return badParams(id, `/${k}`, `absent: ${id} takes ${allowed.join(", ") || "no params"}`, v);
   }
   return null;
 }
 
 /** The commands whose faces, edges and corners carry roles: an extrude's from its profiles, a fillet's kept from its input
- *  and its rounds named after the edges they replaced, a boolean's from its operands' faces. */
-const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine"]);
+ *  and its rounds named after the edges they replaced, a boolean's (combine, emboss, engrave) from its operands' faces. */
+const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave"]);
 
 /**
  * A face, edge or corner of a step that names them only by position on its body is refused as a reference: the numbering
@@ -2414,6 +3381,83 @@ function composeDecided(profiles: unknown, targets: unknown): Decided | undefine
   return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };
 }
 
+/** An extrude's params (upstream ExtrudeParams, its ported part): the distance or a reach from the model (Through All, To
+ *  Object), a second side (Two Sides), a taper per side. */
+export interface ExtrudeParams {
+  sketch?: string;
+  distance?: number;
+  extent?: "distance" | "symmetric" | "through_all";
+  direction?: "positive" | "negative";
+  through_all?: boolean;
+  to?: [number, number, number] | { point: [number, number, number] } | { face: EntityRef } | { vertex: EntityRef };
+  to_offset?: number;
+  distance2?: number;
+  through_all2?: boolean;
+  taper?: number;
+  taper2?: number;
+  profiles?: "all" | (number | { curves: string[] } | { point: [number, number] })[];
+  name?: string;
+  operation?: "new" | "join" | "cut" | "intersect";
+  targets?: string[];
+  touching?: "one_body";
+  all_bodies_touched?: boolean;
+}
+
+/** The keys an extrude records as sent that say where it runs (beside `distance` and `to`). */
+const EXTENT_KEYS = ["extent", "direction", "through_all", "to_offset", "distance2", "through_all2", "taper", "taper2"] as const;
+
+/** Whether an extrude is tried before it lands: it reads the model (Through All, To Object) or leans its walls. */
+function extentTried(p: Readonly<Record<string, unknown>>): boolean {
+  return readsModel(p) || (typeof p["taper"] === "number" && p["taper"] !== 0) || (typeof p["taper2"] === "number" && p["taper2"] !== 0);
+}
+
+/** Upstream keys a command does not take yet, with what to send instead (shapeError). */
+const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>> = {
+  "solid.extrude": {
+    to2: "absent: a second side To Object is not ported; give the second side distance2 or through_all2",
+    to_offset2: "absent: a second side To Object is not ported, nor its offset; give the second side distance2 or through_all2",
+    extend_to_face: "absent: To Object reaches its face's or corner's level; extending the profile to a face's outline is not ported",
+    to_body_apart: "absent: a join To Object joins the bodies targets names, or with none the sketch face's body and the To object's (to_body_apart is not ported)",
+    start_offset: "absent: an extrude starts on its sketch's plane (Start Offset is not ported)",
+    from: "absent: an extrude starts on its sketch's plane (From Object is not ported)",
+    from_offset: "absent: an extrude starts on its sketch's plane (From Object is not ported)",
+    thin: "absent: a thin extrude (a wall along the profile) is not ported",
+    convention: "absent: extent symmetric splits the distance in halves (upstream's total convention; the per-side one is not ported)",
+    symmetric_offset: "absent: a symmetric extrude's offset is not ported",
+    corner: "absent: NuoCAD drafts the walls of lines, arcs and circles and keeps their corners (the corner rule is not ported)",
+  },
+};
+
+/** An extrude's extent keys (upstream extent_param and ExtrudeParams' checks): the distance or what reaches from the model,
+ *  the direction, the second side and the tapers, with upstream's words where it refuses the same thing. */
+function extentParamsError(id: string, p: Record<string, unknown>): ErrorBase | null {
+  const all = throughAll(p), to = p["to"] !== undefined, symmetric = p["extent"] === "symmetric";
+  const finite = (k: string, what: string) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k] as number) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, what, p[k]));
+  const taper = (k: string) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k] as number) < MAX_TAPER_DEG) ? null : badParams(id, `/${k}`, "a draft angle in degrees between −90 and 90 (positive grows the profile toward the far end)", p[k]));
+  return (
+    (p["extent"] === "to_next" ? badParams(id, "/extent", "distance, symmetric or through_all (To Next is not ported)", p["extent"]) : oneOf(id, p, "extent", ["distance", "symmetric", "through_all"])) ??
+    (p["through_all"] === undefined || typeof p["through_all"] === "boolean" ? null : badParams(id, "/through_all", "true or false", p["through_all"])) ??
+    (p["through_all"] === true && p["extent"] === "distance" ? badParams(id, "/extent", "absent, symmetric or through_all with through_all: true", p["extent"]) : null) ??
+    (all && to ? badParams(id, "/to", "absent with Through All: give through_all or to, not both", brief(p["to"])) : null) ??
+    (all || to ? (p["distance"] === undefined ? null : badParams(id, "/distance", `absent with ${to ? "To Object" : "Through All"}: the model gives the distance`, p["distance"])) : positiveLength(id, p, "distance")) ??
+    oneOf(id, p, "direction", ["positive", "negative"]) ??
+    (symmetric && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null) ??
+    (to && parseToObject(p["to"]) === null ? badParams(id, "/to", "a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}", brief(p["to"])) : null) ??
+    (to && symmetric ? badParams(id, "/extent", "absent with to: To Object runs one way, to the object", p["extent"]) : null) ??
+    (to && p["direction"] !== undefined ? badParams(id, "/direction", "absent with to: To Object runs toward the object", p["direction"]) : null) ??
+    finite("to_offset", `a number in mm within ±${MODEL_RANGE_MM} (past the object, or short of it when negative)`) ??
+    (p["to_offset"] !== undefined && !to ? badParams(id, "/to_offset", "absent without to (it offsets the To object)", p["to_offset"]) : null) ??
+    (p["distance2"] === undefined || (typeof p["distance2"] === "number" && Number.isFinite(p["distance2"]) && Math.abs(p["distance2"]) >= MIN_LENGTH_MM && Math.abs(p["distance2"]) <= MODEL_RANGE_MM) ? null : badParams(id, "/distance2", `a number in mm from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} either way (negative turns the second side)`, p["distance2"])) ??
+    (p["through_all2"] === undefined || typeof p["through_all2"] === "boolean" ? null : badParams(id, "/through_all2", "true or false", p["through_all2"])) ??
+    (p["distance2"] !== undefined && p["through_all2"] === true ? badParams(id, "/through_all2", "absent with distance2: give distance2 or through_all2 for the second side, not both", p["through_all2"]) : null) ??
+    (symmetric && twoSided(p) ? badParams(id, p["distance2"] !== undefined ? "/distance2" : "/through_all2", "absent for a symmetric extent: Two Sides is for direction positive or negative, not symmetric", p[p["distance2"] !== undefined ? "distance2" : "through_all2"]) : null) ??
+    taper("taper") ??
+    taper("taper2") ??
+    (p["taper2"] !== undefined && p["distance2"] === undefined ? badParams(id, "/taper2", "absent without distance2: `taper2` goes with `distance2` (the second side's taper)", p["taper2"]) : null) ??
+    (p["through_all2"] === true && typeof p["taper"] === "number" && p["taper"] !== 0 ? badParams(id, "/taper", TAPER_THROUGH_ALL2, p["taper"]) : null)
+  );
+}
+
 /** Per body name a step already held, the maker step it recorded for it (so an amend keeps renamed bodies). */
 function keptMakers(names: unknown, makers: unknown): Map<string, string> {
   const out = new Map<string, string>();
@@ -2436,18 +3480,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       const plane = p["plane"];
       if (id === "sketch.redefine" && !(typeof p["sketch"] === "string" && p["sketch"].length > 0 && p["sketch"].length <= MAX_ID_CHARS)) return badParams(id, "/sketch", "a sketch: its sketch.create step id or its name", p["sketch"]);
       if (p["flip"] !== undefined && p["flip"] !== true && p["flip"] !== false && p["flip"] !== "x" && p["flip"] !== "y") return badParams(id, "/flip", "true, false, \"x\" or \"y\"", p["flip"]);
-      if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) {
-        if (!parseFacePlane(plane)) return badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
-        // Upstream flip_param: a face already faces outward.
-        if (p["flip"] !== undefined && p["flip"] !== false) return badParams(id, "/flip", "absent: flip is for origin and explicit planes; a face already faces outward", p["flip"]);
-        return id === "sketch.create" ? optionalString(id, p, "name") : null;
-      }
-      if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
-        for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
-        const origin = (plane as Record<string, unknown>)["origin"];
-        if (origin !== undefined && !inRangeVec(origin, 3)) return badParams(id, "/plane/origin", `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, origin);
-      }
-      if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} with non-zero perpendicular axes, or {face: {step, role}}", plane);
+      const bad = planeError(id, plane);
+      if (bad) return bad;
+      // Upstream flip_param: a face already faces outward.
+      if (isFacePlane(plane) && p["flip"] !== undefined && p["flip"] !== false) return badParams(id, "/flip", "absent: flip is for origin and explicit planes; a face already faces outward", p["flip"]);
       return id === "sketch.create" ? optionalString(id, p, "name") : null;
     }
     case "sketch.rectangle.two_point": {
@@ -2517,6 +3553,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.pattern.circular":
     case "sketch.offset":
       return optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
+    case "sketch.insert_svg":
+    case "sketch.insert_dxf":
+      // The file's text is no short id (boundedValues): svgops.ts checks it, and every other key.
+      return optionalString(id, p, "sketch") ?? insertDrawingParamsError(id, p) ?? newSketchError(id, p);
     case "sketch.finish":
       return optionalString(id, p, "sketch");
     case "sketch.cancel":
@@ -2531,10 +3571,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", p["profiles"])) ??
         pickShapeError(id, p["profiles"]) ??
         repeatedIndex(id, p["profiles"]) ??
-        positiveLength(id, p, "distance") ??
-        oneOf(id, p, "extent", ["distance", "symmetric"]) ??
-        oneOf(id, p, "direction", ["positive", "negative"]) ??
-        (p["extent"] === "symmetric" && p["direction"] !== undefined ? badParams(id, "/direction", "absent for a symmetric extent (it grows both ways)", p["direction"]) : null) ??
+        extentParamsError(id, p) ??
         (p["operation"] === "auto" ? badParams(id, "/operation", "new, join, cut or intersect (auto, which picks one from what the profile touches, is not ported)", p["operation"]) : oneOf(id, p, "operation", ["new", "join", "cut", "intersect"])) ??
         (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
         (p["targets"] !== undefined && (p["operation"] ?? "new") === "new" ? badParams(id, "/targets", "absent for a new body (targets are what a join, cut or intersect applies to)", p["targets"]) : null) ??
@@ -2553,6 +3590,31 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (p["keep_tools"] === undefined || typeof p["keep_tools"] === "boolean" ? null : badParams(id, "/keep_tools", "true or false", p["keep_tools"]))
       );
     }
+    case "solid.emboss":
+      return (
+        optionalString(id, p, "sketch") ??
+        (p["profiles"] === undefined || p["profiles"] === "all" || (Array.isArray(p["profiles"]) && p["profiles"].length > 0) ? null : badParams(id, "/profiles", "\"all\", or a non-empty list of profile indices or {curves: [ids]}", brief(p["profiles"]))) ??
+        pickShapeError(id, p["profiles"]) ??
+        repeatedIndex(id, p["profiles"]) ??
+        boundedValues(id, p, false) ??
+        positiveLength(id, p, "depth") ??
+        oneOf(id, p, "mode", ["emboss", "deboss"]) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["face"] === undefined || parseFaceRef(p["face"]) ? null : badParams(id, "/face", "a face of a step's body: {step, role} or {step, index} (upstream's point on the face is a pick, which NuoCAD names by reference)", brief(p["face"]))) ??
+        (["offset_x", "offset_y"] as const).map((k) => (p[k] === undefined || (typeof p[k] === "number" && Number.isFinite(p[k]) && Math.abs(p[k]) <= MODEL_RANGE_MM) ? null : badParams(id, `/${k}`, `a number in mm within ±${MODEL_RANGE_MM} (expressions are not ported yet)`, p[k]))).find((e) => e) ??
+        (p["angle"] === undefined || (typeof p["angle"] === "number" && Number.isFinite(p["angle"]) && Math.abs(p["angle"]) <= MAX_EMBOSS_ANGLE) ? null : badParams(id, "/angle", `a number of degrees within ±${MAX_EMBOSS_ANGLE} (expressions are not ported yet)`, p["angle"]))
+      );
+    case "solid.engrave": {
+      const tool = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
+      const curves = p["curves"];
+      return (
+        optionalString(id, p, "sketch") ??
+        (curves === undefined || (Array.isArray(curves) && curves.length > 0 && curves.length <= MAX_LIST && curves.every((c) => typeof c === "string" && c.length > 0 && c.length <= MAX_ID_CHARS) && new Set(curves).size === curves.length) ? null : badParams(id, "/curves", `a list of 1 to ${MAX_LIST} curve ids of the sketch, each once`, brief(curves))) ??
+        (tool ? badParams(id, tool.pointer, tool.expected, brief(tool.value)) : null) ??
+        (p["targets"] === undefined || (Array.isArray(p["targets"]) && p["targets"].length > 0 && p["targets"].length <= MAX_BODY_REFS && p["targets"].every((t) => typeof t === "string" && t.length > 0 && t.length <= MAX_ID_CHARS) && new Set(p["targets"]).size === p["targets"].length) ? null : badParams(id, "/targets", `a list of 1 to ${MAX_BODY_REFS} body names, each once`, brief(p["targets"]))) ??
+        (p["face"] === undefined || parseFaceRef(p["face"]) ? null : badParams(id, "/face", "a face of a step's body: {step, role} or {step, index}", brief(p["face"])))
+      );
+    }
     case "solid.fillet":
       return positiveLength(id, p, "radius") ?? (parseFilletEdges(p["edges"]) ? null : badParams(id, "/edges", "a non-empty list of {step, role} or {step, index}, or {all: <step>}", p["edges"]));
     case "inspect.measure":
@@ -2565,7 +3627,24 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "edit.undo":
     case "edit.redo":
       return null;
+    case "canvas.insert":
+    case "canvas.edit":
+    case "canvas.frame_sketch":
+    case "canvas.calibrate":
+    case "canvas.straighten":
+    case "canvas.delete":
+    case "canvas.to_sketch":
+    case "canvas.decal":
+      return canvasParamsError(id, p);
+    case "selection.delete":
+      return selectionDeleteError(p);
   }
+}
+
+/** A canvas command's refusal with upstream's reason (sketch_canvas.rs `bad`): a locked or anchored canvas, points that
+ *  coincide, an image off the open sketch's plane. */
+function canvasRefused(id: string, reason: string): ErrorBase {
+  return { code: "BadParams", what: `${id}: ${reason}`, recovery: "change the request (get_state lists the canvases); nothing was changed", sideEffects: "none", context: { id, reason } };
 }
 
 /** A profile pick that is neither an index (0, 1, …), exactly {curves: [ids]} nor exactly {point: [x, y]} (upstream
@@ -2597,6 +3676,12 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
   const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));
   if (unknown !== undefined) return `amend: ${id} takes ${allowed.join(", ")}, not ${unknown}`;
+  // canvas.to_sketch records the sketch it made beside the keys a call sends (traceCanvas).
+  if (id === "canvas.to_sketch") {
+    const { sketch, ...sent } = params;
+    if (!(typeof sketch === "string" && sketch.length > 0 && sketch.length <= MAX_ID_CHARS)) return "canvas.to_sketch: its step records `sketch`, the sketch it adds to";
+    params = sent;
+  }
   const bad = paramsError(id as KeyedCommand, params);
   if (bad) return bad.what;
   const refs = id === "solid.fillet" ? parseFilletEdges(params["edges"])?.refs.length ?? 0 : 0;
@@ -2827,6 +3912,9 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       const bad = patternParamsError(id, p);
       return bad ? badParams(id, bad.path, bad.expected, p[bad.path.slice(1)]) : null;
     }
+    case "sketch.insert_svg":
+    case "sketch.insert_dxf":
+      return insertDrawingParamsError(id, p) ?? newSketchError(id, p);
     case "sketch.offset": {
       const cs = p["curves"];
       if (!(Array.isArray(cs) && cs.length > 0 && cs.length <= MAX_OFFSET_CURVES && cs.every((x) => typeof x === "string"))) return badParams(id, "/curves", `1 to ${MAX_OFFSET_CURVES} curve ids`, brief(cs));
@@ -2881,6 +3969,31 @@ function inRangeVec(v: unknown, n: number): boolean {
   return Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x) && Math.abs(x) <= MODEL_RANGE_MM);
 }
 
+const isFacePlane = (plane: unknown): boolean => plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane;
+
+/** What is wrong with a sketch plane as sketch.create takes it (an origin plane, {origin, x_dir, y_dir}, or a face by
+ *  {face: {step, role}}), or null. Whether the face exists is the create's to check (placedPlane). */
+function planeError(id: string, plane: unknown): ErrorBase | null {
+  if (isFacePlane(plane)) return parseFacePlane(plane) ? null : badParams(id, "/plane/face", "{face: {step, role}}: a flat face of a body built before the sketch", plane);
+  if (plane !== null && typeof plane === "object" && !Array.isArray(plane)) {
+    for (const k of Object.keys(plane)) if (!["origin", "x_dir", "y_dir"].includes(k)) return badParams(id, `/plane/${k}`, "absent: a plane takes origin, x_dir, y_dir", (plane as Record<string, unknown>)[k]);
+    const origin = (plane as Record<string, unknown>)["origin"];
+    if (origin !== undefined && !inRangeVec(origin, 3)) return badParams(id, "/plane/origin", `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, origin);
+  }
+  if (!resolveFrame(plane)) return badParams(id, "/plane", "XY, XZ, YZ, {origin, x_dir, y_dir} with non-zero perpendicular axes, or {face: {step, role}}", plane);
+  return null;
+}
+
+/** A drawing insert's new sketch, made when none is open: `plane` as sketch.create takes it, `name` a short string (null
+ *  is the key left out). Whether the name is free, and the face there, sketch.create checks when it runs. */
+function newSketchError(id: string, p: Record<string, unknown>): ErrorBase | null {
+  if (p["plane"] !== undefined && p["plane"] !== null) {
+    const bad = planeError(id, p["plane"]);
+    if (bad) return bad;
+  }
+  return p["name"] === null ? null : optionalString(id, p, "name");
+}
+
 function optionalString(id: string, params: object, key: string): ErrorBase | null {
   const v = (params as Record<string, unknown>)[key];
   return v === undefined || (typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS) ? null : badParams(id, `/${key}`, `a non-empty string of at most ${MAX_ID_CHARS} characters`, brief(v));
@@ -2900,9 +4013,10 @@ function oneOf(id: string, params: object, key: string, values: readonly string[
  *  when they have the shape replay applies (a log written by hand may carry anything); with `resolutions`, a fillet's
  *  pick a rebind answers stands for the rebound edge. */
 export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]): unknown[] | undefined {
-  const picks = s.command === "solid.extrude" ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
+  const regions = s.command === "solid.extrude" || s.command === "solid.emboss";
+  const picks = regions ? s.decided?.["profiles"] : s.command === "solid.fillet" ? s.decided?.["edges"] : undefined;
   const refs = s.command === "solid.fillet" ? parseFilletEdges(s.params["edges"]) : null;
-  const recorded = Array.isArray(picks) && (s.command === "solid.extrude" ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
+  const recorded = Array.isArray(picks) && (regions ? picks.every(isCurvesPick) : picks.every(isEdgeRef) && picks.length === refs?.refs.length) ? picks : undefined;
   if (!refs || refs.all || !resolutions) return recorded;
   let rebound = false;
   const meant = refs.refs.map((r, i) => {

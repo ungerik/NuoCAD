@@ -2,7 +2,7 @@
 // requests with values and never throws; a Web Worker (src/runtime/worker.ts) carries it in the browser, and tests
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
-import type { Body, DisplayTessellation, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
+import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
@@ -10,6 +10,7 @@ import type { Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
+import { AssetStore } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 
@@ -191,16 +192,29 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision, assets: Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+      case "asset.add": {
+        const r = this._ops.addAsset(req.bytes);
+        return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
+      }
+      case "asset": {
+        const bytes = typeof req.name === "string" ? this._ops.assets.get(req.name) : undefined;
+        if (!bytes) return { kind: "asset", ok: false, error: badParams("asset", "/name", "an asset of the open design (a canvas's `asset`)", req.name) };
+        return { kind: "asset", ok: true, name: req.name, bytes };
+      }
       case "open": {
         const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
+        const assets = new AssetStore();
+        const given = req.assets !== null && typeof req.assets === "object" ? Object.entries(req.assets) : [];
+        const warnings = [...parsed.log.warnings, ...assets.load(given).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
-        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), this.options);
+        const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
+        for (const name of missingAssets(parsed.log.entries.map((r) => r.entry), assets)) warnings.push(`E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
         this._ops = ops;
         this.documents++;
         session.held.clear();
-        return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings: parsed.log.warnings };
+        return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings };
       }
       case "new":
         this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
@@ -252,7 +266,7 @@ export class CadRuntime {
         this.disconnect(session);
         return { kind: "disconnected" };
       default:
-        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
+        return { kind: "failed", error: badParams("runtime", "/kind", "snapshot, state, history, operation, mutate, apply, preview, measure, read, commands, describe, check, log, asset.add, asset, open, new, replay.* or disconnect", (req as { kind?: unknown }).kind) };
     }
   }
 
@@ -325,7 +339,7 @@ export class CadRuntime {
       // The last extrude or combine that built this body: its roles are what a fillet references, on whichever body is
       // current (a join or a combine names the faces of every body it took in).
       // A step that changed several bodies (a cut across two) names each body's faces and edges in its part of its topology.
-      const extrude = [...steps].reverse().find((s) => (s.command === "solid.extrude" || s.command === "solid.combine") && s.status === "ok" && s.topology && (s.bodyName === b.name || s.bodies?.some((x) => x.name === b.name)));
+      const extrude = [...steps].reverse().find((s) => (s.command === "solid.extrude" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave") && s.status === "ok" && s.topology && (s.bodyName === b.name || s.bodies?.some((x) => x.name === b.name)));
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
       const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, topology, commit);
       return { name: b.name, step: b.step, meshId: id, faces, edges, vertices };
@@ -343,9 +357,18 @@ export class CadRuntime {
     const key = `${b.name}\n${b.step}\n${extrudeStep ?? ""}`;
     const hit = this.refs.get(b.body);
     if (hit?.key === key) return hit;
-    const refs = { key, faces: faceRefs(b, mesh), edges: edgeRefs(b, mesh, extrudeStep, topology), vertices: vertexRefs(b, extrudeStep, topology) };
+    const refs = { key, faces: faceRefs(b, mesh, this.surfacesOf(b.body)), edges: edgeRefs(b, mesh, extrudeStep, topology), vertices: vertexRefs(b, extrudeStep, topology) };
     if (commit) this.refs.set(b.body, refs);
     return refs;
+  }
+
+  /** The surface of each face of `body` (cylinder walls for the Emboss handles); none when the kernel cannot read them. */
+  private surfacesOf(body: Body): FaceSurface[] {
+    try {
+      return this.kernel.faceSurfaces(body);
+    } catch {
+      return [];
+    }
   }
 
   private meshOf(body: Body): { id: string; mesh: DisplayTessellation } {
@@ -397,11 +420,14 @@ export function fileRefused(code: string, what: string, line?: number): ErrorBas
   };
 }
 
-function faceRefs(b: DisplayBody, mesh: DisplayTessellation): PickRef[] {
+/** Face `k` of the mesh is face `k` of the body: a face on a cylinder carries its wall (`surfaces`, in that order). */
+function faceRefs(b: DisplayBody, mesh: DisplayTessellation, surfaces: readonly FaceSurface[]): PickRef[] {
   return mesh.faces.map((f, k) => {
     const face = b.topology?.faces.find((t) => near(t.center, f.center, 1e-6));
     const ref = face ? { step: b.step, index: face.index, role: face.role } : { step: b.step, index: k };
-    return { ref, label: `${b.name} · face ${k + 1}` };
+    const s = surfaces[k];
+    const wall = s?.kind === "cylinder" ? { wall: { origin: s.origin, axis: s.axis, radius: s.radius, convex: s.convex, fullTurn: s.fullTurn } } : {};
+    return { ref, label: `${b.name} · face ${k + 1}`, ...wall };
   });
 }
 
@@ -447,4 +473,15 @@ export function onPolyline(p: Vec3, lines: Float32Array, start: number, count: n
     if (Math.hypot(cx, cy, cz) <= tol + 1e-6 * Math.max(1, Math.hypot(p[0], p[1], p[2]))) return true;
   }
   return false;
+}
+
+/** The assets a log's canvas steps name (as sent or amended) that `assets` does not hold. */
+function missingAssets(entries: readonly Entry[], assets: AssetStore): string[] {
+  const out = new Set<string>();
+  for (const e of entries) {
+    if (!((e.kind === "op" && e.command === "canvas.insert") || e.kind === "amend")) continue;
+    const path = e.params["path"];
+    if (typeof path === "string" && path.startsWith("assets/") && !assets.has(path)) out.add(path);
+  }
+  return [...out].sort();
 }

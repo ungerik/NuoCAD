@@ -324,6 +324,1314 @@
       "resultSchema": null,
       "authored": false
     },
+    "canvas.calibrate": {
+      "canonicalId": "canvas.calibrate",
+      "toolName": "canvas_calibrate",
+      "method": "ops.canvas.calibrate",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "a, b, distance: scaled about a"
+      ],
+      "rejectedModes": [
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas",
+          "a",
+          "b",
+          "distance"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "a point on the canvas's plane, mm: the one the image is scaled about"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "another point on the plane, mm, not the same as a"
+          },
+          "distance": {
+            "type": "number",
+            "exclusiveMinimum": 1e-9,
+            "exclusiveMaximum": 1000000000,
+            "description": "what the distance from a to b really is, mm"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.decal": {
+      "canonicalId": "canvas.decal",
+      "toolName": "canvas_decal",
+      "method": "ops.canvas.decal",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "path (an image asset of the design: PNG or JPEG)",
+        "face: [x, y, z] on a flat face of a body (also as {face: [x, y, z]}), or {face: {step, role|index}}; recorded as the face's step and role, the decal following the face",
+        "offset, center, at, width, angle, flip, name, opacity (default 1, upstream's), frame: true, false or \"auto\"",
+        "lands as one canvas.insert step on the face (a decal is a canvas on a face, as upstream's is)"
+      ],
+      "rejectedModes": [
+        "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
+        "resolution and SVG images (the app draws an SVG into a PNG first)",
+        "a face picked by its body and index, its occurrence path or a fixed copy ({face, body, index, path, fixed})",
+        "finishing the open sketch on a free decal (the sketch stays open)",
+        "URDF export of a decal as a textured visual (NuoCAD has no URDF export)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "face"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^assets/[0-9a-f]{64}\\.(png|jpg)$",
+            "x-kind": "text",
+            "description": "the image: an asset of this design, assets/<sha256>.png or .jpg (the runtime's asset.add puts an image's bytes in and names it; the MCP server takes a file path here and does that itself)"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "[x, y, z] in mm on a flat face of a body: the image is centred there (refused on an edge between two faces, on a curved face or on none)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "description": "the same point, as sketch.create's picked-face form takes it"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the step that built the body (its stepId)"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the face's role (e.g. top, bottom, side:l1)"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "the face's index in the step's topology; recorded as its role"
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ],
+                    "description": "a flat face of a body (as sketch.create takes it); the canvas moves with the face"
+                  }
+                }
+              }
+            ],
+            "description": "the flat face the decal lies on, recorded by its step and role so the decal follows the face"
+          },
+          "offset": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: the face's plane moved this far along its normal (out of the body)"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's centre on the plane, in mm; default `at` projected, else the plane's origin"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[x, y, z] in mm, projected onto the plane, for the centre when `center` is not given"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.000001,
+                "exclusiveMaximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's width on the plane in mm (above 1e-6, below 1e7); its height follows the image; default 100"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its rotation on the plane, degrees; default 0"
+          },
+          "flip": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "mirror it left to right; default false"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its name; default Decal and the first number no canvas's name has"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 (clear) to 1 (opaque), a value outside clamped; default 1"
+          },
+          "resolution": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: an SVG is drawn into a PNG by the app before it becomes an asset"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "const": "auto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true ties the image to a construction rectangle around it (in the sketch being edited, which it must lie on, else in a new sketch), as canvas.frame_sketch does; \"auto\" frames it in the sketch being edited only when the face is on its plane"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.delete": {
+      "canonicalId": "canvas.delete",
+      "toolName": "canvas_delete",
+      "method": "ops.canvas.delete",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "canvas"
+      ],
+      "rejectedModes": [
+        "several canvases at once (selection.delete with `canvases` does that)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.edit": {
+      "canonicalId": "canvas.edit",
+      "toolName": "canvas_edit",
+      "method": "ops.canvas.edit",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "center, width, angle, opacity, flip, visible, name, locked",
+        "anchor: {sketch, bottom_left, bottom_right, top_left?} or null"
+      ],
+      "rejectedModes": [
+        "a canvas or sketch by number (NuoCAD's ids are step ids; names work too)",
+        "an angle or opacity of 1e9 or more (refused, where upstream ignores it)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new centre on its plane, mm"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.000001,
+                "exclusiveMaximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new width, mm; its height follows the image"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new rotation, degrees"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new opacity, 0 to 1 (clamped)"
+          },
+          "flip": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "mirror it left to right, or not"
+          },
+          "visible": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "show it or hide it"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its new name; blank keeps the name"
+          },
+          "locked": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "lock or unlock it: a locked canvas refuses center, width, angle, flip, an anchor, Calibrate, Straighten and Delete"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "sketch",
+                  "bottom_left",
+                  "bottom_right"
+                ],
+                "properties": {
+                  "sketch": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "sketch-ref",
+                    "description": "the sketch: its sketch.create step id or its name"
+                  },
+                  "bottom_left": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "bottom_right": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "top_left": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                }
+              }
+            ],
+            "description": "the sketch points the image's corners follow (without top_left its height follows the image), or null to let its own centre, width and angle place it again; an anchored canvas refuses center, width, angle, Calibrate and Straighten"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.frame_sketch": {
+      "canonicalId": "canvas.frame_sketch",
+      "toolName": "canvas_frame_sketch",
+      "method": "ops.canvas.frameSketch",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "in the sketch being edited, filling a closed outline of four lines there, or in a new sketch on the canvas's plane",
+        "name"
+      ],
+      "rejectedModes": [
+        "components",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the new sketch's name when no sketch is being edited; default `<canvas> frame`"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.insert": {
+      "canonicalId": "canvas.insert",
+      "toolName": "canvas_insert",
+      "method": "ops.canvas.insert",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "path (an image asset of the design: PNG or JPEG)",
+        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}} for a flat face of a body, recorded by its role, the canvas following the face, {face: [x, y, z]} for the flat face at a point, recorded as that face's step and role and centring the image there, or {origin?, x_dir, y_dir}), offset",
+        "center, at, width, angle, flip, name, opacity",
+        "frame: true, false or \"auto\""
+      ],
+      "rejectedModes": [
+        "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
+        "resolution and SVG images (the app draws an SVG into a PNG first)",
+        "a construction plane, a fixed copy of a face ({face: {body, path, fixed}}) or a face picked by its body and index, or an expression as the plane or offset",
+        "finishing the open sketch on a free insert (the sketch stays open)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^assets/[0-9a-f]{64}\\.(png|jpg)$",
+            "x-kind": "text",
+            "description": "the image: an asset of this design, assets/<sha256>.png or .jpg (the runtime's asset.add puts an image's bytes in and names it; the MCP server takes a file path here and does that itself)"
+          },
+          "plane": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "XY, XZ or YZ (or Top, Front, Right; any case)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the step that built the body (its stepId)"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the face's role (e.g. top, bottom, side:l1)"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "the face's index in the step's topology; recorded as its role"
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ],
+                    "description": "a flat face of a body (as sketch.create takes it); the canvas moves with the face"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[x, y, z] in mm on a flat face of a body: that face (refused on an edge between two, on a curved face or on none), recorded by its step and role; the image is centred at the point unless `at` or `center` place it"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "properties": {
+                  "origin": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "x_dir": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  },
+                  "y_dir": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the plane the image lies on; default XY. An XZ canvas is saved upright, facing Front view; on a face named by its step and role without `at` or `center` the image is centred on a point inside the face"
+          },
+          "offset": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: the plane moved this far along its normal (XZ's own, +y)"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's centre on the plane, in mm; default `at` projected, else the plane's origin"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[x, y, z] in mm, projected onto the plane, for the centre when `center` is not given"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.000001,
+                "exclusiveMaximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's width on the plane in mm (above 1e-6, below 1e7); its height follows the image; default 100"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its rotation on the plane, degrees; default 0"
+          },
+          "flip": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "mirror it left to right; default false"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its name; default Canvas and the first number no canvas's name has"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 (clear) to 1 (opaque), a value outside clamped; default 0.5"
+          },
+          "resolution": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: an SVG is drawn into a PNG by the app before it becomes an asset"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "const": "auto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true ties the image to a construction rectangle around it (in the sketch being edited, which it must lie on, else in a new sketch), as canvas.frame_sketch does; \"auto\" frames it in the sketch being edited only when it lies on its plane"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.straighten": {
+      "canonicalId": "canvas.straighten",
+      "toolName": "canvas_straighten",
+      "method": "ops.canvas.straighten",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "a, b, angle: turned about a, the shorter way"
+      ],
+      "rejectedModes": [
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canvas",
+          "a",
+          "b"
+        ],
+        "properties": {
+          "canvas": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name"
+          },
+          "a": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "a point on the canvas's plane, mm, on the line: the one the image turns about"
+          },
+          "b": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              }
+            ],
+            "description": "another point on the line, mm, not the same as a"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the direction the line should have, degrees from the plane's x axis, counter-clockwise: 0 horizontal (default), 90 vertical"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
+    "canvas.to_sketch": {
+      "canonicalId": "canvas.to_sketch",
+      "toolName": "canvas_to_sketch",
+      "method": "ops.canvas.toSketch",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "the whole picture (Otsu's threshold)",
+        "at: one point or a list of 1 to 64, the colour regions around them",
+        "tolerance",
+        "regions: 1 to 64 points, each with its own tolerance; keep_small_contours with them",
+        "resolution (the working picture's longest side, 1 to 40000000 pixels)",
+        "name",
+        "an anchored canvas, traced where its frame shows it"
+      ],
+      "rejectedModes": [
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "canvas": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "text",
+            "description": "the canvas: its canvas.insert step id or its name; absent or null: the last canvas"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the new sketch's name; default `<canvas> sketch` (the first free one)"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/vec2"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "x",
+                        "y"
+                      ],
+                      "properties": {
+                        "x": {
+                          "type": "number",
+                          "minimum": -1000000,
+                          "maximum": 1000000
+                        },
+                        "y": {
+                          "type": "number",
+                          "minimum": -1000000,
+                          "maximum": 1000000
+                        }
+                      }
+                    }
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a point [x, y] on the canvas's plane (mm), or a list of 1 to 64: only the region joined to each point whose colour is within `tolerance` of the colour there is traced, all of them together into one sketch; absent: the whole picture"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `at`: how far a pixel's colour may differ from the colour at `at` and still join the region, 0 (the same colour) to 100 (any); default 20"
+          },
+          "regions": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "at",
+                    "tolerance"
+                  ],
+                  "properties": {
+                    "at": {
+                      "$ref": "#/$defs/vec2",
+                      "description": "a seed point [x, y] on the canvas's plane (mm)"
+                    },
+                    "tolerance": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100,
+                      "description": "how far a pixel's colour may differ from the seed's, 0 to 100"
+                    }
+                  }
+                },
+                "minItems": 1,
+                "maxItems": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1 to 64 regions traced together into one sketch, each with its own colour tolerance; not with `at` or `tolerance`"
+          },
+          "keep_small_contours": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "with `regions`: true keeps the small outlines the trace otherwise drops; default false"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 40000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the longest side of the working picture in pixels, 1 to 40000000 (default 512); a smaller picture is never enlarged; larger keeps finer detail and takes longer"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
     "component.activate": {
       "canonicalId": "component.activate",
       "toolName": "component_activate",
@@ -3453,12 +4761,104 @@
       "namespace": "selection",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "canvases: canvases by canvas.insert step id or name, deleted as one undo step; a locked one is kept and named in `skipped`",
+        "dry_run: report what would go and change nothing",
+        "the empty lists and all_bodies: false that upstream's app sends with them"
+      ],
+      "rejectedModes": [
+        "items, components, occurrences, point_clouds and joints with anything in them, and all_bodies: true (not ported: retract a feature, sketch.delete sketch entities)",
+        "preserve_projection_link has no effect (no projections to keep)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "canvases": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 10000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "description": "the canvases to delete: canvas.insert step ids or names"
+          },
+          "items": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "features, bodies or sketch entities: not ported, so only empty"
+          },
+          "components": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "occurrences": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "point_clouds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "joints": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 0,
+            "description": "not ported, so only empty"
+          },
+          "all_bodies": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "enum": [
+              false,
+              null
+            ],
+            "description": "delete every body: not ported, so only false"
+          },
+          "preserve_projection_link": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "taken and ignored (no projections)"
+          },
+          "dry_run": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "report what would be deleted and skipped, changing nothing"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "selection.get": {
       "canonicalId": "selection.get",
@@ -8274,14 +9674,209 @@
       "toolName": "sketch_drawing_bounds",
       "method": "ops.sketch.drawingBounds",
       "namespace": "sketch",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "text (an SVG file's text, or a DXF's: an ASCII DXF's text or a binary DXF's bytes in base64)",
+        "format svg, dxf",
+        "dpi (SVG)",
+        "fit (auto_simplify)"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core reads no files: the app sends the file's text as `text`; with no path, `format` says it is a DXF)",
+        "dpi with format dxf (a DXF has no pixels, as upstream)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 67108864,
+            "x-kind": "text",
+            "description": "the SVG or DXF file's text (the app reads the file and sends its text; a binary DXF its bytes in base64)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core reads no files; the app sends the file's text as `text`"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "\"svg\" (default; any text but \"dxf\" reads an SVG, as upstream) or \"dxf\" in any case; null is the default"
+          },
+          "dpi": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the dots per inch an SVG's pixels are read at, as sketch.insert_svg's `dpi` (default 96; null is the default); refused for a DXF, which has no pixels"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "also work out `auto_simplify`: the smallest Simplify distance (mm on the drawing, to 0.01) at which sketch.insert_svg or sketch.insert_dxf adds it to a sketch within the sketch's and the solver's limits (null: false)"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "min": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "point2",
+            "description": "the drawn geometry's lower left corner, [x, y] in mm, y up, in the file's own size"
+          },
+          "max": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "items": false,
+            "x-kind": "point2",
+            "description": "the drawn geometry's upper right corner, [x, y] in mm"
+          },
+          "width": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "max[0] - min[0] in mm"
+          },
+          "height": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "max[1] - min[1] in mm"
+          },
+          "sheet": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "min": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "items": false,
+                "x-kind": "point2",
+                "description": "the box's lower left corner, [x, y] in mm"
+              },
+              "max": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "minItems": 2,
+                "maxItems": 2,
+                "items": false,
+                "x-kind": "point2",
+                "description": "the box's upper right corner, [x, y] in mm"
+              },
+              "width": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "max[0] - min[0]: the box's width in mm"
+              },
+              "height": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "max[1] - min[1]: the box's height in mm"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "width",
+              "height"
+            ],
+            "x-kind": "object",
+            "description": "the SVG's sheet (its viewBox, else its width and height) in the same coordinates; left out when it names none, and for a DXF, which has none"
+          },
+          "edges": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many drawn elements it has (lines, arcs, circles, ellipses, splines, conics, points and texts; a knotted DXF spline counts once per knot span): about what the insert adds curves for"
+          },
+          "auto_simplify": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "with `fit`: the smallest Simplify distance in mm (0 when it fits as drawn); left out when no distance up to the cap (a hundredth of the drawing's span, and 100 mm) does"
+          }
+        },
+        "required": [
+          "min",
+          "max",
+          "width",
+          "height",
+          "edges"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "sketch.edit": {
       "canonicalId": "sketch.edit",
@@ -9327,28 +10922,470 @@
       "toolName": "sketch_insert_dxf",
       "method": "ops.sketch.insertDxf",
       "namespace": "sketch",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "text (the DXF file's text; a binary DXF as base64)",
+        "LINE, ARC, CIRCLE, ELLIPSE, LWPOLYLINE and POLYLINE (bulges as arcs), SPLINE (knots and weights as Bézier pieces), POINT, and INSERT of blocks (nested up to 16 deep)",
+        "$INSUNITS (the drawing is read in mm)",
+        "at, scale, width, height, angle, align",
+        "tolerance, simplify",
+        "fixed",
+        "plane, name (with no sketch open: a new sketch on `plane`, default XY, named `name`, made in the same step; reports `created_sketch`)"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
+        "dpi and size_from viewbox (SVG-only: a DXF has no pixels and no sheet)",
+        "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
+        "DWG (a DWG is not a DXF: save it as DXF first)",
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 67108864,
+            "x-kind": "text",
+            "description": "the DXF file's text (ASCII DXF; the app reads the file and decodes it), or a binary DXF as base64 (it starts QXV0b0NBRCBCaW5hcnkgRFhG)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core reads no files; send the file's text as `text`"
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "[x, y] in mm where the file's origin goes (or, with align center, the drawing's middle); default [0, 0]"
+          },
+          "scale": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "a size factor; outside 1e-9 to 1e6 it reads as 1; width or height win over it"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's width before rotation, aspect kept; wins over height and scale"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's height before rotation, aspect kept; wins over scale"
+          },
+          "dpi": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: `dpi` is for SVG drawings; a DXF has no pixels"
+          },
+          "size_from": {
+            "const": "geometry",
+            "x-kind": "literal",
+            "description": "geometry only: a DXF has no sheet, so width and height are the drawn geometry's box"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees, counter-clockwise about the file's origin (or the drawing's middle with align center)"
+          },
+          "align": {
+            "enum": [
+              "origin",
+              "center"
+            ],
+            "description": "default origin (`at` is where the file's origin goes); center: `at` is where the drawing's middle goes, and it turns and scales about it"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm within which ends join (default 0.0001; brought inside 1e-9 to 10, one not above 0 reads as the default)"
+          },
+          "simplify": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm on the drawing as drawn, brought inside 0 to 100 and a hundredth of the drawing (default 0: every edge as drawn): runs of lines are followed within it by fewer lines"
+          },
+          "fixed": {
+            "type": "boolean",
+            "description": "every point it adds gets a Fix constraint, so the drawing stays where it is put"
+          },
+          "plane": {
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "$ref": "#/$defs/point3"
+                  },
+                  "x_dir": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "y_dir": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/entity",
+                    "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  }
+                }
+              }
+            ],
+            "description": "with no sketch open, the plane of the sketch the insert makes (default XY; sketch.create's forms, a body's flat face included); ignored when a sketch is open"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with no sketch open, the name of the sketch the insert makes (unique among sketches); ignored when a sketch is open"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the open sketch"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "mm, within the modelling range"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.insert_svg": {
       "canonicalId": "sketch.insert_svg",
       "toolName": "sketch_insert_svg",
       "method": "ops.sketch.insertSvg",
       "namespace": "sketch",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "text (the SVG file's text)",
+        "at, scale, width, height, angle, align",
+        "dpi, size_from",
+        "tolerance, simplify",
+        "fixed",
+        "plane, name (with no sketch open: a new sketch on `plane`, default XY, named `name`, made in the same step; reports `created_sketch`)"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core reads no files: the app reads the file and sends its text as `text`)",
+        "text elements (sketch text is not ported: left out with a warning, `texts` is 0)",
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 67108864,
+            "x-kind": "text",
+            "description": "the SVG file's text (the app reads the file; byte-order marks, UTF-16 and gzip are its to decode)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core reads no files; send the file's text as `text`"
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "[x, y] in mm where the file's origin goes (or, with align center, the drawing's middle); default [0, 0]"
+          },
+          "scale": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "a size factor; outside 1e-9 to 1e6 it reads as 1; width or height win over it"
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's width before rotation, aspect kept; wins over height and scale"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000000,
+            "description": "mm: the drawing's height before rotation, aspect kept; wins over scale"
+          },
+          "dpi": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "the dots per inch the file's pixels are read at (default 96); lengths with a unit such as mm keep it"
+          },
+          "size_from": {
+            "enum": [
+              "geometry",
+              "viewbox"
+            ],
+            "description": "default geometry (width and height are the drawn geometry's box); viewbox sizes and centres by the SVG's sheet"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "degrees, counter-clockwise about the file's origin (or the drawing's middle with align center)"
+          },
+          "align": {
+            "enum": [
+              "origin",
+              "center"
+            ],
+            "description": "default origin (`at` is where the file's origin goes); center: `at` is where the drawing's (or sheet's) middle goes, and it turns and scales about it"
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm within which ends join (default 0.0001; brought inside 1e-9 to 10, one not above 0 reads as the default)"
+          },
+          "simplify": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm on the drawing as drawn, brought inside 0 to 100 and a hundredth of the drawing (default 0: every edge as drawn): runs of lines are followed within it by fewer lines"
+          },
+          "fixed": {
+            "type": "boolean",
+            "description": "every point it adds gets a Fix constraint, so the drawing stays where it is put"
+          },
+          "plane": {
+            "oneOf": [
+              {
+                "enum": [
+                  "XY",
+                  "XZ",
+                  "YZ"
+                ]
+              },
+              {
+                "type": "object",
+                "required": [
+                  "x_dir",
+                  "y_dir"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "$ref": "#/$defs/point3"
+                  },
+                  "x_dir": {
+                    "$ref": "#/$defs/vec3"
+                  },
+                  "y_dir": {
+                    "$ref": "#/$defs/vec3"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/entity",
+                    "description": "a flat face of a body built before the sketch; the sketch moves with it"
+                  }
+                }
+              }
+            ],
+            "description": "with no sketch open, the plane of the sketch the insert makes (default XY; sketch.create's forms, a body's flat face included); ignored when a sketch is open"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "with no sketch open, the name of the sketch the insert makes (unique among sketches); ignored when a sketch is open"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "stepId of the sketch; default the open sketch"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          },
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "point3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "mm, within the modelling range"
+          },
+          "entity": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the step that built the body (its stepId)"
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "the entity's role (e.g. top, side:l1, side:l1|top, side:l1|side:l2|top)"
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "the entity's index in the step's topology, when it has no role"
+              }
+            },
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ]
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "sketch.inspect": {
       "canonicalId": "sketch.inspect",
@@ -14439,12 +16476,197 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "sketch (a finished sketch's step id; defaults to the last finished sketch)",
+        "profiles: omitted (every profile, a loop inside another its hole), \"all\", or picks by index, {curves} or {point}, as solid.extrude takes them",
+        "depth (number, mm)",
+        "mode: emboss|deboss (default emboss: raised and joined; deboss: sunk and cut)",
+        "targets (body names, recorded by the step that made each; default every body before the step; with face, only the face's body)",
+        "face: {step, role} or {step, index} naming a flat face of a step's body (upstream's world point on the face is a pick): the profiles are laid on that face along the sketch's normal, and a profile off the face refuses the emboss with upstream's words",
+        "face on a cylinder wall (a whole cylinder or sleeve, a bore, or a partial wall such as a half tube): a sketch tangent to the wall wraps the profiles round it, keeping their length round the wall (emboss_cylinder_at); any other sketch lays each profile on the wall at its centroid (emboss_project_pieces' cylinder branch); upstream's refusals and words (a profile past an end, round past a turn, off a partial wall's edge, a depth through the axis or the wall, a raised profile running into the body or a sunk one breaking out of it, a depth not below the radius)",
+        "no face: the profiles raised (or sunk) from the sketch's plane and joined to (cut from) the bodies they meet; a flat top with rounded edges or a pocket floor with rounded inside corners is raised flat (#21195)",
+        "no face with the sketch tangent to a cylinder wall the profiles reach and no flat face holding them: wrapped round that wall (infer_cylinder_emboss, infer_emboss_selection), that wall's body the one changed; two such bodies refused (multiple tangent cylinders ...)",
+        "offset_x, offset_y (mm, along the sketch's x and y) and angle (degrees, counter-clockwise about the middle of the profiles' bounds; the offsets are not turned)",
+        "warnings: an emboss or deboss that changes nothing, a join apart from its target (no New Body hint)"
+      ],
+      "rejectedModes": [
+        "face on a curved face that is not a cylinder wall (a sphere, a torus, a free-form face): not ported yet, refused (cause not_ported)",
+        "a cylinder wall that is not a rectangle in angle and height (a slot or a notch cut across it, a slanted end): upstream reads its edges exactly (wall_outline); not ported yet, refused (cause not_ported)",
+        "tangent rings: a pick on a ring of faces tangent to each other standing for the ring's face under the text (#22845, #21423)",
+        "a partial cylinder wall carrying on onto a tangent rectangle beside it",
+        "expressions and unit strings for depth, offset_x, offset_y and angle (\"1 mm\", \"90 deg\"): plain numbers only",
+        "mode in other letter case (\"Deboss\"): upstream lowercases it, NuoCAD refuses it",
+        "face as a world point [x,y,z]: NuoCAD names faces by reference",
+        "touching, name (a feature name: NuoCAD steps carry none)",
+        "components (an emboss across a moved part's placement)"
+      ],
+      "dependencies": [
+        "sketch.finish",
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "depth"
+        ],
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the finished sketch whose profiles are embossed, by its step id; defaults to the last finished sketch"
+          },
+          "profiles": {
+            "description": "the profiles to emboss: by default every profile, a loop inside another being its hole; \"all\" for every profile; or picks by index, by the curves of a profile's outer loop or by a point inside it, as solid.extrude takes them",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "depth": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "mm: how far the profiles are raised (emboss) or sunk (deboss)"
+          },
+          "mode": {
+            "enum": [
+              "emboss",
+              "deboss"
+            ],
+            "default": "emboss",
+            "description": "emboss: raised from the face (or the sketch's plane) and joined to the body; deboss: sunk into it and cut"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the bodies it changes, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step; with face, the face's body, which is then the only target allowed"
+          },
+          "face": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "role"
+                ]
+              },
+              {
+                "required": [
+                  "index"
+                ]
+              }
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "description": "a face of a step's body, by role or index (recorded by role): a flat face takes the profiles along the sketch's normal; a cylinder wall takes them wrapped round it when the sketch touches the wall, else each at its centroid's place on the wall; a profile off the face refuses the emboss and the design is left as it was. Other curved faces are refused as not ported yet"
+          },
+          "offset_x": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: a shift of the profiles along the sketch's x before they are laid on the face; the sketch is not changed"
+          },
+          "offset_y": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: a shift of the profiles along the sketch's y"
+          },
+          "angle": {
+            "type": "number",
+            "minimum": -3600,
+            "maximum": 3600,
+            "description": "degrees: a turn of the profiles, counter-clockwise in the sketch, about the middle of their bounds; the offsets are not turned with them"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true
     },
     "solid.extrude": {
       "canonicalId": "solid.extrude",
@@ -14457,6 +16679,10 @@
         "distance (number, mm)",
         "extent: distance|symmetric (symmetric: distance is the total thickness, split evenly; upstream's total_distance)",
         "direction: positive|negative",
+        "through_all: true, or extent: through_all (upstream Through All: past every body in its scope, read again on each rebuild; a join stops on the bodies' far corner; with extent symmetric, both ways)",
+        "to: a point [x, y, z], {face: {step, role}} or {vertex: {step, role}}, and to_offset (upstream To Object: runs to the face's or corner's level along the sketch's normal, to_offset past it; a point is recorded as the corner or face there, else as {point}; the face must be flat and parallel to the sketch)",
+        "distance2 or through_all2 (upstream Two Sides: the second side runs the other way from the first; a negative distance2 turns it to the first side's way)",
+        "taper and taper2 (upstream's draft angle in degrees, positive growing the profile toward the far end; each side of a symmetric or two-sided extrude drafted from the sketch's plane, taper2 defaulting to taper; walls of lines, arcs and circles)",
         "sketch (defaults to the last finished sketch)",
         "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
         "name",
@@ -14467,16 +16693,11 @@
       ],
       "rejectedModes": [
         "distance as an expression string (needs the ExpressionEvaluator seam)",
-        "through_all",
-        "taper",
         "face / faces / face_body (extrude a body face)",
         "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
-        "distance2 (Two Sides: a second distance the other way from the first side, either side through_all or to)",
         "start_offset",
-        "to / to_offset / from (To Object, From Object)",
         "body_name",
         "thin / curves / thickness / side / thickness2",
-        "corner: preserve_curvature|tangent|round (how a taper closes corners; taper is not ported)",
         "exact_regions (each index or point pick is exactly one region)",
         "fixed (a face start that does not follow the face; face is not ported)",
         "operation: auto (picks new, join or cut from what the profile touches)",
@@ -14486,7 +16707,13 @@
         "to_next (each part of the profile runs until it first meets a body, upstream fe73c5204e)",
         "keep_removed (a cut also keeps the material it took as bodies, upstream #29536)",
         "operation: new_component / new_component / component_name (components)",
-        "whole_curves (thin: keep the picked curves whole, upstream #28306)"
+        "whole_curves (thin: keep the picked curves whole, upstream #28306)",
+        "to2 / to_offset2 (a second side To Object)",
+        "from / from_offset (From Object)",
+        "extend_to_face (To Object extending the profile to the face's outline)",
+        "To Object on a slanted or curved face, a plane, a construction point or a sketch point (upstream cuts the profile by a slanted face; NuoCAD takes faces parallel to the sketch, corners and points)",
+        "corner: preserve_curvature|tangent|round (how a taper closes corners); a taper of a spline or ellipse wall",
+        "distance with through_all or to (upstream keeps a distance whose sign picks the side; NuoCAD refuses it)"
       ],
       "dependencies": [
         "sketch.finish"
@@ -14494,22 +16721,21 @@
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "distance"
-        ],
         "properties": {
           "distance": {
             "type": "number",
-            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance)",
+            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance); absent with through_all or to (the model gives it)",
             "maximum": 1000000,
             "minimum": 0.000001
           },
           "extent": {
             "enum": [
               "distance",
-              "symmetric"
+              "symmetric",
+              "through_all"
             ],
-            "default": "distance"
+            "default": "distance",
+            "description": "through_all: upstream's Through All (as through_all: true); symmetric with through_all: true runs through all both ways"
           },
           "direction": {
             "enum": [
@@ -14517,6 +16743,92 @@
               "negative"
             ],
             "default": "positive"
+          },
+          "through_all": {
+            "type": "boolean",
+            "description": "upstream Through All: the extrude runs past every body in its scope (its targets; every body before it for a new body), read again on each rebuild; a join stops on the bodies' far corner; refused with no body"
+          },
+          "to": {
+            "description": "upstream To Object: the extrude runs to this object's level along the sketch's normal (one way, toward it). A point is recorded as the body corner there, else the flat face there parallel to the sketch, else as the point; a face or corner by its step and role follows that face when the body changes. A slanted or curved face is refused",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "$ref": "#/$defs/ref"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "$ref": "#/$defs/ref"
+                  }
+                }
+              }
+            ]
+          },
+          "to_offset": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm past the To object in the direction travelled (negative: short of it); only with to"
+          },
+          "distance2": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "upstream Two Sides: the second side's distance in mm, run the other way from the first side (negative turns it to the first side's way); at least 0.000001 either way; not with extent symmetric"
+          },
+          "through_all2": {
+            "type": "boolean",
+            "description": "upstream Two Sides: the second side runs through all, the other way from the first; not with distance2, extent symmetric or a taper"
+          },
+          "taper": {
+            "type": "number",
+            "exclusiveMinimum": -90,
+            "exclusiveMaximum": 90,
+            "description": "draft angle of the side walls in degrees (positive grows the profile toward the far end); on a symmetric or two-sided extrude, the first side's (each side drafted from the sketch's plane)"
+          },
+          "taper2": {
+            "type": "number",
+            "exclusiveMinimum": -90,
+            "exclusiveMaximum": 90,
+            "description": "the second side's draft angle in degrees; only with distance2; defaults to taper"
           },
           "profiles": {
             "description": "the profiles to extrude, fused into one body: by default every profile, a loop inside another being its hole and a loop inside that hole material again; \"all\" for every profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
@@ -14658,7 +16970,64 @@
               }
             }
           }
-        ]
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "distance"
+            ]
+          },
+          {
+            "required": [
+              "to"
+            ]
+          },
+          {
+            "required": [
+              "through_all"
+            ],
+            "properties": {
+              "through_all": {
+                "const": true
+              }
+            }
+          },
+          {
+            "required": [
+              "extent"
+            ],
+            "properties": {
+              "extent": {
+                "const": "through_all"
+              }
+            }
+          }
+        ],
+        "$defs": {
+          "ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step"
+            ],
+            "properties": {
+              "step": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
       },
       "resultSchema": {
         "type": "object",

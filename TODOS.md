@@ -18,13 +18,16 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - The view settings stored with the Preferences: perspective, visual style, grid, field of view and auto-ortho
     reset on every reload; `src/ui/viewport/viewSettings.ts`'s load/store seam into `src/ui/prefs.ts` under
     upstream's top-level keys ("Continue the UI port" (4)), S.
+  - The rest of upstream's navigation around the free orbit (CHANGELOG "Free orbit and roll"): Orbit around (the
+    origin, the point under the cursor, the selection) with its mark, the Roll key and Level View, the navigator's
+    orbit and roll arrows, and the trackpad twist; `src/ui/viewport/navigation.ts` and `Viewport.tsx`, M.
   - "Continue the UI port" (3): box selection, Select Other, the selection filter, rename (F2) and the remaining
     context-menu items (`context_menu.rs`, `select_other.rs`), M to L; splits into box selection with Select Other,
     and the filter with rename and the menu (both touch `src/ui/viewport/pick.ts` and `menus.ts`: one after the
     other).
   - The extrude arrow's rest ("Continue the UI port" (2), the CHANGELOG entry of #34): wheel stepping, the boxes'
-    Preferences switch and `merge_regions` for several picked regions, M. To Object, All, Two Sides, the taper and
-    face stops need new `solid.extrude` parameters: they belong to the solid-command group below.
+    Preferences switch and `merge_regions` for several picked regions, M. To Object, All and Two Sides landed
+    2026-12-14 (CHANGELOG "Extrude extents"); the taper handle beside the tip and the face stops are left, S-M.
   - The UI half of sketch axes and model edges as operands ("Sketch: what the 2026-11-22 round left"): picking model
     edges and corners in the 3D view with the constraint tools and Dimension, Dimension to an axis or edge, Mirror
     about `{axis}`, M. Touches `src/ui/sketch/**` and `src/ops/sketchops.ts`, so not beside the sketch-core group.
@@ -340,7 +343,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     it moves); Move takes riding free points along (#15697); the MCP `file.save` reports "can't write <path>"
     instead of an internal error naming the temp file (#22253); the overlay's `rejectedModes` for the new keys NuoCAD
     refuses (`file.new` `new_tab`, `file.save` `linked_bodies`, `inspect.measure` `within`/`mode`/3-64 `items`,
-    `solid.extrude` `taper2`/`through_all2`/`to2`/`to_offset2`/`symmetric_offset`/`extend_to_face`/`to_body_apart`,
+    `solid.extrude` `to2`/`to_offset2`/`symmetric_offset`/`extend_to_face`/`to_body_apart` (`taper2` and
+    `through_all2` were ported 2026-12-14),
     `solid.fillet` `fit: keep_edge` and `turn`).
   - **Rectangles (S each):** `equal?` (#22070), `rotatable?` (#21919), corner and centre snaps (#18757).
   - **Profiles and extrude (S-M, M):** the gap rule, a region crossing closed loops shut off but none holds is not
@@ -459,7 +463,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Landed:** `src/project/container.ts` reads and writes the zip with upstream's bounds and refusals (`E_PROJECT_*` codes), keeps files it does not know, checks asset hashes; File › New, Open, Save and Save As in the app (`src/ui/file.ts`), extension `.nuocad`. Still open: entries that reference assets (the canvases item below is the first), autosave to OPFS or IndexedDB.
 
 
-## P2 — Reference image behind a sketch (upstream's canvases)
+## P1 — Reference image behind a sketch (upstream's canvases): steps P3 to P5 of the plan-scans plan, landed
+
+- **Moved (2026-12-13):** the owner took `canvas.*` into scope and asked for the port; `docs/plans/2026-12-13-plan-scans.md` P3 (core), P4 (placing it in the UI) and P5 (`canvas.to_sketch`). The item below is kept for its context and the agent note.
+- **P3 landed (2026-12-13):** the six placement commands in the core (`src/ops/canvas.ts`, `canvasops.ts`, `cadops.ts` `canvas.*`), the image as a project asset (`src/ops/assets.ts`; `asset.add` in the runtime, the MCP server's file read; saved in and reopened from the `.nuocad` file), canvases in the snapshot and `get_state` (`State.canvases`: plane, centre, size, angle, opacity, flip, visible, locked, anchor and world corners), anchors that follow their sketch after every solve, the browser SVG rasteriser (`src/ui/canvasSvg.ts`), and the `canvases` recorded session. Left for P4: drawing the image in the viewport, the Insert Canvas dialog (rasterising an SVG with `rasterizeSvg`), a Browser row to hide, lock and delete, Edit and Calibrate interactions, and a missing asset shown as such; the app's asset reads (`asset` requests) for a canvas being drawn. Left for P5: `canvas.to_sketch`.
+- **P4 landed (2026-12-13):** the canvases in the app. The image is drawn in the viewport (textures cached per asset and freed, a placeholder for a missing asset). The Insert Canvas dialog covers PNG, JPEG and SVG, the SVG rasterised. Edit, Calibrate and Straighten are dialogs, with point picks that snap to sketch points. A selected canvas drags on its plane. The browser has a Canvases folder with upstream's context menu, and the Delete, F2 and V keys work on canvases. Left for P5: the tracer. The disabled "Canvas to Sketch" and "Trace Region..." items in `canvasMenuItems` (`src/ui/canvasActions.ts`) are where it hooks in. `canvasAssets.bytes(asset)` gives the image's bytes. `canvasHit` (`src/ui/canvases.ts`) and `canvasAt` (`src/ui/viewport/canvasPick.ts`) turn a click into the image's uv and a point on its plane, for picking a colour region.
+- **P5 landed (2026-12-13):** `canvas.to_sketch`, the tracer (`src/ops/canvasTrace.ts`), with NuoCAD's own PNG and JPEG decoders (`src/image`) that give upstream's pixels, the traced curves recorded in the step so replay never traces, and Canvas to Sketch and Trace Region (with a live preview) in the browser's canvas menu. Left: a JPEG cut off mid-scan can decode its last blocks differently from upstream's zune-jpeg; the agent-facing read of a sketch plane with its image (the note below) and `canvas.decal` (waits for appearances).
+
 
 - **What:** Place a scanned or downloaded 2D image on a plane as a see-through background and sketch over it. Upstream has this as the `canvas.*` namespace (`crates/engine/src/cmd/sketch_canvas.rs`, seen at `122f1135`): `canvas.insert` (PNG or JPEG; plane, centre, width in mm, angle, opacity, flip, name), `canvas.edit` (the same keys plus visible and locked), `canvas.calibrate` (two points on the image and their true distance: scales it about the first), `canvas.straighten` (two points along a line of the image: turns it level or upright) and `canvas.delete`. First slice: those five, the image drawn in the viewport under the sketch overlay, and a Browser row to hide, lock and delete it. Not in the first slice: `canvas.decal` (an image on a body's face) and `canvas.to_sketch` (tracing the image into curves).
 - **Why:** Re-sketching a shape from a drawing is a common way to start a part. The owner's case (2026-11-18): an aircraft three-view as the background for its outline sketches, one view per plane, calibrated by the wingspan.
@@ -469,9 +479,108 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Later, for agents (owner note, 2026-11-18):** sketching over a reference is also work an agent can do by looking at the image: read the calibrated canvas, find the outline, and draw it with the same sketch commands a person uses, each step with its intent. The MCP surface as planned (`docs/cad-api.md` §6) answers in JSON only; the one picture foreseen is upstream's `screenshot` as `view_screenshot` (guide §4), a perspective picture from the viewport's camera, which is not enough here. It needs a read tool of its own, a picture of one sketch plane: orthographic and square to the plane, drawn off screen so the person's viewport does not move, with the millimetre position of its corner and the millimetres per pixel in the reply, so a pixel converts to sketch coordinates; layers to choose from (the image alone at full opacity, the sketch alone, both, a millimetre grid, the ids of points and curves); and a region in millimetres to ask for, so the agent zooms into a wing tip instead of reading it off the whole sheet. It is 2D drawing, no 3D renderer, and it serves any sketch, with or without an image. The second half is a number to correct against: upstream's `compare_picture` (`docs/mcp.md` at `122f1135`) overlays the model's outline on a reference picture and reports the overlap and the gaps in mm at stations; the sketch form reports how far the drawn curves lie from the image's edges. Upstream's `canvas.to_sketch` is the non-AI form: it traces a clean dark-on-light drawing into lines and splines with no understanding of what the views show; an agent can tell the top view from the side view, skip dimension lines and lettering, and use symmetry. This follows the hand-usable feature (the owner's order: a human-usable app before any AI workflow).
 - **Effort:** human M / CC S. **Priority:** P2. **Depends on:** the project file (the item above), and adding `canvas.*` to the ledger's scope.
 
+## P1 — Plan scans to sketches (the plan)
+
+- **What:** `docs/plans/2026-12-13-plan-scans.md`: SVG import with a filter set, SVG fuzzing, canvases and their
+  placement, the canvas tracer, a compute bridge for heavy local software (Unlimited-SVG now, Wingwright's
+  aerodynamic analyses later), booleans, `solid.emboss`, NuoCAD's own `solid.engrave`, and a planned three-view-to-solid
+  mode (P10).
+- **Context:** Owner request, 2026-12-13. Decisions: HF Endpoint and HF Space routes for Unlimited-SVG (not fal.ai),
+  booleans before emboss and engrave, one commit per step.
+
+## P2 — Emboss onto the curved faces the cylinder wrap does not take
+
+- **What:** `solid.emboss` wraps profiles round a cylinder wall and lays a sketch off the wall onto it since 2026-12-14
+  (CHANGELOG). Still refused as not ported (cause `not_ported`): a wall that is not a rectangle in angle and height (a
+  slot or a notch cut across it, a slanted end: upstream reads its edges exactly, `emboss.rs` `wall_outline`, `holds`,
+  `WallEdge::meets`); a ring of faces tangent to each other, a pick on it standing for the ring's face under the text
+  (`features_more.rs` `ring_face_under_text`, #22845, #21423); a partial wall carrying on onto a tangent flat beside it
+  (#5358's chain); and any other curved face (sphere, torus, free-form: upstream projects along the sketch's normal onto
+  an `offset_faces` + `thicken` slab). A wall carrying an earlier emboss keeps profiles out of the box round each hole,
+  where upstream lets a profile sit in a hole's box clear of its edges. Also not ported: expressions and unit strings for
+  depth, offsets and angle.
+- **Why:** Lettering on a knob with a flat cut, across a rounded edge, or on a domed lid.
+- **Context:** `src/ops/emboss.ts` (`planWrap`, `WallNotPorted`), `src/ops/replay.ts` (`embossOnWall`, `wrapOnWall`),
+  `GeometryKernel.wrap` and `faceSurfaces`' `holes` (`src/kernel/replicad.ts`), at `0d753a90`.
+- **Effort:** human L / CC M. **Priority:** P2. **Depends on:** nothing.
+
+## P3 — A feature dialog's build ahead: what T-4536 has that NuoCAD does not
+
+- **What:** Upstream evaluates a feature window's Join ahead, off the window thread, so OK takes it
+  (`crates/ui-egui/src/op_auto.rs` at `0d753a90`: `OpCheck`, `join_ahead`, `hold_ok`, T-4536). NuoCAD's live preview
+  already builds the boolean in the worker, and since 2026-12-13 OK of the same call at the same revision lands under the
+  preview's step id, so the replay memo hands it that build (`src/ops/cadops.ts` `AHEAD_COMMANDS`, `mintStep`: Extrude
+  and Emboss); OK pressed while the preview of the current fields is out waits for it (`useApply`, as `hold_ok`). Left:
+  (1) a build for inputs since changed cannot be asked to stop: the worker runs one request at a time and OCCT's
+  booleans take no progress or cancel hook, so a stale preview runs to its end (the store's coalescing drops the queued
+  ones, upstream's `DETACHED` keeps up to two running); this needs an interruptible kernel call or a second worker.
+  (2) `QUIET_MS` (250 ms of still inputs before a new check starts while one runs) is not ported: NuoCAD's preview is
+  also the live feedback of the handle drags (the extrude arrow, the emboss marker, ring and depth arrow), which a quiet
+  time would hold still for the whole drag; it needs a cheap tool-only preview beside the boolean, as upstream draws.
+  (3) Revolve, Loft, Sweep and the primitives, which upstream also evaluates ahead, are not ported.
+- **Why:** A Join on a heavy body costs seconds; OK should not pay for it twice, and typing a value should not queue
+  builds nobody sees.
+- **Context:** 2026-12-13, the plan-scans P8 follow-up. `tests/emboss.test.ts` ("lands under the build its preview
+  made") and `tests/ui-emboss-ok.test.ts` pin what is ported.
+- **Effort:** human L / CC M for (1) and (2). **Priority:** P3. **Depends on:** nothing.
+
+## P3 — Engrave: curved faces, tool libraries, tighter bends
+
+- **What:** `solid.engrave` (NuoCAD's own, P9 of `docs/plans/2026-12-13-plan-scans.md`) refuses a curved `face` and a
+  sketch tangent to a cylinder wall (cause `not_ported`), a bend tighter than the groove's half width, and a sketch not
+  parallel to the picked face. Left for later: engraving onto a cylinder or a ring of tangent faces (the curves wrapped
+  as the emboss wrap above would wrap them, the tool's axis on the surface normal); a tool library (named bits with
+  their angle, tip and diameter, kept with the design or the user's preferences, picked in the dialog); bends tighter
+  than the groove (the tool's swept envelope, or a union of tool solids along the curve, where the sweep folds over
+  itself); expressions and unit strings in the tool's fields; a curve picked by clicking a chain picking the chain.
+- **Why:** V-carving and engraved lettering on curved parts, and the same bits reused across designs.
+- **Context:** 2026-12-13. The kernel seam has `sweep` and `revolve` (`src/kernel/replicad.ts`); `src/ops/engrave.ts`
+  builds the tool's section, finds where its solids of revolution go and the tightest bend.
+- **Effort:** human L / CC M. **Priority:** P3. **Depends on:** the emboss wrap above for curved faces.
+
+## P2 — planegcs's size check does not count equations
+
+- **What:** `checkSize` in `src/sketch/planegcs.ts` bounds unknowns, but planegcs's memory grows with unknowns ×
+  (equations + unknowns). A sketch of about 240 fixed lines (two Fix equations per point) runs the solver out of
+  memory, and the solves after it fail until the module reloads. `sketch.insert_svg` refuses such drawings up front
+  with its own measured bound (unknowns × (equations + unknowns) ≤ 1.6M, stricter for fixed arcs, whose third Fix is
+  redundant; `src/sketch/drawing.ts`); a sketch drawn by hand meets no such check.
+- **Fix:** move that bound into `checkSize` (counting equations, redundant ones included), so every path refuses
+  before the solver is called; then `drawing.ts` can use it instead of its own copy.
+- **Context:** Found by the SVG import port (plan-scans P1), 2026-12-13. Related: "planegcs runs out of memory far
+  below MAX_ENTITIES".
+
+## P2 — Finding profiles among many overlapping curves takes seconds
+
+- **What:** `findProfiles` (`src/sketch/profiles.ts`, run by every change report) spends seconds inside its work cap
+  when a sketch holds many curves drawn over one another: an SVG of 1400 repeated small shapes (cubics and lines on
+  a handful of points) takes 9 s to insert, nearly all of it in `cutPair` (`freeNearest`, `segmentCrossings`); 2000
+  repeated rectangles take 2 s. The work cap (`PROFILE_WORK`) counts a spline piece as one unit, as cheap as a line pair.
+- **Fix:** weigh the cap by what a unit costs (a spline pair's nearest-point search is far dearer than a line pair), or
+  find coincident curves (the same kind on the same points) once and cut one of them.
+- **Context:** Found by the SVG fuzzer (plan-scans P2, `tests/svg-fuzz.test.ts`), 2026-12-13: the `many` and
+  `use-bomb` mutations; a long run (`SVG_FUZZ_ITERATIONS` in the thousands) reports such cases as `slow`. Outside the
+  importer, so not fixed there.
+
+## P3 — Idea: calibrate a canvas's scale from its dimension text
+
+- **What:** A plan or part drawing carries its own scale: dimension values ("3.50", "1200", "Ø 40") beside dimension
+  lines. Read them and the lines they label, and calibrate the canvas from them instead of asking for two points and a
+  distance (`canvas.calibrate`). With several dimensions the scale is a fit, and the residual says whether the drawing
+  is to scale at all (a drawing marked "not to scale", or a scan stretched by the scanner, shows up as disagreeing
+  dimensions). The same pairs can be offered as driving dimensions on the traced or vectorised sketch.
+- **Why:** Calibration is the step a person most often gets wrong (two points picked a few pixels off on a long plan
+  give a scale off by a percent); the drawing already says what its lengths are.
+- **How it could work:** Unlimited-SVG's output keeps lettering as `<text>` with positions (plan-scans P6), which the
+  Insert SVG filter drops from the geometry anyway: pair each number with the nearest dimension line (a line with
+  arrowheads or ticks at both ends, P1's "arrowheads and ticks" class), read units from the title block or the
+  numbers' size (mm vs m), then a least-squares scale. Without the model, an OCR pass over the canvas image would do
+  the reading.
+- **Context:** Owner idea, 2026-12-13, from the Unlimited-SVG discussion. Waits for P1, P3 and P6.
+
 ## P3 — File the solidcraft inconsistencies as upstream issues
 
-- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both). Receipts: `docs/solidcraft-investigation.md` §16.
+- **What:** Open issues on `bherbruck/solidcraft` for: stale `screenshot` tool description ("CPU render" vs GPU, `crates/mcp/src/tools.rs:183`); `Remote::call` retry may double-apply `engine.execute` (`crates/mcp/src/backend.rs:186-188`); `execute`/`batch` params not schema-validated; skills' "no distance limit" edge-pick note now stale (`skills/solidcraft-modeling/SKILL.md:40`); README 75/76 vs oracle.md 83/83; `NOTICE:13` lists one vendored crate while six are vendored; README licence badge links a missing `LICENSE`; repository URL disagreement (`bherbruck/` vs `tangency-labs/`); `xtask i18n --add-missing` key form (`cmd.<dotted id>` vs underscores, unconfirmed); whitespace runs in tool descriptions (`crates/mcp/src/tools.rs:186,191,193`); the MCP layer never sends `control.pending`, so the 60 s timeout path is unreachable from MCP; Redefine Sketch Plane onto a plane facing the other way refreshes the projections (mirrored in the sketch's coordinates) but keeps each offset's walk-relative distance (`OffsetChain` records no side; `redefine_sketch` in `crates/engine/src/cmd/browser.rs` at `578451de`, read not run), so a copy made inside a projected face lands outside it (NuoCAD keeps a closed loop's inside, `keepSide` in `src/sketch/offset.ts`, 2026-11-22; open chains keep the walk's side in both); the SVG reader (`crates/io/src/svg.rs` at `54dafd85`, found by NuoCAD's SVG fuzzer, 2026-12-13) reads an arc's flags written with nothing after them (`a1 1 0 011 1`, SVG's path grammar, as svgo writes them) as one number `011`, so the arc is dropped; and its reference work cap (`MAX_USE_WORK`) counts elements only, so a fan of references to a group holding much text (or, upstream, comments, which it parses again on every read) runs for minutes while the element count stays under the cap (NuoCAD counts text pieces too). Receipts: `docs/solidcraft-investigation.md` §16.
 - **Why:** Good citizenship toward the project whose code NuoCAD takes; fixes flow back into the vocabulary NuoCAD ports.
 - **Pros:** Cheap; builds a relationship with upstream.
 - **Cons:** Outward-facing; the owner decides tone and timing.

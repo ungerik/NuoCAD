@@ -1,0 +1,194 @@
+{
+  "description": "canvas.decal (an image on a body's flat face, opaque and named Decal<n> by default, landed as a canvas.insert step that names the face by its step and role): a decal by a point on the top face, one on a wall by step and role, a canvas on the top face by a point 1 mm proud of it; decals at a point on an edge (ambiguous) and on no face refused; the model raised, every image following its face; a decal framed as it lands, undone and redone; a decal's opacity edited.",
+  "assets": [
+    "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAMklEQVR42u3OMREAMAgEMCS9lEqqRBy1Jpi4DNlTnbxJOX0nlaCgoKCgoKCgoKDg5uAHqzA+y7KfZ3gAAAAASUVORK5CYII="
+  ],
+  "calls": [
+    {
+      "intent": "a footprint sketch for a model",
+      "call": {
+        "op": "sketch.create",
+        "params": {
+          "plane": "XY",
+          "name": "Footprint"
+        }
+      }
+    },
+    {
+      "intent": "its outline",
+      "call": {
+        "op": "sketch.edit",
+        "command": "sketch.rectangle.two_point",
+        "params": {
+          "p0": [
+            0,
+            0
+          ],
+          "p1": [
+            60,
+            40
+          ]
+        }
+      }
+    },
+    {
+      "intent": "done",
+      "call": {
+        "op": "sketch.finish",
+        "params": {}
+      }
+    },
+    {
+      "intent": "the model, 30 mm high",
+      "call": {
+        "op": "solid.extrude",
+        "params": {
+          "distance": 30,
+          "name": "Model"
+        }
+      }
+    },
+    {
+      "intent": "a logo decal on the top face, clicked at its middle",
+      "call": {
+        "op": "execute",
+        "id": "canvas.decal",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "face": [
+            30,
+            20,
+            30
+          ],
+          "width": 40,
+          "name": "Logo"
+        }
+      }
+    },
+    {
+      "intent": "a label decal on a wall named by its step and role, centred low on it",
+      "call": {
+        "op": "execute",
+        "id": "canvas.decal",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "face": {
+            "face": {
+              "step": "$3",
+              "role": "side:l1"
+            }
+          },
+          "at": [
+            30,
+            0,
+            10
+          ],
+          "width": 20
+        }
+      }
+    },
+    {
+      "intent": "a see-through canvas 1 mm above the top face, the face given by a point on it",
+      "call": {
+        "op": "execute",
+        "id": "canvas.insert",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "plane": {
+            "face": [
+              30,
+              20,
+              30
+            ]
+          },
+          "offset": 1,
+          "width": 30,
+          "name": "Overlay"
+        }
+      }
+    },
+    {
+      "intent": "a decal at a point on the edge between the top and a wall",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "canvas.decal",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "face": [
+            30,
+            0,
+            30
+          ]
+        }
+      }
+    },
+    {
+      "intent": "a decal at a point on no face",
+      "refused": "BadParams",
+      "call": {
+        "op": "execute",
+        "id": "canvas.decal",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "face": [
+            30,
+            20,
+            90
+          ]
+        }
+      }
+    },
+    {
+      "intent": "the model raised to 35 mm: the decals and the canvas follow their faces",
+      "call": {
+        "op": "amend",
+        "stepId": "$3",
+        "params": {
+          "distance": 35
+        }
+      }
+    },
+    {
+      "intent": "a badge decal framed as it lands",
+      "call": {
+        "op": "execute",
+        "id": "canvas.decal",
+        "params": {
+          "path": "assets/a1acdc4e422914b48a093ef3ffac07b7bdd33f1fbbf6266a836944e040a993b6.png",
+          "face": [
+            10,
+            10,
+            35
+          ],
+          "width": 8,
+          "name": "Badge",
+          "frame": true
+        }
+      }
+    },
+    {
+      "intent": "undo the badge",
+      "call": {
+        "op": "undo"
+      }
+    },
+    {
+      "intent": "redo it",
+      "call": {
+        "op": "redo"
+      }
+    },
+    {
+      "intent": "the logo a little see-through",
+      "call": {
+        "op": "execute",
+        "id": "canvas.edit",
+        "params": {
+          "canvas": "Logo",
+          "opacity": 0.8
+        }
+      }
+    }
+  ]
+}

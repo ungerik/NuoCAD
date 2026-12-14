@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { comboLabel, DEFAULT_PREFS, sameCombo, setPref, usePrefs, type Prefs, type Rgb } from "../prefs";
 import { useStore } from "../store";
 import { THEMES } from "../theme";
+import { ComputePage } from "./ComputePage";
 import { applyPending, pagePath, PAGES, pressPrefsButton, rowEnabled, rowMatches, searchHits, searchKey, setSearch, showPage, usePrefsWindow, wholeTyped, type Row } from "./prefsPages";
 
 const hex = (c: Rgb): string => `#${c.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
@@ -56,6 +57,19 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
           </div>
         </div>
       );
+    case "toggle":
+      return (
+        <div ref={ref} className={cls} title={row.help}>
+          <span className="plabel">{row.label}</span>
+          <div className="pseg" role="radiogroup" aria-label={row.label}>
+            {([false, true] as const).map((v) => (
+              <button key={String(v)} role="radio" aria-checked={p[row.setting] === v} className={p[row.setting] === v ? "on" : ""} onClick={() => setPref(row.setting, v)}>
+                {v ? row.on : row.off}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
     case "combo":
       return (
         <div ref={ref} className={cls} title={row.help}>
@@ -73,8 +87,8 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
       return (
         <div ref={ref} className={cls} title={row.help}>
           <span className="plabel">{row.label}</span>
-          <input type="range" aria-label={row.label} min={row.min} max={row.max} step={row.step} value={p[row.setting]} onChange={(e) => setPref(row.setting, Number(e.target.value))} />
-          <span className="psample">{Math.round(p[row.setting] * 100)}%</span>
+          <input type="range" aria-label={row.label} min={row.min} max={row.max} step={row.step} value={p[row.setting]} disabled={!enabled} onChange={(e) => setPref(row.setting, Number(e.target.value))} />
+          <span className="psample">{row.format ? row.format(p[row.setting]) : `${Math.round(p[row.setting] * 100)}%`}</span>
         </div>
       );
     case "colour": {
@@ -95,6 +109,12 @@ function Setting({ row, p, outlined, current }: { row: Row; p: Prefs; outlined: 
         </div>
       );
     }
+    case "compute":
+      return (
+        <div ref={ref} className={cls}>
+          <ComputePage />
+        </div>
+      );
     case "action":
       return (
         <div ref={ref} className={cls} title={row.help}>

@@ -23,6 +23,7 @@ import type { SnapCurve } from "./snap";
 import { activeSketch, hidesLinked, snapCurves, toSketch, type Mods } from "./tools";
 import { pointAt, type P2 } from "./geom";
 import { heldMidpoint } from "./midpoints";
+import { reloadOnHotUpdate } from "../hot";
 
 /** The snap of the drag in progress, for the overlay (DragSnapOverlay): null when there is none. */
 export const useDragSnap = create<{ snap: DragSnap | null }>()(() => ({ snap: null }));
@@ -182,3 +183,6 @@ export function dragCancel(): boolean {
   useStore.getState().requestPreview(null);
   return true;
 }
+
+// It subscribes at load: a hot update reloads the page rather than subscribing twice (hot.ts).
+reloadOnHotUpdate(import.meta.hot);

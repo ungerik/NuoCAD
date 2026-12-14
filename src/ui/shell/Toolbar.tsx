@@ -22,11 +22,20 @@ export function tooltip(c: Command, why: string | null): string {
 }
 
 /** The command each dialog belongs to (every dialog kind has one). */
-const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", combine: "solid.combine", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect" };
+const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", combine: "solid.combine", emboss: "solid.emboss", engrave: "solid.engrave", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect", insertSvg: "sketch.insert_svg", insertCanvas: "canvas.insert", editCanvas: "canvas.edit", calibrateCanvas: "canvas.calibrate", straightenCanvas: "canvas.straighten", traceCanvas: "canvas.to_sketch" };
+
+/** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
+ *  Decal's (Insert Canvas's card placing a decal). */
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), "sketch.insert_dxf", "canvas.decal"]);
 
 function activeCommand(): string | null {
   const s = useStore.getState();
-  return s.tool ?? (s.dialog?.kind === "sketchPattern" ? s.dialog.command : s.dialog ? DIALOG_COMMAND[s.dialog.kind] : null);
+  if (s.tool) return s.tool;
+  const d = s.dialog;
+  if (d?.kind === "sketchPattern") return d.command;
+  if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
+  if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
+  return d ? DIALOG_COMMAND[d.kind] : null;
 }
 
 /** The running tool or dialog's command pressed again (its toolbar button or its shortcut) closes it, as Esc does
@@ -55,7 +64,7 @@ function Button({ c, labelled, stride }: { c: Command; labelled: boolean; stride
       title={tooltip(c, why)}
       aria-label={c.label}
       aria-disabled={why ? true : undefined}
-      aria-pressed={Object.hasOwn(TOOLS, c.id) || Object.values(DIALOG_COMMAND).includes(c.id) ? active : undefined}
+      aria-pressed={Object.hasOwn(TOOLS, c.id) || DIALOG_COMMANDS.has(c.id) ? active : undefined}
       onClick={() => void (endRunningCommand(c.id, "button") || start(c.id))}
     >
       {/* Upstream passes a disabled ink whose colour is ignored, so disabled icons are not dimmed (toolbar.rs:847-848);

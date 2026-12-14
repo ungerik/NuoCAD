@@ -87,6 +87,14 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Radius", d.radius], ["Edges", d.all !== undefined ? "All edges" : d.edges.map((e) => e.label).join(", ") || "none"]];
     case "measure":
       return [["Items", String(d.items.length)]];
+    case "engrave":
+      return [
+        ["Tool", d.shape === "v" ? "V bit" : d.shape === "ball" ? "Ball end" : "Flat end"],
+        ...(d.shape === "v" ? ([["Angle", d.angle], ...(d.tip.trim() ? [["Tip Diameter", d.tip]] : [])] as [string, string][]) : ([["Diameter", d.diameter]] as [string, string][])),
+        ["Depth", d.depth],
+        ["Curves", d.curves.length ? d.curves.join(", ") : "All curves"],
+        ...(d.face ? ([["Target Face", d.face.label]] as [string, string][]) : []),
+      ];
     case "sketchPattern":
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
@@ -106,6 +114,29 @@ export function dialogFields(d: Dialog): [string, string][] {
         ["Items", d.items.map((i) => i.label).join(", ") || "none"],
         ...(d.projectionLink ? [] : ([["Projection Link", "off"]] as [string, string][])),
       ];
+    case "insertSvg":
+      return [
+        ["File", d.file],
+        ["Place by", d.align === "center" ? "Middle" : "File origin"],
+        ["At", `${d.x}, ${d.y}`],
+        ["Scale", d.scale],
+        ["Angle", d.angle],
+        ["Simplify", d.auto ? "Auto" : d.simplify],
+      ];
+    case "insertCanvas":
+      return [
+        ["File", d.file],
+        ...(d.svg ? ([["Resolution", d.resolution]] as [string, string][]) : []),
+        ...(d.frame ? ([["Frame", "yes"]] as [string, string][]) : []),
+      ];
+    case "editCanvas":
+      return [["Name", d.name], ["Centre", `${d.x}, ${d.y}`], ["Width", d.width], ["Angle", d.angle], ["Opacity", d.opacity]];
+    case "calibrateCanvas":
+      return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Distance", d.distance]];
+    case "straightenCanvas":
+      return [["Point A", d.a.join(", ")], ["Point B", d.b.join(", ")], ["Edge direction", d.direction === "angle" ? `${d.angle}°` : d.direction === "vertical" ? "Vertical" : "Horizontal"]];
+    case "traceCanvas":
+      return [["Regions", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     default:
@@ -114,7 +145,10 @@ export function dialogFields(d: Dialog): [string, string][] {
 }
 
 /** The dialog titles a replay names. */
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect" };
+/** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
+export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
+
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -184,7 +218,7 @@ const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v
 const list = (v: unknown): boolean => Array.isArray(v) && v.length <= 1000;
 /** The farthest a recorded camera may stand (mm): the model range and then some. */
 const MAX_CAMERA_DISTANCE = 1e7;
-const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid"]);
+const SEL_KINDS: ReadonlySet<string> = new Set(["body", "face", "edge", "vertex", "feature", "plane", "origin", "axis", "sketch", "skpoint", "skcurve", "skcons", "skmid", "canvas"]);
 
 /** Whether a recorded event has the shape its kind needs (what the player and the overlay read of it). */
 export function eventShapeOk(e: TrackEvent): boolean {
@@ -193,7 +227,7 @@ export function eventShapeOk(e: TrackEvent): boolean {
     case "camera": {
       const c = x["camera"];
       // Within what the view can draw: a target in the model range, a distance the near and far planes can hold.
-      return obj(c) && v3(c["target"]) && (c["target"] as number[]).every((v) => Math.abs(v) <= MODEL_RANGE_MM) && num(c["yaw"]) && Math.abs(c["yaw"] as number) <= 1e6 && num(c["pitch"]) && Math.abs(c["pitch"] as number) <= 2 * Math.PI && num(c["distance"]) && (c["distance"] as number) > 0 && (c["distance"] as number) <= MAX_CAMERA_DISTANCE && typeof c["perspective"] === "boolean";
+      return obj(c) && v3(c["target"]) && (c["target"] as number[]).every((v) => Math.abs(v) <= MODEL_RANGE_MM) && num(c["yaw"]) && Math.abs(c["yaw"] as number) <= 1e6 && num(c["pitch"]) && Math.abs(c["pitch"] as number) <= 2 * Math.PI && (c["roll"] === undefined || (num(c["roll"]) && Math.abs(c["roll"] as number) <= 1e6)) && num(c["distance"]) && (c["distance"] as number) > 0 && (c["distance"] as number) <= MAX_CAMERA_DISTANCE && typeof c["perspective"] === "boolean";
     }
     case "viewport":
       return num(x["width"]) && num(x["height"]);
@@ -230,7 +264,13 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["distance"]) && str(d["direction"]) && typeof d["reverse"] === "boolean" && list(d["profiles"])
         && (d["operation"] === undefined || d["operation"] === "new" || d["operation"] === "join" || d["operation"] === "cut" || d["operation"] === "intersect")
         && (d["targets"] === undefined || (list(d["targets"]) && (d["targets"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
-        && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean");
+        && (d["pickTargets"] === undefined || typeof d["pickTargets"] === "boolean")
+        && (d["extent"] === undefined || d["extent"] === "distance" || d["extent"] === "to" || d["extent"] === "all")
+        && (d["extent2"] === undefined || d["extent2"] === "distance" || d["extent2"] === "all")
+        && ["toOffset", "distance2", "taper", "taper2"].every((k) => d[k] === undefined || (str(d[k]) && (d[k] as string).length <= 200))
+        && (d["pickTo"] === undefined || typeof d["pickTo"] === "boolean")
+        && (d["held"] === undefined || (list(d["held"]) && (d["held"] as unknown[]).every((k) => str(k) && (k as string).length <= 40)))
+        && (d["to"] === undefined || d["to"] === null || (obj(d["to"]) && str(d["to"]["label"]) && obj(d["to"]["ref"])));
     case "combine":
       return (d["target"] === null || (str(d["target"]) && (d["target"] as string).length <= 200))
         && list(d["tools"]) && (d["tools"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)
@@ -242,6 +282,29 @@ function dialogShapeOk(d: unknown): boolean {
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
     case "measure":
       return list(d["items"]);
+    case "insertSvg": {
+      const f = d["filter"];
+      const flags = (v: unknown) => obj(v) && Object.keys(v).length <= 10_000 && Object.values(v).every((x) => typeof x === "boolean");
+      return ["file", "x", "y", "dpi", "scale", "angle", "simplify", "tolerance"].every((k) => str(d[k]) && (d[k] as string).length <= 500)
+        && (d["format"] === undefined || d["format"] === "svg" || d["format"] === "dxf")
+        && (d["align"] === "center" || d["align"] === "origin") && (d["sizeFrom"] === "geometry" || d["sizeFrom"] === "viewbox")
+        && (d["auto"] === null || typeof d["auto"] === "boolean") && typeof d["fixed"] === "boolean"
+        && (d["planeLabel"] === null || str(d["planeLabel"]))
+        && obj(f) && flags(f["classes"]) && flags(f["colours"]) && flags(f["layers"]) && flags(f["picks"]) && num(f["tiny"]);
+    }
+    case "insertCanvas":
+      return ["file", "resolution"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["svg", "frame"].every((k) => typeof d[k] === "boolean") && (d["decal"] === undefined || typeof d["decal"] === "boolean");
+    case "editCanvas":
+      return ["canvas", "name", "x", "y", "width", "angle", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["flip", "visible", "locked", "follow"].every((k) => typeof d[k] === "boolean");
+    case "calibrateCanvas":
+    case "straightenCanvas": {
+      const pt = (v: unknown) => Array.isArray(v) && v.length === 2 && v.every((x) => str(x) && (x as string).length <= 200);
+      return str(d["canvas"]) && pt(d["a"]) && pt(d["b"]) && (d["next"] === "a" || d["next"] === "b") && num(d["picked"])
+        && (d["kind"] === "calibrateCanvas" ? str(d["distance"]) && (d["distance"] as string).length <= 200 : ["horizontal", "vertical", "angle"].includes(d["direction"] as string) && str(d["angle"]) && (d["angle"] as string).length <= 200);
+    }
+    case "traceCanvas":
+      return str(d["canvas"]) && list(d["points"]) && (d["points"] as unknown[]).length <= 64 && (d["points"] as unknown[]).every((p) => Array.isArray(p) && p.length === 2 && p.every(num)) && str(d["tolerance"]) && (d["tolerance"] as string).length <= 200
+        && (d["active"] === null || (Number.isInteger(d["active"]) && (d["active"] as number) >= 0 && (d["active"] as number) < (d["points"] as unknown[]).length));
     case "redefine":
       return str(d["sketch"]) && (d["planeLabel"] === null || str(d["planeLabel"])) && ["keep", "plane", "x", "y"].includes(d["flip"] as string);
     case "intersect":

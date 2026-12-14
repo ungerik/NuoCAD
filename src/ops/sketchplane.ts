@@ -9,8 +9,14 @@ import type { EntityRef } from "../log/document.js";
 /** A sketch.create plane that names a face: `{face: {step, role}}` (or `{step, index}`); null for any other plane. */
 export function parseFacePlane(plane: unknown): EntityRef | null {
   if (plane === null || typeof plane !== "object" || Array.isArray(plane) || !("face" in plane)) return null;
-  const f = (plane as { face?: unknown }).face;
-  if (Object.keys(plane).length !== 1 || f === null || typeof f !== "object" || Array.isArray(f)) return null;
+  if (Object.keys(plane).length !== 1) return null;
+  return parseFaceRef((plane as { face?: unknown }).face);
+}
+
+/** A face reference `{step, role}` (or `{step, index}`), as a sketch's face plane and an emboss's `face` take it; null for
+ *  any other value. */
+export function parseFaceRef(f: unknown): EntityRef | null {
+  if (f === null || typeof f !== "object" || Array.isArray(f)) return null;
   const o = f as Record<string, unknown>;
   if (typeof o["step"] !== "string" || !o["step"] || Object.keys(o).some((k) => k !== "step" && k !== "role" && k !== "index")) return null;
   if (o["role"] !== undefined) return typeof o["role"] === "string" && o["role"] && o["index"] === undefined ? { step: o["step"], role: o["role"] } : null;

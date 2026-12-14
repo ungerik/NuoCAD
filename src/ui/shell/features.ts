@@ -1,6 +1,9 @@
 // Features as the timeline and the browser list them (ui-egui timeline.rs:40-128): upstream's timeline holds one
 // Sketch feature per sketch, while NuoCAD's log holds sketch.create, the geometry ops and sketch.finish as separate
-// steps, so those are folded into the sketch.create step's item.
+// steps, so those are folded into the sketch.create step's item. A sketch shows by its name, as upstream's rows show
+// a feature's stored name (browser.rs, timeline.rs: `feature.name`): the one its sketch.create step was given (a traced
+// "Canvas1 sketch", a renamed one), else Sketch<n> by its place among the sketches, as the core names it
+// (cadops.ts inspectOf). References never go by this name: they hold the sketch's step id.
 
 import type { StepStatus } from "../../ops/replay";
 import type { Snapshot } from "../../runtime/protocol";
@@ -16,8 +19,8 @@ export interface FeatureItem {
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
-const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine" };
-const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine" };
+const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave" };
+const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave" };
 
 /** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
  *  upstream #3584); the folder is shown only when there are any. */
@@ -25,7 +28,21 @@ export function featureFolder(snap: Snapshot): FeatureItem[] {
   return featureList(snap).filter((f) => f.command !== "sketch.create");
 }
 
+/** Each sketch's name by its sketch.create step id: the name the step was given, else Sketch<n> by its place among the
+ *  sketches. */
+export function sketchNames(snap: Pick<Snapshot, "steps" | "sketches">): Map<string, string> {
+  const given = new Map<string, string>();
+  for (const s of snap.steps) if (s.command === "sketch.create" && typeof s.params["name"] === "string") given.set(s.stepId, s.params["name"]);
+  return new Map(snap.sketches.map((k, i) => [k.stepId, given.get(k.stepId) ?? `Sketch${i + 1}`]));
+}
+
+/** A sketch's name as the browser and timeline show it, or null when it is no sketch of the snapshot. */
+export function sketchName(snap: Pick<Snapshot, "steps" | "sketches">, stepId: string): string | null {
+  return sketchNames(snap).get(stepId) ?? null;
+}
+
 export function featureList(snap: Snapshot): FeatureItem[] {
+  const sketches = sketchNames(snap);
   const status = new Map(snap.state.steps.map((s) => [s.stepId, s]));
   const counts = new Map<string, number>();
   const out: FeatureItem[] = [];
@@ -45,7 +62,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
         if (o && o.status !== "ok" && o.status !== "retracted") (worst = o.status), (error = o.error);
       }
     }
-    const name = `${kind}${n}`;
+    const name = (s.command === "sketch.create" ? sketches.get(s.stepId) : undefined) ?? `${kind}${n}`;
     out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), intent: s.intent });
   }
   return out;
