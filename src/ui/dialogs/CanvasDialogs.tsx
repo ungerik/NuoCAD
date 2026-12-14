@@ -23,6 +23,8 @@ import {
   placementGhost,
   placementOpen,
   PLACE_HINT,
+  DECAL_HINT,
+  insertCanvasTitle,
   pointsDistance,
   pointsHint,
   pointsPreview,
@@ -147,17 +149,17 @@ export function InsertCanvasDialog({ d }: { d: InsertCanvasState }) {
   }, [bytes, d.svg, side]);
 
   // The image under the pointer, where a click would place it (NuoCAD's own: upstream lights the plane or face only).
-  useGhost(useMemo(() => placementGhost(target, image), [target, image]));
+  useGhost(useMemo(() => placementGhost(target, image, d.decal), [target, image, d.decal]));
   const patch = (p: Partial<InsertCanvasState>) => s.patchDialog(p);
   // Upstream keeps the choice for the next image (prefs frame_images_in_sketch, set from the tool's palette).
   const frame = (on: boolean) => {
     setPref("frame_images_in_sketch", on);
     patch({ frame: on });
   };
-  const where = target === null ? PLACE_HINT : "refused" in target ? target.refused : `Click to place it on ${target.label}`;
+  const where = target === null ? (d.decal ? DECAL_HINT : PLACE_HINT) : "refused" in target ? target.refused : `Click to place it on ${target.label}`;
   const sizeHint = image?.state === "ready" ? `${image.pixels[0]} × ${image.pixels[1]} px · ${formatBare(DEFAULT_CANVAS_WIDTH)} × ${formatBare((DEFAULT_CANVAS_WIDTH * image.pixels[1]) / image.pixels[0])} mm` : null;
   return (
-    <Frame title="INSERT CANVAS" className="canvas-dialog">
+    <Frame title={insertCanvasTitle(d).toUpperCase()} className="canvas-dialog">
       <span className="hint full" role="status">{where}</span>
       <span className="lbl">File</span>
       <span className="file" title={d.file}>{d.file}</span>

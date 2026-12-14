@@ -2202,7 +2202,9 @@ Surfaces came in on 2026-12-07 (zero-thickness bodies, and a thicken command tha
 roadmap and the TODOS priorities.
 
 Canvases came in on 2026-12-13 (500 ids at `54dafd85`; 540 at `0d753a90`, the pin the booleans port moved to): a reference image placed on a plane behind a sketch, calibrated and
-straightened, and traced into curves (`canvas.*` but `canvas.decal`, which waits for appearances). They are the first
+straightened, and traced into curves (`canvas.*` but `canvas.decal`, which then waited for appearances; it came in on
+2026-12-14, 541 ids, as a canvas on a body's face that the viewport draws as part of the body's look, before
+appearances). They are the first
 log entries that name a project asset (`assets/<sha256>.<ext>`), and the base of plan-scan conversion
 (`docs/plans/2026-12-13-plan-scans.md`), whose compute bridge gives the local MCP bridge of *Local MCP in browser and
 Electron* a second role: host for software too heavy for the browser (a vision model, aerodynamic solvers).

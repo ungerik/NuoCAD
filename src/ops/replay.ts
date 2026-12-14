@@ -478,7 +478,7 @@ export class Replayer {
         if ("result" in located) return located;
         const { info, geometry, at } = located;
         if (!geometry.plane) return { result: { ...base, status: "failed", error: `face ${info.role} of step ${located.ref.step} is curved: a canvas goes on a flat face or a plane`, memoHit: false } };
-        face = { frame: faceFrame(geometry.plane.origin, geometry.plane.normal), at };
+        face = { frame: faceFrame(geometry.plane.origin, geometry.plane.normal), at, ref: located.ref };
       }
       const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face);
       return { result: "error" in r ? { ...base, status: "failed", error: r.error, memoHit: false } : { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
@@ -1733,6 +1733,45 @@ export class Replayer {
     const a = this.measure(before).volume_mm3;
     const b = this.measure(after).volume_mm3;
     return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+  }
+
+  /**
+   * Upstream's face picked by a point on it (sketch_face.rs, the point form of `{face: [x, y, z]}`): the one flat face of
+   * a body in `state` that holds `at` (kernel facesAt, upstream faces_within), named as a step records a face, by the
+   * step that last built its body and the face's role there. A point on two flat faces (where they meet, or on two
+   * bodies) is ambiguous; on a curved face alone, curved; on none, picked off every face. NuoCAD's reasons say to name the
+   * face by `{step, role}` where upstream's say to give the body and face index.
+   */
+  faceAtPoint(state: ReplayState, at: Vec3): { readonly face: EntityRef } | { readonly error: string } {
+    const where = `[${at.join(", ")}]`;
+    const steps = new Map(state.steps.map((s) => [s.stepId, s]));
+    let curved = false;
+    const flat: { name: string; step: string; index: number; body: Body }[] = [];
+    for (const [name, b] of state.bodies) {
+      for (const index of this.reads.facesAt(b.body, at)) {
+        if (this.reads.faceSurfaces(b.body)[index]?.kind === "plane") flat.push({ name, step: b.step, index, body: b.body });
+        else curved = true;
+      }
+    }
+    const [first, second] = flat;
+    if (second) {
+      return first!.name === second.name
+        ? { error: `the face pick ${where} is ambiguous: it is on two faces of ${first!.name}, where they meet; pick a point inside one of them` }
+        : { error: `the face pick ${where} is ambiguous: it is on a face of ${first!.name} and a face of ${second.name}; name the face as {face: {step, role}} instead` };
+    }
+    if (!first) {
+      return curved
+        ? { error: "the selected face is curved or is not an exact plane; choose a flat face, or a plane" }
+        : { error: `no face of a body is at ${where}; pick a point on a flat face, or a plane` };
+    }
+    // The face's role, as the runtime names a picked face (runtime.ts faceRefs): the face of the step's topology (this
+    // body's part of it, for a step that changed several) at the face's centre.
+    const s = steps.get(first.step);
+    const topology = s?.bodies?.find((x) => x.name === first.name)?.topology ?? s?.topology;
+    const center = this.kernel.topology(first.body).faces[first.index]?.center;
+    const named = center && topology?.faces.find((f) => Math.hypot(f.center[0] - center[0], f.center[1] - center[1], f.center[2] - center[2]) <= 1e-6);
+    if (!named) return { error: `the face at ${where} on ${first.name} has no name a step can follow; name a face as {face: {step, role}} (get_state lists them)` };
+    return { face: { step: first.step, role: named.role } };
   }
 
   measure(body: Body): Measures {

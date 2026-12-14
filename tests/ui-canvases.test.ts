@@ -395,6 +395,31 @@ describe("Insert Canvas", () => {
     expect(canvases()[0]!.corners.map((k) => k[2])).toEqual([14, 14, 14, 14]);
   });
 
+  // upstream sketch_tools.rs, the canvas.decal click: the Decal tool is the same card, placing on a face alone.
+  it("Decal places an opaque image on the face clicked, as canvas.decal {path, face, at}, the Edit card open", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "a rectangle");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    const block = (await mutated({ op: "solid.extrude", params: { distance: 10, name: "Block" } }, "Block")).feature;
+    standInPicker("logo.png", png(200, 100));
+    await start("canvas.decal");
+    await until(() => dialog<InsertCanvasState>()?.decal === true, "the card");
+    const el = render();
+    expect(el.textContent).toContain("DECAL");
+    expect(el.textContent).toContain("Click a face to place the decal");
+    await until(() => useInsertCanvasSource.getState().image?.state === "ready", "the image");
+    const target = placeOnFace({ step: block, role: "top" }, "Block · face (top)", [0, 0, 1], [20, 15, 10]);
+    act(() => useCanvasPlacement.setState({ target }));
+    await until(() => useCanvasGhost.getState().ghost?.opacity === 1, "the opaque image under the pointer");
+    await act(() => placeCanvas(target));
+    await until(() => dialog<EditCanvasState>()?.kind === "editCanvas", "the Edit card");
+    const step = lastStep();
+    expect(step.command).toBe("canvas.insert");
+    expect(step.intent).toBe("Decal logo.png on Block · face (top)");
+    expect(step.params).toMatchObject({ plane: { face: { step: block, role: "top" } }, at: [20, 15, 10], opacity: 1, name: "Decal1" });
+    expect(canvases()[0]).toMatchObject({ name: "Decal1", opacity: 1, face: { step: block, role: "top" } });
+  });
+
   it("frames an SVG drawn at the typed resolution in the open sketch, keeping the choice for the next image", async () => {
     await sketchOnXY();
     setPref("frame_images_in_sketch", false);

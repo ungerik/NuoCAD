@@ -11,7 +11,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1160 commands at the pin)
-filtered by the ledger's `scope` block (540 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (541 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-four (`sketch`,
@@ -219,11 +219,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-13 with `--dry-run`
-at the `0d753a90` pin (no API key was available in the implementation session): 546 tools (540 catalogue
-+ 6 non-catalogue), 83 params schemas (77 authored, 6 generated from the command registry), 457 of 540 fell
-back to a draft from the params doc (779 params were opaque and carry only a description; every draft
-validates as JSON Schema), 599,904 bytes of serialised tool definitions (598,927 the same day before `canvas.to_sketch`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-14 with `--dry-run`
+at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
++ 6 non-catalogue), 87 params schemas (81 authored, 6 generated from the command registry), 454 of 541 fell
+back to a draft from the params doc (771 params were opaque and carry only a description; every draft
+validates as JSON Schema), 613,656 bytes of serialised tool definitions (608,563 the same day before `canvas.decal`
+came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
 plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this
 pin: `all_bodies_touched`, the DXF layer-name rule and point merging; 525,263 at `54dafd85` with `canvas.*` in scope;

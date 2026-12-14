@@ -21,7 +21,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -329,9 +329,10 @@ export async function start(id: string): Promise<void> {
       return openInsertSvg();
     case "sketch.insert_dxf":
       return openInsertDxf();
-    case "canvas.insert": {
+    case "canvas.insert":
+    case "canvas.decal": {
       const { openInsertCanvas } = await import("./canvasActions");
-      return openInsertCanvas();
+      return openInsertCanvas(id === "canvas.decal");
     }
     // The canvas the last pick names, else the first (sketch_tools.rs:451-459); Delete takes every canvas picked.
     case "canvas.edit":

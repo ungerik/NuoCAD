@@ -1,5 +1,5 @@
 {
-  "description": "Plan scans to sketches, P3 (canvases, core): a scanned plan inserted as an image asset, calibrated to a known length, straightened, faded and locked (a calibrate refused), unlocked, squared up by hand and framed in a sketch of its own that it then follows (renamed, the anchor kept; a move of the framed image refused); a side elevation on the front plane mirrored and framed as it lands, deleted, the delete undone and redone; the plan's opacity amended; a detail framed into the open sketch. Then (P4, the canvas UI port) a model's top face and one of its walls take a canvas each by step and role, the roof image following its face when the model is raised and a face given by a point refused; Delete of both through selection.delete, dry run first, the locked wall image kept, undone, and a Delete of the locked one alone refused.",
+  "description": "Plan scans to sketches, P3 (canvases, core): a scanned plan inserted as an image asset, calibrated to a known length, straightened, faded and locked (a calibrate refused), unlocked, squared up by hand and framed in a sketch of its own that it then follows (renamed, the anchor kept; a move of the framed image refused); a side elevation on the front plane mirrored and framed as it lands, deleted, the delete undone and redone; the plan's opacity amended; a detail framed into the open sketch. Then (P4, the canvas UI port) a model's top face and one of its walls take a canvas each by step and role, the roof image following its face when the model is raised and a face given by a point that is on no face refused; Delete of both through selection.delete, dry run first, the locked wall image kept, undone, and a Delete of the locked one alone refused.",
   "assets": [
     "iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAMklEQVR42u3OMREAMAgEMCS9lEqqRBy1Jpi4DNlTnbxJOX0nlaCgoKCgoKCgoKDg5uAHqzA+y7KfZ3gAAAAASUVORK5CYII="
   ],
@@ -336,7 +336,7 @@
       }
     },
     {
-      "intent": "a face given by a point on it",
+      "intent": "a face given by a point that is on no face",
       "refused": "BadParams",
       "call": {
         "op": "execute",
@@ -347,7 +347,7 @@
             "face": [
               30,
               20,
-              35
+              90
             ]
           }
         }

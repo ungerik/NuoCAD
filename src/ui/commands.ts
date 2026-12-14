@@ -111,6 +111,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "canvas.insert",
+  "canvas.decal",
   "canvas.edit",
   "canvas.frame_sketch",
   "canvas.calibrate",

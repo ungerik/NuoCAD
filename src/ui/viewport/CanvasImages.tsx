@@ -6,7 +6,9 @@
 // things (profile fills, origin planes). An anchored canvas follows a sketch being dragged (its preview's points), and a
 // dialog's or a drag's ghost stands in for a canvas while it shows what OK or the release would land. An image whose
 // asset is missing is drawn as a hatched placeholder (upstream draws nothing). The selected and hovered canvases get an
-// outline. Textures are made once per image drawn (canvases.ts TextureBook) from bytes fetched once per asset.
+// outline. Textures are made once per image drawn (canvases.ts TextureBook) from bytes fetched once per asset. A picture
+// on a body's face itself (a decal) is drawn on the part of the face under it alone, hides with its body and in
+// Wireframe, and shows whole while it is edited (decalCover.ts, upstream #25562).
 
 import { useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useReducer } from "react";
@@ -14,10 +16,12 @@ import * as THREE from "three";
 import { imageHeader } from "../../image/orientation";
 import type { Vec3 } from "../../kernel/types";
 import { canvasAssets, useMissingAssets } from "../canvasActions";
+import { coverFaces, decalCover, type Cover } from "../decalCover";
 import { followCorners, localImageBytes, MAX_TEXTURE_SIDE, TextureBook, useCanvasGhost, type TextureEntry } from "../canvases";
 import { useStore } from "../store";
 import { FIXED, THEMES } from "../theme";
 import { disposeLine, lineSegments } from "./lines";
+import { useViewSettings } from "./viewSettings";
 
 /** Drawn before the other see-through things (profile fills and origin planes are 0). */
 const CANVAS_ORDER = -1;
@@ -94,6 +98,8 @@ interface Item {
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
   readonly opacity: number;
   readonly outline: "selected" | "hover" | null;
+  /** A decal's part of its face (decalCover.ts); absent: the whole picture. */
+  readonly cover?: Cover;
 }
 
 export function CanvasImages() {
@@ -103,6 +109,11 @@ export function CanvasImages() {
   const hover = useStore((s) => s.hover);
   const ghost = useCanvasGhost((g) => g.ghost);
   const missing = useMissingAssets((m) => m.names);
+  const bodies = useStore((s) => s.snapshot?.bodies);
+  const meshes = useStore((s) => s.meshes);
+  const hidden = useStore((s) => s.hiddenBodies);
+  const dialog = useStore((s) => s.dialog);
+  const wireframe = useViewSettings((v) => v.visualStyle === 2);
   const invalidate = useThree((s) => s.invalidate);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const book = useMemo(() => new TextureBook<THREE.Texture>(loadTexture, (t) => t.dispose(), bump), []);
@@ -119,21 +130,37 @@ export function CanvasImages() {
   const items = useMemo((): Item[] => {
     const out: Item[] = [];
     const picked = new Set(selection.flatMap((x) => (x.kind === "canvas" ? [x.id] : [])));
+    // The canvas a card is open on: edited, and with Calibrate or Straighten, its points being picked.
+    const carded = dialog && "canvas" in dialog && typeof dialog.canvas === "string" ? dialog : null;
     for (const v of canvases ?? []) {
       const g = ghost?.id === v.id ? ghost : null;
       if (!v.visible && !g) continue;
       const opacity = g ? g.opacity : v.opacity;
+      const corners = g ? g.corners : followCorners(v, sketches ?? []);
+      let cover: Cover | undefined;
+      if (v.face) {
+        const edited = carded?.canvas === v.id && (carded.kind === "editCanvas" || carded.kind === "calibrateCanvas" || carded.kind === "straightenCanvas");
+        const picking = edited && carded.kind !== "editCanvas";
+        if (wireframe && !edited) continue;
+        if (!picking) {
+          const shown = decalCover(corners, coverFaces(v.face, v.plane, bodies ?? [], meshes, hidden));
+          // Off its face (or its body hidden), nothing of it is drawn, unless it is the one being edited.
+          if (shown.positions.length === 0 && !edited) continue;
+          if (shown.positions.length) cover = shown;
+        }
+      }
       out.push({
         key: v.id,
         image: v.asset,
-        corners: g ? g.corners : followCorners(v, sketches ?? []),
+        corners,
         opacity,
         outline: picked.has(v.id) ? "selected" : hover?.kind === "canvas" && hover.id === v.id ? "hover" : null,
+        ...(cover ? { cover } : {}),
       });
     }
     if (ghost?.image) out.push({ key: "ghost", image: ghost.image, corners: ghost.corners, opacity: ghost.opacity, outline: "hover" });
     return out;
-  }, [canvases, sketches, selection, hover, ghost]);
+  }, [canvases, sketches, selection, hover, ghost, bodies, meshes, hidden, dialog, wireframe]);
 
   const wanted = [...new Set(items.map((i) => i.image))].sort().join("\n");
   useEffect(() => {
@@ -156,13 +183,19 @@ function CanvasQuad({ item, entry, placeholder }: { item: Item; entry: TextureEn
   const map = entry?.state === "ready" ? entry.texture : entry?.state === "missing" ? placeholder : null;
   const geometry = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(item.corners.flat(), 3));
-    // Bottom-left, bottom-right, top-right, top-left of the image: the image's own corners, mirrored or not.
-    g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-    g.setIndex([0, 1, 2, 0, 2, 3]);
+    if (item.cover) {
+      // A decal: the face's triangles under it, each point at its place in the picture.
+      g.setAttribute("position", new THREE.Float32BufferAttribute([...item.cover.positions], 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute([...item.cover.uvs], 2));
+    } else {
+      g.setAttribute("position", new THREE.Float32BufferAttribute(item.corners.flat(), 3));
+      // Bottom-left, bottom-right, top-right, top-left of the image: the image's own corners, mirrored or not.
+      g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+      g.setIndex([0, 1, 2, 0, 2, 3]);
+    }
     g.computeBoundingSphere();
     return g;
-  }, [item.corners]);
+  }, [item.corners, item.cover]);
   const material = useMemo(
     () =>
       new THREE.MeshBasicMaterial({

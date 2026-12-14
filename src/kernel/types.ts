@@ -241,6 +241,9 @@ export interface GeometryKernel {
   faceGeometry(body: Body, at: Vec3): FaceGeometry | null;
   /** The surface of each face of `body`, in face order (the order its Topology indexes). */
   faceSurfaces(body: Body): FaceSurface[];
+  /** The faces of `body` that hold `at`, within the body's size × 1e-4 (at least 1e-5 mm) of the trimmed face, by index
+   *  in face order (upstream Body::faces_within at Body::size() * 1e-4): two where `at` is on the edge between them. */
+  facesAt(body: Body, at: Vec3): number[];
   /** The flat face of `body` that holds `at`, swept along its outward normal from `from` to `to` mm off it (`from` < `to`)
    *  into a solid slab: caps `top` (at `to`) and `bottom` (at `from`), walls `wall:<k>`. A curved face, or none at `at`,
    *  is a KernelFailure. */

@@ -23,6 +23,7 @@ booleans ported before emboss and engrave, one commit per step.
 | **P8** | `solid.emboss`: closed sketch profiles raised or sunk on a planar face | M | P7 |
 | **P9** | `solid.engrave` (NuoCAD's own): a revolved tool shape swept along sketch curves and cut | M | P7 |
 | P10 | Three views to a solid (planned below, not built in this round) | L | P3, P7 |
+| **P11** | `canvas.decal` (owner, 2026-12-14, after P0 left it out): an opaque image on a body's flat face, landed as a `canvas.insert` step that names the face by its step and role; `canvas.insert` takes a face by a point too; the viewport draws a picture on a face itself on the face alone | M | P4, P7 |
 
 Each step lands with its tests, its ledger rows and a CHANGELOG line naming the pin (AGENTS.md).
 

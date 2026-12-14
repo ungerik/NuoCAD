@@ -8,7 +8,7 @@
 import { create } from "zustand";
 import type { CanvasView } from "../ops/canvas";
 import { canvasImage, isSvg } from "../ops/canvas";
-import { editCardCommit, editPending, insertCanvasCall, insertCanvasIntent, insertCanvasParams, newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, newTraceDialog, PLACE_HINT, useInsertCanvasSource, type PlacementTarget } from "./dialogs/canvas";
+import { DECAL_HINT, editCardCommit, editPending, insertCanvasCall, insertCanvasIntent, insertCanvasParams, insertCanvasTitle, newCalibrateDialog, newEditCanvasDialog, newInsertCanvasDialog, newStraightenDialog, newTraceDialog, PLACE_HINT, useInsertCanvasSource, type PlacementTarget } from "./dialogs/canvas";
 import { prefs } from "./prefs";
 import { ANCHORED_TIP, AssetCache, LOCKED_TIP } from "./canvases";
 import type { MenuItem } from "./shell/Menu";
@@ -56,21 +56,22 @@ export function targetCanvas(): CanvasView | null {
   return selectedCanvases().at(-1) ?? canvasList()[0] ?? null;
 }
 
-/** Insert Canvas (sketch_tools.rs start_image_placement): asks for a PNG, JPEG or SVG image, then waits for the click
- *  that places it (placeCanvas). Cancelled: nothing changes. */
-export async function openInsertCanvas(): Promise<void> {
+/** Insert Canvas, or Decal (sketch_tools.rs start_image_placement): asks for a PNG, JPEG or SVG image, then waits for
+ *  the click that places it (placeCanvas). Cancelled: nothing changes. */
+export async function openInsertCanvas(decal = false): Promise<void> {
   const { pickFile } = await import("./file");
   const picked = await pickFile({ description: "Image", mime: "image/*", extensions: [".png", ".jpg", ".jpeg", ".svg"] });
   if (!picked) return;
   const s = useStore.getState();
+  const title = insertCanvasTitle({ decal });
   const svg = isSvg(picked.bytes);
   if (!svg) {
     const image = canvasImage(picked.bytes);
-    if ("error" in image) return s.say(`Insert Canvas: ${picked.name}: ${image.error}`, true);
-  } else if (picked.bytes[0] === 0x1f) return s.say(`Insert Canvas: ${picked.name}: a compressed SVG (SVGZ) cannot be inserted: save it as a plain SVG`, true);
+    if ("error" in image) return s.say(`${title}: ${picked.name}: ${image.error}`, true);
+  } else if (picked.bytes[0] === 0x1f) return s.say(`${title}: ${picked.name}: a compressed SVG (SVGZ) cannot be inserted: save it as a plain SVG`, true);
   useInsertCanvasSource.setState({ file: picked.name, bytes: picked.bytes, image: null });
-  s.openDialog(newInsertCanvasDialog(picked.name, svg, prefs().frame_images_in_sketch));
-  s.say(PLACE_HINT);
+  s.openDialog(newInsertCanvasDialog(picked.name, svg, prefs().frame_images_in_sketch, decal));
+  s.say(decal ? DECAL_HINT : PLACE_HINT);
 }
 
 /** The click that places the picked image (sketch_tools.rs, the canvas.insert click): the image becomes an asset, then
@@ -80,16 +81,18 @@ export async function placeCanvas(target: PlacementTarget): Promise<void> {
   const s = useStore.getState();
   const d = s.dialog;
   if (d?.kind !== "insertCanvas" || s.busy) return;
-  if ("refused" in target) return s.say(`Insert Canvas: ${target.refused}`, true);
+  const title = insertCanvasTitle(d);
+  if ("refused" in target) return s.say(`${title}: ${target.refused}`, true);
   const image = useInsertCanvasSource.getState().image;
-  if (image?.state !== "ready") return s.say(image?.state === "error" ? `Insert Canvas: ${image.error}` : "Insert Canvas: the image is still being drawn", image?.state === "error");
+  if (image?.state !== "ready") return s.say(image?.state === "error" ? `${title}: ${image.error}` : `${title}: the image is still being drawn`, image?.state === "error");
   const gen = s.dialogGen;
   const added = await s.addAsset(image.bytes);
   if (useStore.getState().dialogGen !== gen) return;
   if (!added.ok) return s.setDialogError(added.error.what);
   forgetMissingAssets();
-  const params = insertCanvasParams(target, d.frame, s.snapshot?.state.activeSketch != null);
-  const r = await s.mutate(insertCanvasCall(params, added.value.asset), insertCanvasIntent(d.file, target.label));
+  const decal = d.decal === true;
+  const params = insertCanvasParams(target, d.frame, s.snapshot?.state.activeSketch != null, decal);
+  const r = await s.mutate(insertCanvasCall(params, added.value.asset, decal), insertCanvasIntent(d.file, target.label, decal));
   if (useStore.getState().dialogGen !== gen) return;
   if (!r.ok) return s.setDialogError(r.error.what);
   s.openDialog(null);

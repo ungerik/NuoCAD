@@ -698,6 +698,26 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
+  facesAt(body: Body, at: Vec3): number[] {
+    refuseIfTrapped("facesAt");
+    const { shape } = body as ReplicadBody;
+    try {
+      // Upstream Body::size: the bounding box's diagonal, 1 for an empty or broken box.
+      const [min, max] = shape.boundingBox.bounds;
+      const diagonal = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+      const tolerance = Math.max((Number.isFinite(diagonal) && diagonal > 0 ? diagonal : 1) * 1e-4, 1e-5);
+      const found = new FaceFinder().near([...at], tolerance).find(shape as never) as unknown as ReplicadFace[];
+      const faces = shape.faces;
+      try {
+        return faces.flatMap((f, k) => (found.some((g) => g.isSame(f as never)) ? [k] : []));
+      } finally {
+        free(...faces, ...found);
+      }
+    } catch (e) {
+      throw explain("facesAt", e, `faces at ${JSON.stringify(at)}`);
+    }
+  }
+
   faceSlab(body: Body, at: Vec3, from: number, to: number): { body: Body; topology: Topology } {
     refuseIfTrapped("faceSlab");
     const summary = `face at ${JSON.stringify(at)}, ${from} to ${to} mm`;

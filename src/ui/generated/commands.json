@@ -955,6 +955,14 @@
       "icon": "canvas"
     },
     {
+      "id": "canvas.decal",
+      "label": "Decal",
+      "tab": "SKETCH",
+      "panel": "INSERT",
+      "shortcut": null,
+      "icon": "decal"
+    },
+    {
       "id": "canvas.edit",
       "label": "Edit Canvas",
       "tab": "SKETCH",

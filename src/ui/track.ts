@@ -146,7 +146,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 
 /** The dialog titles a replay names. */
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
-export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : (DIALOG_TITLES[d.kind] ?? d.kind));
+export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
 export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region" };
 
@@ -287,7 +287,7 @@ function dialogShapeOk(d: unknown): boolean {
         && obj(f) && flags(f["classes"]) && flags(f["colours"]) && flags(f["layers"]) && flags(f["picks"]) && num(f["tiny"]);
     }
     case "insertCanvas":
-      return ["file", "resolution"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["svg", "frame"].every((k) => typeof d[k] === "boolean");
+      return ["file", "resolution"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["svg", "frame"].every((k) => typeof d[k] === "boolean") && (d["decal"] === undefined || typeof d["decal"] === "boolean");
     case "editCanvas":
       return ["canvas", "name", "x", "y", "width", "angle", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 500) && ["flip", "visible", "locked", "follow"].every((k) => typeof d[k] === "boolean");
     case "calibrateCanvas":

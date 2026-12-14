@@ -24,8 +24,9 @@ export function tooltip(c: Command, why: string | null): string {
 /** The command each dialog belongs to (every dialog kind has one). */
 const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", combine: "solid.combine", emboss: "solid.emboss", engrave: "solid.engrave", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect", insertSvg: "sketch.insert_svg", insertCanvas: "canvas.insert", editCanvas: "canvas.edit", calibrateCanvas: "canvas.calibrate", straightenCanvas: "canvas.straighten", traceCanvas: "canvas.to_sketch" };
 
-/** The commands whose button a dialog presses: every dialog kind's, and Insert DXF's (Insert SVG's dialog with a DXF). */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), "sketch.insert_dxf"]);
+/** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
+ *  Decal's (Insert Canvas's card placing a decal). */
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set([...Object.values(DIALOG_COMMAND), "sketch.insert_dxf", "canvas.decal"]);
 
 function activeCommand(): string | null {
   const s = useStore.getState();
@@ -33,6 +34,7 @@ function activeCommand(): string | null {
   const d = s.dialog;
   if (d?.kind === "sketchPattern") return d.command;
   if (d?.kind === "insertSvg" && d.format === "dxf") return "sketch.insert_dxf";
+  if (d?.kind === "insertCanvas" && d.decal) return "canvas.decal";
   return d ? DIALOG_COMMAND[d.kind] : null;
 }
 

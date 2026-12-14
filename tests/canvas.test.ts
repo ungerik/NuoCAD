@@ -200,15 +200,16 @@ describe("canvas.insert", () => {
     expect(canvases(ops)[1]!.opacity).toBe(1);
   });
 
-  it("refuses a path that is no asset of the design, `data`, `resolution`, a face by a point, a construction plane and a bad width or frame", () => {
+  it("refuses a path that is no asset of the design, `data`, `resolution`, a point on no face, a construction plane and a bad width or frame", () => {
     const ops = fresh();
     const a = asset(ops, 10, 10);
     expect(refused(run(ops, "canvas.insert", { path: "bm9wZQ==" }), "BadParams").what).toContain("asset.add");
     expect(refused(run(ops, "canvas.insert", { path: `assets/${"0".repeat(64)}.png` }), "BadParams").what).toContain("asset this design holds");
     expect(refused(run(ops, "canvas.insert", { data: "bm9wZQ==" }), "BadParams").what).toContain("absent");
     expect(refused(run(ops, "canvas.insert", { path: a, resolution: 300 }), "BadParams").what).toContain("PNG");
-    // A point is no reference (guide §4 rule 10), nor is upstream's `fixed` copy of a face; construction planes are not ported.
-    expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: [20, 15, 10] } }), "BadParams").what).toContain("{face: {step, role}}");
+    // A face by a point needs a face there (canvas-decal.test.ts places on one); upstream's `fixed` copy of a face is not
+    // ported, nor are construction planes.
+    expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: [20, 15, 10] } }), "BadParams").what).toContain("no face of a body is at [20, 15, 10]");
     expect(refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" }, fixed: true } }), "BadParams").what).toContain("{face: {step, role}}");
     expect(refused(run(ops, "canvas.insert", { path: a, plane: "Reference" }), "BadParams").what).toContain("construction planes are not ported");
     refused(run(ops, "canvas.insert", { path: a, plane: { face: { step: "x", role: "top" } } }), "UnresolvedReference");

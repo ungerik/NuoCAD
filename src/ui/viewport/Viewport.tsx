@@ -32,7 +32,7 @@ import { TraceRegionOverlay } from "./TraceRegionOverlay";
 import { canvasAt, canvasDragCancel, canvasDragging, canvasDragMove, canvasDragPress, canvasDragRelease, canvasInFront, canvasPointsClick, canvasPointsMove } from "./canvasPick";
 import { canvasById, canvasMenuItems, placeCanvas } from "../canvasActions";
 import { rayOnPlane } from "../canvases";
-import { PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCanvasPlacement, type PlacementTarget } from "../dialogs/canvas";
+import { DECAL_HINT, PLACE_HINT, placeOnFace, placeOnPlane, placeOnSketch, useCanvasPlacement, type PlacementTarget } from "../dialogs/canvas";
 import type { Vec3 } from "../../kernel/types";
 import { extrudeDialogSketch } from "../dialogs/extrudeArrow";
 import { ReferenceOverlay } from "../sketch/ReferenceOverlay";
@@ -102,9 +102,10 @@ function canvasChoosesPlane(): boolean {
 
 /** Where a click at (x, y) would place Insert Canvas's image (sketch_tools.rs, the canvas.insert click) and what the
  *  pointer lights: the body face or origin plane under it, else the open sketch's plane; null over empty space with no
- *  sketch open. */
+ *  sketch open. A decal (the Decal tool, the canvas.decal click) goes on a body face alone. */
 function canvasPlacementAt(x: number, y: number): { target: PlacementTarget | null; hover: Sel | null } {
   const s = useStore.getState();
+  const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
   const input = pickInput();
   const p = input ? pickAt(x, y, input) : null;
   const r = rayAt(x, y);
@@ -116,6 +117,8 @@ function canvasPlacementAt(x: number, y: number): { target: PlacementTarget | nu
     const face = faceRef(sel.body, sel.index);
     return { target: placeOnFace(face?.ref ?? null, face?.label ?? "", mesh ? flatFaceNormal(mesh, sel.index) : null, [p.point.x, p.point.y, p.point.z]), hover: sel };
   }
+  // A decal goes on a face alone: the planes are not picked, and empty space places nothing (upstream's tool).
+  if (decal) return { target: null, hover: null };
   if (p?.sel.kind === "plane") return { target: placeOnPlane(p.sel.name, [p.point.x, p.point.y, p.point.z], ray), hover: p.sel };
   const sk = activeSketch();
   const on = sk ? rayOnPlane({ origin: [r.origin.x, r.origin.y, r.origin.z], direction: ray }, sk.frame) : null;
@@ -127,7 +130,7 @@ function pickInput(): PickInput | null {
   if (!s.snapshot || s.tool) return null;
   const kinds: Sel["kind"][] =
     s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() ? ["plane", "face"]
-    : canvasChoosesPlane() ? ["plane", "face"]
+    : canvasChoosesPlane() ? (s.dialog?.kind === "insertCanvas" && s.dialog.decal ? ["face"] : ["plane", "face"])
     : s.dialog?.kind === "fillet" ? ["edge"]
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
@@ -136,7 +139,8 @@ function pickInput(): PickInput | null {
     : s.dialog ? []
     : ["edge", "face", "plane"];
   const choosesPlane = s.dialog?.kind === "createSketch" || s.dialog?.kind === "redefine" || insertChoosesPlane() || canvasChoosesPlane();
-  const showPlanes = s.showOrigin || choosesPlane || canvasChoosesPlane();
+  const decal = s.dialog?.kind === "insertCanvas" && s.dialog.decal === true;
+  const showPlanes = s.showOrigin || (choosesPlane && !decal);
   return {
     bodies: s.snapshot.bodies,
     meshes: s.meshes,
@@ -372,7 +376,7 @@ export function Viewport() {
   const preview = useStore((s) => s.preview);
   const meshes = useStore((s) => s.meshes);
   const dialog = useStore((s) => s.dialog);
-  const insertPlane = useStore((s) => (s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || s.dialog?.kind === "insertCanvas");
+  const insertPlane = useStore((s) => (s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch) || (s.dialog?.kind === "insertCanvas" && !s.dialog.decal));
   // Insert Canvas shows the origin planes but picks the nearest of them and the faces (no x-ray).
   const insertXray = useStore((s) => s.dialog?.kind === "insertSvg" && !s.snapshot?.state.activeSketch);
   const hover = useStore((s) => s.hover);
@@ -635,7 +639,7 @@ export function Viewport() {
       // Insert Canvas: the click places the image (or says why it cannot go there).
       if (s.dialog?.kind === "insertCanvas") {
         const target = canvasPlacementAt(x, y).target;
-        return target ? void placeCanvas(target) : s.say(PLACE_HINT);
+        return target ? void placeCanvas(target) : s.say(s.dialog.decal ? DECAL_HINT : PLACE_HINT);
       }
       // Calibrate and Straighten take clicks on the image; so does Trace Region, Ctrl/Cmd or Shift adding or removing a
       // region as they add to or take from a selection.

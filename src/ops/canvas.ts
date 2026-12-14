@@ -18,6 +18,7 @@
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import type { SketchModel } from "../sketch/model.js";
+import type { EntityRef } from "../log/document.js";
 import { imageHeader, shownSize } from "../image/orientation.js";
 
 /** Upstream MAX_CANVAS_BYTES: the most bytes a canvas image may have. */
@@ -140,6 +141,9 @@ export interface CanvasState {
   visible: boolean;
   locked: boolean;
   anchor: CanvasAnchor | null;
+  /** The body face the canvas lies on, when it lies on the face itself (plane {face}, no offset): upstream's decal, a
+   *  picture that is part of the body's look (Canvas::on_face). The viewport draws only the part of the face there is. */
+  readonly face?: EntityRef;
 }
 
 /** Upstream Canvas::height: the width times the image's aspect as it shows. */
@@ -241,9 +245,9 @@ export function canvasFrame(base: Frame, origin: "XY" | "XZ" | "YZ" | null, offs
   return { ...moved, yDir: neg(moved.yDir), normal: neg(moved.normal) };
 }
 
-/** Upstream's default canvas name: "Canvas" and the first number no canvas's name has. */
-export function freeCanvasName(names: ReadonlySet<string>): string {
-  for (let n = 1; ; n++) if (!names.has(`Canvas${n}`)) return `Canvas${n}`;
+/** Upstream's default canvas name: "Canvas" (a decal's: "Decal") and the first number no canvas's name has. */
+export function freeCanvasName(names: ReadonlySet<string>, base = "Canvas"): string {
+  for (let n = 1; ; n++) if (!names.has(`${base}${n}`)) return `${base}${n}`;
 }
 
 /**
@@ -345,6 +349,8 @@ export interface CanvasView {
   readonly visible: boolean;
   readonly locked: boolean;
   readonly anchor: CanvasAnchor | null;
+  /** The body face it lies on, when it lies on the face itself (CanvasState.face). */
+  readonly face?: EntityRef;
   /** Whether the anchor places the image now: false when its sketch or points are gone, or make no frame (the image is
    *  then where its own placement puts it, as upstream's canvas_corners falls back). */
   readonly anchored: boolean;
@@ -378,6 +384,7 @@ export function canvasViews(canvases: Iterable<Readonly<CanvasState>>, sketchOf:
       visible: c.visible,
       locked: c.locked,
       anchor: c.anchor ? { ...c.anchor } : null,
+      ...(c.face ? { face: { ...c.face } } : {}),
       anchored,
       frame,
       corners: local.map((p) => toWorld(frame, p)) as [Vec3, Vec3, Vec3, Vec3],

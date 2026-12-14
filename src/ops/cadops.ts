@@ -48,7 +48,7 @@ import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
-import { CANVAS_KEYS, canvasParamsError, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
+import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
@@ -521,6 +521,8 @@ export interface CadOps {
     straighten(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     toSketch(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** Upstream canvas.decal: an opaque image on a body's flat face, landed as a canvas.insert step on it. */
+    decal(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
   /** Upstream selection.delete, the canvases part (selectionops.ts). */
   readonly selection: {
@@ -561,6 +563,7 @@ const KEYS = {
   "edit.undo": [],
   "edit.redo": [],
   ...CANVAS_KEYS,
+  "canvas.decal": DECAL_KEYS,
   "selection.delete": SELECTION_DELETE_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
@@ -1053,6 +1056,7 @@ export class PilotCadOps implements CadOps {
     straighten: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.straighten", params, meta, () => this.changeCanvas("canvas.straighten", params, meta)),
     delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.delete", params, meta, () => this.changeCanvas("canvas.delete", params, meta)),
     toSketch: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.to_sketch", params, meta, () => this.traceCanvas(params, meta)),
+    decal: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("canvas.decal", params, meta, () => this.insertDecal(params, meta)),
   };
 
   /**
@@ -1153,19 +1157,42 @@ export class PilotCadOps implements CadOps {
     return ok({ id: canvas.id, canvas, recorded });
   }
 
+  /** Upstream canvas.decal (add_decal): canvas.insert on the face `face` names, opaque and named Decal<n> unless the call
+   *  says otherwise. It lands as a canvas.insert step: upstream's decal is a canvas on a face (its one list of canvases,
+   *  Canvas::on_face), which the viewport draws as part of the body's look. */
+  private insertDecal(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "canvas.decal";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const { face, ...rest } = params;
+    const names = new Set([...this.state.canvases.values()].map((c) => c.name));
+    const name = typeof rest["name"] === "string" ? rest["name"] : freeCanvasName(names, DECAL_NAME);
+    return this.insertCanvas({ ...rest, plane: decalPlane(face), opacity: rest["opacity"] ?? DEFAULT_DECAL_OPACITY, name }, meta, id);
+  }
+
   /** Upstream canvas.insert: the image asset `path` placed on its plane, with Frame Sketch's rectangle as well when
-   *  `frame` asks (one undo step). The step records the image's format and size, so a replay needs no asset. */
-  private insertCanvas(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+   *  `frame` asks (one undo step). The step records the image's format and size, so a replay needs no asset. `called`:
+   *  the command the call named, which its refusals name (canvas.decal sends its call here as canvas.insert's). */
+  private insertCanvas(params: Record<string, unknown>, meta: Meta, called: "canvas.insert" | "canvas.decal" = "canvas.insert"): Result<OpResult> {
     const id = "canvas.insert";
     const bad = paramsError(id, params);
     if (bad) return fail(bad);
     const image = this.assets.image(params["path"] as string);
-    if (!image) return fail(badParams(id, "/path", "an image asset this design holds: put the image's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", params["path"]));
+    if (!image) return fail(badParams(called, "/path", "an image asset this design holds: put the image's bytes in first (the runtime's asset.add request; the MCP server does it for a file path)", params["path"]));
     const p: Record<string, unknown> = { path: image.asset };
     for (const k of ["plane", "offset", "center", "at", "width", "angle", "flip", "opacity"]) {
       const v = params[k];
       if (v === undefined || v === null) continue;
       p[k] = k === "center" ? point2(v) : k === "plane" && typeof v === "string" ? originPlaneName(v) : v;
+    }
+    // A face picked by a point on it (upstream's {face: [x, y, z]}, canvas.decal's `face`) is recorded as the face there,
+    // by its step and role, so the canvas follows that face; the point centres the image unless the call places it.
+    const point = facePoint(p["plane"]);
+    if (point) {
+      const found = this.replayer.faceAtPoint(this.state, point);
+      if ("error" in found) return fail(canvasRefused(called, found.error));
+      p["plane"] = { face: found.face };
+      if (p["at"] === undefined && p["center"] === undefined) p["at"] = point;
     }
     // A face by its step and role, as sketch.create records it (an index becomes the role it names now).
     const onFace = parseFacePlane(p["plane"]) !== null;
@@ -1556,6 +1583,7 @@ export class PilotCadOps implements CadOps {
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         if (id === "selection.delete") return this.selection.delete(params, meta);
+        if (id === "canvas.decal") return this.canvas.decal(params, meta);
         if (isCanvasCommand(id)) {
           const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
           return this.canvas[m[id]](params, meta);
@@ -3431,6 +3459,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "canvas.straighten":
     case "canvas.delete":
     case "canvas.to_sketch":
+    case "canvas.decal":
       return canvasParamsError(id, p);
     case "selection.delete":
       return selectionDeleteError(p);

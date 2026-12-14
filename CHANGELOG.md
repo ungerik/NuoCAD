@@ -9,7 +9,22 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin the booleans branch (PR #45) moved to,
 merged into this branch. The nine units plan scans ported at `54dafd85` (`sketch.insert_svg`, `sketch.drawing_bounds` and
 the seven `canvas.*` commands) were read again at the new pin; each row's ledger note says what changed upstream and
-what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (533 at `0d753a90` plus `canvas.*`).
+what was decided. The new pin adds no `canvas.*` id, so 540 ids are in scope (533 at `0d753a90` plus `canvas.*`);
+`canvas.decal` came in on 2026-12-14, 541.
+
+- **`canvas.decal`** (upstream `crates/engine/src/cmd/sketch_canvas.rs` `place(..., decal=true)`,
+  `crates/engine/src/cmd/sketch_face.rs` for the face pick and its refusals, and `crates/ui-egui/src/ref_images.rs` for the
+  cover, #25562, at `0d753a90`): an opaque image (opacity 1, named Decal1, Decal2…) on a body's flat face. It lands as a
+  `canvas.insert` step whose plane names the face by its step and role, so the decal follows the face through amends,
+  undo and renames, and edit, amend and delete are the canvas's own. The face is a point on it (`[x, y, z]` or
+  `{face: [x, y, z]}`, the point becoming `at`) or `{face: {step, role|index}}`; upstream's wording refuses a point on
+  two faces, on a curved face or on none. `canvas.insert` takes a face by a point too. The app gains SKETCH > INSERT >
+  Decal: one click on a face places it and opens the Edit card. The viewport draws any picture on a face (offset 0)
+  clipped to the face (`src/ui/decalCover.ts`), hidden with its body and in Wireframe, and whole while edited or while
+  Calibrate or Straighten pick its points. Differences from upstream: a canvas.insert step instead of its own command
+  in the log; the fixed copy `{face: {body, path, fixed}}` and body/index/path picks are refused; no URDF export.
+  Tests: `tests/canvas-decal.test.ts`, `tests/ui-decal-cover.test.ts`, the Decal case in `tests/ui-canvases.test.ts`,
+  and the `decals` session.
 
 - **Free orbit and roll** (upstream `crates/viewport/src/camera.rs`, `arcball.rs` and `crates/ui-egui/src/navigation.rs`
   at `0d753a90`): the owner wanted to turn the model "as if grabbing a ball", relative to how they look at it, where a

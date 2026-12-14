@@ -9,6 +9,8 @@
 //   palette option, kept as the unpaged preference frame_images_in_sketch). Upstream's defaults place it: 100 mm wide,
 //   half opaque, centred where the click was. NuoCAD's own addition: the image is drawn under the pointer where a click
 //   would place it (upstream lights the plane or face only). A placed image that is not framed opens the Edit card.
+// - DECAL is the same card for canvas.decal (upstream's Decal tool, the same click): a click places the image on a flat
+//   body face only (no origin plane, no sketch plane), opaque, as canvas.decal {path, face: {face}, at, frame?}.
 // - EDIT CANVAS is upstream's live card: Center, Width, Angle, Opacity (a slider and a field), Flip, with NuoCAD's Name,
 //   Visible and Locked; each change shows at once, and the card's changes land as one canvas.edit when it closes (Close,
 //   Esc, another dialog or tool): one undo step per opening, as upstream collapses its live edits into one (see
@@ -28,7 +30,7 @@
 import { create } from "zustand";
 import type { Frame, Vec2, Vec3 } from "../../kernel/types";
 import { canvasFrame, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, toLocal, type CanvasView, type ImageFormat } from "../../ops/canvas";
-import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH, MAX_TRACE_REGIONS } from "../../ops/canvasops";
+import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH, DEFAULT_DECAL_OPACITY, MAX_TRACE_REGIONS } from "../../ops/canvasops";
 import { DEFAULT_TRACE_TOLERANCE, type TracePlacement } from "../../ops/canvasTrace";
 import { NAMED_FRAMES } from "../../ops/replay";
 import { faceFrame } from "../../ops/sketchplane";
@@ -51,6 +53,8 @@ export interface InsertCanvasState {
   /** Frame the image in the sketch (upstream's palette option; canvas.insert `frame`: "auto" with a sketch open, true
    *  otherwise). */
   readonly frame: boolean;
+  /** The Decal tool's card: the click places canvas.decal on a face (absent in a track recorded before decals). */
+  readonly decal?: boolean;
 }
 
 /** The image the Insert Canvas card places: PNG or JPEG bytes (an SVG's drawn at the Resolution), their format and
@@ -65,9 +69,14 @@ export const useInsertCanvasSource = create<{ file: string | null; bytes: Uint8A
 /** What draws an SVG into a PNG (canvasSvg.ts rasterizeSvg; a test without a browser's image decoder stands in). */
 export const svgRasterizer: { draw: typeof rasterizeSvg } = { draw: rasterizeSvg };
 
-/** The card for a picked image; `frame` is the kept preference. */
-export function newInsertCanvasDialog(file: string, svg: boolean, frame: boolean): InsertCanvasState {
-  return { kind: "insertCanvas", file, svg, resolution: String(DEFAULT_SIDE), frame };
+/** The card for a picked image; `frame` is the kept preference; `decal`: the Decal tool's. */
+export function newInsertCanvasDialog(file: string, svg: boolean, frame: boolean, decal = false): InsertCanvasState {
+  return { kind: "insertCanvas", file, svg, resolution: String(DEFAULT_SIDE), frame, ...(decal ? { decal: true } : {}) };
+}
+
+/** The card's name in its title and messages: Insert Canvas, or Decal. */
+export function insertCanvasTitle(d: Pick<InsertCanvasState, "decal">): string {
+  return d.decal ? "Decal" : "Insert Canvas";
 }
 
 /** Where a click would place the image: canvas.insert's `plane` and `at`, the frame the image would lie in (for the
@@ -77,8 +86,9 @@ export type PlacementTarget = { readonly plane: unknown; readonly frame: Frame; 
 /** Where a click would place the picked image now (the viewport fills it as the pointer moves), or null. */
 export const useCanvasPlacement = create<{ target: PlacementTarget | null }>(() => ({ target: null }));
 
-/** Upstream's hint while the card waits for the click (file_picker.rs image_placement). */
+/** Upstream's hint while the card waits for the click (file_picker.rs image_placement), and the Decal tool's. */
 export const PLACE_HINT = "Click a plane or face to place the canvas";
+export const DECAL_HINT = "Click a face to place the decal";
 
 /** An origin plane under the pointer: refused when the view shows it edge-on (|n·ray| ≤ 0.2 |ray|, sketch_tools.rs). */
 export function placeOnPlane(name: "XY" | "XZ" | "YZ", at: Vec3, ray: Vec3): PlacementTarget {
@@ -100,26 +110,27 @@ export function placeOnSketch(f: Frame, at: Vec3): PlacementTarget {
   return { plane: { origin: [...f.origin], x_dir: [...f.xDir], y_dir: [...f.yDir] }, frame: canvasFrame(f, null, 0), at, label: "the sketch's plane" };
 }
 
-/** canvas.insert's params for a click, without `path` (the asset's name, known once asset.add answers). */
-export function insertCanvasParams(target: Extract<PlacementTarget, { plane: unknown }>, frame: boolean, sketchOpen: boolean): Record<string, unknown> {
-  return { plane: target.plane, at: [...target.at], ...(frame ? { frame: sketchOpen ? "auto" : true } : {}) };
+/** canvas.insert's params for a click, without `path` (the asset's name, known once asset.add answers); a decal's
+ *  (canvas.decal) name the face as `face`, the plane it lies on. */
+export function insertCanvasParams(target: Extract<PlacementTarget, { plane: unknown }>, frame: boolean, sketchOpen: boolean, decal = false): Record<string, unknown> {
+  return { [decal ? "face" : "plane"]: target.plane, at: [...target.at], ...(frame ? { frame: sketchOpen ? "auto" : true } : {}) };
 }
 
 /** The call the click sends once the image is an asset. */
-export function insertCanvasCall(params: Record<string, unknown>, asset: string): OpCall {
-  return { op: "execute", id: "canvas.insert", params: { path: asset, ...params } };
+export function insertCanvasCall(params: Record<string, unknown>, asset: string, decal = false): OpCall {
+  return { op: "execute", id: decal ? "canvas.decal" : "canvas.insert", params: { path: asset, ...params } };
 }
 
 /** The intent the insert is logged with. */
-export function insertCanvasIntent(file: string, label: string): string {
-  return `Insert Canvas ${file} on ${label}`;
+export function insertCanvasIntent(file: string, label: string, decal = false): string {
+  return `${decal ? "Decal" : "Insert Canvas"} ${file} on ${label}`;
 }
 
 /** The image under the pointer where a click would place it: upstream's defaults, centred on the point. */
-export function placementGhost(target: PlacementTarget | null, image: InsertImage | null): CanvasGhost | null {
+export function placementGhost(target: PlacementTarget | null, image: InsertImage | null, decal = false): CanvasGhost | null {
   if (!target || "refused" in target || image?.state !== "ready") return null;
   const corners = placedCorners({ frame: target.frame, center: toLocal(target.frame, target.at), width: DEFAULT_CANVAS_WIDTH, angle: 0, flip: false, pixels: image.pixels });
-  return { image: image.key, corners, opacity: DEFAULT_CANVAS_OPACITY };
+  return { image: image.key, corners, opacity: decal ? DEFAULT_DECAL_OPACITY : DEFAULT_CANVAS_OPACITY };
 }
 
 /** The Resolution field (longest side, px), or null when it is not a whole number from 1 to MAX_SIDE. */

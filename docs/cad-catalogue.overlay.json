@@ -435,6 +435,280 @@
       "resultSchema": null,
       "authored": true
     },
+    "canvas.decal": {
+      "canonicalId": "canvas.decal",
+      "toolName": "canvas_decal",
+      "method": "ops.canvas.decal",
+      "namespace": "canvas",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "path (an image asset of the design: PNG or JPEG)",
+        "face: [x, y, z] on a flat face of a body (also as {face: [x, y, z]}), or {face: {step, role|index}}; recorded as the face's step and role, the decal following the face",
+        "offset, center, at, width, angle, flip, name, opacity (default 1, upstream's), frame: true, false or \"auto\"",
+        "lands as one canvas.insert step on the face (a decal is a canvas on a face, as upstream's is)"
+      ],
+      "rejectedModes": [
+        "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
+        "resolution and SVG images (the app draws an SVG into a PNG first)",
+        "a face picked by its body and index, its occurrence path or a fixed copy ({face, body, index, path, fixed})",
+        "finishing the open sketch on a free decal (the sketch stays open)",
+        "URDF export of a decal as a textured visual (NuoCAD has no URDF export)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "face"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^assets/[0-9a-f]{64}\\.(png|jpg)$",
+            "x-kind": "text",
+            "description": "the image: an asset of this design, assets/<sha256>.png or .jpg (the runtime's asset.add puts an image's bytes in and names it; the MCP server takes a file path here and does that itself)"
+          },
+          "face": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 3,
+                "maxItems": 3,
+                "description": "[x, y, z] in mm on a flat face of a body: the image is centred there (refused on an edge between two faces, on a curved face or on none)"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                },
+                "description": "the same point, as sketch.create's picked-face form takes it"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the step that built the body (its stepId)"
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "description": "the face's role (e.g. top, bottom, side:l1)"
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "the face's index in the step's topology; recorded as its role"
+                      }
+                    },
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ],
+                    "description": "a flat face of a body (as sketch.create takes it); the canvas moves with the face"
+                  }
+                }
+              }
+            ],
+            "description": "the flat face the decal lies on, recorded by its step and role so the decal follows the face"
+          },
+          "offset": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "mm: the face's plane moved this far along its normal (out of the body)"
+          },
+          "center": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/vec2"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000,
+                    "maximum": 1000000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's centre on the plane, in mm; default `at` projected, else the plane's origin"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": -1000000,
+                  "maximum": 1000000
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "[x, y, z] in mm, projected onto the plane, for the centre when `center` is not given"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.000001,
+                "exclusiveMaximum": 10000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the image's width on the plane in mm (above 1e-6, below 1e7); its height follows the image; default 100"
+          },
+          "angle": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its rotation on the plane, degrees; default 0"
+          },
+          "flip": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "mirror it left to right; default false"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its name; default Decal and the first number no canvas's name has"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -1000000000,
+                "exclusiveMaximum": 1000000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0 (clear) to 1 (opaque), a value outside clamped; default 1"
+          },
+          "resolution": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: an SVG is drawn into a PNG by the app before it becomes an asset"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "const": "auto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true ties the image to a construction rectangle around it (in the sketch being edited, which it must lie on, else in a new sketch), as canvas.frame_sketch does; \"auto\" frames it in the sketch being edited only when the face is on its plane"
+          }
+        },
+        "$defs": {
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
+          }
+        }
+      },
+      "resultSchema": null,
+      "authored": true
+    },
     "canvas.delete": {
       "canonicalId": "canvas.delete",
       "toolName": "canvas_delete",
@@ -747,14 +1021,14 @@
       "batchable": true,
       "supportedVariants": [
         "path (an image asset of the design: PNG or JPEG)",
-        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}} for a flat face of a body, recorded by its role, the canvas following the face, or {origin?, x_dir, y_dir}), offset",
+        "plane (XY, XZ, YZ and their aliases, {face: {step, role|index}} for a flat face of a body, recorded by its role, the canvas following the face, {face: [x, y, z]} for the flat face at a point, recorded as that face's step and role and centring the image there, or {origin?, x_dir, y_dir}), offset",
         "center, at, width, angle, flip, name, opacity",
         "frame: true, false or \"auto\""
       ],
       "rejectedModes": [
         "path to a file in the core (the image is a project asset; the MCP server reads a file path into one)",
         "resolution and SVG images (the app draws an SVG into a PNG first)",
-        "a construction plane, a face by a point on it or a fixed copy of it ({face: {body, path, fixed}}), or an expression as the plane or offset",
+        "a construction plane, a fixed copy of a face ({face: {body, path, fixed}}) or a face picked by its body and index, or an expression as the plane or offset",
         "finishing the open sketch on a free insert (the sketch stays open)",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
@@ -830,6 +1104,26 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "array",
+                    "items": {
+                      "type": "number",
+                      "minimum": -1000000,
+                      "maximum": 1000000
+                    },
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "[x, y, z] in mm on a flat face of a body: that face (refused on an edge between two, on a curved face or on none), recorded by its step and role; the image is centred at the point unless `at` or `center` place it"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
                   "x_dir",
                   "y_dir"
                 ],
@@ -864,7 +1158,7 @@
                 "type": "null"
               }
             ],
-            "description": "the plane the image lies on; default XY. An XZ canvas is saved upright, facing Front view; on a face without `at` or `center` the image is centred on a point inside the face"
+            "description": "the plane the image lies on; default XY. An XZ canvas is saved upright, facing Front view; on a face named by its step and role without `at` or `center` the image is centred on a point inside the face"
           },
           "offset": {
             "type": [

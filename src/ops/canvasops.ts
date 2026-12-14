@@ -22,6 +22,7 @@ import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { badParams, type ErrorBase } from "./errors.js";
 import { NAMED_FRAMES, resolveFrame } from "./replay.js";
 import { parseFacePlane } from "./sketchplane.js";
+import type { EntityRef } from "../log/document.js";
 import { CANVAS_ASSET, canvasFrame, MAX_CANVAS_NUMBER, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, originPlaneName, straightenTurn, toLocal, wrapAngle, type CanvasAnchor, type CanvasState, type ImageFormat } from "./canvas.js";
 
 export const CANVAS_KEYS = {
@@ -35,6 +36,13 @@ export const CANVAS_KEYS = {
   "canvas.to_sketch": ["at", "canvas", "keep_small_contours", "name", "regions", "resolution", "tolerance"],
 } as const;
 export type CanvasCommand = keyof typeof CANVAS_KEYS;
+
+/** canvas.decal's keys (upstream CanvasDecalParams): canvas.insert's, with `face` for `plane`. It is no canvas step: a
+ *  decal lands as a canvas.insert step on its face (cadops.ts insertDecal), as upstream's is a canvas on a face. */
+export const DECAL_KEYS = ["angle", "at", "center", "face", "flip", "frame", "name", "offset", "opacity", "path", "resolution", "width"] as const;
+/** Upstream's decal opacity (place: `if decal { 1.0 } else { 0.5 }`) and the start of its names. */
+export const DEFAULT_DECAL_OPACITY = 1;
+export const DECAL_NAME = "Decal";
 
 export function isCanvasCommand(id: string): id is CanvasCommand {
   return Object.hasOwn(CANVAS_KEYS, id);
@@ -62,6 +70,21 @@ function point3(v: unknown): Vec3 | null {
   return Array.isArray(v) && v.length === 3 && v.every((x) => finite(x) && Math.abs(x) <= MODEL_RANGE_MM) ? [v[0], v[1], v[2]] : null;
 }
 
+/** A plane `{face: [x, y, z]}`: a face picked by a point on it (upstream sketch_face.rs's point form), which the call
+ *  names a face by and the step records as `{face: {step, role}}` (cadops.ts insertCanvas); the point, or null. */
+export function facePoint(plane: unknown): Vec3 | null {
+  if (plane === null || typeof plane !== "object" || Array.isArray(plane) || Object.keys(plane).length !== 1) return null;
+  return point3((plane as { face?: unknown }).face);
+}
+
+/** canvas.decal's `face` as canvas.insert's `plane` (upstream add_decal): a point [x, y, z] on the face is `{face: point}`,
+ *  a face as sketch.create's plane takes it (`{face: {step, role}}`, or `{face: [x, y, z]}`) is used as it is; null for
+ *  anything else. */
+export function decalPlane(face: unknown): Record<string, unknown> | null {
+  if (point3(face)) return { face };
+  return parseFacePlane(face) || facePoint(face) ? (face as Record<string, unknown>) : null;
+}
+
 /** A canvas or sketch reference: its step id or its name. */
 const refString = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS;
 
@@ -81,7 +104,7 @@ function anchorError(id: string, v: unknown): ErrorBase | null {
 
 /** What is wrong with a canvas command's params beyond their keys (cadops.ts shapeError), or null. A key set to null is
  *  the key left out, except `anchor`, which null clears. */
-export function canvasParamsError(id: CanvasCommand, p: Record<string, unknown>): ErrorBase | null {
+export function canvasParamsError(id: CanvasCommand | "canvas.decal", p: Record<string, unknown>): ErrorBase | null {
   const width = (): ErrorBase | null => (given(p["width"]) && !(finite(p["width"]) && p["width"] > MIN_CANVAS_WIDTH && p["width"] < MAX_CANVAS_WIDTH) ? badParams(id, "/width", `a positive width in mm, above ${MIN_CANVAS_WIDTH} and below ${MAX_CANVAS_WIDTH}`, p["width"]) : null);
   const number = (k: string, what: string): ErrorBase | null => (given(p[k]) && !(finite(p[k]) && Math.abs(p[k]) < MAX_CANVAS_NUMBER) ? badParams(id, `/${k}`, `${what}, below ${MAX_CANVAS_NUMBER} in size`, p[k]) : null);
   const bool = (k: string): ErrorBase | null => (given(p[k]) && typeof p[k] !== "boolean" ? badParams(id, `/${k}`, "true or false", p[k]) : null);
@@ -93,6 +116,11 @@ export function canvasParamsError(id: CanvasCommand, p: Record<string, unknown>)
     return typeof n === "string" && n.length <= MAX_ID_CHARS && (blank || n.trim().length > 0) ? null : badParams(id, "/name", `a name of at most ${MAX_ID_CHARS} characters${blank ? "" : ", not blank"}`, brief(n));
   };
   switch (id) {
+    case "canvas.decal": {
+      const plane = decalPlane(p["face"]);
+      if (!plane) return badParams(id, "/face", "a point [x, y, z] in mm on a flat face of a body (the image is centred there), or the face as sketch.create's plane takes it: {face: {step, role}} (or {step, index})", p["face"]);
+      return canvasParamsError("canvas.insert", { ...p, face: null, plane });
+    }
     case "canvas.insert": {
       const path = p["path"];
       if (!(typeof path === "string" && path.trim().length > 0 && path.length < MAX_PATH_CHARS && CANVAS_ASSET.test(path))) {
@@ -100,9 +128,9 @@ export function canvasParamsError(id: CanvasCommand, p: Record<string, unknown>)
       }
       if (given(p["resolution"])) return badParams(id, "/resolution", "absent: an SVG is drawn into a PNG by the app before it becomes an asset (src/ui/canvasSvg.ts); the core takes PNG and JPEG assets as they are", p["resolution"]);
       const plane = p["plane"];
-      if (given(plane) && !originPlaneName(plane) && !parseFacePlane(plane)) {
-        if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) return badParams(id, "/plane", "{face: {step, role}} (or {step, index}): a flat face of a body by the step that made it, as sketch.create takes it; a point [x, y, z] is no reference (pick the face, or read its role from get_state)", plane);
-        if (typeof plane === "string") return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}} or {origin?, x_dir, y_dir}: construction planes are not ported yet", plane);
+      if (given(plane) && !originPlaneName(plane) && !parseFacePlane(plane) && !facePoint(plane)) {
+        if (plane !== null && typeof plane === "object" && !Array.isArray(plane) && "face" in plane) return badParams(id, "/plane", "{face: {step, role}} (or {step, index}): a flat face of a body by the step that made it, as sketch.create takes it, or {face: [x, y, z]}: a point on a flat face (recorded as the face's step and role)", plane);
+        if (typeof plane === "string") return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}}, {face: [x, y, z]} or {origin?, x_dir, y_dir}: construction planes are not ported yet", plane);
         const bad = plane === null || typeof plane !== "object" || Array.isArray(plane) || Object.keys(plane).some((k) => !["origin", "x_dir", "y_dir"].includes(k)) || (plane as Record<string, unknown>)["origin"] === null || !resolveFrame(plane);
         if (bad) return badParams(id, "/plane", "XY, XZ or YZ (or Top, Front, Right; any case), {face: {step, role}}, or {origin?, x_dir, y_dir}: two perpendicular directions [x, y, z] and an origin in mm", plane);
       }
@@ -220,6 +248,8 @@ function anchorOf(v: unknown): CanvasAnchor | null {
 export interface FaceBase {
   readonly frame: Frame;
   readonly at: Vec3;
+  /** The face as replay found it (after a rebind that answered its conflict). */
+  readonly ref?: EntityRef;
 }
 
 /** Upstream place (canvas.insert): the canvas a canvas.insert step makes, or why it makes none. `names` are the
@@ -228,6 +258,8 @@ export interface FaceBase {
 export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, decided: unknown, names: ReadonlySet<string>, face?: FaceBase): CanvasState | { readonly error: string } {
   const bad = canvasParamsError("canvas.insert", { ...p, frame: null, resolution: null });
   if (bad) return { error: bad.what };
+  // The call names the face it found at the point; a step that records the point (a hand-written log) names none.
+  if (facePoint(p["plane"])) return { error: "canvas.insert records a face picked by a point as {face: {step, role}} when it lands, and this step has the point" };
   const image = insertDecision(decided);
   if (!image) return { error: "canvas.insert records the image's format and size in pixels when it lands, and this step has none" };
   const onFace = parseFacePlane(p["plane"]) !== null;
@@ -255,6 +287,8 @@ export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, de
     visible: true,
     locked: false,
     anchor: null,
+    // On the face itself, not on a plane offset from it, the picture is part of the body's look (upstream on_face).
+    ...(onFace && !(typeof p["offset"] === "number" && p["offset"] !== 0) ? { face: { ...(face!.ref ?? parseFacePlane(p["plane"])!) } } : {}),
   };
 }
 
