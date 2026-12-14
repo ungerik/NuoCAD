@@ -10,6 +10,7 @@ import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./action
 import { COMMANDS } from "./commands";
 import { openPreferences, usePrefsWindow } from "./dialogs/prefsPages";
 import { useDemos } from "./dialogs/demosState";
+import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
 import { endRunningCommand } from "./shell/Toolbar";
@@ -148,8 +149,9 @@ export function installKeys(): () => void {
         if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
         return s.select(null);
       case " ":
-        // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks.
-        if (!s.replay || s.dialog || t.tagName === "BUTTON" || e.repeat) return;
+        // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks, and not
+        // while Export Video records it (the replay bar locks its playback then too; End Replay cancels the export).
+        if (!s.replay || s.dialog || t.tagName === "BUTTON" || e.repeat || useExporting.getState()) return;
         e.preventDefault();
         return s.replay.playing ? pause() : void play();
       case "s":

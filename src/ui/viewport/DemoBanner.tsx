@@ -4,6 +4,7 @@
 // (Space). Stopped: Resume, or Continue from here myself (Take over: the design shown becomes the person's own and the
 // rest of the demo is dropped, so it cannot be resumed). At the end: Take over and Watch again. × leaves the demo (Esc).
 
+import { useExporting } from "../exporting";
 import { useStore } from "../store";
 import { stopReplay } from "../replay";
 import { resumeDemo, stopDemo, takeOverDemo, takeOverRefusal, useDemos, watchDemoAgain } from "../demos";
@@ -11,6 +12,8 @@ import { resumeDemo, stopDemo, takeOverDemo, takeOverRefusal, useDemos, watchDem
 export function DemoBanner() {
   const playing = useDemos((d) => d.playing);
   const rp = useStore((s) => s.replay);
+  // While Export Video records the demo its playback stays as it is, as in the replay bar; × (End Replay) cancels it.
+  const exporting = useExporting();
   if (!playing || !rp) return null;
   const total = rp.histories[rp.history].length;
   const atEnd = rp.at >= total;
@@ -27,23 +30,23 @@ export function DemoBanner() {
         step {rp.at} of {total}
       </span>
       {rp.playing ? (
-        <button className="demo-btn stop" title="Stop the demo at this step, to resume it or to continue yourself from here (Space)" onClick={stopDemo}>
+        <button className="demo-btn stop" disabled={exporting} title="Stop the demo at this step, to resume it or to continue yourself from here (Space)" onClick={stopDemo}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1.5" fill="currentColor" /></svg>
           Stop
         </button>
       ) : (
         <>
           {!atEnd && (
-            <button className="demo-btn primary" title="Play the demo on from this step (Space)" onClick={resumeDemo}>
+            <button className="demo-btn primary" disabled={exporting} title="Play the demo on from this step (Space)" onClick={resumeDemo}>
               <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1 L11 6 L2 11 Z" fill="currentColor" /></svg>
               Resume
             </button>
           )}
-          <button className={`demo-btn${atEnd ? " primary" : ""}`} disabled={refusal !== null} title={takeOver} onClick={() => void takeOverDemo()}>
+          <button className={`demo-btn${atEnd ? " primary" : ""}`} disabled={exporting || refusal !== null} title={takeOver} onClick={() => void takeOverDemo()}>
             {atEnd ? "Take over the design" : "Continue from here myself"}
           </button>
           {atEnd && (
-            <button className="demo-btn" title="Play the demo again from its start" onClick={() => void watchDemoAgain()}>
+            <button className="demo-btn" disabled={exporting} title="Play the demo again from its start" onClick={() => void watchDemoAgain()}>
               Watch again
             </button>
           )}

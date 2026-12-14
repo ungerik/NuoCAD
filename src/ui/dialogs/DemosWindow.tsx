@@ -22,6 +22,9 @@ export function DemosWindow() {
   const { list, open } = useDemos();
   const backdrop = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
+  /** Whether the window closes to play a demo: the focus then stays off the button that opened it (Help, in the app
+   *  bar), so Space reaches the demo (Stop) and does not click that button. */
+  const toDemo = useRef(false);
   useEffect(() => {
     const own = backdrop.current;
     if (!open || !own?.parentElement) return;
@@ -38,7 +41,8 @@ export function DemosWindow() {
     return () => {
       removeEventListener("keydown", key, true);
       for (const c of others) c.removeAttribute("inert");
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      if (!toDemo.current && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      toDemo.current = false;
     };
   }, [open]);
   if (!open) return null;
@@ -59,7 +63,7 @@ export function DemosWindow() {
               <h3>{group}</h3>
               <div className="demo-grid">
                 {demos.map((d) => (
-                  <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={`Watch "${d.title}": ${d.steps} steps`} onClick={() => void playDemo(d)}>
+                  <button key={d.name} ref={n++ === 0 ? first : undefined} className="demo-card" title={`Watch "${d.title}": ${d.steps} steps`} onClick={() => ((toDemo.current = true), void playDemo(d))}>
                     <span className="demo-picture">{d.image ? <img src={d.image} alt={`${d.title}: the finished part`} draggable={false} /> : <span className="demo-nopicture">{d.title}</span>}</span>
                     <span className="demo-head">
                       <span className="demo-title">{d.title}</span>

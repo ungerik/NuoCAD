@@ -93,6 +93,10 @@ D=$(scratch allow); printf '\nUpstream names it `control.pending`.\n' >> "$D/doc
 expect "check-port-docs: allowlisted upstream name passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch frag); printf '\nSee [the runbook](solidcraft-porting-guide.md#no-such-heading).\n' >> "$D/docs/cad-api.md"
 expect "check-port-docs: broken #fragment → E_BROKEN_LINK" 1 "E_BROKEN_LINK" -- "$S/check-port-docs.sh" --root "$D" --quiet
+# A plan the plans index does not list: AGENTS.md sends every planner to docs/plans/README.md first, so an unlisted plan
+# is one nobody extends.
+D=$(scratch unindexed); printf '# A plan\n' > "$D/docs/plans/2099-01-01-unindexed.md"
+expect "check-port-docs: a plan missing from the plans index → E_BROKEN_LINK" 1 "2099-01-01-unindexed.md has no line in docs/plans/README.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch stale); printf '\nedited by hand\n' >> "$D/docs/generated/solidcraft-features.md"
 expect "check-port-docs: hand-edited render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 expect "check-port-docs: never writes into the checkout" 0 "" -- diff -q "$TMP/status.before" "$TMP/status.after"

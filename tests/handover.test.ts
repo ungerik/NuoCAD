@@ -73,9 +73,10 @@ describe("a demo taken over", () => {
     if (!parsed.ok) return;
     expect(parsed.header.log.to).toBe(4);
     expect(parsed.events.every((e) => e.rev <= 4)).toBe(true);
-    // The caption of step 4 (keyed at revision 3) stays; step 5's (at revision 4), its tool and its picks go.
+    // The caption of step 4 (keyed at revision 3) stays; step 5's (at revision 4), its tool and its picks go, and the
+    // tool step 4 was drawn with is put down there.
     expect(parsed.events.some((e) => e.kind === "caption" && e.rev === 3)).toBe(true);
-    expect(parsed.events.filter((e) => e.rev === 4).map((e) => e.kind)).toEqual([]);
+    expect(parsed.events.filter((e) => e.rev === 4)).toMatchObject([{ kind: "tool", tool: null }]);
     // It is a project Save can write and Open read again.
     const again = readProject(writeProject(cut));
     expect(again.ok && again.project.log).toBe(cut.log);
@@ -106,7 +107,8 @@ describe("a demo taken over", () => {
 
     const cut = projectUpTo(p, 4);
     const kept = new TextDecoder().decode(cut.files.get("sessions/own.jsonl")).trim().split("\n");
-    expect(kept.slice(1).map((l) => JSON.parse(l) as { rev: number; kind: string }).map((e) => `${e.rev}:${e.kind}`)).toEqual(["3:tool", "4:camera"]);
+    expect(kept.slice(1).map((l) => JSON.parse(l) as { rev: number; kind: string }).map((e) => `${e.rev}:${e.kind}`)).toEqual(["3:tool", "4:camera", "4:tool"]);
+    expect(JSON.parse(kept.at(-1)!)).toMatchObject({ rev: 4, kind: "tool", tool: null }); // the line tool, put down at the cut
     const parsed = parseTrack(kept.join("\n") + "\n", logIdOf(cut.log));
     expect(parsed.ok && parsed.header.log.to).toBe(4);
 
@@ -117,5 +119,30 @@ describe("a demo taken over", () => {
     expect(r.kind === "opened" && r.ok && r.snapshot.steps.length).toBe(0);
     // No track is left: each names the demo log's first entry, which the empty log has not.
     expect([...empty.files.keys()].filter((n) => n.startsWith("sessions/"))).toEqual([]);
+  });
+
+  // Value: protects=a cut right after a step made in a dialog (Extrude, Fillet) or with a sketch tool closes that dialog
+  // and puts the tool down at the cut revision, so a later replay of the person's design shows no demo dialog card over
+  // their own steps; fails_when=the cut drops the closes keyed at the cut revision with the next step's events and adds
+  // none (the dialog stays open to the end of the track); why_new=the cuts above check which events stay, not the
+  // dialog and tool they leave; seam=none (projectUpTo, then the track's last dialog and tool events); no_claim=how the
+  // overlay draws a card.
+  it("closes the dialog and the tool of the step at the cut", () => {
+    const { project } = demo("solid-modeling.nuocad");
+    const last = (events: readonly { kind: string }[], kind: string) => events.filter((e) => e.kind === kind).at(-1) as Record<string, unknown> | undefined;
+    const to = logIdOf(project.log).revision;
+    // At 4 the Extrude just landed, at 30 the Fillet, at 2 the rectangle tool was out; the end closes what is open.
+    for (const rev of [2, 4, 30, to]) {
+      const cut = projectUpTo(project, rev);
+      const parsed = parseTrack(trackOf(cut), logIdOf(cut.log));
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(last(parsed.events, "dialog")?.["dialog"] ?? null, `dialog at ${rev}`).toBeNull();
+      expect(last(parsed.events, "tool")?.["tool"] ?? null, `tool at ${rev}`).toBeNull();
+      expect(parsed.events.every((e) => e.rev <= rev)).toBe(true);
+    }
+    // The uncut track opened them there: the cut is what closes them.
+    const whole = parseTrack(trackOf(project), logIdOf(project.log));
+    expect(whole.ok && whole.events.some((e) => e.kind === "dialog" && e.rev === 3 && (e as { dialog: unknown }).dialog !== null)).toBe(true);
   });
 });

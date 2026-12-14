@@ -393,5 +393,68 @@ describe("the demo banner", () => {
     expect(space(document.body)).toBe(true);
     await until(() => useStore.getState().replay?.playing === true);
     expect(useStore.getState().replay?.playing).toBe(true);
+
+    // Value (extension): protects=while Export Video records the demo, Space and the banner's buttons leave its playback
+    // alone, as the replay bar's locked controls do (a pause would throw the recording away); fails_when=the export
+    // guard in the Space case or the banner's disabled={exporting} goes; why_new=the lock covered the replay bar only;
+    // seam=the export flag set by hand (video.ts sets it); no_claim=the recording itself.
+    const { useExporting } = await import("../src/ui/exporting.js");
+    useExporting.setState(true, true);
+    await until(() => button("Stop")?.disabled === true);
+    expect(button("Stop")!.disabled).toBe(true);
+    expect(space(document.body)).toBe(false);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(useStore.getState().replay?.playing).toBe(true);
+    useExporting.setState(false, true);
+  });
+
+  // Value: protects=a demo picked in Help › Demos… leaves the keyboard focus off the Help button that opened the
+  // window, so the Space the banner offers stops the demo instead of clicking Help; fails_when=the window gives the
+  // focus back to its opener when a demo starts; why_new=the gallery tests open the window by hand and press Space on
+  // the body; seam=the mounted app (the Help menu's own focus restore, the window's, then the key listener);
+  // no_claim=the browser's own click on Space.
+  it("starts a picked demo with the focus off the Help button, so Space stops it", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    await until(() => document.querySelector(".demos-link") !== null);
+    const help = document.querySelector<HTMLButtonElement>('.appbar button[title="Help"]')!;
+    help.focus();
+    help.click();
+    await until(() => document.querySelector(".menu") !== null);
+    [...document.querySelectorAll<HTMLElement>(".menu [role=menuitem]")].find((e) => e.textContent === "Demos…")!.click();
+    await until(() => document.activeElement?.className === "demo-card");
+    document.querySelector<HTMLButtonElement>(".demo-card")!.click();
+    await until(() => useStore.getState().replay?.playing === true && document.querySelector(".demos") === null);
+    expect(document.activeElement).not.toBe(help);
+    const target = document.activeElement ?? document.body;
+    const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    target.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    await until(() => useStore.getState().replay?.playing === false);
+    expect(useStore.getState().replay?.playing).toBe(false);
+  });
+
+  // Value: protects=Take over over a design without unsaved steps asks nothing and opens the demo cut at the step shown
+  // (the state matrix's clean-own-design × take-over cell); fails_when=dropChanges asks about an untouched design, or
+  // the clean path opens another revision; why_new=every Take over test started from unsaved changes; seam=the mounted
+  // app; no_claim=the save prompt's wording.
+  it("takes over a demo over a clean design without asking", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const file = await import("../src/ui/file.js");
+    const asked: string[] = [];
+    file.setFileIO({ pick: async () => null, save: async (name: string) => ({ name, handle: null }), confirm: (t: string) => (asked.push(t), false) });
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    expect(await demos.playDemo(basics)).toBe(true);
+    demos.stopDemo();
+    await replay.seek(3);
+    expect(await demos.takeOverDemo()).toBe(true);
+    expect(asked).toEqual([]);
+    expect(useStore.getState().replay).toBeNull();
+    expect(useStore.getState().snapshot!.state.revision).toBe(3);
+    expect(useStore.getState().doc.name).toBe("Sketch basics (from demo)");
+    file.setFileIO(null);
   });
 });

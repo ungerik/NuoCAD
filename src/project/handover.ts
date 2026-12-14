@@ -46,13 +46,24 @@ function trackUpTo(text: string, revision: number): string | null {
   }
   const from = header?.log?.from, to = header?.log?.to;
   if (typeof from !== "number" || typeof to !== "number" || from > revision || revision <= 0) return null;
-  const kept = lines.slice(1).filter((l) => {
+  const kept: string[] = [];
+  // The dialog and tool the kept events leave out, and the time of the last one: the step that landed at the cut closed
+  // them at the cut revision, among the events dropped with the next step's, so the cut closes them again.
+  const open: Record<"dialog" | "tool", boolean> = { dialog: false, tool: false };
+  let t = 0;
+  for (const l of lines.slice(1)) {
+    let e: { rev?: unknown; kind?: unknown; t?: unknown; dialog?: unknown; tool?: unknown };
     try {
-      const e = JSON.parse(l) as { rev?: unknown; kind?: unknown };
-      return typeof e.rev === "number" && (e.rev < revision || (e.rev === revision && VIEW_KINDS.has(String(e.kind))));
+      e = JSON.parse(l) as typeof e;
     } catch {
-      return false;
+      continue;
     }
-  });
+    if (typeof e.rev !== "number" || !(e.rev < revision || (e.rev === revision && VIEW_KINDS.has(String(e.kind))))) continue;
+    kept.push(l);
+    if (typeof e.t === "number") t = Math.max(t, e.t);
+    if (e.kind === "dialog" || e.kind === "tool") open[e.kind] = e[e.kind] != null;
+  }
+  if (open.dialog) kept.push(JSON.stringify({ rev: revision, t, kind: "dialog", dialog: null }));
+  if (open.tool) kept.push(JSON.stringify({ rev: revision, t, kind: "tool", tool: null }));
   return [JSON.stringify({ ...header, log: { ...header.log, to: Math.min(to, revision) } }), ...kept].join("\n") + "\n";
 }
