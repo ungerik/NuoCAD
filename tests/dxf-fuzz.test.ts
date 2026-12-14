@@ -9,7 +9,8 @@
 // never Internal, through the ops); a refusal commits nothing; the same input gives the same output; a landed insert
 // replays to the same sketch from its log; the lines and circles it adds lie in the box sketch.drawing_bounds gives,
 // placed as the insert places it; fit's auto_simplify is a distance the insert takes; the filter's text, with what it
-// leaves out by default cut, is still read or refused (never thrown on); and each case stays within a time budget.
+// leaves out by default cut, is still read or refused (never thrown on); and each case stays within a time budget,
+// scaled to how long a read the work bound stops takes on the machine running it (boundReadMs).
 //
 // Running it:
 //   bun run test tests/dxf-fuzz.test.ts                    the default run: 150 cases, a fixed seed
@@ -385,10 +386,35 @@ function checkOps(c: Case, add: (kind: string, detail: string) => void): void {
   }
 }
 
+/** How long the costliest read the reader's bounds allow takes, on this machine and under its present load: a block bomb
+ *  of four inserts per level that emits lines up to MAX_DRAWING_ITEMS and is refused at MAX_WORK (src/sketch/dxfRead.ts),
+ *  about 0.7 s on an M-series Mac. The median of three, measured once. */
+let boundRead: number | undefined;
+function boundReadMs(): number {
+  if (boundRead !== undefined) return boundRead;
+  const blocks: (string | number)[] = [0, "SECTION", 2, "BLOCKS", 0, "BLOCK", 2, "B0", 10, 0, 20, 0, 0, "LINE", 8, "0", 10, 0, 20, 0, 11, 1, 21, 0, 0, "ENDBLK"];
+  for (let k = 1; k <= 15; k++) {
+    blocks.push(0, "BLOCK", 2, `B${k}`, 10, 0, 20, 0);
+    for (let j = 0; j < 4; j++) blocks.push(0, "INSERT", 8, "0", 2, `B${k - 1}`, 10, j, 20, 0);
+    blocks.push(0, "ENDBLK");
+  }
+  const text = dxf(...blocks, 0, "ENDSEC", 0, "SECTION", 2, "ENTITIES", 0, "INSERT", 8, "0", 2, "B15", 10, 0, 20, 0, 0, "ENDSEC", 0, "EOF");
+  const times = [0, 1, 2].map(() => {
+    const t0 = now();
+    expect(() => readDxfDrawing(text)).toThrow(/too complex/);
+    return now() - t0;
+  });
+  return (boundRead = times.sort((a, b) => a - b)[1]!);
+}
+
 function checkCase(c: Case): Problem[] {
   const problems: Problem[] = [];
   const add = (kind: string, detail: string) => problems.push({ kind, detail });
-  const budget = 4000 + c.text.length / 200;
+  // The budget catches work the reader's bounds do not stop. Each half reads the text up to five times (the reader
+  // twice, the filter, the filtered text; insert, its twin, the replay, drawing_bounds and auto_simplify's insert), so
+  // the budget is six of the costliest bounded reads, or 4 s if more: a fixed 4 s failed a bounded block bomb on a
+  // loaded CI runner, which reads several times slower than a laptop.
+  const budget = Math.max(4000, 6 * boundReadMs()) + c.text.length / 200;
   let t0 = now();
   checkPure(c, add);
   let took = now() - t0;
