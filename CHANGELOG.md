@@ -4,6 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the viewport's mouse orbit (2026-12-14)
+
+- **A mouse drag that orbits turns the view the other way left-right** (owner request; upstream's direction until now).
+  Up-down is unchanged, and so are the arrow keys and a trackpad's Shift+swipe. `mouseOrbit` in
+  `src/ui/viewport/camera.ts`; `tests/viewport-mouse.test.ts` drags in the mounted viewport.
+
 ## Unreleased: feature demos, D3 the gallery (2026-12-14)
 
 NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D3 in

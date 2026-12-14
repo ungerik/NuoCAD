@@ -37,7 +37,7 @@ import { glyphDeletion } from "../sketch/annotate";
 import { activeSketch, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../sketch/tools";
 import { dragCancel, dragMove, dragPress, dragRelease } from "../sketch/drag";
 import { picksEdge, sameSel, useStore, type EdgePick, type Sel } from "../store";
-import { back, camera, fit, HOME, lookFrom, ontoSketch, orbit, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
+import { back, camera, fit, HOME, lookFrom, mouseOrbit, ontoSketch, orbit, originSize, pan, zoomAt, type OrbitCamera, type V3 } from "./camera";
 import { Compass } from "./Compass";
 import { emptySpaceItems } from "./menus";
 import { wheelAction } from "./gestures";
@@ -430,7 +430,7 @@ export function Viewport() {
       const dx = x - d.lastX, dy = y - d.lastY;
       d.lastX = x;
       d.lastY = y;
-      if (d.kind === "orbit" && d.moved) camera.set(orbit(d.cam0, x - d.x0, y - d.y0));
+      if (d.kind === "orbit" && d.moved) camera.set(mouseOrbit(d.cam0, x - d.x0, y - d.y0));
       else if (d.kind === "pan") camera.set(pan(camera.get(), dx, dy, view.height));
       else if (d.kind === "zoom") camera.set(zoomAt(camera.get(), Math.exp(dy * 0.01), camera.get().target));
       // A Trim press that moves draws a path across the pieces to remove (sketch_tools.rs trim_drag_*).

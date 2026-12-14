@@ -117,6 +117,12 @@ export function orbit(c: OrbitCamera, dx: number, dy: number): OrbitCamera {
   return { ...c, yaw: c.yaw - dx * ORBIT_RAD_PER_PX, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, c.pitch + dy * ORBIT_RAD_PER_PX)) };
 }
 
+/** The orbit of a mouse drag in the viewport: as `orbit`, with the left-right turn the other way than upstream's
+ *  (owner, 2026-12-14). The arrow keys and a trackpad's Shift+swipe keep `orbit`'s direction. */
+export function mouseOrbit(c: OrbitCamera, dx: number, dy: number): OrbitCamera {
+  return orbit(c, -dx, dy);
+}
+
 /** Frames a bounding box, keeping the orientation (viewport_layout.rs:82-138, simplified to the whole viewport). */
 export function fit(c: OrbitCamera, min: V3, max: V3, aspect: number, margin = 0.85): OrbitCamera {
   const center: V3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
