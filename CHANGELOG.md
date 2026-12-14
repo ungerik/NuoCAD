@@ -18,9 +18,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: the viewport's mouse orbit (2026-12-14)
 
-- **A mouse drag that orbits turns the view the other way left-right** (owner request; upstream's direction until now).
-  Up-down is unchanged, and so are the arrow keys and a trackpad's Shift+swipe. `mouseOrbit` in
-  `src/ui/viewport/camera.ts`; `tests/viewport-mouse.test.ts` drags in the mounted viewport.
+- **Orbiting turns the view the other way left-right** (owner request; upstream's direction until now): a mouse drag,
+  the Left and Right arrows and a trackpad's Shift+swipe, all alike, in `orbit` (`src/ui/viewport/camera.ts`). Up-down
+  is unchanged. `tests/viewport-orbit.test.ts` drags, presses Right and swipes in the mounted app.
 
 ## Unreleased: feature demos, D3 the gallery (2026-12-14)
 

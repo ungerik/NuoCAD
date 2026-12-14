@@ -2144,21 +2144,22 @@ describe("app state and sketch tools", () => {
   // cancels the tap's step (a 200 ms Shift press ends near 30°, not past 90°), another key's release stops the turn, a
   // stall jolts it, or blur leaves it turning; why_new=solidcraft sync to f79cbc216cf9 (release, stall, blur: /ship
   // coverage audit; the step kept: /ship review Red Team); seam=the key listeners with stand-in events, stepKeyHold and
-  // camera.tick driven by hand for the frames; no_claim=the frame loop itself (requestAnimationFrame; browser).
+  // camera.tick driven by hand for the frames; no_claim=the frame loop itself (requestAnimationFrame; browser). Left
+  // and right turn the other way than upstream's, as a mouse drag does (owner, 2026-12-14): Left lowers the yaw.
   it("steps the view per arrow tap and turns it steadily while an arrow is held", async () => {
     const { down, up, handlers, stepKeyHold, TAP_MS } = await keyListeners();
     const settle = () => camera.tick(performance.now() + 60_000);
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     down("ArrowLeft", 1000), up("ArrowLeft", 1050);
     expect(stepKeyHold(1066)).toBe(false);
-    expect(deg(camera.goal().yaw)).toBeCloseTo(15, 9);
+    expect(deg(camera.goal().yaw)).toBeCloseTo(-15, 9);
     camera.tick(performance.now() + 200); // part way
     const mid = deg(camera.get().yaw);
-    expect(mid > 0 && mid < 15).toBe(true);
+    expect(mid < 0 && mid > -15).toBe(true);
     down("ArrowLeft", 1300), up("ArrowLeft", 1350);
-    expect(deg(camera.goal().yaw)).toBeCloseTo(30, 9);
+    expect(deg(camera.goal().yaw)).toBeCloseTo(-30, 9);
     settle();
-    expect(deg(camera.get().yaw)).toBeCloseTo(30, 9);
+    expect(deg(camera.get().yaw)).toBeCloseTo(-30, 9);
     /** Holds an arrow for a second of 16 ms frames; returns the turn each frame adds to where the view is going. */
     const hold = (key: string, shift: boolean, repeats: boolean) => {
       camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
@@ -2176,15 +2177,15 @@ describe("app state and sketch tools", () => {
       expect(camera.goal().yaw).toBe(held);
       settle();
       // The tap's step and the steady turn, end to end.
-      expect(apart(deg(camera.get().yaw), (key === "ArrowLeft" ? 1 : -1) * (shift ? 90 : 15) + steps.reduce((a, b) => a + b, 0))).toBeCloseTo(0, 9);
+      expect(apart(deg(camera.get().yaw), (key === "ArrowLeft" ? -1 : 1) * (shift ? 90 : 15) + steps.reduce((a, b) => a + b, 0))).toBeCloseTo(0, 9);
       return steps;
     };
     const plain = hold("ArrowRight", false, false);
     const firstTurn = plain.findIndex((d) => d !== 0);
     expect(5016 + 16 * firstTurn).toBeGreaterThanOrEqual(5000 + TAP_MS);
-    for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(-90 * 0.016, 9);
+    for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(90 * 0.016, 9);
     expect(hold("ArrowRight", false, true)).toEqual(plain);
-    for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(180 * 0.016, 9);
+    for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(-180 * 0.016, 9);
     // Held past the tap's 0.5 s step, with the camera ticking every frame: the turn goes on at 90°/s on the camera itself.
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     const h0 = performance.now();
@@ -2197,7 +2198,7 @@ describe("app state and sketch tools", () => {
       if (t - h0 >= 700) late.push(deg(camera.get().yaw - before));
     }
     up("ArrowRight", h0 + 1000);
-    for (const d of late) expect(d).toBeCloseTo(-90 * 0.016, 9);
+    for (const d of late) expect(d).toBeCloseTo(90 * 0.016, 9);
     // A press just past a tap, with the step animating: one quarter turn plus the frames past the tap, never less.
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     const t0 = performance.now();
@@ -2210,7 +2211,7 @@ describe("app state and sketch tools", () => {
     }
     up("ArrowLeft", t0 + 200);
     settle();
-    expect(apart(deg(camera.get().yaw), 90 + past * 180 * 0.016)).toBeCloseTo(0, 6);
+    expect(apart(deg(camera.get().yaw), -(90 + past * 180 * 0.016))).toBeCloseTo(0, 6);
     // Another key's release leaves the turn going; a frame after a stall turns at most 0.1 s worth; blur ends the hold
     // (a window that loses focus sends no keyup).
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
@@ -2220,7 +2221,7 @@ describe("app state and sketch tools", () => {
     expect(stepKeyHold(9200)).toBe(true);
     const before = camera.goal().yaw;
     stepKeyHold(11200); // two seconds later
-    expect(deg(camera.goal().yaw - before)).toBeCloseTo(-9, 9);
+    expect(deg(camera.goal().yaw - before)).toBeCloseTo(9, 9);
     handlers.get("blur")!({});
     expect(stepKeyHold(11216)).toBe(false);
     settle();

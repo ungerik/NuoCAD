@@ -112,15 +112,10 @@ export function pan(c: OrbitCamera, dx: number, dy: number, viewportHeight: numb
 /** Orbit rate of a mouse drag (camera.rs:351-355): radians per pixel. */
 export const ORBIT_RAD_PER_PX = 0.008;
 
-/** Turntable orbit at ORBIT_RAD_PER_PX. */
+/** Turntable orbit at ORBIT_RAD_PER_PX, for a turn of (dx, dy) pixels: a mouse drag, an arrow key, a trackpad's
+ *  Shift+swipe. Left-right turns the other way than upstream's (owner, 2026-12-14), up-down as upstream. */
 export function orbit(c: OrbitCamera, dx: number, dy: number): OrbitCamera {
-  return { ...c, yaw: c.yaw - dx * ORBIT_RAD_PER_PX, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, c.pitch + dy * ORBIT_RAD_PER_PX)) };
-}
-
-/** The orbit of a mouse drag in the viewport: as `orbit`, with the left-right turn the other way than upstream's
- *  (owner, 2026-12-14). The arrow keys and a trackpad's Shift+swipe keep `orbit`'s direction. */
-export function mouseOrbit(c: OrbitCamera, dx: number, dy: number): OrbitCamera {
-  return orbit(c, -dx, dy);
+  return { ...c, yaw: c.yaw + dx * ORBIT_RAD_PER_PX, pitch: Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, c.pitch + dy * ORBIT_RAD_PER_PX)) };
 }
 
 /** Frames a bounding box, keeping the orientation (viewport_layout.rs:82-138, simplified to the whole viewport). */
