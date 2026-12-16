@@ -43,7 +43,7 @@ NuoCAD is built around three pillars:
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
-- **Exports are reads, and leave evidence.** An export (STL, DXF, and every format added after them)
+- **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
   `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
@@ -92,8 +92,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), fillet, emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
-  semantic face/edge/corner role naming, exact measurements, display/print tessellation, and STL
-  export (`file.save_mesh`: binary or ASCII, chord quality, output units, one file or one per body).
+  semantic face/edge/corner role naming, exact measurements, display/print tessellation, and mesh
+  export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body).
 - **Canvases and plan scans** (`src/ops/canvas*.ts`, `src/image/`, `src/compute/`, `src/bridge/`,
   [docs/compute-bridge.md](docs/compute-bridge.md)): reference images on a plane or a body's face
   (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch

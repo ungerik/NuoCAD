@@ -2,14 +2,17 @@
 // save_mesh and crates/io/src/lib.rs stl_binary, stl_ascii and MeshQuality at 0d753a903ace19a2d8c0ddee6f98d845df70b223),
 // called through PilotCadOps as an agent calls it: the bodies as an STL file from the print tessellation, returned as
 // data for the app to save. The files are read back here by a reader of the STL layout itself (84-byte header and count,
-// 50 bytes a facet; `solid … endsolid` text), so a writer bug cannot hide behind a reader that shares its code.
+// 50 bytes a facet; `solid … endsolid` text), and of a 3MF package (upstream crates/io/src/threemf.rs write_3mf), so a
+// writer bug cannot hide behind a reader that shares its code.
 
+import { unzipSync } from "fflate";
 import { drawRectangle, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
 import type { Body, GeometryKernel } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { chordFor, type SavedMesh } from "../src/ops/commands/file.save_mesh.js";
 import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, toBase64 } from "../src/ops/stl.js";
+import { f32Plain, modelXml, write3mf, xmlText } from "../src/ops/threemf.js";
 import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 type Facet = { normal: number[]; corners: number[][] };
@@ -47,6 +50,27 @@ function readAscii(text: string): { name: string; facets: Facet[] } {
     facets.push({ normal, corners });
   }
   return { name, facets };
+}
+
+/** A 3MF package's unit, metadata and objects, each as facets; throws unless the package holds the three parts a 3MF
+ *  needs and every build item names an object. */
+function read3mf(bytes: Uint8Array): { unit: string; metadata: Record<string, string>; objects: { id: string; name: string; vertices: number; facets: Facet[] }[]; items: string[] } {
+  const parts = unzipSync(bytes);
+  expect(Object.keys(parts)).toEqual(["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]);
+  const text = (name: string) => new TextDecoder().decode(parts[name]!);
+  expect(text("[Content_Types].xml")).toContain('ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"');
+  expect(text("_rels/.rels")).toContain('Target="/3D/3dmodel.model"');
+  const xml = text("3D/3dmodel.model");
+  const unit = /<model unit="([a-z]+)"/.exec(xml)![1]!;
+  const metadata = Object.fromEntries([...xml.matchAll(/<metadata name="([^"]+)">([^<]*)<\/metadata>/g)].map((m) => [m[1]!, m[2]!]));
+  const objects = [...xml.matchAll(/<object id="(\d+)" type="model" name="([^"]*)">([\s\S]*?)<\/object>/g)].map(([, id, name, body]) => {
+    const v = [...body!.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
+    const facets = [...body!.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)].map((m) => ({ normal: [], corners: [v[Number(m[1])]!, v[Number(m[2])]!, v[Number(m[3])]!] }));
+    return { id: id!, name: name!, vertices: v.length, facets };
+  });
+  const items = [...xml.matchAll(/<item objectid="(\d+)"\/>/g)].map((m) => m[1]!);
+  for (const id of items) expect(objects.map((o) => o.id)).toContain(id);
+  return { unit, metadata, objects, items };
 }
 
 /** The volume the facets enclose (divergence theorem): positive when they face out. */
@@ -207,7 +231,10 @@ describe("file.save_mesh", () => {
     bad({ chord: 1001 }, "/chord");
     bad({ chord: Number.NaN }, "/chord");
     bad({ quality: "draft" }, "/quality");
-    bad({ format: "3mf" }, "/format");
+    bad({ format: "3mf-tagged" }, "/format");
+    bad({ format: "obj" }, "/format");
+    bad({ format: "3mf", ascii: true }, "/ascii");
+    bad({ objects: "component" }, "/objects");
     bad({ units: "yd" }, "/units");
     bad({ ascii: "yes" }, "/ascii");
     bad({ slicer: "prusa" }, "/slicer");
@@ -216,6 +243,7 @@ describe("file.save_mesh", () => {
     // Null is the key left out, as upstream reads it.
     expect(must(ops.file.saveMesh({ path: null, format: null, quality: null, chord: null, units: null, ascii: null, bodies: null, name: null })).triangles).toBe(12);
     expect(must(ops.file.saveMesh({ format: "STL" } as never)).format).toBe("StlBinary");
+    expect(must(ops.file.saveMesh({ format: " 3mf ", ascii: false } as never)).format).toBe("ThreeMf");
   });
 
   // Value: protects=export is gated (owner decision 2026-11-19, docs/design.md:1504): refused while a step fails or is
@@ -255,6 +283,43 @@ describe("file.save_mesh", () => {
     box(ops);
     const r = refused(ops.file.saveMesh(), "KernelFailed");
     expect(r.what).toBe("file.save_mesh: Box: the mesh written is not a clean closed surface (4 open edges, 0 edges run twice the same way); STL export takes closed solids only, as a slicer would report or repair it");
+    expect(refused(ops.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
+  });
+
+  // Value: protects=a 3MF as upstream writes one: the three package parts, one object per body named after it with ids
+  // from 2, one build item each, shared vertices (a box: 8 and 12 triangles), outward winding, the same bytes for the
+  // same design; NuoCAD's unit in `<model unit>` with the coordinates scaled, and the name as Title; fails_when=a part is
+  // missing, vertices are not shared, the winding flips, the unit or its scale is wrong, or the zip carries a clock time;
+  // why_new=3MF export (owner, 2026-12-16); seam=Replayer.printMesh; no_claim=a slicer opening it.
+  it("writes the bodies as a 3MF, one object each, in the unit asked for", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops); // 40 × 30 × 20, "Box"
+    pin(ops);
+    const r = must(ops.file.saveMesh({ format: "3mf" }));
+    expect(r).toMatchObject({ format: "ThreeMf", units: "mm", name: "design", encoding: "base64" });
+    const bytes = binaryOf(r);
+    expect(r.bytes).toBe(bytes.length);
+    const file = read3mf(bytes);
+    expect(file.unit).toBe("millimeter");
+    expect(file.metadata).toEqual({ Application: "NuoCAD", Title: "design" });
+    expect(file.objects.map((o) => [o.id, o.name])).toEqual([["2", "Box"], ["3", "Pin"]]);
+    expect(file.items).toEqual(["2", "3"]);
+    const [boxObject, pinObject] = file.objects;
+    expect([boxObject!.vertices, boxObject!.facets.length]).toEqual([8, 12]);
+    expect(enclosed(boxObject!.facets)).toBeCloseTo(40 * 30 * 20, 6);
+    // The pin's mesh is a polygonal prism inside the cylinder, so a little short of π r² h.
+    expect(enclosed(pinObject!.facets)).toBeGreaterThan(Math.PI * 144 * 40 * 0.999);
+    expect(enclosed(pinObject!.facets)).toBeLessThan(Math.PI * 144 * 40);
+    expect(r.triangles).toBe(12 + pinObject!.facets.length);
+    expect(r.bodies.map((b) => b.name)).toEqual(["Box", "Pin"]);
+    // The same design gives the same bytes (no clock time in the zip).
+    expect(must(ops.file.saveMesh({ format: "3mf" })).data).toBe(r.data);
+    // Inches: the unit named, every coordinate divided by 25.4.
+    const inches = read3mf(binaryOf(must(ops.file.saveMesh({ format: "3MF", units: "in", bodies: ["Box"], name: "Bracket <A>" } as never))));
+    expect(inches.unit).toBe("inch");
+    expect(inches.metadata["Title"]).toBe("Bracket &lt;A&gt;");
+    expect(enclosed(inches.objects[0]!.facets)).toBeCloseTo((40 * 30 * 20) / 25.4 ** 3, 6);
+    expect(Math.max(...inches.objects[0]!.facets.flatMap((f) => f.corners.map((c) => c[0]!)))).toBe(Number(f32Plain(Math.fround(40 / 25.4))));
   });
 });
 
@@ -276,5 +341,24 @@ describe("STL writers", () => {
     expect(stlHeader("x".repeat(100), "mm").length).toBe(80);
     const all = new Uint8Array(70_000).map((_, i) => i * 7);
     expect(fromBase64(toBase64(all))).toEqual(all);
+  });
+});
+
+describe("3MF writer", () => {
+  // Value: protects=upstream's model part: vertices merged at 32-bit precision (-0 with 0), a triangle two of whose corners
+  // merge left out, numbers as Rust's `{}` prints an f32 (shortest, no exponent), names escaped as upstream's esc, and no
+  // package for no bodies; fails_when=vertices repeat, a collapsed triangle is written, a number prints in exponent form or
+  // with 64-bit noise, or a name breaks the XML; why_new=3MF export; seam=none; no_claim=none beyond protects.
+  it("shares vertices at f32, drops collapsed triangles, and prints numbers as upstream", () => {
+    const mesh = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0, -0, 0, 0, 1 + 1e-9, 0, 0], indices: [0, 1, 2, 3, 1, 2, 0, 4, 1] };
+    const { xml, triangles } = modelXml([{ name: "a&b", mesh }]);
+    expect(triangles).toEqual([2]);
+    expect([...xml.matchAll(/<vertex /g)]).toHaveLength(3);
+    expect(xml).toContain('name="a&amp;b"');
+    expect([f32Plain(40), f32Plain(-0.5), f32Plain(Math.fround(0.1)), f32Plain(0), f32Plain(-0), f32Plain(Math.fround(1e-7)), f32Plain(Math.fround(1 / 3)), f32Plain(1e20)]).toEqual([
+      "40", "-0.5", "0.1", "0", "0", "0.0000001", "0.33333334", "100000000000000000000",
+    ]);
+    expect(xmlText("<'\"\u0001\t>")).toBe("&lt;&apos;&quot;\t&gt;");
+    expect(() => write3mf([])).toThrow("no bodies");
   });
 });

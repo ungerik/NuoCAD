@@ -3204,19 +3204,19 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "format stl",
+        "format stl|3mf",
         "bodies (default all)",
-        "ascii",
+        "ascii (STL)",
         "quality standard|fine|finest",
         "chord (mm, 0.001 to 1000)",
         "units mm|cm|m|in|ft (NuoCAD's)",
         "name (the solid's name, for the path's file stem)"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the STL comes back as `data`, and the app saves it)",
-        "format 3mf|3mf-tagged (3MF is not ported yet)",
+        "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
+        "format 3mf-tagged (3MF with each triangle's B-rep face is not ported)",
         "slicer, single_instance (no slicer hand-off: the app saves the file)",
-        "objects (3MF only)",
+        "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
         "lay_on_print_faces (body.print_face is not ported)",
         "flat_faces (OCCT meshes a flat face from its boundary, as upstream's compact; upstream's shaped faces come from its own mesher)",
         "solids: face (file.export_stl's per-face ASCII solids)"
@@ -3235,10 +3235,11 @@
             "anyOf": [
               {
                 "enum": [
-                  "stl"
+                  "stl",
+                  "3mf"
                 ],
                 "x-kind": "one-of",
-                "description": "stl (the default; 3mf and 3mf-tagged are not ported); null is the default"
+                "description": "stl (the default) or 3mf (one object per body, in the unit `units` names; 3mf-tagged is not ported); null is the default"
               },
               {
                 "type": "null"
@@ -3271,7 +3272,7 @@
               {
                 "type": "boolean",
                 "x-kind": "flag",
-                "description": "true writes ASCII STL (default false: binary)"
+                "description": "STL only: true writes ASCII STL (default false: binary)"
               },
               {
                 "type": "null"
@@ -3322,7 +3323,7 @@
                   "ft"
                 ],
                 "x-kind": "one-of",
-                "description": "the unit one STL coordinate is: mm (default), cm, m, in or ft; the coordinates are scaled to it and the binary header names it, since STL itself has no unit field"
+                "description": "the unit one coordinate in the file is: mm (default), cm, m, in or ft; the coordinates are scaled to it; a 3MF names it (`<model unit>`), a binary STL's header text names it, since STL itself has no unit field"
               },
               {
                 "type": "null"
@@ -3337,7 +3338,7 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "x-kind": "text",
-                "description": "the solid's name in the file (ASCII STL: `solid <name>`, one ASCII word; binary: the header text); default the one body's name, else \"design\""
+                "description": "the design's name in the file (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; 3MF: the Title metadata, its objects keeping their bodies' names); default the one body's name, else \"design\""
               },
               {
                 "type": "null"
@@ -3355,7 +3356,8 @@
           "format": {
             "enum": [
               "StlBinary",
-              "StlAscii"
+              "StlAscii",
+              "ThreeMf"
             ],
             "x-kind": "one-of",
             "description": "the file's format, as upstream names it"
@@ -3374,7 +3376,7 @@
           "name": {
             "type": "string",
             "x-kind": "text",
-            "description": "the solid's name as written"
+            "description": "the name as written (STL: the solid's; 3MF: the Title)"
           },
           "encoding": {
             "enum": [
@@ -3382,12 +3384,12 @@
               "text"
             ],
             "x-kind": "one-of",
-            "description": "how `data` holds the file: base64 for binary STL, the text itself for ASCII"
+            "description": "how `data` holds the file: base64 for binary STL and 3MF, the text itself for ASCII STL"
           },
           "data": {
             "type": "string",
             "x-kind": "text",
-            "description": "the STL file"
+            "description": "the file"
           },
           "bytes": {
             "type": "integer",
@@ -3397,7 +3399,7 @@
           "triangles": {
             "type": "integer",
             "x-kind": "integer",
-            "description": "how many facets the file holds (a facet whose corners meet at 32-bit precision is left out)"
+            "description": "how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"
           },
           "bodies": {
             "type": "array",
@@ -3414,7 +3416,7 @@
                 "triangles": {
                   "type": "integer",
                   "x-kind": "integer",
-                  "description": "its facets in the print tessellation"
+                  "description": "its triangles in the print tessellation"
                 },
                 "chord": {
                   "type": "number",

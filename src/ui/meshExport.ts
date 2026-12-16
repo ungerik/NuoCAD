@@ -1,8 +1,8 @@
 // File › Save as mesh… (upstream crates/ui-egui/src/dialogs_save_mesh.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223:
 // the Bodies input with Select All and Select Visible, Format and Quality, remembered as save_mesh_format and
-// save_mesh_quality): the bodies as STL through file.save_mesh, which answers with the file's bytes; the app saves them.
-// NuoCAD's dialog also offers what the command takes beyond upstream's dialog: ASCII, a chord tolerance in mm, the unit
-// (STL has none, so the dialog says what one unit in the file is) and one file per body (a zip). The export runs while
+// save_mesh_quality): the bodies as STL or 3MF through file.save_mesh, which answers with the file's bytes; the app saves
+// them. NuoCAD's dialog also offers what the command takes beyond upstream's dialog: ASCII, a chord tolerance in mm, the
+// unit (STL has none, so the dialog says what one unit in the file is; a 3MF names it) and one file per body (a zip). The export runs while
 // the dialog is open, so it shows the triangle count and the file's size, and Save writes what was shown at once (a
 // browser lets a save picker open only straight after a click). Every save leaves an evidence record with the design
 // (src/project/evidence.ts): each file's SHA-256 and the revision it came from.
@@ -10,21 +10,26 @@
 import { zipSync } from "fflate";
 import { evidenceFile, type EvidenceFile } from "../project/evidence";
 import { MAX_CHORD, MIN_CHORD, type SavedMesh } from "../ops/commands/file.save_mesh";
-import { fromBase64, type StlUnit } from "../ops/stl";
+import { fromBase64, STL_UNITS, type StlUnit } from "../ops/stl";
+import { THREEMF_UNITS } from "../ops/threemf";
 import { recordExport, saveExport, type FileAccept } from "./file";
 import { prefs, setPrefs, type Prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 
 export type MeshBodies = Prefs["save_mesh_bodies"];
 export type MeshQualityChoice = Prefs["save_mesh_quality"] | "chord";
+/** The formats the dialog writes (3mf-tagged is not ported). */
+export type MeshFormat = "stl" | "3mf";
 
 /** The dialog's fields (store Dialog `saveMesh`). */
 export interface SaveMeshState {
   readonly kind: "saveMesh";
   readonly bodies: MeshBodies;
+  readonly format: MeshFormat;
   readonly quality: MeshQualityChoice;
   /** The chord tolerance as typed, in mm (Quality: Chord tolerance). */
   readonly chord: string;
+  /** ASCII STL (STL only). */
   readonly ascii: boolean;
   readonly units: StlUnit;
   readonly perBody: boolean;
@@ -44,8 +49,14 @@ export const UNIT_CHOICES: readonly (readonly [StlUnit, string])[] = [
   ["ft", "Feet (ft)"],
 ];
 
-const STL: FileAccept = { description: "STL mesh", mime: "model/stl", extensions: [".stl"] };
-const ZIP: FileAccept = { description: "STL meshes (zip)", mime: "application/zip", extensions: [".zip"] };
+const TYPES: Readonly<Record<MeshFormat, FileAccept>> = {
+  stl: { description: "STL mesh", mime: "model/stl", extensions: [".stl"] },
+  "3mf": { description: "3MF model", mime: "model/3mf", extensions: [".3mf"] },
+};
+const ZIPS: Readonly<Record<MeshFormat, FileAccept>> = {
+  stl: { description: "STL meshes (zip)", mime: "application/zip", extensions: [".zip"] },
+  "3mf": { description: "3MF models (zip)", mime: "application/zip", extensions: [".zip"] },
+};
 
 /** The dialog as last used (the preferences), Bodies on Selected when bodies are selected now. */
 export function newSaveMeshDialog(p: Prefs = prefs(), selection: readonly Sel[] = useStore.getState().selection): SaveMeshState {
@@ -53,6 +64,8 @@ export function newSaveMeshDialog(p: Prefs = prefs(), selection: readonly Sel[] 
   return {
     kind: "saveMesh",
     bodies: chosen ? "selected" : p.save_mesh_bodies === "selected" ? "visible" : p.save_mesh_bodies,
+    // A 3mf-tagged preference (upstream's) opens on plain 3MF, the nearest this dialog writes.
+    format: p.save_mesh_format === "stl" ? "stl" : "3mf",
     quality: p.save_mesh_chord !== null ? "chord" : p.save_mesh_quality,
     chord: p.save_mesh_chord !== null ? String(p.save_mesh_chord) : "0.01",
     ascii: p.save_mesh_ascii,
@@ -88,7 +101,8 @@ export function saveMeshParams(d: SaveMeshState): Record<string, unknown> | stri
     if (chord > MAX_CHORD) return `Chord tolerance: ${text} mm is coarser than ${MAX_CHORD} mm, the coarsest an export takes`;
     params["chord"] = chord;
   } else if (d.quality !== "standard") params["quality"] = d.quality; // standard is the command's own default
-  if (d.ascii) params["ascii"] = true;
+  if (d.format === "3mf") params["format"] = "3mf";
+  else if (d.ascii) params["ascii"] = true;
   if (d.units !== "mm") params["units"] = d.units;
   return params;
 }
@@ -140,21 +154,28 @@ export async function runMeshExport(d: SaveMeshState, bodies: readonly string[],
     revision = r.revision;
     const result = r.value as SavedMesh;
     const bytes = result.encoding === "base64" ? fromBase64(result.data) : new TextEncoder().encode(result.data);
-    parts.push({ name: `${fileStem(name)}.stl`, bytes, result });
+    parts.push({ name: `${fileStem(name)}.${d.format}`, bytes, result });
   }
   const triangles = parts.reduce((n, p) => n + p.result.triangles, 0);
   // The params the export ran with; a zip's parts each ran with one of the bodies, named after it.
   const all = { ...params, bodies: [...bodies], ...(groups.length === 1 ? { name: groups[0]!.length === 1 ? groups[0]![0]! : design } : {}) };
-  if (parts.length === 1) return { key, file: { name: parts[0]!.name, bytes: parts[0]!.bytes, type: STL }, parts, params: all, revision: revision ?? 0, triangles };
-  // One STL per body; two bodies whose names make one file name are told apart by a number.
+  if (parts.length === 1) return { key, file: { name: parts[0]!.name, bytes: parts[0]!.bytes, type: TYPES[d.format] }, parts, params: all, revision: revision ?? 0, triangles };
+  // One file per body; two bodies whose names make one file name are told apart by a number.
   const entries: Record<string, Uint8Array> = {};
   const named: MeshFile[] = parts.map((p) => {
     let n = p.name;
-    for (let k = 2; Object.hasOwn(entries, n); k++) n = p.name.replace(/\.stl$/, ` (${k}).stl`);
+    for (let k = 2; Object.hasOwn(entries, n); k++) n = p.name.replace(/\.(stl|3mf)$/, ` (${k}).$1`);
     entries[n] = p.bytes;
     return { ...p, name: n };
   });
-  return { key, file: { name: `${fileStem(design)}.zip`, bytes: zipSync(entries, { mtime: new Date(Date.UTC(2026, 0, 1)) }), type: ZIP }, parts: named, params: all, revision: revision ?? 0, triangles };
+  return { key, file: { name: `${fileStem(design)}.zip`, bytes: zipSync(entries, { mtime: new Date(Date.UTC(2026, 0, 1)) }), type: ZIPS[d.format] }, parts: named, params: all, revision: revision ?? 0, triangles };
+}
+
+/** What the dialog says about the unit: a 3MF names it; an STL does not, and slicers read an STL as millimetres. */
+export function unitHint(d: Pick<SaveMeshState, "format" | "units">): string {
+  if (d.format === "3mf") return `The 3MF names its unit: ${THREEMF_UNITS[d.units]}.`;
+  if (d.units === "mm") return "STL has no unit field: 1 in the file is 1 mm, as slicers read it.";
+  return `STL has no unit field: 1 in the file is 1 ${d.units}. Slicers read STL as mm, so a 3D print comes out ${STL_UNITS[d.units]}× too small unless it is scaled.`;
 }
 
 /** A size in bytes as the dialog shows it. */
@@ -170,7 +191,7 @@ export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promis
   const written = await saveExport(made.file.name, made.file.bytes, made.file.type);
   if (written === null) return null;
   setPrefs({
-    save_mesh_format: "stl",
+    save_mesh_format: d.format,
     ...(d.quality === "chord" ? { save_mesh_chord: made.params["chord"] as number } : { save_mesh_quality: d.quality, save_mesh_chord: null }),
     save_mesh_ascii: d.ascii,
     save_mesh_units: d.units,

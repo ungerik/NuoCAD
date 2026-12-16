@@ -1,11 +1,11 @@
 // SAVE AS MESH (upstream crates/ui-egui/src/dialogs_save_mesh.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223, Save As
 // Mesh's rows: Bodies, Format and Quality) with NuoCAD's rows for what file.save_mesh takes beyond them: a chord
-// tolerance, ASCII, the unit and one file per body. The export runs as the fields change (src/ui/meshExport.ts), so the
+// tolerance, ASCII STL beside binary STL and 3MF, the unit and one file per body. The export runs as the fields change (src/ui/meshExport.ts), so the
 // dialog shows the triangle count and the file's size, and Save writes the file it showed. A field the command would
 // refuse (a chord out of range, no body to save) says why in the error row, and Save waits.
 
 import { useEffect, useState } from "react";
-import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
+import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, unitHint, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -64,9 +64,14 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
         {option("all", "All")}
       </select>
       <span className="lbl">Format</span>
-      <select value={d.ascii ? "ascii" : "binary"} title="binary STL is about a fifth of the size; ASCII STL is text a person can read" onChange={(e) => s.patchDialog({ ascii: e.target.value === "ascii" })}>
+      <select
+        value={d.format === "3mf" ? "3mf" : d.ascii ? "ascii" : "binary"}
+        title="binary STL is about a fifth of the size of ASCII STL, which is text a person can read; 3MF is a zip that names its unit and keeps each body an object of its own"
+        onChange={(e) => s.patchDialog(e.target.value === "3mf" ? { format: "3mf", ascii: false } : { format: "stl", ascii: e.target.value === "ascii" })}
+      >
         <option value="binary">STL (binary)</option>
         <option value="ascii">STL (ASCII)</option>
+        <option value="3mf">3MF</option>
       </select>
       <span className="lbl">Quality</span>
       <select
@@ -87,7 +92,7 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
         </>
       )}
       <span className="lbl">Units</span>
-      <select value={d.units} title="STL files hold no unit: the coordinates are scaled so one unit in the file is this" onChange={(e) => s.patchDialog({ units: e.target.value as SaveMeshState["units"] })}>
+      <select value={d.units} title="the coordinates are scaled so one unit in the file is this; a 3MF names the unit, an STL holds none" onChange={(e) => s.patchDialog({ units: e.target.value as SaveMeshState["units"] })}>
         {UNIT_CHOICES.map(([value, label]) => (
           <option key={value} value={value}>
             {label}
@@ -95,14 +100,14 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
         ))}
       </select>
       <span className="lbl">Files</span>
-      <select value={d.perBody ? "each" : "one"} title="every body in one STL, or one STL per body in a zip" onChange={(e) => s.patchDialog({ perBody: e.target.value === "each" })}>
+      <select value={d.perBody ? "each" : "one"} title="every body in one file, or one file per body in a zip" onChange={(e) => s.patchDialog({ perBody: e.target.value === "each" })}>
         <option value="one">One file</option>
         <option value="each">One per body (zip)</option>
       </select>
       <span className="hint full" role="status">
         {running && !current ? "Meshing…" : current ? `${current.triangles.toLocaleString("en")} triangles · ${sizeText(size!)}${current.parts.length > 1 ? ` (${current.parts.length} files)` : ""}` : ""}
       </span>
-      <span className="hint full">{`STL has no unit field: 1 in the file is 1 ${d.units}. Curved faces are also split at least every 17°.`}</span>
+      <span className="hint full">{`${unitHint(d)} Curved faces are also split at least every 17°.`}</span>
     </Frame>
   );
 }

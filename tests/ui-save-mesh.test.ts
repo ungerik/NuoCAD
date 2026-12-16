@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { SaveMeshDialog } from "../src/ui/dialogs/SaveMeshDialog.js";
-import { meshBodies, newSaveMeshDialog, runMeshExport, saveMeshExport, saveMeshParams, type MeshExport, type SaveMeshState } from "../src/ui/meshExport.js";
+import { meshBodies, newSaveMeshDialog, runMeshExport, saveMeshExport, saveMeshParams, unitHint, type MeshExport, type SaveMeshState } from "../src/ui/meshExport.js";
 import { saveDesign, setFileIO, type FileAccept } from "../src/ui/file.js";
 import { DEFAULT_PREFS, prefs, restorePrefs } from "../src/ui/prefs.js";
 import { useStore } from "../src/ui/store.js";
@@ -68,7 +68,7 @@ describe("Save as mesh", () => {
     await blockAndPin();
     expect(disabledReason("file.save_mesh")).toBeNull();
     await start("file.save_mesh");
-    expect(dialog()).toEqual({ kind: "saveMesh", bodies: "visible", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false });
+    expect(dialog()).toEqual({ kind: "saveMesh", bodies: "visible", format: "stl", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false });
     useStore.getState().openDialog(null);
     useStore.getState().select({ kind: "face", body: "Pin", index: 0 });
     await start("file.save_mesh");
@@ -88,13 +88,19 @@ describe("Save as mesh", () => {
   // sent unchecked; why_new=the brief's "refuse out-of-range values with a stated reason"; seam=saveMeshParams;
   // no_claim=none beyond protects.
   it("turns the fields into the command's params, and refuses a chord out of range with its reason", () => {
-    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
     expect(saveMeshParams(d)).toEqual({});
     expect(saveMeshParams({ ...d, quality: "finest", ascii: true, units: "in" })).toEqual({ quality: "finest", ascii: true, units: "in" });
     expect(saveMeshParams({ ...d, quality: "chord", chord: "0.05 mm" })).toEqual({ chord: 0.05 });
     expect(saveMeshParams({ ...d, quality: "chord", chord: "0.0005" })).toBe("Chord tolerance: 0.0005 mm is finer than 0.001 mm, the finest an export takes");
     expect(saveMeshParams({ ...d, quality: "chord", chord: "5000" })).toBe("Chord tolerance: 5000 mm is coarser than 1000 mm, the coarsest an export takes");
     expect(saveMeshParams({ ...d, quality: "chord", chord: "fine" })).toBe("Chord tolerance must be a number of mm, such as 0.01");
+    // 3MF: ASCII is an STL choice, so a 3MF sends no `ascii`.
+    expect(saveMeshParams({ ...d, format: "3mf", ascii: true, units: "in" })).toEqual({ format: "3mf", units: "in" });
+    // The unit row's hint: a 3MF names its unit; an STL in another unit than mm is read as mm by a slicer.
+    expect(unitHint({ format: "3mf", units: "in" })).toBe("The 3MF names its unit: inch.");
+    expect(unitHint({ format: "stl", units: "mm" })).toBe("STL has no unit field: 1 in the file is 1 mm, as slicers read it.");
+    expect(unitHint({ format: "stl", units: "in" })).toBe("STL has no unit field: 1 in the file is 1 in. Slicers read STL as mm, so a 3D print comes out 25.4× too small unless it is scaled.");
   });
 
   // Value: protects=Save writes the STL the dialog showed, remembers the choices, and keeps an evidence record (the file's
@@ -104,7 +110,7 @@ describe("Save as mesh", () => {
   it("saves one STL, remembers the choices, and records its evidence in the design's file", async () => {
     await blockAndPin();
     const { saved } = disk();
-    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", quality: "fine", chord: "0.01", ascii: false, units: "in", perBody: false };
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "fine", chord: "0.01", ascii: false, units: "in", perBody: false };
     const m = await made(d, ["Block"]);
     expect(m.file.name).toBe("Block.stl");
     expect(m.file.bytes.length).toBe(binaryStlBytes(12));
@@ -131,13 +137,38 @@ describe("Save as mesh", () => {
     expect(newSaveMeshDialog(prefs(), [])).toMatchObject({ quality: "chord", chord: "0.2", units: "in", bodies: "all" });
   });
 
+  // Value: protects=Format 3MF saves a .3mf (a zip holding the model part, in the unit chosen, one object per body),
+  // remembers the format, records its evidence, and a remembered 3mf-tagged opens on 3MF; fails_when=the file is named
+  // .stl, the unit is lost, or the format is not remembered; why_new=3MF export (owner, 2026-12-16); seam=a FileIO
+  // stand-in; no_claim=a slicer opening it (tests/stl-export.test.ts reads the model back).
+  it("saves a 3MF in the unit chosen and remembers the format", async () => {
+    await blockAndPin();
+    const { saved } = disk();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "3mf", quality: "standard", chord: "0.01", ascii: false, units: "cm", perBody: false };
+    const m = await made(d, ["Block", "Pin"]);
+    expect(m.file).toMatchObject({ name: "Bracket.3mf", type: { mime: "model/3mf", extensions: [".3mf"] } });
+    const r = await saveMeshExport(d, m);
+    expect(r?.text).toMatch(/^Saved Bracket\.3mf: [\d,]+ triangles, [\d.]+ KB, 1 unit = 1 cm \(export record x1/);
+    const model = new TextDecoder().decode(unzipSync(saved[0]!.bytes)["3D/3dmodel.model"]!);
+    expect(model).toContain('<model unit="centimeter"');
+    expect(model).toContain('<object id="2" type="model" name="Block">');
+    expect(model).toContain('<object id="3" type="model" name="Pin">');
+    expect(model).toContain('<vertex x="4" y="3" z="2"/>');
+    expect(prefs().save_mesh_format).toBe("3mf");
+    expect(newSaveMeshDialog(prefs(), []).format).toBe("3mf");
+    expect(newSaveMeshDialog({ ...prefs(), save_mesh_format: "3mf-tagged" }, []).format).toBe("3mf");
+    const record = evidenceOf(useStore.getState().doc.project).records.at(-1)!;
+    expect(record).toMatchObject({ command: "file.save_mesh", params: { format: "3mf", units: "cm", bodies: ["Block", "Pin"], name: "Bracket" } });
+    expect(record.files).toEqual([{ name: "Bracket.3mf", bytes: saved[0]!.bytes.length, sha256: sha256Bytes(saved[0]!.bytes) }]);
+  });
+
   // Value: protects=One per body writes a zip of one STL per body, each the export of that body alone, and the record
   // hashes the zip and every member; fails_when=the members are not the single-body exports, or the record lists the zip
   // alone; why_new=the dialog's Files row; seam=fflate's zip; no_claim=how a slicer opens a zip.
   it("saves one STL per body in a zip, each member recorded", async () => {
     await blockAndPin();
     const { saved } = disk();
-    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", quality: "standard", chord: "0.01", ascii: true, units: "mm", perBody: true };
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "standard", chord: "0.01", ascii: true, units: "mm", perBody: true };
     const m = await made(d, ["Block", "Pin"]);
     expect(m.file).toMatchObject({ name: "Bracket.zip", type: { mime: "application/zip" } });
     await saveMeshExport(d, m);
@@ -157,7 +188,7 @@ describe("Save as mesh", () => {
   // no_claim=the dialog's error row rendering.
   it("says why it cannot save: no bodies, or a step that does not build", async () => {
     await blockAndPin();
-    const d: SaveMeshState = { kind: "saveMesh", bodies: "selected", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "selected", format: "stl", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
     expect(await runMeshExport(d, [], "Bracket")).toEqual({ error: "Bodies: pick the bodies to save (select them, or choose Visible or All)" });
     const block = useStore.getState().snapshot!.state.steps.find((s) => s.command === "solid.extrude")!;
     const fi = await mutated({ op: "solid.fillet", params: { edges: { all: block.stepId }, radius: 1 } }, "round it");
