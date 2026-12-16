@@ -45,7 +45,7 @@ export function AppBar() {
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },
     "sep",
     { label: "Export STEP…", disabled: NOT_YET },
-    { label: "Save as mesh…", disabled: NOT_YET },
+    { label: "Save as mesh…", disabled: disabledReason("file.save_mesh"), tip: "Save bodies as an STL file: binary or ASCII, at a mesh quality and unit you choose", run: () => void start("file.save_mesh") },
     "sep",
     { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
   ];

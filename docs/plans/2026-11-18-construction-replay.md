@@ -90,7 +90,15 @@ log.jsonl                     line 1 the header, then one log record per line
 assets/<sha256>.<ext>         binaries, named by content hash, referenced from log entries or audio.jsonl
 sessions/<id>.jsonl           session tracks (step 4)
 audio.jsonl                   the voice notes' index ("Voice notes", below)
+evidence.jsonl                export evidence records (added 2026-12-16, below)
 ```
+
+`evidence.jsonl` records what was exported from the design (`src/project/evidence.ts`): line 1
+`{"kind":"evidence","schema":1}`, then one export per line with the command, its parameters, the log revision it
+read, and each file written with its name, size and SHA-256 (an archive lists its members' hashes too). Like the
+voice notes it is not part of the log, so recording an export does not advance the revision; like the log it is
+append-only. Every export adds a record when its file is saved (STL and DXF today); `bun scripts/project.ts evidence
+<file.nuocad> [<exported file>...]` lists the records, or names the record and revision an exported file came from.
 
 A log record is `LogEntry` as the code holds it: `index`, `parent`, `revision`, `entry`. Loading appends
 the entries in order to a fresh `DocumentLog`, which computes index, parent and revision again; the loader

@@ -4,6 +4,54 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: STL export at 0d753a90 (2026-12-16)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged). M4 of
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md` (mesh export from the print tessellation).
+
+- **`file.save_mesh`** (upstream `crates/engine/src/cmd/file.rs` `save_mesh`, `crates/doc/src/mesh_export.rs`
+  `stl_binary` and `stl_ascii`, `mesh_quality`, and `crates/ui-egui/src/dialogs_save_mesh.rs` at `0d753a90`): the
+  design's bodies as one STL, binary or ASCII. Bodies default to all, in design order; `quality` takes upstream's
+  standard, fine and finest (a chord of 2e-4, 5e-5 or 1e-5 of each body's box diagonal, never below 0.001 mm) and
+  `chord` a chord in mm (0.001 to 1000, not together with `quality`), as upstream's code does. The binary facets are
+  upstream's: 32-bit corners, a facet whose corners collapse at that precision skipped, the count of facets written.
+  Differences from upstream:
+  - It is a read, as `sketch.export_dxf`: no log entry, and the STL comes back as `data` (base64, or the text for ASCII)
+    with its size, triangle count and per-body chords. `path` is refused, since NuoCAD's core writes no files; the app
+    saves the bytes.
+  - It is refused while any step fails, conflicts or is skipped, naming the steps (upstream writes what built).
+  - A body that is not closed is refused, with upstream's warning as the reason ("the mesh written is not a clean
+    closed surface: …"); upstream writes it and warns. NuoCAD's print tessellation already refused such a body (M1).
+  - `units` (mm, cm, m, in, ft; default mm): STL has no unit field, so 1 in the file is 1 of the unit named. Upstream
+    writes millimetres only. `name` names the solid (upstream takes it from the path's file stem).
+  - The header is `NuoCAD STL <name> units=<unit>`. ASCII holds the binary file's facets: the 32-bit values in the
+    shortest `{:e}` form that reads back as the same float, collapsed facets skipped (upstream prints the 64-bit values
+    and keeps every facet). Normals are computed from the 32-bit corners (upstream: the 64-bit ones).
+  - `ascii` is taken without `format`; `format` takes `stl` only: 3MF (`3mf`, `3mf-tagged`, `objects`) is not ported.
+    `slicer`, `single_instance`, `lay_on_print_faces` and `flat_faces` are refused by name, and upstream's separate
+    `file.export_stl` (with `solids`) is not ported.
+  - The angular tolerance stays the kernel's 0.3 rad (about 17°): upstream has none to port.
+- **Save As Mesh dialog** (`src/ui/dialogs/SaveMeshDialog.tsx`, `src/ui/meshExport.ts`): Bodies (Selected, Visible or
+  All; upstream's dialog has Select All and Select Visible), Format (STL binary or ASCII), Quality (upstream's three or a
+  chord in mm), Units, and Files (one file, or one STL per body in a zip, which upstream does not have). It shows the
+  triangle count and size of what Save writes, computed while the fields settle, and says what 1 unit in the file is.
+  A chord out of range is refused with its reason, never clamped. The last settings are kept in the preferences
+  (`save_mesh_*`, unpaged as upstream's `save_mesh_format` and `save_mesh_quality`). File › Save as mesh… opens it.
+- **Export evidence** (`src/project/evidence.ts`, NuoCAD's own): each file an export saves adds a record to
+  `evidence.jsonl` in the `.nuocad` container with the command, its parameters, the log revision it read, and the file's
+  name, size and SHA-256 (a zip lists its members' hashes too). STL and DXF exports record one; the status line names
+  the record, and the design is marked changed so the record is kept when it is saved. `bun scripts/project.ts evidence
+  <file.nuocad> [<exported file>...]` lists the records, or names the record and revision a file came from. The README's
+  principles say every later export does the same.
+- **Sessions take reads**: a calls file (`tests/sessions/README.md`) may hold `{read, params, intent, refused?, expect?}`
+  entries, checked when recorded and leaving no log entry. The `stl-export` session exports a block and a pin, in inches,
+  at Fine and at a 0.05 mm chord, and is refused a 0.0001 mm chord and an unknown body.
+- `file.save`'s `also_export` stays refused: its formats are 3MF and STEP, neither available, and the core writes no
+  files; Save As Mesh is the way to an STL.
+- Tests: `tests/stl-export.test.ts` (facets of a box, ASCII equal to binary, triangle counts against the chord, units,
+  bodies, refusals, the gate, an open surface through a wrapped kernel, the writers), `tests/ui-save-mesh.test.ts`,
+  `tests/evidence.test.ts`, the DXF export's record in `tests/ui.test.ts`, and the `stl-export` session.
+
 ## Unreleased: plan scans read again at 0d753a90 (2026-12-13)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin the booleans branch (PR #45) moved to,

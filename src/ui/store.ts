@@ -21,6 +21,7 @@ import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
+import type { SaveMeshState } from "./meshExport";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -196,7 +197,9 @@ export type Dialog =
   | EditCanvasState
   | CalibrateCanvasState
   | StraightenCanvasState
-  | TraceCanvasState;
+  | TraceCanvasState
+  /** File › Save as mesh… (dialogs_save_mesh.rs, with NuoCAD's chord, ASCII, unit and per-body rows): src/ui/meshExport.ts. */
+  | SaveMeshState;
 
 export interface Status {
   readonly text: string;
@@ -325,7 +328,8 @@ export interface AppState {
   addAsset(bytes: Uint8Array): Promise<Result<ImageAsset>>;
   /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
    *  behind the mutations: what it reads does not depend on the design. */
-  read(id: string, params: Record<string, unknown>): Promise<Result<unknown>>;
+  /** A read-only command by id; on success, the revision of the design it read. */
+  read(id: string, params: Record<string, unknown>): Promise<Result<unknown> & { readonly revision?: number }>;
   /** An asset's bytes by name (a canvas's image, for the viewport to draw), answered by the runtime, not queued behind
    *  the mutations: an asset never changes once added. */
   asset(name: string): Promise<Result<Uint8Array>>;
@@ -717,7 +721,7 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       if (!c) return { ok: false as const, error: internalError("the CAD runtime is not connected") };
       const r = await c.request({ kind: "read", id, params });
-      if (r.kind === "read") return r.ok ? { ok: true as const, value: r.value } : { ok: false as const, error: r.error };
+      if (r.kind === "read") return r.ok ? { ok: true as const, value: r.value, revision: r.revision } : { ok: false as const, error: r.error };
       return { ok: false as const, error: r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
     },
 

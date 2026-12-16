@@ -21,6 +21,7 @@ import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
+import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
@@ -516,6 +517,10 @@ export interface CadOps {
   };
   readonly inspect: {
     measure(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }>;
+  };
+  readonly file: {
+    /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
+    saveMesh(params?: SaveMeshParams): Result<SavedMesh>;
   };
   /** Canvases, reference images on planes (canvasops.ts). */
   readonly canvas: {
@@ -1057,6 +1062,10 @@ export class PilotCadOps implements CadOps {
 
   readonly inspect = {
     measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => this.read("inspect.measure", params) as Result<{ bodies: { name: string; measures: Measures }[] }>,
+  };
+
+  readonly file = {
+    saveMesh: (params: SaveMeshParams = {}): Result<SavedMesh> => this.read("file.save_mesh", params) as Result<SavedMesh>,
   };
 
   /**

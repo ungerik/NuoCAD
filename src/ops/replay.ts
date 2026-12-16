@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -2038,6 +2038,12 @@ export class Replayer {
     const named = center && partTopology(first.step, first.name)?.faces.find((f) => near(f.center, center, 1e-6));
     if (!named) return { error: `the face at ${where} on ${first.name} has no name a step can follow; name a face as {face: {step, role}} (get_state lists them)` };
     return { to: { face: { step: first.step, role: named.role } } };
+  }
+
+  /** The body's print tessellation within `tolerance` mm (file.save_mesh): not cached, an export asks once. A body that
+   *  does not mesh closed is refused (a KernelFailure, GeometryKernel.tessellate). */
+  printMesh(body: Body, tolerance: number): PrintTessellation {
+    return this.kernel.tessellate(body, "print", tolerance);
   }
 
   measure(body: Body): Measures {

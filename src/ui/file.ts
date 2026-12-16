@@ -10,6 +10,7 @@ import { startReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
+import { addEvidence, type EvidenceFile } from "../project/evidence";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -30,8 +31,8 @@ export interface FileIO {
   /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
   pick(accept?: FileAccept): Promise<PickedFile | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
-   *  the user cancels. */
-  save(suggestedName: string, bytes: Uint8Array, handle: unknown): Promise<{ name: string; handle: unknown } | null>;
+   *  the user cancels. `type`: the kind of file the picker offers (an export's), default a NuoCAD project. */
+  save(suggestedName: string, bytes: Uint8Array, handle: unknown, type?: FileAccept): Promise<{ name: string; handle: unknown } | null>;
   /** Asks the user to confirm dropping unsaved changes. */
   confirm(text: string): boolean;
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
@@ -62,6 +63,24 @@ function readPicked(bytes: Uint8Array): Promise<DesignRead> {
 /** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
 export function pickFile(accept: FileAccept): Promise<PickedFile | null> {
   return fileIO().pick(accept);
+}
+
+/** An export's file (an STL, a DXF), saved where the person picks (a download where the browser has no picker): the
+ *  name written, or null when they cancel. */
+export async function saveExport(suggestedName: string, bytes: Uint8Array, type: FileAccept): Promise<string | null> {
+  const written = await fileIO().save(suggestedName, bytes, null, type);
+  return written?.name ?? null;
+}
+
+/** Keeps an export's evidence record with the open design (src/project/evidence.ts): the files it wrote, hashed, and the
+ *  log revision it read. The record is the design's from now on and goes into its file at the next Save, as a voice note
+ *  does. Answers the record's id, or why none was added (the export itself stands). */
+export function recordExport(command: string, params: Readonly<Record<string, unknown>>, rev: number, files: readonly EvidenceFile[]): { id: string } | { error: string } {
+  const doc = useStore.getState().doc;
+  const r = addEvidence(doc.project ?? newProject(""), { rev, at: new Date().toISOString(), command, params, files });
+  if (!r.ok) return { error: r.what };
+  useStore.getState().setDoc({ ...doc, project: r.project, changed: true });
+  return { id: r.record.id };
 }
 
 /** A design's name from its file name: the extension goes. */
@@ -250,10 +269,11 @@ function browserIO(): FileIO {
         input.click();
       });
     },
-    async save(suggestedName, bytes, handle) {
+    async save(suggestedName, bytes, handle, type) {
       if (w.showSaveFilePicker) {
         try {
-          const h = (handle as FsHandle | null) ?? (await w.showSaveFilePicker({ suggestedName, types: TYPES }));
+          const types = type ? [{ description: type.description, accept: { [type.mime]: [...type.extensions] } }] : TYPES;
+          const h = (handle as FsHandle | null) ?? (await w.showSaveFilePicker({ suggestedName, types }));
           const out = await h.createWritable();
           await out.write(bytes);
           await out.close();
@@ -263,7 +283,7 @@ function browserIO(): FileIO {
           throw e;
         }
       }
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/zip" }));
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: type?.mime ?? "application/zip" }));
       const a = document.createElement("a");
       a.href = url;
       a.download = suggestedName;

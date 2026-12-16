@@ -4,6 +4,8 @@
 //   log.jsonl                the document's log (src/log/file.ts): line 1 its header, then one record per line
 //   assets/<sha256>.<ext>    binaries named by the SHA-256 of their bytes, referenced from log entries by that name
 //   sessions/<id>.jsonl      session tracks for replay
+//   audio.jsonl              the voice notes' index (src/project/audio.ts)
+//   evidence.jsonl           export evidence records: each exported file's SHA-256 and log revision (./evidence.ts)
 //
 // and any other file, which a reader keeps and writes back unchanged. The reader takes hostile input, with upstream's
 // bounds and refusals (docs/design-container.md at 122f1135): at most 10,000 entries, 256 MiB per part and as input,

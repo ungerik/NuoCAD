@@ -82,7 +82,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf` through `read(id, params)` or
+Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 

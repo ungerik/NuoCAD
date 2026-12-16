@@ -19,7 +19,7 @@ export interface ReadContext {
   readonly folded: Folded;
   readonly revision: number;
   readonly head: number;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure">;
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {

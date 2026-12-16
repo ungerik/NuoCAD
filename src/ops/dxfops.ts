@@ -59,12 +59,13 @@ export function unbuildableSteps(steps: readonly { readonly stepId: string; read
   return steps.filter((s) => s.status === "failed" || s.status === "conflict" || s.status === "skipped").map((s) => `${s.command} ${s.stepId}${s.intent ? ` ("${s.intent}")` : ""} ${s.status}`);
 }
 
-/** The refusal of an export while steps are unbuildable, naming them; null when every step builds. */
-export function exportGateError(steps: Parameters<typeof unbuildableSteps>[0]): ErrorBase | null {
+/** The refusal of export `id` (default sketch.export_dxf) while steps are unbuildable, naming them; null when every step
+ *  builds. file.save_mesh answers with it too. */
+export function exportGateError(steps: Parameters<typeof unbuildableSteps>[0], id = ID): ErrorBase | null {
   const broken = unbuildableSteps(steps);
   if (!broken.length) return null;
   const shown = broken.slice(0, 10).join("; ") + (broken.length > 10 ? `; and ${broken.length - 10} more` : "");
-  return disabled(ID, `export is refused while steps do not build: ${shown}`, "amend, resolve or delete the steps listed");
+  return disabled(id, `export is refused while steps do not build: ${shown}`, "amend, resolve or delete the steps listed");
 }
 
 /** The DXF of sketch `model` with `opts`; a coordinate a DXF file cannot hold is refused, and so are layer roles or

@@ -113,6 +113,8 @@ export function disabledReason(id: string): string | null {
       return !state.bodies.length ? "no body to engrave yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to engrave";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
+    case "file.save_mesh":
+      return state.bodies.length ? null : "there is no body to save yet";
     case "sketch.inspect":
     case "sketch.auto_constrain":
       return sketching ? null : "no sketch is being edited";
@@ -241,6 +243,13 @@ export async function start(id: string): Promise<void> {
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished).at(-1)?.stepId ?? null;
       s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
+      return;
+    }
+    case "file.save_mesh": {
+      // File › Save as mesh… (dialogs_save_mesh.rs): the dialog as last used, Bodies on Selected when bodies are selected.
+      if (sketching) await finishSketch();
+      const { newSaveMeshDialog } = await import("./meshExport");
+      s.openDialog(newSaveMeshDialog());
       return;
     }
     case "solid.combine": {

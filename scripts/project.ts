@@ -14,6 +14,10 @@
 //                    adds a voice note to a project (src/project/audio.ts addAudio): the clip (webm, ogg, m4a, mp3,
 //                    wav, aac, flac) as an asset, played by a replay once it shows <revision>, before the step after
 //                    it; a WAV's duration is read from it, other types need --duration
+//   evidence <file.nuocad> [<exported file>...]
+//                    lists the project's export records (src/project/evidence.ts: each exported file's SHA-256 and the
+//                    log revision it came from); with files, says which record each came from (exit 1 when one has
+//                    none: it was not exported from this design, or was changed since)
 //
 // Exit 0 ok · 1 the file is refused · 2 usage.
 
@@ -26,8 +30,9 @@ import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
 import { addAudio, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
+import { evidenceOf, findEvidence } from "../src/project/evidence.js";
 
-const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]\n";
+const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>] | evidence <file.nuocad> [<exported file>...]\n";
 
 function usage(message: string): never {
   process.stderr.write(`${message}\n${USAGE}`);
@@ -58,6 +63,7 @@ if (cmd === "-h" || cmd === "--help") {
   process.exit(0);
 }
 if (cmd === "audio") addAudioCommand(file, rest);
+if (cmd === "evidence") evidenceCommand(file, rest);
 if (!["check", "golden", "replay", "record"].includes(cmd ?? "") || !file || rest.length) usage(cmd ? `unknown arguments: ${process.argv.slice(2).join(" ")}` : "no command");
 if (cmd === "record") {
   if (!file.endsWith(".calls.json")) usage(`record takes a <name>.calls.json file, not ${file}`);
@@ -92,6 +98,38 @@ process.stdout.write("\n");
 for (const w of [...parsed.log.warnings, ...(audio?.warnings ?? [])]) process.stderr.write(`warning: ${w}\n`);
 
 /** `audio`: adds a voice note to a project file, in place. */
+/** Lists a project's export records, or traces each exported file given to its record. */
+function evidenceCommand(file: string | undefined, exported: readonly string[]): never {
+  if (!file) usage("evidence takes a project file");
+  const { project } = readFile(file);
+  const { records, warnings } = evidenceOf(project);
+  for (const w of warnings) process.stderr.write(`warning: ${w}\n`);
+  if (!exported.length) {
+    for (const r of records) {
+      process.stdout.write(`${r.id} rev ${r.rev} ${r.at} ${r.command} ${JSON.stringify(r.params)}\n`);
+      for (const f of r.files) {
+        process.stdout.write(`  ${f.sha256} ${f.bytes} ${f.name}\n`);
+        for (const m of f.members ?? []) process.stdout.write(`    ${m.sha256} ${m.bytes} ${m.name}\n`);
+      }
+    }
+    if (!records.length) process.stdout.write("no export records\n");
+    process.exit(0);
+  }
+  let missing = 0;
+  for (const x of exported) {
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(fs.readFileSync(x));
+    } catch (e) {
+      return usage(`cannot read ${x}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const found = findEvidence(project, bytes);
+    if (!found.length) missing++;
+    process.stdout.write(found.length ? found.map(({ record: r, file: f }) => `${x}: ${r.id}, revision ${r.rev}, ${r.command} at ${r.at} (as ${f.name})\n`).join("") : `${x}: no record: not exported from this design, or changed since\n`);
+  }
+  process.exit(missing ? 1 : 0);
+}
+
 function addAudioCommand(file: string | undefined, args: readonly string[]): never {
   const [clipFile, ...flags] = args;
   if (!file || !clipFile) usage("audio takes a project file and a clip");
