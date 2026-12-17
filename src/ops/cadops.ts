@@ -1098,8 +1098,8 @@ export class PilotCadOps implements CadOps {
      * Upstream surface.thicken: the surface body grown into a solid along its faces' normals by `thickness` (negative:
      * against them), or half each way when `symmetric`. The surface stays. With operation new the solid is a body of its
      * own (`name`, default the next free BodyN); a join, cut or intersect applies it to `targets` as an extrude's does
-     * (default: every body before the step, less the surface bodies, its own among them). Refused for a body that is
-     * closed already.
+     * (default: every body before the step; a join or cut leaves the surface bodies out, an intersect only its own and
+     * fails on any other, as upstream's apply_traced_with). Refused for a body that is closed already.
      */
     thicken: (params: { bodies: string[]; thickness: number; symmetric?: boolean; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; name?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("surface.thicken", params, meta, () => {

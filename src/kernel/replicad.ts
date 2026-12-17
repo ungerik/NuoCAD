@@ -644,15 +644,20 @@ export class ReplicadKernel implements GeometryKernel {
       if (e instanceof KernelFailure) throw e;
       throw explain("extrudeSheet", e, `${summary}, extent ${JSON.stringify(extent)}`);
     }
+    // The sheet is freed on any way out but the one that returns it.
     let topology: Topology;
     try {
       topology = sheetTopology(shape, segments, frame, origin, length);
     } catch (e) {
+      free(shape);
       throw explain("extrudeSheet", e, `topology of ${summary}`);
     }
     const roles = new Set(topology.faces.map((f) => f.role.replace(/#\d+$/, "")));
     const missing = segments.find((s) => !roles.has(`side:${s.curveId}`));
-    if (missing) throw new KernelFailure("extrudeSheet", `the sheet has faces [${topology.faces.map((f) => f.role).join(", ")}], none grown from curve ${missing.curveId} (a curve below tolerance?)`, summary);
+    if (missing) {
+      free(shape);
+      throw new KernelFailure("extrudeSheet", `the sheet has faces [${topology.faces.map((f) => f.role).join(", ")}], none grown from curve ${missing.curveId} (a curve below tolerance?)`, summary);
+    }
     const body: ReplicadBody = { __brand: "Body", shape };
     return { body, topology };
   }
@@ -695,6 +700,7 @@ export class ReplicadKernel implements GeometryKernel {
       if (e instanceof KernelFailure) throw e;
       throw explain("thicken", e, summary);
     }
+    // The solid is freed on any way out but the one that returns it.
     let topology: Topology;
     try {
       const open = openEdgeCount(out);
@@ -702,6 +708,7 @@ export class ReplicadKernel implements GeometryKernel {
       if (open || !(volume > 0)) throw new KernelFailure("thicken", `the thickened body does not close (${open} open edges, volume ${volume.toPrecision(6)} mm³): its offset faces meet or cross each other; thicken by less`, summary);
       topology = thickTopology(out, made);
     } catch (e) {
+      free(out);
       if (e instanceof KernelFailure) throw e;
       throw explain("thicken", e, `topology of the ${summary} result`);
     }
@@ -2250,8 +2257,11 @@ function wallSegment(segments: readonly ProfileSegment[], q: Vec2, n: Vec2): num
  *  crossed with the frame's normal (out of a profile traced counter-clockwise). OCCT's prism faces one wire one way
  *  and a full circle the other, so the first face is read and the whole shell turned when it faces wrong. */
 function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Vec3): Shape3D {
-  const faces = sheet.faces;
+  // The sheet is the caller's until this returns: freed here when reading its faces throws, or once reversed.
+  let faces: Shape3D["faces"] = [];
+  let outward: boolean;
   try {
+    faces = sheet.faces;
     const f = faces[0]!;
     const p = tuple(f.pointOnSurface(0.5, 0.5));
     const n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
@@ -2259,15 +2269,19 @@ function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Ve
     const q: Vec2 = [dot(d, frame.xDir), dot(d, frame.yDir)];
     const t = segmentTangent(chain[wallSegment(chain, q, [dot(n, frame.xDir), dot(n, frame.yDir)])]!, q);
     const tangent = add([frame.xDir[0] * t[0], frame.xDir[1] * t[0], frame.xDir[2] * t[0]], frame.yDir, t[1]);
-    if (dot(n, cross(tangent, frame.normal)) >= 0) return sheet;
-    const reversed = (sheet.wrapped as unknown as Occ).Reversed();
-    try {
-      return cast(reversed as never) as unknown as Shape3D;
-    } finally {
-      reversed.delete(), sheet.delete();
-    }
+    outward = dot(n, cross(tangent, frame.normal)) >= 0;
+  } catch (e) {
+    sheet.delete();
+    throw e;
   } finally {
     free(...faces);
+  }
+  if (outward) return sheet;
+  const reversed = (sheet.wrapped as unknown as Occ).Reversed();
+  try {
+    return cast(reversed as never) as unknown as Shape3D;
+  } finally {
+    reversed.delete(), sheet.delete();
   }
 }
 
