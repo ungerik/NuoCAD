@@ -16,6 +16,10 @@ import { recordExport, saveExport, type FileAccept } from "./file";
 import { prefs, setPrefs, type Prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 
+/** The time a per-body zip gives its members: 1980-01-01 in local time, made when the zip is, as fflate writes the
+ *  zip's DOS time from local fields; so the same export gives the same bytes in every time zone (as write3mf's). */
+const zipTime = (): Date => new Date(1980, 0, 1);
+
 export type MeshBodies = Prefs["save_mesh_bodies"];
 export type MeshQualityChoice = Prefs["save_mesh_quality"] | "chord";
 /** The formats the dialog writes (3mf-tagged is not ported). */
@@ -168,7 +172,7 @@ export async function runMeshExport(d: SaveMeshState, bodies: readonly string[],
     entries[n] = p.bytes;
     return { ...p, name: n };
   });
-  return { key, file: { name: `${fileStem(design)}.zip`, bytes: zipSync(entries, { mtime: new Date(Date.UTC(2026, 0, 1)) }), type: ZIPS[d.format] }, parts: named, params: all, revision: revision ?? 0, triangles };
+  return { key, file: { name: `${fileStem(design)}.zip`, bytes: zipSync(entries, { mtime: zipTime() }), type: ZIPS[d.format] }, parts: named, params: all, revision: revision ?? 0, triangles };
 }
 
 /** What the dialog says about the unit: a 3MF names it; an STL does not, and slicers read an STL as millimetres. */

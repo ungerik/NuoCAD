@@ -31,7 +31,8 @@ export interface MeshObject {
 }
 
 /** `s` as XML attribute or element text (upstream esc): the five special characters escaped, control characters other
- *  than tab, line feed and carriage return left out. */
+ *  than tab, line feed and carriage return left out, and so are U+FFFE, U+FFFF and a lone surrogate, which XML 1.0 does
+ *  not allow either (upstream writes those two, and Rust strings hold no lone surrogate). */
 export function xmlText(s: string): string {
   let o = "";
   for (const c of s) {
@@ -42,6 +43,7 @@ export function xmlText(s: string): string {
     else if (c === '"') o += "&quot;";
     else if (c === "'") o += "&apos;";
     else if (code < 0x20 && c !== "\t" && c !== "\n" && c !== "\r") continue;
+    else if (code === 0xfffe || code === 0xffff || (code >= 0xd800 && code <= 0xdfff)) continue;
     else o += c;
   }
   return o;

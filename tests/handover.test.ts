@@ -87,7 +87,8 @@ describe("a demo taken over", () => {
 
   // Value: protects=a taken-over design keeps only the export records of revisions it still has: its log names other
   // content at the later ones once the person edits, so a record past the cut would trace a file to the wrong design
-  // state; a line that is no record stays as read, and an index left empty goes; fails_when=projectUpTo keeps
+  // state; a line that is no record stays as read, an index left empty goes, and an id is never handed out twice;
+  // fails_when=projectUpTo keeps
   // evidence.jsonl whole (as before the review fix), drops the records at or before the cut, or writes an empty index;
   // why_new=evidence records and Take over met when main was merged in; seam=none; no_claim=none beyond protects.
   it("keeps the export records up to the step shown, and none of the steps dropped", () => {
@@ -107,6 +108,16 @@ describe("a demo taken over", () => {
     const clean = { ...p, files: new Map([...p.files, [EVIDENCE_INDEX, new TextEncoder().encode(text)]]) };
     expect(projectUpTo(clean, 1).files.has(EVIDENCE_INDEX)).toBe(false);
     expect(projectUpTo(clean, 9).files.get(EVIDENCE_INDEX)).toBe(clean.files.get(EVIDENCE_INDEX));
+    // Records need not be in revision order (an export reads the revision it was made at, and finishes later): a cut
+    // that keeps x2 alone leaves the next record x3, not a second x2.
+    let q = demo("sketch-basics.nuocad").project;
+    for (const rev of [9, 4]) {
+      const added = addEvidence(q, { rev, at: "t", command: "c", params: {}, files: [evidenceFile("f", new Uint8Array([rev]))] });
+      if (!added.ok) throw new Error(added.what);
+      q = added.project;
+    }
+    const next = addEvidence(projectUpTo(q, 4), { rev: 4, at: "t", command: "c", params: {}, files: [evidenceFile("g", new Uint8Array([1]))] });
+    expect(next.ok && evidenceOf(next.project).records.map((r) => r.id)).toEqual(["x2", "x3"]);
   });
 
   // Value: protects=a person's own track in the project keeps the view at the cut revision (camera,

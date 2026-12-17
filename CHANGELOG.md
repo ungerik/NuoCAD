@@ -70,6 +70,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     does voice notes: the cut design's later revisions will name other content.
   - `bun scripts/project.ts evidence` escapes control characters in what a record says, and has fixtures in
     `scripts/tests/run.sh`.
+  - Adversarial review: a per-body zip is the same bytes in every time zone (fflate writes local time; the date was a
+    UTC instant). Opening Save as mesh while a sketch is being edited leaves the sketch open: it landed a
+    `sketch.finish`, and an export is a read. A record's id goes past every id in use, so a Take over cut cannot make
+    one id name two exports. A 3MF leaves out U+FFFE, U+FFFF and lone surrogates in names, as it does control
+    characters (upstream writes the first two, which XML 1.0 does not allow).
 
 ## Unreleased: feature demos, D4 the demo banner and Take over (2026-12-14)
 

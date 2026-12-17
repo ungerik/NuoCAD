@@ -78,6 +78,13 @@ describe("Save as mesh", () => {
     expect(meshBodies("selected", all, sel, new Set())).toEqual(["Pin"]);
     expect(meshBodies("visible", all, sel, new Set(["Pin"]))).toEqual(["Block"]);
     expect(meshBodies("all", all, sel, new Set(["Pin"]))).toEqual(["Block", "Pin"]);
+    // An export is a read: opened while a sketch is being edited, the dialog lands nothing and the sketch stays open.
+    useStore.getState().openDialog(null);
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch under way");
+    const before = useStore.getState().snapshot!.state;
+    await start("file.save_mesh");
+    expect(dialog().kind).toBe("saveMesh");
+    expect(useStore.getState().snapshot!.state).toMatchObject({ revision: before.revision, activeSketch: before.activeSketch });
     // The rows (a server render reads the store's first state, so the counts are meshBodies' above).
     const html = renderToStaticMarkup(createElement(SaveMeshDialog, { d: { ...dialog(), quality: "chord" } }));
     for (const row of ["SAVE AS MESH", "Bodies", "Format", "Quality", "Chord (mm)", "Units", "Files", "STL has no unit field: 1 in the file is 1 mm"]) expect(html).toContain(row);
@@ -181,6 +188,18 @@ describe("Save as mesh", () => {
     expect(record.params).toEqual({ ascii: true, bodies: ["Block", "Pin"] });
     expect(record.files[0]).toMatchObject({ name: "Bracket.zip", sha256: sha256Bytes(saved[0]!.bytes) });
     expect(record.files[0]!.members!.map((x) => [x.name, x.sha256])).toEqual([["Block.stl", sha256Bytes(entries["Block.stl"]!)], ["Pin.stl", sha256Bytes(entries["Pin.stl"]!)]]);
+    // The same zip in every time zone (fflate writes the DOS time from local fields), so its recorded hash can be
+    // made again anywhere.
+    const tz = process.env["TZ"];
+    try {
+      process.env["TZ"] = "UTC";
+      const utc = (await made(d, ["Block", "Pin"])).file.bytes;
+      process.env["TZ"] = "America/Los_Angeles";
+      expect((await made(d, ["Block", "Pin"])).file.bytes).toEqual(utc);
+    } finally {
+      if (tz === undefined) delete process.env["TZ"];
+      else process.env["TZ"] = tz;
+    }
   });
 
   // Value: protects=cancelling the picker keeps nothing (no record, no remembered choices; the dialog stays), and a save

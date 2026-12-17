@@ -405,6 +405,8 @@ describe("3MF writer", () => {
       "40", "-0.5", "0.1", "0", "0", "0.0000001", "0.33333334", "100000000000000000000",
     ]);
     expect(xmlText("<'\"\u0001\t>")).toBe("&lt;&apos;&quot;\t&gt;");
+    // XML 1.0 has no U+FFFE, U+FFFF or lone surrogate either: a body named with one still makes a 3MF that parses.
+    expect(xmlText("a\ufffeb\uffff\ud800c\u{1f600}")).toBe("abc\u{1f600}");
     expect(() => write3mf([])).toThrow("no bodies");
   });
 });

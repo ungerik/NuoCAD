@@ -247,7 +247,7 @@ export async function start(id: string): Promise<void> {
     }
     case "file.save_mesh": {
       // File › Save as mesh… (dialogs_save_mesh.rs): the dialog as last used, Bodies on Selected when bodies are selected.
-      if (sketching) await finishSketch();
+      // An export is a read: a sketch being edited stays open (finishing it would land a log entry).
       const { newSaveMeshDialog } = await import("./meshExport");
       s.openDialog(newSaveMeshDialog());
       return;

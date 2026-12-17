@@ -46,6 +46,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
   units or Files change (keep the print meshes per body and chord while it is open, and stop a per-body run the dialog
   moved past), and a design whose file name is over 200 characters is refused as a multi-body export's `name` (clip it).
+  Evidence follow-ups from the outside review: a per-body zip's record names the dialog's params, not each member's
+  own call; `project.ts evidence` trusts a record's revision without checking it against the log; adding the index
+  does not check the container's entry and byte limits as `addAudio` does; "One per body" with one body writes a
+  plain file, not a zip.
 
   **Runtime and replay (`src/runtime/**`, `src/ops/replay.ts`), one after the other:** "Incremental replay",
   "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap

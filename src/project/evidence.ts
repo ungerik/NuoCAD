@@ -121,14 +121,16 @@ export function evidenceOf(project: Project | null): { readonly records: readonl
   return { records: r.records, warnings: r.warnings };
 }
 
-/** `project` with one more export record (its id the next free `x<n>`), the lines already there kept as they are; or why
+/** `project` with one more export record (its id `x<n>` past every one in use), the lines already there kept as they are; or why
  *  not (an index this app cannot read, which it never writes; the record bound). Nothing is changed in place. */
 export function addEvidence(project: Project, record: Omit<ExportEvidence, "id">): { ok: true; project: Project; record: ExportEvidence } | { ok: false; what: string } {
   const r = readIndex(project);
   if (r.state === "unreadable") return { ok: false, what: `${r.warning}; no record of this export was added` };
   const lines = r.state === "ok" ? r.lines : 0;
   if (lines >= MAX_EVIDENCE) return { ok: false, what: `the design holds ${MAX_EVIDENCE} export records, as many as it keeps; no record of this export was added` };
-  const added: ExportEvidence = { id: `x${lines + 1}`, ...record };
+  // The next id past every one in use: a Take over cut (evidenceUpTo) can leave gaps, so the line count may name a kept one.
+  const top = r.state === "ok" ? Math.max(lines, ...r.records.map((x) => Number(/^x(\d+)$/.exec(x.id)?.[1] ?? 0))) : 0;
+  const added: ExportEvidence = { id: `x${top + 1}`, ...record };
   const before = r.state === "ok" ? new TextDecoder().decode(project.files.get(EVIDENCE_INDEX)!) : `${JSON.stringify({ kind: "evidence", schema: EVIDENCE_SCHEMA })}\n`;
   const text = `${before.endsWith("\n") ? before : `${before}\n`}${JSON.stringify(added)}\n`;
   const files = new Map(project.files);
