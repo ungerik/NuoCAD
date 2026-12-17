@@ -125,7 +125,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   upstream's does. Closed 2026-12-10: a thicken records the step that made its surface, so a rename keeps it; the
   timeline lists both surface commands, and a surface extrude leaves its sketch shown, as upstream's does. Left: a
   thicken's `bodies` keeps the name it was given, so after a rename its params show the old name (replay reads the
-  recorded step); double-clicking a surface step in the timeline says the command is not ported, until the surface
+  recorded step; `foldedSteps` gives the current one in `bodyNames.bodies` since 2026-12-17); double-clicking a surface step in the timeline says the command is not ported, until the surface
   dialogs are.
 - **Found at `0d753a90` (2026-12-13):** upstream sweeps a whole spline or ellipse into one wall (8521e0c81a, #27717);
   NuoCAD gives an ellipse four walls (`side:e1` to `side:e1#4`) and a spline one per span, so porting it renames those

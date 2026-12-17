@@ -14,6 +14,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   a surface body's `volume_mm3` and `center_of_mass` are null, as upstream's `measure_sheet` leaves them out. The
   print tessellation refuses a surface body by name. The viewport's two-sided body shader and its edge lines already
   drew a surface as upstream does, and a surface extrude leaves its sketch shown, as upstream's does.
+- **A surfaces demo** (`demos/surface-modeling`, group Surface modeling, seventh in the gallery): a bent angle bracket
+  swept from an open profile and thickened, a hole cut beside the sheet, a slot cut by a second sheet thickened with Cut,
+  and the sheet made wider with the bracket following. Its generated track clicks Thicken's surface and targets.
 - **The timeline** lists a surface extrude and a thicken as features of their own (`SurfaceExtrude1`, `Thicken1`,
   upstream's icons), and a failed surface extrude shows its error there instead of on its sketch.
 - **`surface.extrude`**: picked curves chained end to end (open or closed, upstream `curve_chains`) and/or profiles

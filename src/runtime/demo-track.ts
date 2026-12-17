@@ -237,6 +237,8 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       break;
     case "execute":
       if (call.id === "sketch.redefine") out.push(at(p["plane"]));
+      // Thicken's surface body and its targets, picked in the model as Combine's bodies are.
+      if (call.id === "surface.thicken") for (const b of [...(Array.isArray(p["bodies"]) ? p["bodies"] : []), ...(Array.isArray(p["targets"]) ? p["targets"] : [])]) out.push(named(b));
       break;
     case "sketch.edit":
       if (call.command === "sketch.project" || call.command === "sketch.intersect") for (const r of Array.isArray(p["refs"]) ? p["refs"] : []) out.push(at(r));
