@@ -50,16 +50,28 @@ export function otherTools(m: Metadata): [string, string][] {
   return others(m).map(([k, v]) => [k, preview(v)]);
 }
 
+/** The changed properties whose text in the design is no longer what the window opened with (an undo, or another client
+ *  of the runtime, changed them since), by label: OK would overwrite that newer text. */
+export function staleFields(d: Pick<DesignPropertiesState, "opened" | "fields">, m: Metadata): string[] {
+  const now = newDesignPropertiesDialog(m).opened;
+  return DESIGN_KEYS.flatMap((k, i) => (d.opened[i] !== d.fields[i] && now[i] !== d.opened[i] ? [k.label] : []));
+}
+
 /** OK (upstream apply): every changed field through one document.metadata.set, then the window closes; nothing changed
- *  closes it at once. A refusal stays in the error row, with the window open, until a field changes. */
+ *  closes it at once. A refusal stays in the error row, with the window open, until a field changes. NuoCAD's addition:
+ *  a changed field whose property changed in the design since the window opened is refused, not overwritten (upstream's
+ *  window has one editor; NuoCAD's runtime may have others, and an undo can land while the window is open). */
 export async function applyDesignProperties(d: DesignPropertiesState): Promise<void> {
   const s = useStore.getState();
   const values = propertyChanges(d);
   const gen = s.propertiesGen;
   if (!Object.keys(values).length) return s.openProperties(null);
+  const stale = staleFields(d, s.snapshot?.state.metadata ?? {});
+  if (stale.length) return s.setPropertiesError(`${stale.join(", ")} changed in the design since this window opened: Cancel and open Design Properties again to see the new text`);
   const r = await s.mutate({ op: "execute", id: "document.metadata.set", params: { values } }, `design properties: ${Object.keys(values).join(", ")}`);
   // Close this opening only: the window may have been closed and opened again while the change was in flight.
   if (useStore.getState().propertiesGen !== gen) return;
-  if (r.ok) useStore.getState().openProperties(null, true);
+  // A call whose values the design already held lands no step (an empty feature): nothing was applied.
+  if (r.ok) useStore.getState().openProperties(null, r.result.feature ? values : undefined);
   else useStore.getState().setPropertiesError(r.error.what.replace(/^document\.metadata\.set: /, ""));
 }

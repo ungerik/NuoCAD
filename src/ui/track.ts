@@ -9,7 +9,6 @@
 
 import { MODEL_RANGE_MM } from "../sketch/model";
 import { DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
-import { propertyChanges, type DesignPropertiesState } from "./designProperties";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -28,9 +27,12 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
   | { readonly kind: "tool"; readonly tool: string | null }
   | { readonly kind: "tab"; readonly tab: string }
   | { readonly kind: "dialog"; readonly dialog: Dialog | null }
-  /** The Design Properties window (store `properties`), a window beside the command dialog; `applied` on the close its
-   *  OK made (a step landed), never on a Cancel's. */
-  | { readonly kind: "properties"; readonly properties: DesignPropertiesState | null; readonly applied?: boolean }
+  /** The Design Properties window (store `properties`), a window beside the command dialog: whether it is open, and on
+   *  the close its OK made (a step landed) what that applied (each changed property's text, empty when removed: the
+   *  step's values, which the log holds anyway). What is typed in it is not recorded: the track is saved and shared with
+   *  the design, and a draft cancelled or refused stays the person's own (and a licence typed over keystroke by
+   *  keystroke would grow the file by its whole text each time). */
+  | { readonly kind: "properties"; readonly open: boolean; readonly applied?: Readonly<Record<string, string>> }
   /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
@@ -230,7 +232,7 @@ export function eventShapeOk(e: TrackEvent): boolean {
     case "dialog":
       return x["dialog"] === null || dialogShapeOk(x["dialog"]);
     case "properties":
-      return (x["applied"] === undefined || typeof x["applied"] === "boolean") && (x["properties"] === null || propertiesShapeOk(x["properties"]));
+      return typeof x["open"] === "boolean" && (x["applied"] === undefined || (x["open"] === false && appliedShapeOk(x["applied"])));
     case "display":
       return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
         && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
@@ -316,15 +318,25 @@ function dialogShapeOk(d: unknown): boolean {
   }
 }
 
-function propertiesShapeOk(d: unknown): boolean {
-  // A text property has no length limit of its own (metadata.ts): the whole metadata object's bound caps each field.
-  const fields = (v: unknown) => Array.isArray(v) && v.length === DESIGN_KEYS.length && v.every((f) => typeof f === "string" && f.length <= MAX_TOTAL_BYTES);
-  return obj(d) && d["kind"] === "designProperties" && fields(d["opened"]) && fields(d["fields"]);
+function appliedShapeOk(a: unknown): boolean {
+  // A text property has no length limit of its own (metadata.ts): the whole metadata object's bound caps each one.
+  return obj(a) && Object.entries(a).every(([k, v]) => DESIGN_KEYS.some((r) => r.name === k) && typeof v === "string" && v.length <= MAX_TOTAL_BYTES);
 }
 
-/** The Design Properties window's fields a replay card lists: the changed ones only, what OK applies. */
-export function propertiesFields(d: DesignPropertiesState): [string, string][] {
-  return Object.entries(propertyChanges(d)).map(([k, v]) => [DESIGN_KEYS.find((r) => r.name === k)!.label, v || "(removed)"]);
+/** Longest value a replay card shows of a property the window applied: its first line, cut (a licence is pages long). */
+const CARD_CHARS = 80;
+
+/** The rows a replay card lists for what the Design Properties window applied: each changed property by its label, its
+ *  text's first line cut to CARD_CHARS, or "(removed)". */
+export function appliedFields(applied: Readonly<Record<string, string>>): [string, string][] {
+  return DESIGN_KEYS.flatMap((k) => {
+    if (!Object.hasOwn(applied, k.name)) return [];
+    const text = applied[k.name]!;
+    const lines = text.split(/\r?\n/);
+    const chars = [...lines[0]!];
+    const cut = chars.length > CARD_CHARS || lines.length > 1;
+    return [[k.label, text ? `${chars.slice(0, CARD_CHARS).join("")}${cut ? "…" : ""}` : "(removed)"] as [string, string]];
+  });
 }
 
 /** The events of every track that belongs to the log, in revision order (a design saved and opened several times has
@@ -384,7 +396,7 @@ export class TrackRecorder {
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
-      if (n.properties !== p.properties) this.push({ kind: "properties", properties: n.properties, ...(n.properties === null && n.propertiesApplied ? { applied: true } : {}) });
+      if (n.propertiesGen !== p.propertiesGen) this.push({ kind: "properties", open: n.properties !== null, ...(n.properties === null && n.propertiesApplied ? { applied: n.propertiesApplied } : {}) });
       if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.

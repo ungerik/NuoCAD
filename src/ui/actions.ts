@@ -152,7 +152,9 @@ export async function start(id: string): Promise<void> {
   const chain = (id === "edit.undo" || id === "edit.redo") && keepsLineChain();
   // Construction with no curves selected switches the drawing mode only: the shape being drawn keeps its points.
   const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve" || x.kind === "skmid");
-  if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly) resetToolPending();
+  // The Design Properties window sits beside the tool, as beside the command dialog: a line half drawn keeps its point.
+  const beside = id === "document.metadata" || id === "document.metadata.set";
+  if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly && !beside) resetToolPending();
   if (!sketching && startsASketch(id)) {
     toolAfterSketch = id;
     s.openDialog({ kind: "createSketch" });
@@ -249,6 +251,8 @@ export async function start(id: string): Promise<void> {
     case "document.metadata.set": {
       // File › Design Properties… (upstream: ui.start of document.metadata or document.metadata.set opens the window, a
       // window of its own: the command dialog and the tool stay).
+      // Chosen again while it is open, it stays as it is: opening it fresh would drop what was typed in it.
+      if (s.properties) return;
       const { newDesignPropertiesDialog } = await import("./designProperties");
       s.openProperties(newDesignPropertiesDialog());
       return;

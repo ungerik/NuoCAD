@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
 import { useDemos } from "../dialogs/demosState";
-import { captionFor, dialogFields, dialogTitle, picksFor, propertiesFields, stateAt, type TrackEvent } from "../track";
+import { captionFor, dialogFields, dialogTitle, picksFor, appliedFields, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
 
@@ -72,8 +72,8 @@ export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean 
 export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<typeof overlayFrame, "card" | "caption"> {
   if (!track.length || rev <= 0) return { card: null, caption: null };
   const was = stateAt(track, rev - 1);
-  const props = was.properties?.properties;
-  if (props && track.some((e) => e.kind === "properties" && e.rev === rev && e.properties === null && e.applied === true)) return { card: { title: "Design Properties", fields: propertiesFields(props) }, caption: captionFor(track, rev) };
+  const closed = was.properties?.open ? track.find((e): e is Extract<TrackEvent, { kind: "properties" }> => e.kind === "properties" && e.rev === rev && e.applied !== undefined) : undefined;
+  if (closed?.applied) return { card: { title: "Design Properties", fields: appliedFields(closed.applied) }, caption: captionFor(track, rev) };
   const made = was.dialog?.dialog;
   return { card: made ? { title: dialogTitle(made), fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
 }

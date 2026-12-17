@@ -8,15 +8,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DESIGN_KEYS } from "../src/ops/metadata.js";
 import { start } from "../src/ui/actions.js";
-import { applyDesignProperties, newDesignPropertiesDialog, otherTools, preview, PREVIEW_CHARS, propertyChanges, withField, type DesignPropertiesState } from "../src/ui/designProperties.js";
+import { applyDesignProperties, newDesignPropertiesDialog, otherTools, preview, PREVIEW_CHARS, propertyChanges, staleFields, withField, type DesignPropertiesState } from "../src/ui/designProperties.js";
 import { changesNote, DesignPropertiesDialog, EXPORTS_NOTE, GROUP_ENDS } from "../src/ui/dialogs/DesignPropertiesDialog.js";
-import { eventShapeOk, propertiesFields, type TrackEvent } from "../src/ui/track.js";
+import { appliedFields, eventShapeOk, type TrackEvent } from "../src/ui/track.js";
 import { overlayCards } from "../src/ui/viewport/ReplayOverlay.js";
 import { useStore } from "../src/ui/store.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { outLabel } from "../src/ui/shell/ReplayBar.js";
 import { WINDOW_CLASS } from "../src/ui/shell/focus.js";
 import { stateAt } from "../src/ui/track.js";
+import { useTool } from "../src/ui/sketch/tools.js";
 import { connected, mutated, standInKeys } from "./ui-support.js";
 
 const at = (name: string): number => DESIGN_KEYS.findIndex((k) => k.name === name);
@@ -46,11 +47,11 @@ describe("Design Properties", () => {
     type("author", "");
     type("material", "PETG");
     expect(propertyChanges(dialog())).toEqual({ project: "Bracket", author: "", material: "PETG" });
-    expect(propertiesFields(dialog())).toEqual([["Project", "Bracket"], ["Author", "(removed)"], ["Material", "PETG"]]);
+    expect(appliedFields(propertyChanges(dialog()))).toEqual([["Project", "Bracket"], ["Author", "(removed)"], ["Material", "PETG"]]);
     const before = revision();
     await applyDesignProperties(dialog());
     expect(useStore.getState().properties).toBeNull();
-    expect(useStore.getState().propertiesApplied).toBe(true); // the track marks this close as OK's
+    expect(useStore.getState().propertiesApplied).toEqual({ project: "Bracket", author: "", material: "PETG" }); // the track's close shows what OK applied
     expect(revision()).toBe(before + 1);
     expect(metadata()).toEqual({ "com.acme.shop": { sku: 7 }, material: "PETG", project: "Bracket" });
     await mutated({ op: "undo" }, "undo");
@@ -66,7 +67,7 @@ describe("Design Properties", () => {
     await start("document.metadata");
     type("author", "Jane Doe");
     useStore.getState().openProperties(null);
-    expect(useStore.getState().propertiesApplied).toBe(false);
+    expect(useStore.getState().propertiesApplied).toBeNull();
     expect(revision()).toBe(before);
     expect(metadata()).toEqual({});
     await start("document.metadata");
@@ -137,31 +138,96 @@ describe("Design Properties", () => {
   });
 
   // Value: protects=a replay shows the Design Properties card for the step its OK made (the window closing as that step
-  // lands), with the changed fields only, and reads the window's track events back, a long licence included;
-  // fails_when=the shape check drops the events (it did: a missing case) or the card names another dialog; why_new=the
-  // window records its own event kind; seam=track.ts eventShapeOk, ReplayOverlay overlayCards; no_claim=the recorder's
-  // timing.
+  // lands) with what it applied, a licence cut to its first line, and reads the window's track events back; a Cancel's
+  // close shows the card of the dialog whose step landed there; fails_when=the shape check drops the events (it did: a
+  // missing case), the card names another dialog, or a licence fills the viewport; why_new=the window records its own
+  // event kind; seam=track.ts eventShapeOk, ReplayOverlay overlayCards, ReplayBar outLabel; no_claim=the recorder's timing.
   it("shows its card in a replay of the step its OK made", () => {
-    const d = newDesignPropertiesDialog({ author: "Jane" });
-    const typed = { ...d, ...withField(d, at("project"), "Bracket") };
+    const licence = `MIT License\n\nCopyright (c) 2026 ${"x".repeat(100)}`;
     const track: TrackEvent[] = [
       { kind: "dialog", dialog: null, rev: 0, t: 0 },
-      { kind: "properties", properties: typed, rev: 0, t: 1 },
-      { kind: "properties", properties: null, applied: true, rev: 1, t: 2 },
+      { kind: "properties", open: true, rev: 0, t: 1 },
+      { kind: "properties", open: false, applied: { project: "Bracket", author: "", license: licence }, rev: 1, t: 2 },
     ];
     expect(track.every(eventShapeOk)).toBe(true);
-    expect(overlayCards(track, 1).card).toEqual({ title: "Design Properties", fields: [["Project", "Bracket"]] });
+    expect(overlayCards(track, 1).card).toEqual({ title: "Design Properties", fields: [["Project", "Bracket"], ["Author", "(removed)"], ["License", "MIT License…"]] });
+    expect(appliedFields({ description: "y".repeat(100) })[0]![1]).toBe(`${"y".repeat(80)}…`);
     // A Cancel at the revision another dialog's step landed: that dialog's card, not the window's.
-    const cancelled: TrackEvent[] = [{ kind: "dialog", dialog: { kind: "createSketch" }, rev: 0, t: 0 }, track[1]!, { kind: "properties", properties: null, rev: 1, t: 2 }];
+    const cancelled: TrackEvent[] = [{ kind: "dialog", dialog: { kind: "createSketch" }, rev: 0, t: 0 }, track[1]!, { kind: "properties", open: false, rev: 1, t: 2 }];
     expect(overlayCards(cancelled, 1).card?.title).toBe("Create Sketch");
-    expect(eventShapeOk({ kind: "properties", properties: null, applied: "yes", rev: 0, t: 0 } as never)).toBe(false);
+    const ok = (e: Record<string, unknown>) => eventShapeOk({ kind: "properties", rev: 0, t: 0, ...e } as never);
+    expect(ok({ open: false, applied: { license: "x".repeat(20_000) } })).toBe(true);
+    expect(ok({ open: false, applied: true })).toBe(false);
+    expect(ok({ open: true, applied: { project: "a" } })).toBe(false);
+    expect(ok({ open: false, applied: { "com.acme.shop": "a" } })).toBe(false);
+    expect(ok({ properties: null })).toBe(false);
     // The replay bar's "then:" names the window when no dialog is out, the dialog when one is.
     expect(outLabel(stateAt(track.slice(1, 2), 0))).toBe("the Design Properties window");
     expect(outLabel(stateAt(cancelled.slice(0, 2), 0))).toBe("the Create Sketch dialog");
-    const ok = (p: unknown) => eventShapeOk({ kind: "properties", properties: p, rev: 0, t: 0 } as never);
-    expect(ok({ ...d, ...withField(d, at("license"), "x".repeat(20_000)) })).toBe(true);
-    expect(ok({ ...d, fields: d.fields.slice(1) })).toBe(false);
-    expect(ok({ ...d, kind: "extrude" })).toBe(false);
+  });
+
+  // Value: protects=the session track (saved and shared with the design) records only that the window opened and closed,
+  // and what an OK applied: no keystroke, no draft a Cancel dropped, and nothing for an OK whose values the design already
+  // held; fails_when=the recorder writes the window's fields on each keystroke (it did: all nine fields twice per key,
+  // a licence's whole text each time) or a cancelled draft; why_new=adversarial review; seam=TrackRecorder over the
+  // store; no_claim=the recorder's other kinds.
+  it("records no keystrokes or drafts in the session track", async () => {
+    await connected();
+    const { TrackRecorder } = await import("../src/ui/track.js");
+    const rec = new TrackRecorder(() => 0);
+    rec.start();
+    const props = () => (rec as unknown as { events: TrackEvent[] }).events.filter((e) => e.kind === "properties");
+    await start("document.metadata");
+    type("description", "secret draft");
+    type("description", "secret draft, longer");
+    useStore.getState().openProperties(null);
+    await start("document.metadata");
+    type("project", "Bracket");
+    await applyDesignProperties(dialog());
+    await start("document.metadata");
+    type("project", "Bracket");
+    type("project", "Bracket ");
+    type("project", "Bracket");
+    expect(propertyChanges(dialog())).toEqual({});
+    await applyDesignProperties(dialog());
+    expect(props().map(({ rev: _r, t: _t, ...e }) => e)).toEqual([
+      { kind: "properties", open: true },
+      { kind: "properties", open: false },
+      { kind: "properties", open: true },
+      { kind: "properties", open: false, applied: { project: "Bracket" } },
+      { kind: "properties", open: true },
+      { kind: "properties", open: false },
+    ]);
+    expect(JSON.stringify(props())).not.toContain("secret");
+  });
+
+  // Value: protects=OK refuses a changed field whose property changed in the design while the window was open (an undo,
+  // another client) instead of overwriting the newer text, and an OK whose values the design already holds closes without
+  // marking a step; fails_when=OK sends the window's text over the newer one, or a no-op close is recorded as applied (the
+  // replay then shows the window's card on another step); why_new=adversarial review; seam=applyDesignProperties,
+  // staleFields; no_claim=a document replaced by another client with the same properties.
+  it("refuses to overwrite a property changed since it opened", async () => {
+    await connected();
+    await start("document.metadata");
+    type("author", "Jane");
+    await mutated({ op: "execute", id: "document.metadata.set", params: { key: "author", value: "Joe" } }, "another client");
+    expect(staleFields(dialog(), metadata())).toEqual(["Author"]);
+    const before = revision();
+    await applyDesignProperties(dialog());
+    expect(useStore.getState().propertiesError).toMatch(/^Author changed in the design since this window opened/);
+    expect(revision()).toBe(before);
+    expect(metadata()).toEqual({ author: "Joe" });
+    // Opened again on the new text; an edit queued ahead of OK sets the same value, so OK's own call lands no step: the
+    // window closes without marking a step applied.
+    useStore.getState().openProperties(null);
+    await start("document.metadata");
+    type("project", "Bracket");
+    const ahead = mutated({ op: "execute", id: "document.metadata.set", params: { key: "project", value: "Bracket" } }, "the same value");
+    await applyDesignProperties(dialog());
+    await ahead;
+    expect(useStore.getState().properties).toBeNull();
+    expect(useStore.getState().propertiesApplied).toBeNull();
+    expect(metadata()).toEqual({ author: "Joe", project: "Bracket" });
   });
 
   // Value: protects=OK closes only its own opening: when the window was opened again while the change was in flight, the
@@ -173,6 +239,7 @@ describe("Design Properties", () => {
     await start("document.metadata");
     type("project", "Bracket");
     const pending = applyDesignProperties(dialog());
+    useStore.getState().openProperties(null);
     useStore.getState().openProperties(newDesignPropertiesDialog());
     const gen = useStore.getState().propertiesGen;
     await pending;
@@ -210,5 +277,32 @@ describe("Design Properties", () => {
     expect(endRunningCommand("document.metadata", "button")).toBe(true);
     expect(useStore.getState().properties).toBeNull();
     expect(metadata()).toEqual({ author: "Jane" });
+  });
+
+  // Value: protects=the window sits beside the app's work: undo pressed in it still undoes (only Esc, Enter, Delete,
+  // Backspace and Space are the window's), choosing Design Properties again keeps what was typed, opening it keeps a
+  // tool's pending point, and a property holding line breaks is edited on several lines; fails_when=keys.ts drops every
+  // key from the window (it did), a second menu choice opens it fresh, the command start drops the tool's pending point
+  // (it did), or a single-line input flattens a multi-line value; why_new=adversarial review; seam=keys.ts stand-in
+  // events, actions start, useTool, the window's markup; no_claim=the fields' read-only while OK is in flight (a static
+  // render reads the store's first state, never busy), the browser's own focus.
+  it("leaves undo, typing and a pending point alone, and keeps line breaks", async () => {
+    await connected();
+    const key = await standInKeys();
+    await mutated({ op: "execute", id: "document.metadata.set", params: { key: "author", value: "Jane\nDoe" } }, "a two-line author");
+    await start("document.metadata");
+    type("project", "Bracket");
+    await start("document.metadata");
+    expect(dialog().fields[at("project")]).toBe("Bracket");
+    useStore.getState().openProperties(null);
+    useTool.setState({ pts: [[1, 2]] as never });
+    await start("document.metadata");
+    expect(useTool.getState().pts).toHaveLength(1);
+    const html = renderToStaticMarkup(createElement(DesignPropertiesDialog, { d: dialog() }));
+    expect(html).toMatch(/<textarea[^>]*aria-label="Author"/);
+    expect(html).toMatch(/<input[^>]*aria-label="Project"/);
+    key("z", { ctrl: true, inside: WINDOW_CLASS });
+    await useStore.getState().settled();
+    expect(metadata()).toEqual({}); // the two-line author undone from inside the window
   });
 });

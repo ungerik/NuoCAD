@@ -82,7 +82,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh` through `read(id, params)` or
+Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `document.metadata` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -106,7 +106,8 @@ per sketch the points it moved (from, to; largest move first), the circles and e
 minor radius), the ids it deleted, the constraints it made unasked (`inferred`: the ties and inferred constraints its
 recorded decision lists), its degrees of freedom (`null` where the sketch does not solve, as `sketch.inspect` and
 `sketch.solve` report it) and its profiles (count and area) before and after; per body created, changed or removed its
-volume and face and edge counts; and the other steps whose status changed. Every list stops at 20 rows: `moved`,
+volume and face and edge counts; the other steps whose status changed; and the keys of the design properties whose
+values differ (`metadata`, sorted, every key listed; 2026-12-17). Every other list stops at 20 rows: `moved`,
 `resized`, each list of `deleted` and a notice's `entities` count the rest (`moved_omitted`, `resized_omitted`,
 `deleted_omitted` for the three lists together, `entities_omitted`), and so do the report's own `sketches`, `bodies`
 and `steps` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`; only the bodies listed are measured). `notices` are
@@ -220,11 +221,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-16 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-17 with `--dry-run`
 at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
-+ 6 non-catalogue), 89 params schemas (83 authored, 6 generated from the command registry), 452 of 541 fell
-back to a draft from the params doc (765 params were opaque and carry only a description; every draft
-validates as JSON Schema), 617,425 bytes of serialised tool definitions (616,693 on 2026-12-14, before `surface.extrude`
++ 6 non-catalogue), 93 params schemas (84 authored, 9 generated from the command registry), 448 of 541 fell
+back to a draft from the params doc (758 params were opaque and carry only a description; every draft
+validates as JSON Schema), 619,044 bytes of serialised tool definitions (618,386 the same day before the
+`document.metadata*` schemas; 617,425 on 2026-12-16; 616,693 on 2026-12-14, before `surface.extrude`
 and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the

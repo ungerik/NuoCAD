@@ -279,8 +279,9 @@ export interface AppState {
   readonly propertiesGen: number;
   /** Why OK in the Design Properties window was refused, until a field changes (dialogError for it). */
   readonly propertiesError: string | null;
-  /** The window last closed because its OK landed a step (a session track tells that close from a Cancel). */
-  readonly propertiesApplied: boolean;
+  /** What the window's OK applied when it last closed because that landed a step (each changed property's text, empty
+   *  when removed), or null: a session track tells that close from a Cancel and shows what it applied. */
+  readonly propertiesApplied: Readonly<Record<string, string>> | null;
   /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
    *  opening, and opening the same dialog again starts afresh. */
   readonly dialogGen: number;
@@ -319,8 +320,9 @@ export interface AppState {
   openDialog(d: Dialog | null): void;
   patchDialog(patch: Partial<Dialog>): void;
   setDialogError(e: string | null): void;
-  /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied` when its OK landed a step. */
-  openProperties(d: DesignPropertiesState | null, applied?: boolean): void;
+  /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied`, what OK applied, when its OK landed a
+   *  step. */
+  openProperties(d: DesignPropertiesState | null, applied?: Readonly<Record<string, string>>): void;
   patchProperties(patch: Pick<DesignPropertiesState, "fields">): void;
   setPropertiesError(e: string | null): void;
   say(text: string, error?: boolean): void;
@@ -502,7 +504,7 @@ export const useStore = create<AppState>()((set, get) => {
     properties: null,
     propertiesGen: 0,
     propertiesError: null,
-    propertiesApplied: false,
+    propertiesApplied: null,
     dialogGen: 0,
     dialogError: null,
     status: null,
@@ -651,10 +653,10 @@ export const useStore = create<AppState>()((set, get) => {
       set({ dialogError: e });
     },
 
-    openProperties(d, applied = false) {
+    openProperties(d, applied) {
       // A replay is view-only: the window changes the design.
       if (d && get().replay) return get().say(REPLAYING, true);
-      set({ properties: d, propertiesGen: get().propertiesGen + 1, propertiesError: null, propertiesApplied: d === null && applied });
+      set({ properties: d, propertiesGen: get().propertiesGen + 1, propertiesError: null, propertiesApplied: d === null ? applied ?? null : null });
     },
 
     patchProperties(patch) {

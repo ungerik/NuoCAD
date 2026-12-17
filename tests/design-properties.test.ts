@@ -98,6 +98,15 @@ describe("document.metadata.set, .remove and the read", () => {
     const tampered = text.replace('"finish":"研磨 #4 🔧"', '"finish":42');
     expect(tampered).not.toBe(text);
     expect(parseLog(tampered, loadableCommands(), loadedParamsError)).toMatchObject({ ok: false, error: { what: expect.stringContaining("`finish` takes text") } });
+    // Nor does a file open with an amend of a property step, which no call can make (amend refuses it).
+    const step = ops.getState().steps.at(-1)!.stepId;
+    const lines = text.trimEnd().split("\n");
+    const last = JSON.parse(lines.at(-1)!) as { index: number; parent: number; revision: number; entry: Record<string, unknown> };
+    const amendEntry = { ...last.entry, kind: "amend", stepId: step, params: { values: { finish: "Brushed" } } };
+    delete (amendEntry as Record<string, unknown>)["command"];
+    const amended = `${[...lines, JSON.stringify({ index: last.index + 1, parent: last.index, revision: last.revision + 1, entry: amendEntry })].join("\n")}\n`;
+    expect(loadedParamsError("document.metadata.set", { values: { finish: "Brushed" } }, { values: { finish: "Brushed" } })).toContain("an amend does not change");
+    expect(parseLog(amended, loadableCommands(), loadedParamsError)).toMatchObject({ ok: false, error: { what: expect.stringContaining("an amend does not change") } });
   });
 });
 
@@ -168,6 +177,41 @@ describe("design property checks (upstream metadata.rs)", () => {
     must(set(ops, { key: "org.k1", value: { replaced: true } }));
     must(remove(ops, { key: "org.k0" }));
     must(set(ops, { key: "author", value: "Jane" }));
+  });
+
+  // Value: protects=a call's result is checked against the limits once, whatever its keys' order: at the cap, a call
+  // that removes one key and adds another lands whether the new key sorts before or after the old one; fails_when=the
+  // limits are checked after each key in sorted order (a call adding `org.a` and removing `org.z` at 256 keys was
+  // refused; the reverse landed), or once per key over the whole object; why_new=adversarial review; seam=metadata.ts
+  // withValues; no_claim=the byte limit's own order (the same check).
+  it("checks the limits on a call's result, not key by key", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${String(i).padStart(3, "0")}`, {}])) }));
+    must(set(ops, { values: { "org.a": {}, "org.k255": null } }));
+    must(set(ops, { values: { "org.a": null, "org.z": {} } }));
+    expect(Object.keys(read(ops).metadata)).toHaveLength(MAX_KEYS);
+    expect(reason(set(ops, { values: { "org.b": {}, "org.c": {}, "org.z": null } }))).toBe("design properties are limited to 256 keys and 256 KiB");
+  });
+
+  // Value: protects=another tool's data is JSON as the log will hold it: a Map, a Date, a class instance, undefined or
+  // a number that is not finite is refused (JSON would save it as something else, or drop it, and the design would
+  // open different); the same data with its keys in another order changes nothing (no step); a key to remove is no
+  // longer than any key the metadata can hold; fails_when=such a value lands and replays changed, a reordered object
+  // lands an empty step, or a remove carries a key of any length; why_new=adversarial review; seam=metadata.ts checkValue,
+  // canonicalJson, removeKeys; no_claim=values that come over the wire (JSON already).
+  it("keeps another tool's data as JSON, whatever its key order", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    for (const bad of [new Map([["a", 1]]), new Date(0), { when: new Date(0) }, { n: Number.NaN }, { n: Infinity }, { u: undefined }, { s: new Set([1]) }]) {
+      expect(reason(set(ops, { key: "com.acme.tool", value: bad }))).toMatch(/^`com\.acme\.tool` must hold (an object|JSON)/);
+    }
+    expect(ops.getState().revision).toBe(0);
+    must(set(ops, { key: "com.acme.tool", value: { a: 1, b: { c: 2, d: [1, { e: 3, f: 4 }] } } }));
+    const before = ops.getState().revision;
+    const same = must(set(ops, { key: "com.acme.tool", value: { b: { d: [1, { f: 4, e: 3 }], c: 2 }, a: 1 } }));
+    expect(same.feature).toBe("");
+    expect(ops.getState().revision).toBe(before);
+    expect(reason(remove(ops, { key: "x".repeat(129) }))).toBe("a key is at most 128 bytes");
+    expect(reason(remove(ops, { keys: ["author", "x".repeat(129)] }))).toBe("a key is at most 128 bytes");
   });
 });
 

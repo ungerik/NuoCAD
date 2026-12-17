@@ -97,13 +97,15 @@ export function installKeys(): () => void {
     // at its first page). This listener runs before the windows' own, so they cannot stop it.
     if (!e.repeat && !usePrefsWindow.getState().open && !useDemos.getState().open) void run();
   };
+  const WINDOW_KEYS = new Set(["Escape", "Enter", "Delete", "Backspace", " "]);
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
-    // A key pressed in a window beside the command dialog (Design Properties) is that window's (its Frame handles Esc and
-    // Enter): Esc there must not also close the command dialog, nor Delete retract the selected feature.
-    if (t.closest?.(`.${WINDOW_CLASS}`)) return;
+    // Esc, Enter, Delete and Space pressed in a window beside the command dialog (Design Properties) are that window's (its
+    // Frame handles Esc and Enter, Space presses its focused button): Esc there must not also close the command dialog,
+    // nor Delete retract the selected feature. Undo, the view keys and the tool keys still reach the app.
+    if (WINDOW_KEYS.has(e.key) && t.closest?.(`.${WINDOW_CLASS}`)) return;
     if (e.key === "Shift" && !e.repeat) shiftChanged(true);
     // Only Esc pressed twice in a row finishes a sketch: any other key in between resets it (modifiers alone are not keys).
     if (e.key !== "Escape" && !MODIFIERS.has(e.key)) otherKey();

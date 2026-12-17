@@ -21,8 +21,10 @@
 // - A text property has no length limit of its own (upstream: 4096 bytes), so the license can hold a whole licence text;
 //   the whole object's MAX_TOTAL_BYTES still bounds it (owner, 2026-12-17).
 // - `values` given with `value` is refused (upstream ignores the `value`); an amend of a property step is refused (change
-//   the properties with another call, or undo the step); the change report's `metadata` names the keys that differ, where
-//   upstream's results carry `changed` and `removed`.
+//   the properties with another call, or undo the step), and so is one in a file; the change report's `metadata` names
+//   the keys that differ, where upstream's results carry `changed` and `removed`.
+// - A call's result is checked against the limits once (withValues; upstream checks after each key). Another tool's value
+//   must be plain JSON, compared whatever its objects' key order; a key to remove is at most MAX_KEY_BYTES.
 
 import type { ErrorBase } from "./errors.js";
 
@@ -93,6 +95,8 @@ const encoder = new TextEncoder();
 const bytes = (s: string) => encoder.encode(s).length;
 const jsonBytes = (v: unknown) => bytes(JSON.stringify(v));
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+/** A plain object (a JSON object), not a Map, a Date or a class instance, which JSON would turn into something else. */
+const isPlain = (v: unknown): v is Record<string, unknown> => isRecord(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 
 /** A key NuoCAD reads as a design property. */
 export function isWellKnown(name: string): boolean {
@@ -116,7 +120,8 @@ export function textError(what: string, text: string): string | null {
   return null;
 }
 
-/** How deep a JSON value nests (an object or a list counts one level, as upstream's depth), stopping past the limit. */
+/** How deep a JSON value nests (an object or a list counts one level, as upstream's depth), stopping past the limit; -1
+ *  when it holds something JSON would change or drop (a Map, a Date, undefined, a number that is not finite). */
 function depth(v: unknown): number {
   let deepest = 0;
   const stack: [unknown, number][] = [[v, 1]];
@@ -125,9 +130,16 @@ function depth(v: unknown): number {
     deepest = Math.max(deepest, d);
     if (d > MAX_VALUE_DEPTH) break;
     if (Array.isArray(x)) for (const y of x) stack.push([y, d + 1]);
-    else if (isRecord(x)) for (const y of Object.values(x)) stack.push([y, d + 1]);
+    else if (isPlain(x)) for (const y of Object.values(x)) stack.push([y, d + 1]);
+    else if (!(x === null || typeof x === "string" || typeof x === "boolean" || (typeof x === "number" && Number.isFinite(x)))) return -1;
   }
   return deepest;
+}
+
+/** `v` as text that two equal JSON values share whatever their objects' key order (a tool that writes its keys in
+ *  another order changes nothing). */
+function canonicalJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) => (isPlain(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x)) ?? "";
 }
 
 /** The names of NuoCAD's design properties, as refusals list them. */
@@ -146,8 +158,10 @@ export function checkValue(key: string, value: unknown): { readonly value: unkno
   }
   if (isNamespaced(key)) {
     if (value === null) return { value: null };
-    if (!isRecord(value)) return { error: `\`${key}\` must hold an object (a tool keeps its own data as an object under its reverse-DNS key)` };
-    if (depth(value) > MAX_VALUE_DEPTH) return { error: `\`${key}\` is nested more than ${MAX_VALUE_DEPTH} levels deep` };
+    if (!isPlain(value)) return { error: `\`${key}\` must hold an object (a tool keeps its own data as an object under its reverse-DNS key)` };
+    const deep = depth(value);
+    if (deep < 0) return { error: `\`${key}\` must hold JSON: objects, lists, text, finite numbers, true, false and null` };
+    if (deep > MAX_VALUE_DEPTH) return { error: `\`${key}\` is nested more than ${MAX_VALUE_DEPTH} levels deep` };
     if (jsonBytes(value) > MAX_VALUE_BYTES) return { error: `\`${key}\` is larger than ${MAX_VALUE_BYTES / 1024} KiB` };
     return { value };
   }
@@ -161,17 +175,19 @@ function sorted(m: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** `m` with each of `values` set (null removes the key), or why the result is past the limits: growing past them is
- *  refused, a metadata object already past them may still shrink (upstream Metadata::set). */
+ *  refused, a metadata object already past them may still shrink (upstream Metadata::set). The call's result is checked
+ *  once against what it started from (upstream checks after each key, so a call at the cap that adds a key sorting
+ *  before the one it removes is refused there): the order of the keys does not matter, and a call costs one pass. */
 function withValues(m: Metadata, values: Readonly<Record<string, unknown>>): { readonly next: Metadata } | { readonly error: string } {
   const next: Record<string, unknown> = { ...m };
   for (const [k, v] of Object.entries(values)) {
-    const before = { keys: Object.keys(next).length, bytes: jsonBytes(next) };
     if (v === null) delete next[k];
     else next[k] = v;
-    const after = { keys: Object.keys(next).length, bytes: jsonBytes(next) };
-    if ((after.keys > MAX_KEYS && after.keys > before.keys) || (after.bytes > MAX_TOTAL_BYTES && after.bytes > before.bytes)) {
-      return { error: `design properties are limited to ${MAX_KEYS} keys and ${MAX_TOTAL_BYTES / 1024} KiB` };
-    }
+  }
+  const before = { keys: Object.keys(m).length, bytes: jsonBytes(m) };
+  const after = { keys: Object.keys(next).length, bytes: jsonBytes(next) };
+  if ((after.keys > MAX_KEYS && after.keys > before.keys) || (after.bytes > MAX_TOTAL_BYTES && after.bytes > before.bytes)) {
+    return { error: `design properties are limited to ${MAX_KEYS} keys and ${MAX_TOTAL_BYTES / 1024} KiB` };
   }
   return { next: sorted(next) };
 }
@@ -212,10 +228,13 @@ function removeKeys(id: string, p: Readonly<Record<string, unknown>>): string[] 
     const keys = p["keys"];
     if (!Array.isArray(keys) || keys.length > MAX_KEYS) return metadataRefused(id, "/keys", `give \`key\`, or \`keys\`: a list of at most ${MAX_KEYS} keys`);
     if (!keys.every((k) => typeof k === "string")) return metadataRefused(id, "/keys", "`keys` must be a list of keys");
+    // No key the metadata can hold is longer (isNamespaced): a longer one would only be carried around to remove nothing.
+    if (keys.some((k) => bytes(k as string) > MAX_KEY_BYTES)) return metadataRefused(id, "/keys", `a key is at most ${MAX_KEY_BYTES} bytes`);
     return [...new Set(keys as string[])];
   }
   if (given(p["key"]) && !given(p["keys"])) {
     if (typeof p["key"] !== "string") return metadataRefused(id, "/key", "`key` must be text", p["key"]);
+    if (bytes(p["key"]) > MAX_KEY_BYTES) return metadataRefused(id, "/key", `a key is at most ${MAX_KEY_BYTES} bytes`, p["key"]);
     return [p["key"]];
   }
   return metadataRefused(id, "/", `give \`key\`, or \`keys\`: a list of at most ${MAX_KEYS} keys`);
@@ -243,7 +262,7 @@ export function metadataCall(id: MetadataCommand, m: Metadata, p: Readonly<Recor
   }
   const entries = setEntries(id, p);
   if (!Array.isArray(entries)) return entries;
-  const changes = entries.filter(([k, v]) => (v === null ? Object.hasOwn(m, k) : !Object.hasOwn(m, k) || JSON.stringify(m[k]) !== JSON.stringify(v)));
+  const changes = entries.filter(([k, v]) => (v === null ? Object.hasOwn(m, k) : !Object.hasOwn(m, k) || canonicalJson(m[k]) !== canonicalJson(v)));
   if (!changes.length) return { recorded: null, next: m, changed: [] };
   const values = Object.fromEntries(changes);
   const r = withValues(m, values);
@@ -283,7 +302,7 @@ export function others(m: Metadata): [string, unknown][] {
 /** The keys whose values differ between two metadata objects, sorted (an entry's change report). */
 export function changedKeys(before: Metadata, after: Metadata): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).sort();
+  return [...keys].filter((k) => canonicalJson(before[k]) !== canonicalJson(after[k])).sort();
 }
 
 /** 3MF model metadata from the design properties, by the names the 3MF core specification gives them (upstream

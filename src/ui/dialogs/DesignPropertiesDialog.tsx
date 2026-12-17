@@ -8,7 +8,7 @@
 // license), a mark on each changed row, and the count of changes beside OK. OK and Cancel as src/ui/designProperties.ts
 // says.
 
-import { Fragment } from "react";
+import { Fragment, useMemo } from "react";
 import { COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
 import { applyDesignProperties, otherTools, propertyChanges, withField, type DesignPropertiesState } from "../designProperties";
 import { useStore } from "../store";
@@ -37,7 +37,9 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
   const s = useStore.getState();
   const metadata = useStore((x) => x.snapshot?.state.metadata);
   const error = useStore((x) => x.propertiesError);
-  const tools = otherTools(metadata ?? {});
+  // OK in flight: the fields wait, as OK and Cancel do (typing now would be dropped when the window closes).
+  const busy = useStore((x) => x.busy);
+  const tools = useMemo(() => otherTools(metadata ?? {}), [metadata]);
   const changes = propertyChanges(d);
   const changed = Object.keys(changes).length;
   const status = (
@@ -48,7 +50,8 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
   return (
     <Frame title="DESIGN PROPERTIES" className="properties-dialog" ok={{ enabled: true, current: true, run: () => void applyDesignProperties(d) }} window={{ cancel: () => s.openProperties(null), error, status }}>
       {DESIGN_KEYS.map((k, i) => {
-        const wide = k.name === DESCRIPTION || k.name === LICENSE;
+        // Any property may hold line breaks (a call may set them): one that does is edited on several lines, never flattened.
+        const wide = k.name === DESCRIPTION || k.name === LICENSE || /[\r\n]/.test(d.opened[i]! + d.fields[i]!);
         const mark = Object.hasOwn(changes, k.name);
         const edit = (text: string) => s.patchProperties(withField(d, i, text));
         return (
@@ -57,9 +60,9 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
               {k.label}
             </span>
             {wide ? (
-              <textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} onChange={(e) => edit(e.target.value)} />
+              <textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} readOnly={busy} onChange={(e) => edit(e.target.value)} />
             ) : (
-              <input type="text" value={d.fields[i]} aria-label={k.label} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
+              <input type="text" value={d.fields[i]} aria-label={k.label} readOnly={busy} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
             )}
             {GROUP_ENDS.has(k.name) && <hr className="full group" aria-hidden="true" />}
           </Fragment>

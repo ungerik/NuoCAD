@@ -2260,7 +2260,7 @@ export class PilotCadOps implements CadOps {
       if (g === null || typeof g !== "object" || typeof g.local !== "string" || !g.local || g.local.length > MAX_ID_CHARS) return refused(`returned step ${i} without a local name`, g);
       if (seen.has(g.local)) return refused(`returned two steps named ${g.local}`);
       seen.add(g.local);
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || isMetadataCommand(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
     return ok(out);
@@ -3930,6 +3930,8 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   const ext = isExtensionCommand(id) ? REGISTRY.get(id) : undefined;
   if (ext?.build) return validate(id, ext.params, params)?.what ?? null;
   if (!(id in KEYS)) return null;
+  // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
+  if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
   // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
   const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));

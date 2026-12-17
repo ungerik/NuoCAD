@@ -27,6 +27,12 @@ moved since it).
   - A text property has no length limit of its own (upstream refuses text past 4096 bytes), so the license can hold a
     whole licence text with its copyright notice (owner, 2026-12-17). The whole object's 256 KiB still bounds it.
   - `values` with `value` is refused (upstream ignores the `value`).
+  - A call's result is checked against the limits once (upstream checks after each key, so at the cap a call that adds
+    a key sorting before the one it removes is refused there). Another tool's value must be plain JSON (no Map, Date,
+    `undefined` or non-finite number, which the log would save as something else), and one equal but for its objects'
+    key order changes nothing. A key to remove is at most 128 bytes, as long as any key can be.
+  - A file holding an amend of a property step is refused on open (no call can make one), and an extension's builder may
+    not generate a property step (its rebuild's amend of it would be refused).
   - Not ported, each refused by name with its reason: the part-only keys `bom_type`, `bom_quantity` and `virtual` (a
     component's part properties, upstream's `component.metadata.set`: NuoCAD has no components), and
     `part_number_expression` (a part number that follows the parameters), `cache_level` (how hard a save compresses)
@@ -34,15 +40,22 @@ moved since it).
 - **Design Properties window** (upstream `crates/ui-egui/src/design_properties.rs`; `src/ui/designProperties.ts`,
   `src/ui/dialogs/DesignPropertiesDialog.tsx`): File › Design Properties… opens a window of its own beside the command
   dialog, as upstream's, so starting a command keeps what was typed in it; it docks to the viewport's left edge with
-  most of its height (upstream floats it at the right edge, which NuoCAD's command dialogs hold). It shows the nine properties in upstream's order
-  (Description and License on several lines, Finish with upstream's common finishes to pick from or type over), a note on what the
-  exports carry, and other tools' data, read only, each value cut at 80 characters. OK applies every changed field as one
-  `document.metadata.set` (one undo step); Cancel, or OK with nothing changed, makes no step. A refusal stays in the
-  error row with the window open, until a field changes. NuoCAD's own additions: a thin rule between the groups
-  upstream's order makes, a mark on each changed row, and the count of changes beside OK; a replay shows the window's
-  card for the step its OK made. Not here: upstream's saved-model compression and Also save as
-  rows (not ported), its one-line License field (NuoCAD's takes a whole licence text with its line breaks), its "not text" caption (every NuoCAD property is text: each step was checked when it landed), and
-  its note names STEP and IGES where NuoCAD's names 3MF and STL.
+  most of its height (upstream floats it at the right edge, which NuoCAD's command dialogs hold). It shows the nine
+  properties in upstream's order (Description and License on several lines, Finish with upstream's common finishes to
+  pick from or type over), a note on what the exports carry, and other tools' data, read only, each value cut at 80
+  characters. OK applies every changed field as one `document.metadata.set` (one undo step); Cancel, or OK with nothing
+  changed, makes no step. A refusal stays in the error row with the window open, until a field changes. NuoCAD's own
+  additions: a thin rule between the groups upstream's order makes, a mark on each changed row, and the count of changes
+  beside OK; a replay shows the window's card for the step its OK made, each value's first line. OK refuses a changed
+  field whose property changed in the design while the window was open (an undo, another client of the runtime), instead
+  of overwriting the newer text; the fields wait while OK is in flight; a property holding line breaks is edited on
+  several lines; choosing Design Properties again keeps the open window. The window takes Esc, Enter, Delete, Backspace
+  and Space pressed in it, so they neither close the command dialog nor delete the selection; other keys (undo, the
+  views) still reach the app, and opening the window keeps a tool's pending point. The session track records only that
+  it opened and closed and what an OK applied: no keystroke, and no draft a Cancel dropped. Not here: upstream's
+  saved-model compression and Also save as rows (not ported), its one-line License field (NuoCAD's takes a whole licence
+  text with its line breaks), its "not text" caption (every NuoCAD property is text: each step was checked when it
+  landed), and its note names STEP and IGES where NuoCAD's names 3MF and STL.
 - A property set while a sketch is open no longer keeps `sketch.cancel` from cancelling it: a property step concerns no
   sketch (upstream keeps the properties outside the timeline altogether), and the cancel leaves it in place.
 - **3MF metadata** (`file.save_mesh` with `format: 3mf`): Title from the project, Designer from the author, Description
@@ -51,8 +64,8 @@ moved since it).
   properties.
 - Tests: `tests/design-properties.test.ts` (through `PilotCadOps`: set, read, remove, undo, only the changed keys
   recorded, save and open, a tampered file refused on load, upstream's refusals, the limits, amend and retract),
-  `tests/ui-design-properties.test.ts`, the 3MF metadata in `tests/stl-export.test.ts`, and the `design-properties`
-  session.
+  `tests/ui-design-properties.test.ts`, the 3MF metadata in `tests/stl-export.test.ts`, the builder refusal in
+  `tests/extensions.test.ts`, and the `design-properties` session.
 - Research: `docs/plans/2026-11-18-extensions-mesh-assemblies.md` § "Design properties in exports" weighs metadata beyond
   upstream's for a decision; none of it is built.
 

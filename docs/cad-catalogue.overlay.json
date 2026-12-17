@@ -2891,14 +2891,15 @@
         "properties": {
           "key": {
             "type": "string",
-            "maxLength": 4096,
+            "maxLength": 128,
             "x-kind": "text",
-            "description": "one key to remove, any key the design's metadata holds"
+            "description": "one key to remove, any key the design's metadata holds (at most 128 bytes, as long as a key can be)"
           },
           "keys": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 128
             },
             "maxItems": 256,
             "x-kind": "array",
@@ -2936,7 +2937,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "maxLength": 4096,
+            "maxLength": 128,
             "x-kind": "text",
             "description": "one property to set: one of NuoCAD's (project, part_number, revision, author, organization, description, material, finish, license) or another tool's reverse-DNS key (com.example.tool); with `value`"
           },
@@ -2944,7 +2945,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 4096
+                "maxLength": 262144
               },
               {
                 "type": "object"
@@ -2954,7 +2955,7 @@
               }
             ],
             "x-kind": "union",
-            "description": "the key's value: text for NuoCAD's properties (\"\" or null removes it, at most 4096 bytes, no control characters but line breaks and tabs), an object for another tool's key (null removes it)"
+            "description": "the key's value: text for NuoCAD's properties (\"\" or null removes it, no control characters but line breaks and tabs, no length limit of its own: all the properties together at most 256 KiB), an object for another tool's key (null removes it)"
           },
           "values": {
             "type": "object",
