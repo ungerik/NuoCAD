@@ -117,7 +117,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   compresses) and `also_export` (Also save as: STL, 3MF or STEP written beside the design file), which need the app to
   write files beside the design; the STEP header and product data, which come with the STEP export.
 - **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
-  weighs each candidate (Copyright, the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
+  weighs each candidate (the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
   not to add) with its cost.
 
 ## P1 — Surfaces and thicken (the plan)

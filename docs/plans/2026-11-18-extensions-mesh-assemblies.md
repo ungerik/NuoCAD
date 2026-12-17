@@ -496,8 +496,14 @@ what readers actually do with it:
   name needs a namespace prefix. Objects and build items also have a native `partnumber` attribute.
 - **Slicers:**
   - PrusaSlicer 2.9 drops Title, Designer and Description on import; its development branch keeps them.
-  - Bambu Studio and OrcaSlicer show Title, Description, Designer and Copyright in their Project tab. They read the
-    licence from an unprefixed `License`, not `LicenseTerms`, and expect Creative Commons codes (`BY-NC-SA`).
+  - Bambu Studio and OrcaSlicer (read in their source, `bbs_3mf.cpp`, `Project.cpp` and `resources/web/model/model.js`,
+    2026-12-17) show the title, the description and an author in their Project tab, and neither a copyright nor a
+    licence text:
+    - `Copyright` is not text to them: they parse it as MakerWorld's JSON, a list of `{"author": …}` objects, and show
+      the last author's name. Anything else fails the parse quietly, and the tab shows `Designer` instead.
+    - The licence comes from an unprefixed `License`, not `LicenseTerms`. It is shown only as a Creative Commons badge,
+      and only when it is exactly one of `CC0`, `BY`, `BY-SA`, `BY-ND`, `BY-NC`, `BY-NC-SA` or `BY-NC-ND`; any other
+      value shows nothing.
   - Cura keeps the metadata but shows none of it.
   - No slicer reads a material written as text, and none reads `partnumber`.
 - **STEP AP242** has a header and product data:
@@ -515,10 +521,10 @@ recommendation:
 
 | Candidate | What it is | Where it would show | Cost | Recommendation |
 |---|---|---|---|---|
-| **Copyright** | a tenth text property, `copyright` ("© 2026 Acme GmbH"), written as 3MF `Copyright` | the 3MF's metadata; Bambu Studio and OrcaSlicer's Project tab; a future STEP header's `authorization` | S: one key, one dialog row, one 3MF line, tests. A NuoCAD key upstream does not have, so it is a deviation to keep while porting. Check first how Bambu reads `Copyright`: it is reported to expect a list of authors, not free text | **Add**, if Bambu takes plain text. It is the one standard 3MF entry a slicer shows that NuoCAD cannot write yet |
+| **Copyright** | a tenth text property, `copyright` ("© 2026 Acme GmbH"), written as 3MF `Copyright` | the 3MF's metadata; a future STEP header's `authorization`. No slicer shows it: Bambu Studio and OrcaSlicer read `Copyright` as a JSON list of authors, and plain text fails their parse quietly | S: one key, one dialog row, one 3MF line, tests. A NuoCAD key upstream does not have | **Don't** (owner, 2026-12-17): the license property holds the licence text, and that text carries the copyright notice ("© 2026 Acme GmbH. Licensed under CC-BY-4.0") |
 | **CreationDate, ModificationDate** | the dates of the log's first entry and of the head's last entry (each entry already has an `at` time), as `YYYY-MM-DD`; no new property | the 3MF's metadata; a future STEP header's time stamp | S. The same revision still gives the same bytes, because the date comes from the log and not the clock; an undo changes the ModificationDate | **Add.** It costs no user input and tells a print farm which file is newer |
 | **3MF `partnumber`** | the part number written on each `<object>` | a 3MF's objects, for MES and ERP tools; no slicer reads it | S to write, but it is wrong today: a 3MF holds one object per body, and the part number is the design's. With components (step C1, components inside one design) each component has its own part number (upstream's `component.metadata.set`) | **Wait for C1**, then write each component's part number on its object |
-| **A Bambu-style `License`** | the license written a second time under the unprefixed name `License`, which Bambu Studio and OrcaSlicer read | those slicers' Project tab | S, but 3MF Core requires a namespace prefix on names it does not define, so a strict reader may refuse the file | **Don't.** It breaks the spec for two slicers. Better to ask Bambu to read `LicenseTerms` |
+| **A Bambu-style `License`** | the license written a second time under the unprefixed name `License`, which Bambu Studio and OrcaSlicer read | those slicers' Project tab, as a Creative Commons badge, for seven exact codes only | S, but 3MF Core requires a namespace prefix on names it does not define, so a strict reader may refuse the file | **Don't.** It breaks the spec for two slicers. Better to ask Bambu to read `LicenseTerms` |
 | **SPDX licence ids** | the License field suggests SPDX ids (`CC-BY-4.0`, `CERN-OHL-S-2.0`, `MIT`) the way Finish suggests common finishes; free text stays allowed and nothing is checked | the dialog only; the text exported is whatever is typed | S: one list and one test | **Add.** It makes the licence machine-readable without refusing anything. Upstream's dialog has no such list, so it is a small UI deviation |
 | **Keywords** | a list of tags | nowhere: no standard 3MF name, no slicer reads one | S | **Don't**, until a reader exists. Other tools' data under a reverse-DNS key already holds tags if a workflow needs them |
 | **Rating** | 3MF's content rating | in no slicer | S | **Don't** |
@@ -527,8 +533,10 @@ recommendation:
 | **Requirements, design intent, AI provenance** | free text on why the part is as it is, or which agent made which step | nowhere outside NuoCAD | M | **Don't make them properties.** Each log entry already records its intent, and exports record their evidence. A property would be a second, unchecked copy. If agents need requirements, model them as data an agent can check against (the results of step V1, stored results and overlays), not as text |
 | **Mass and density** | density beside the material, so mass can be computed | an inspector, a BOM | M: a material library and units | **Don't make them properties.** Material is text that names, not weighs. Mass belongs to a material library and to upstream's mass per occurrence (after A1, a component placed several times) |
 
-The owner decides which rows to build. Recommended for a first round: Copyright (after checking how Bambu reads it),
-the two dates, and the SPDX suggestions, about one S each. `partnumber` follows C1, and the STEP mapping follows
+The owner decides which rows to build. Recommended for a first round: the two dates and the SPDX suggestions, about
+one S each. The copyright notice goes into the license property's text (owner, 2026-12-17), which holds at most 4096
+bytes, upstream's limit for every property: enough for a notice with a licence id and its URL, or the whole MIT or BSD
+text (about 1 KB); not for the whole Apache 2.0 (about 10 KB), CC BY 4.0 (about 17 KB) or GPL 3 (about 35 KB) text. `partnumber` follows C1, and the STEP mapping follows
 the STEP export.
 
 ## Steps
