@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { SaveMeshDialog } from "../src/ui/dialogs/SaveMeshDialog.js";
 import { meshBodies, newSaveMeshDialog, runMeshExport, saveMeshExport, saveMeshParams, unitHint, type MeshExport, type SaveMeshState } from "../src/ui/meshExport.js";
-import { saveDesign, setFileIO, type FileAccept } from "../src/ui/file.js";
+import { newDesign, saveDesign, setFileIO, type FileAccept } from "../src/ui/file.js";
 import { DEFAULT_PREFS, prefs, restorePrefs } from "../src/ui/prefs.js";
 import { useStore } from "../src/ui/store.js";
 import { evidenceOf, EVIDENCE_INDEX } from "../src/project/evidence.js";
@@ -208,6 +208,28 @@ describe("Save as mesh", () => {
     expect(useStore.getState().doc.project!.files.get(EVIDENCE_INDEX)).toBe(newer);
     // The choices are still remembered: the file was written.
     expect(prefs()).toMatchObject({ save_mesh_quality: "fine", save_mesh_units: "in" });
+  });
+
+  // Value: protects=a save the browser refuses (picker or write: permission, disk space) says why instead of failing
+  // silently, keeps no record and no choices; and a design opened while the picker waited gets no record of the export
+  // it never made (the file is still written); fails_when=saveMeshExport lets the rejection escape (an unhandled promise
+  // in the dialog) or recordExport writes into whichever design is open; why_new=pre-landing review (red team, testing
+  // specialist); seam=a FileIO stand-in; no_claim=the browser's own error messages.
+  it("says why a save failed, and records nothing in a design opened while the picker waited", async () => {
+    await blockAndPin();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    const m = await made(d, ["Block"]);
+    setFileIO({ pick: async () => null, save: async () => Promise.reject(new Error("the disk is full")), confirm: () => true });
+    expect(await saveMeshExport(d, m)).toEqual({ text: "Save as mesh: the disk is full", error: true });
+    expect(evidenceOf(useStore.getState().doc.project).records).toEqual([]);
+    expect(prefs()).toMatchObject({ save_mesh_units: DEFAULT_PREFS.save_mesh_units });
+
+    const saved: string[] = [];
+    setFileIO({ pick: async () => null, save: async (name) => (await newDesign(), saved.push(name), { name, handle: null }), confirm: () => true });
+    const r = await saveMeshExport(d, m);
+    expect(saved).toEqual(["Block.stl"]);
+    expect(r).toEqual({ error: true, text: "Saved Block.stl: 12 triangles, 684 B, 1 unit = 1 mm; another design was opened meanwhile, so no export record was added" });
+    expect(evidenceOf(useStore.getState().doc.project).records).toEqual([]);
   });
 
   // Value: protects=the dialog says why it cannot save: no bodies picked, or the export gate while a step does not build

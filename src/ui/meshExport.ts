@@ -188,8 +188,15 @@ export function sizeText(bytes: number): string {
 /** Saves an export the dialog made: the picker for its file, then its evidence record and the dialog's choices kept for
  *  next time. Answers the status line's text, or null when the person cancelled. */
 export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promise<{ text: string; error: boolean } | null> {
-  const written = await saveExport(made.file.name, made.file.bytes, made.file.type);
-  if (written === null) return null;
+  let saved: Awaited<ReturnType<typeof saveExport>>;
+  try {
+    saved = await saveExport(made.file.name, made.file.bytes, made.file.type);
+  } catch (e) {
+    // The picker refused, or the write failed (permission, disk space): nothing was saved, and the status says why.
+    return { text: `Save as mesh: ${e instanceof Error ? e.message : String(e)}`, error: true };
+  }
+  if (saved === null) return null;
+  const written = saved.name;
   setPrefs({
     save_mesh_format: d.format,
     ...(d.quality === "chord" ? { save_mesh_chord: made.params["chord"] as number } : { save_mesh_quality: d.quality, save_mesh_chord: null }),
@@ -199,7 +206,7 @@ export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promis
     save_mesh_per_body: d.perBody,
   });
   const members: EvidenceFile[] | undefined = made.parts.length > 1 ? made.parts.map((p) => evidenceFile(p.name, p.bytes)) : undefined;
-  const rec = recordExport("file.save_mesh", made.params, made.revision, [evidenceFile(written, made.file.bytes, members)]);
+  const rec = recordExport("file.save_mesh", made.params, made.revision, saved.design, [evidenceFile(written, made.file.bytes, members)]);
   const what = `${written}: ${made.triangles.toLocaleString("en")} triangles, ${sizeText(made.file.bytes.length)}, 1 unit = 1 ${d.units}`;
   return "error" in rec ? { text: `Saved ${what}; ${rec.error}`, error: true } : { text: `Saved ${what} (export record ${rec.id}, kept with the design when it is saved)`, error: false };
 }

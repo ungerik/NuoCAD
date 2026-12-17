@@ -61,6 +61,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - Tests: `tests/stl-export.test.ts` (facets of a box, ASCII equal to binary, triangle counts against the chord, units,
   bodies, refusals, the gate, an open surface through a wrapped kernel, a 3MF read back from its package, the writers), `tests/ui-save-mesh.test.ts`,
   `tests/evidence.test.ts`, the DXF export's record in `tests/ui.test.ts`, and the `stl-export` session.
+- **Pre-landing review fixes:**
+  - A Save as mesh the browser refuses (the picker, a permission, a full disk) says why on the status line; it was an
+    unhandled rejection with no message.
+  - An export's record goes to the design it was made from: a design opened while the save picker waited gets none,
+    and the status says so (STL, 3MF and DXF).
+  - Take over (a demo continued as one's own design) keeps only the export records of the revisions it keeps, as it
+    does voice notes: the cut design's later revisions will name other content.
+  - `bun scripts/project.ts evidence` escapes control characters in what a record says, and has fixtures in
+    `scripts/tests/run.sh`.
 
 ## Unreleased: feature demos, D4 the demo banner and Take over (2026-12-14)
 

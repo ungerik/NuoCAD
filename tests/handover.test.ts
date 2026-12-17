@@ -7,6 +7,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { addAudio, audioOf } from "../src/project/audio.js";
 import { readProject, writeProject, type Project } from "../src/project/container.js";
+import { addEvidence, evidenceFile, evidenceOf, EVIDENCE_INDEX } from "../src/project/evidence.js";
 import { projectUpTo } from "../src/project/handover.js";
 import { logIdOf } from "../src/project/track-file.js";
 import { compareFingerprints, fingerprint, type Golden } from "../src/ops/player.js";
@@ -82,6 +83,30 @@ describe("a demo taken over", () => {
     expect(again.ok && again.project.log).toBe(cut.log);
     // The demo's own project is left as it was.
     expect(logIdOf(p.log).revision).toBe(11);
+  });
+
+  // Value: protects=a taken-over design keeps only the export records of revisions it still has: its log names other
+  // content at the later ones once the person edits, so a record past the cut would trace a file to the wrong design
+  // state; a line that is no record stays as read, and an index left empty goes; fails_when=projectUpTo keeps
+  // evidence.jsonl whole (as before the review fix), drops the records at or before the cut, or writes an empty index;
+  // why_new=evidence records and Take over met when main was merged in; seam=none; no_claim=none beyond protects.
+  it("keeps the export records up to the step shown, and none of the steps dropped", () => {
+    const { project } = demo("sketch-basics.nuocad");
+    let p = project;
+    for (const rev of [2, 4, 9]) {
+      const added = addEvidence(p, { rev, at: "2026-01-01T00:00:00.000Z", command: "file.save_mesh", params: {}, files: [evidenceFile(`r${rev}.stl`, new Uint8Array([rev]))] });
+      if (!added.ok) throw new Error(added.what);
+      p = added.project;
+    }
+    const text = new TextDecoder().decode(p.files.get(EVIDENCE_INDEX)!);
+    p = { ...p, files: new Map([...p.files, [EVIDENCE_INDEX, new TextEncoder().encode(`${text}not json\n`)]]) };
+    const cut = projectUpTo(p, 4);
+    expect(evidenceOf(cut).records.map((r) => [r.id, r.rev])).toEqual([["x1", 2], ["x2", 4]]);
+    expect(new TextDecoder().decode(cut.files.get(EVIDENCE_INDEX)!).trimEnd().split("\n").at(-1)).toBe("not json");
+    expect(evidenceOf(p).records).toHaveLength(3); // the demo's own project is left as it was
+    const clean = { ...p, files: new Map([...p.files, [EVIDENCE_INDEX, new TextEncoder().encode(text)]]) };
+    expect(projectUpTo(clean, 1).files.has(EVIDENCE_INDEX)).toBe(false);
+    expect(projectUpTo(clean, 9).files.get(EVIDENCE_INDEX)).toBe(clean.files.get(EVIDENCE_INDEX));
   });
 
   // Value: protects=a person's own track in the project keeps the view at the cut revision (camera,

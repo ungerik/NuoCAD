@@ -27,14 +27,15 @@ export async function exportSketchDxf(step: string, name: string): Promise<void>
   const bytes = new TextEncoder().encode(text);
   // The revision the DXF was made from: the snapshot's, read before the picker waits on the person.
   const rev = s.snapshot?.state.revision ?? 0;
-  let written: string | null;
+  let saved: Awaited<ReturnType<typeof saveExport>>;
   try {
-    written = await saveExport(file, bytes, { description: "DXF drawing", mime: "image/vnd.dxf", extensions: [".dxf"] });
+    saved = await saveExport(file, bytes, { description: "DXF drawing", mime: "image/vnd.dxf", extensions: [".dxf"] });
   } catch (e) {
     return s.say(`Export DXF: ${e instanceof Error ? e.message : String(e)}`, true);
   }
-  if (written === null) return; // cancelled
+  if (saved === null) return; // cancelled
+  const written = saved.name;
   // Every export leaves an evidence record with the design (src/project/evidence.ts).
-  const rec = recordExport("sketch.export_dxf", { sketch: step }, rev, [evidenceFile(written, bytes)]);
+  const rec = recordExport("sketch.export_dxf", { sketch: step }, rev, saved.design, [evidenceFile(written, bytes)]);
   s.say("error" in rec ? `Exported ${name} to ${written}; ${rec.error}` : `Exported ${name} to ${written} (export record ${rec.id}, kept with the design when it is saved)`, "error" in rec);
 }

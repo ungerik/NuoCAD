@@ -43,7 +43,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); step 1 of the
   workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL
-  and 3MF (2026-12-16).
+  and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
+  units or Files change (keep the print meshes per body and chord while it is open, and stop a per-body run the dialog
+  moved past), and a design whose file name is over 200 characters is refused as a multi-body export's `name` (clip it).
 
   **Runtime and replay (`src/runtime/**`, `src/ops/replay.ts`), one after the other:** "Incremental replay",
   "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap

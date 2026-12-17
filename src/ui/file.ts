@@ -67,15 +67,19 @@ export function pickFile(accept: FileAccept): Promise<PickedFile | null> {
 
 /** An export's file (an STL, a DXF), saved where the person picks (a download where the browser has no picker): the
  *  name written, or null when they cancel. */
-export async function saveExport(suggestedName: string, bytes: Uint8Array, type: FileAccept): Promise<string | null> {
+export async function saveExport(suggestedName: string, bytes: Uint8Array, type: FileAccept): Promise<{ name: string; design: number } | null> {
+  // The design the export is of: one opened while the picker waits must not get its record.
+  const design = replaced;
   const written = await fileIO().save(suggestedName, bytes, null, type);
-  return written?.name ?? null;
+  return written ? { name: written.name, design } : null;
 }
 
 /** Keeps an export's evidence record with the open design (src/project/evidence.ts): the files it wrote, hashed, and the
  *  log revision it read. The record is the design's from now on and goes into its file at the next Save, as a voice note
- *  does. Answers the record's id, or why none was added (the export itself stands). */
-export function recordExport(command: string, params: Readonly<Record<string, unknown>>, rev: number, files: readonly EvidenceFile[]): { id: string } | { error: string } {
+ *  does. `design` is what saveExport answered: when another design was opened while the picker waited, none is added.
+ *  Answers the record's id, or why none was added (the export itself stands). */
+export function recordExport(command: string, params: Readonly<Record<string, unknown>>, rev: number, design: number, files: readonly EvidenceFile[]): { id: string } | { error: string } {
+  if (design !== replaced) return { error: "another design was opened meanwhile, so no export record was added" };
   const doc = useStore.getState().doc;
   const r = addEvidence(doc.project ?? newProject(""), { rev, at: new Date().toISOString(), command, params, files });
   if (!r.ok) return { error: r.what };

@@ -136,6 +136,29 @@ export function addEvidence(project: Project, record: Omit<ExportEvidence, "id">
   return { ok: true, project: { ...project, files }, record: added };
 }
 
+/** `project` cut at log revision `revision` (Take over, src/project/handover.ts): the records of exports that read a
+ *  later revision go, since the cut design's log will name other content at those revisions. The header, the records at
+ *  or before it and the lines that are no record stay as they are; an index this app cannot read stays whole (it never
+ *  writes one), and an index left with no line after its header goes. */
+export function evidenceUpTo(project: Project, revision: number): Project {
+  const bytes = project.files.get(EVIDENCE_INDEX);
+  if (!bytes || readIndex(project).state !== "ok") return project;
+  const [header, ...rest] = new TextDecoder().decode(bytes).split("\n").filter((l) => l.trim() !== "");
+  const kept = rest.filter((l) => {
+    try {
+      const r: unknown = JSON.parse(l);
+      return recordError(r) !== null || (r as ExportEvidence).rev <= revision;
+    } catch {
+      return true;
+    }
+  });
+  if (kept.length === rest.length) return project;
+  const files = new Map(project.files);
+  if (kept.length) files.set(EVIDENCE_INDEX, new TextEncoder().encode(`${[header, ...kept].join("\n")}\n`));
+  else files.delete(EVIDENCE_INDEX);
+  return { ...project, files };
+}
+
 /** The records naming a file (or an archive member) whose bytes hash as `bytes` do: where an exported file came from. */
 export function findEvidence(project: Project | null, bytes: Uint8Array): { readonly record: ExportEvidence; readonly file: EvidenceFile }[] {
   const hash = sha256Bytes(bytes);

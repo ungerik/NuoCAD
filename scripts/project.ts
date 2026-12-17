@@ -148,18 +148,24 @@ function previousProject(out: string): Project | null {
   return null;
 }
 
+/** Text from a project file as the terminal shows it: control characters (C0, DEL, C1) escaped, so a crafted record
+ *  cannot rewrite or hide lines of the report. */
+function plain(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 /** `evidence`: lists a project's export records, or traces each exported file given to its record. */
 function evidenceCommand(file: string | undefined, exported: readonly string[]): never {
   if (!file) usage("evidence takes a project file");
   const { project } = readFile(file);
   const { records, warnings } = evidenceOf(project);
-  for (const w of warnings) process.stderr.write(`warning: ${w}\n`);
+  for (const w of warnings) process.stderr.write(`warning: ${plain(w)}\n`);
   if (!exported.length) {
     for (const r of records) {
-      process.stdout.write(`${r.id} rev ${r.rev} ${r.at} ${r.command} ${JSON.stringify(r.params)}\n`);
+      process.stdout.write(`${plain(r.id)} rev ${r.rev} ${plain(r.at)} ${plain(r.command)} ${plain(JSON.stringify(r.params))}\n`);
       for (const f of r.files) {
-        process.stdout.write(`  ${f.sha256} ${f.bytes} ${f.name}\n`);
-        for (const m of f.members ?? []) process.stdout.write(`    ${m.sha256} ${m.bytes} ${m.name}\n`);
+        process.stdout.write(`  ${f.sha256} ${f.bytes} ${plain(f.name)}\n`);
+        for (const m of f.members ?? []) process.stdout.write(`    ${m.sha256} ${m.bytes} ${plain(m.name)}\n`);
       }
     }
     if (!records.length) process.stdout.write("no export records\n");
@@ -175,7 +181,7 @@ function evidenceCommand(file: string | undefined, exported: readonly string[]):
     }
     const found = findEvidence(project, bytes);
     if (!found.length) missing++;
-    process.stdout.write(found.length ? found.map(({ record: r, file: f }) => `${x}: ${r.id}, revision ${r.rev}, ${r.command} at ${r.at} (as ${f.name})\n`).join("") : `${x}: no record: not exported from this design, or changed since\n`);
+    process.stdout.write(found.length ? found.map(({ record: r, file: f }) => `${x}: ${plain(r.id)}, revision ${r.rev}, ${plain(r.command)} at ${plain(r.at)} (as ${plain(f.name)})\n`).join("") : `${x}: no record: not exported from this design, or changed since\n`);
   }
   process.exit(missing ? 1 : 0);
 }
