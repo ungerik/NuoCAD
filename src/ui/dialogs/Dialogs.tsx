@@ -16,6 +16,7 @@ import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
+import { DesignPropertiesDialog } from "./DesignPropertiesDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
@@ -865,5 +866,6 @@ export function DialogDock() {
     case "straightenCanvas": return <CanvasPointsDialog key={gen} d={d} />;
     case "traceCanvas": return <TraceRegionDialog key={gen} d={d} />;
     case "saveMesh": return <SaveMeshDialog key={gen} d={d} />;
+    case "designProperties": return <DesignPropertiesDialog key={gen} d={d} />;
   }
 }

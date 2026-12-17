@@ -49,6 +49,8 @@ export function AppBar() {
     { label: "Export STEP…", disabled: NOT_YET },
     { label: "Save as mesh…", disabled: disabledReason("file.save_mesh"), tip: "Save bodies as an STL (binary or ASCII) or a 3MF file, at a mesh quality and unit you choose", run: () => void start("file.save_mesh") },
     "sep",
+    { label: "Design Properties…", disabled: disabledReason("document.metadata"), tip: "The design's project, part number, revision, author, organization, description, material, finish and license; a 3MF export carries some of them", run: () => void start("document.metadata") },
+    "sep",
     { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },
   ];
   const helpItems: MenuItem[] = [

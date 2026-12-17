@@ -22,6 +22,7 @@ import type { PatternDialogState } from "./dialogs/pattern";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
+import type { DesignPropertiesState } from "./designProperties";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -199,7 +200,9 @@ export type Dialog =
   | StraightenCanvasState
   | TraceCanvasState
   /** File › Save as mesh… (dialogs_save_mesh.rs, with NuoCAD's chord, ASCII, unit and per-body rows): src/ui/meshExport.ts. */
-  | SaveMeshState;
+  | SaveMeshState
+  /** File › Design Properties… (design_properties.rs): src/ui/designProperties.ts. */
+  | DesignPropertiesState;
 
 export interface Status {
   readonly text: string;

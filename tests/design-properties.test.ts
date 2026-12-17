@@ -1,0 +1,191 @@
+// Design properties (upstream #1015; crates/doc/src/metadata.rs and crates/engine/src/cmd/metadata.rs at
+// 0d753a903ace19a2d8c0ddee6f98d845df70b223): document.metadata, document.metadata.set and document.metadata.remove,
+// called through PilotCadOps as an agent calls them (execute for the changes, read for the read). The cases and the
+// refusals' wording are upstream's tests', checked on the design rather than on a bare Metadata value; NuoCAD's
+// differences (steps of the log, the keys it refuses for what it lacks) have tests of their own.
+
+import { describe, expect, it } from "vitest";
+import { parseLog, serializeLog } from "../src/log/file.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import { MAX_KEYS, MAX_TEXT_BYTES, MAX_VALUE_BYTES, MAX_VALUE_DEPTH } from "../src/ops/metadata.js";
+import type { Result } from "../src/ops/errors.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
+
+const set = (ops: PilotCadOps, params: Record<string, unknown>, intent = "set design properties"): Result<OpResult> => ops.execute("document.metadata.set", params, meta(ops, intent));
+const remove = (ops: PilotCadOps, params: Record<string, unknown>, intent = "remove design properties"): Result<OpResult> => ops.execute("document.metadata.remove", params, meta(ops, intent));
+const read = (ops: PilotCadOps) => must(ops.read("document.metadata")) as { metadata: Record<string, unknown>; properties: Record<string, string | null> };
+/** The refusal's reason, without the command's name in front. */
+const reason = (r: Result<OpResult>) => refused(r, "BadParams").what.replace(/^document\.metadata\.(set|remove): /, "");
+
+describe("document.metadata.set, .remove and the read", () => {
+  // Value: protects=upstream's properties_set_read_and_remove_in_one_undo_step_each: several keys are one step, a call
+  // that changes nothing appends nothing, remove lists only the keys that were there, and undo and redo walk the changes
+  // back and forth; the change report names the keys; fails_when=a call lands one entry per key, a no-op adds an undo
+  // step, or undo leaves a property behind; why_new=new commands; seam=replay.ts (the properties are what the path's
+  // steps leave); no_claim=the dialog.
+  it("sets, reads and removes in one undo step each", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops);
+    const start = ops.getState().revision;
+    const r = must(set(ops, { values: { author: "Jane Doe", part_number: "ACME-1042", "com.acme.shop": { shop_id: 88123 } } }));
+    expect(r.changed?.metadata).toEqual(["author", "com.acme.shop", "part_number"]);
+    expect(r.metadata).toEqual({ author: "Jane Doe", "com.acme.shop": { shop_id: 88123 }, part_number: "ACME-1042" });
+    expect(Object.keys(r.metadata!)).toEqual(["author", "com.acme.shop", "part_number"]);
+    expect(r.revision).toBe(start + 1);
+    expect(r.created_bodies).toEqual([]);
+    const got = read(ops);
+    expect(got.properties).toEqual({ project: null, part_number: "ACME-1042", revision: null, author: "Jane Doe", organization: null, description: null, material: null, finish: null, license: null });
+    expect(got.metadata["com.acme.shop"]).toEqual({ shop_id: 88123 });
+
+    // Setting what is already there changes nothing: no entry.
+    const same = must(set(ops, { key: "author", value: "Jane Doe" }));
+    expect(same.revision).toBe(start + 1);
+    expect(same.feature).toBe("");
+    expect(same.changed).toBeUndefined();
+    expect(ops.getState().revision).toBe(start + 1);
+
+    const gone = must(remove(ops, { keys: ["author", "author", "not.there"] }));
+    expect(gone.changed?.metadata).toEqual(["author"]);
+    expect(ops.foldedSteps().at(-1)).toMatchObject({ command: "document.metadata.remove", params: { keys: ["author"] } });
+    expect(read(ops).properties["author"]).toBeNull();
+    expect(must(remove(ops, { key: "nothing.here" })).revision).toBe(start + 2);
+
+    const undone = must(ops.undo(meta(ops, "undo the remove")));
+    expect(undone.changed?.metadata).toEqual(["author"]);
+    expect(read(ops).properties["author"]).toBe("Jane Doe");
+    must(ops.undo(meta(ops, "undo the set")));
+    expect(read(ops).metadata).toEqual({});
+    must(ops.redo(meta(ops, "redo the set")));
+    expect(read(ops).properties["part_number"]).toBe("ACME-1042");
+  });
+
+  // Value: protects=a step records only what the call changed, as saved (empty text as null), so the log reads as the
+  // change; the set's two forms (key and value, values) land alike; fails_when=a step records unchanged keys (a later
+  // amend or retract of an earlier step would then change them back silently) or empty text; why_new=NuoCAD records the
+  // properties as steps; seam=the log; no_claim=none beyond protects.
+  it("records only the keys a call changed, empty text as null", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(set(ops, { key: "project", value: "Bracket" }));
+    expect(ops.foldedSteps().at(-1)).toMatchObject({ command: "document.metadata.set", params: { values: { project: "Bracket" } } });
+    must(set(ops, { values: { project: "Bracket", revision: "B", author: "" } }));
+    expect(ops.foldedSteps().at(-1)!.params).toEqual({ values: { revision: "B" } });
+    must(set(ops, { values: { project: "", revision: null } }));
+    expect(ops.foldedSteps().at(-1)!.params).toEqual({ values: { project: null, revision: null } });
+    expect(read(ops).metadata).toEqual({});
+  });
+
+  // Value: protects=upstream's a_design_carries_its_own_material_and_finish: free text in any script, the same rules as
+  // every text key, a refusal leaving the properties as they were, and a saved design opening with them; fails_when=a
+  // value of another kind lands, or a property is lost on save and open; why_new=new commands; seam=serializeLog,
+  // parseLog, loadedParamsError; no_claim=none beyond protects.
+  it("carries a material and a finish, refuses hostile values, and opens again with them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops);
+    const r = must(set(ops, { values: { material: "CRS, 16 ga", finish: "Zinc plate, clear" } }));
+    expect(r.changed?.metadata).toEqual(["finish", "material"]);
+    for (const hostile of ["a\u0007b", "x".repeat(MAX_TEXT_BYTES + 1), 5, { a: 1 }]) {
+      const before = ops.getState().revision;
+      refused(set(ops, { key: "finish", value: hostile }), "BadParams");
+      expect(ops.getState().revision).toBe(before);
+    }
+    must(set(ops, { values: { finish: "研磨 #4 🔧", material: null } }));
+    const text = serializeLog(ops.entries(), "2026-12-17T00:00:00.000Z");
+    const parsed = parseLog(text, loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    const opened = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    expect(read(opened).metadata).toEqual({ finish: "研磨 #4 🔧" });
+    // A file whose property step holds what no call could have set is refused on open.
+    const tampered = text.replace('"finish":"研磨 #4 🔧"', '"finish":42');
+    expect(tampered).not.toBe(text);
+    expect(parseLog(tampered, loadableCommands(), loadedParamsError)).toMatchObject({ ok: false, error: { what: expect.stringContaining("`finish` takes text") } });
+  });
+});
+
+describe("design property checks (upstream metadata.rs)", () => {
+  // Value: protects=upstream's set_checks_keys_kinds_and_sizes and a_text_key_takes_up_to_its_limit: text keys take text
+  // up to 4096 bytes with line breaks and tabs, a tool's reverse-DNS key holds an object, unprefixed keys are reserved,
+  // each refusal in upstream's words and changing nothing; fails_when=a bound moves, a control character or a number
+  // lands, or a refused call lands part of its values; why_new=new commands; seam=metadata.ts; no_claim=none.
+  it("checks keys, kinds and sizes in upstream's words", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(set(ops, { key: "author", value: "Jane" }));
+    must(set(ops, { key: "com.acme.tool", value: { shop_id: 88123, tags: ["a", null, 1.5] } }));
+    expect(reason(set(ops, { key: "author", value: 42 }))).toBe("`author` takes text");
+    expect(reason(set(ops, { key: "author", value: "a\u0007b" }))).toBe("`author` has a control character");
+    must(set(ops, { key: "description", value: "two\nlines\tand a tab" }));
+    expect(reason(set(ops, { key: "com.acme.tool", value: "text" }))).toBe("`com.acme.tool` must hold an object (a tool keeps its own data as an object under its reverse-DNS key)");
+    expect(reason(set(ops, { key: "colour", value: "red" }))).toBe(
+      "`colour` is not a design property: NuoCAD's are project, part_number, revision, author, organization, description, material, finish, license; another tool's data goes under a reverse-DNS key such as `com.example.tool`",
+    );
+    for (const bad of ["", "com.", ".com", "com..x", "com.ex ample", "com.é", "single", "Author", "author "]) refused(set(ops, { key: bad, value: {} }), "BadParams");
+    expect(reason(set(ops, { key: "author", value: "x".repeat(MAX_TEXT_BYTES + 1) }))).toBe("`author` is longer than 4096 bytes");
+    expect(reason(set(ops, { key: "author", value: `${"x".repeat(MAX_TEXT_BYTES - 1)}é` }))).toBe("`author` is longer than 4096 bytes");
+    must(set(ops, { key: "author", value: "é".repeat(MAX_TEXT_BYTES / 2) }));
+    for (const c of ["\u0000", "\u001b", "\u007f", "\u0085"]) expect(reason(set(ops, { key: "author", value: `a${c}b` }))).toBe("`author` has a control character");
+    must(set(ops, { key: "author", value: "a\nb\r\nc\td" }));
+    expect(reason(set(ops, { key: "org.big", value: { a: "x".repeat(MAX_VALUE_BYTES) } }))).toBe("`org.big` is larger than 64 KiB");
+    let deep: unknown = {};
+    for (let i = 0; i < MAX_VALUE_DEPTH; i++) deep = { a: deep };
+    expect(reason(set(ops, { key: "org.deep", value: deep }))).toBe("`org.deep` is nested more than 32 levels deep");
+    // All or nothing: one bad value refuses the call, the good ones with it.
+    const before = read(ops).metadata;
+    refused(set(ops, { values: { project: "P", revision: 3 } }), "BadParams");
+    expect(read(ops).metadata).toEqual(before);
+    // The call's shapes, in upstream's words.
+    expect(reason(set(ops, {}))).toBe("give `key` and `value`, or `values`: {key: value, …}");
+    expect(reason(set(ops, { key: "author" }))).toBe("`value` is required (null removes the key)");
+    expect(reason(set(ops, { key: 7, value: "x" }))).toBe("`key` must be text");
+    expect(reason(remove(ops, {}))).toBe("give `key`, or `keys`: a list of at most 256 keys");
+    expect(reason(remove(ops, { keys: ["a", 7] }))).toBe("`keys` must be a list of keys");
+    refused(set(ops, { values: { author: "x" }, colour: "red" }), "BadParams");
+  });
+
+  // Value: protects=NuoCAD's refusals of upstream's keys it has nothing for, each naming what is missing, and the shown
+  // key cut to 64 characters; fails_when=a part-only key or a design-only setting lands and is then silently ignored by
+  // NuoCAD; why_new=NuoCAD has no components, parameters, compression level or Also save as; seam=metadata.ts;
+  // no_claim=none beyond protects.
+  it("refuses the keys NuoCAD has nothing for, saying why", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    expect(reason(set(ops, { key: "bom_type", value: "phantom" }))).toContain("is a component's part property");
+    expect(reason(set(ops, { key: "virtual", value: true }))).toContain("components are not ported");
+    expect(reason(set(ops, { key: "cache_level", value: 6 }))).toContain("no compression level");
+    expect(reason(set(ops, { key: "also_export", value: ["stl"] }))).toContain("Also save as");
+    expect(reason(set(ops, { key: "part_number_expression", value: "'A-' + n" }))).toContain("parameters");
+    expect(reason(set(ops, { key: "k".repeat(300), value: "x" }))).toMatch(new RegExp(`^\`${"k".repeat(64)}\` is not a design property`));
+  });
+
+  // Value: protects=upstream's the_limits_refuse_growth: at most 256 keys and 256 KiB, a refusal naming the design's
+  // properties; fails_when=the design grows past either limit; why_new=new commands; seam=metadata.ts withValues;
+  // no_claim=a file written past the limits (a log can't hold one: every step was checked when it landed).
+  it("refuses growth past 256 keys", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${i}`, {}])) }));
+    expect(reason(set(ops, { key: "org.one_more", value: {} }))).toBe("design properties are limited to 256 keys and 256 KiB");
+    expect(reason(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS + 1 }, (_, i) => [`org.x${i}`, {}])) }))).toBe("`values` can hold at most 256 keys");
+    // Replacing a key keeps the count: allowed.
+    must(set(ops, { key: "org.k1", value: { replaced: true } }));
+    must(remove(ops, { key: "org.k0" }));
+    must(set(ops, { key: "author", value: "Jane" }));
+  });
+});
+
+describe("design property steps in the log", () => {
+  // Value: protects=a property step is no feature: amend refuses it naming the commands that change properties, a retract
+  // takes its change back and later steps keep theirs, and it moves no body; fails_when=an amend lands on a property
+  // step, a retract leaves its keys, or a property step rebuilds geometry; why_new=NuoCAD records properties in the log;
+  // seam=cadops.ts amend, replay.ts; no_claim=the timeline (property steps are not listed there).
+  it("is no feature: amend refuses it, retract takes it back", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    const first = must(set(ops, { values: { project: "Bracket", author: "Jane" } }));
+    must(set(ops, { key: "revision", value: "A" }));
+    expect(refused(ops.amend(first.feature, { values: { project: "Other" } }, meta(ops, "amend a property step")), "Disabled").what).toContain("changed design properties");
+    const r = must(ops.retract(first.feature, meta(ops, "take the first change back")));
+    expect(r.changed?.metadata).toEqual(["author", "project"]);
+    expect(read(ops).metadata).toEqual({ revision: "A" });
+    expect(r.changed_bodies).toEqual([]);
+    // Geometry amended after property steps builds as before.
+    must(ops.amend(extrude.feature, { distance: 30 }, meta(ops, "taller")));
+    expect(ops.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
+  });
+});

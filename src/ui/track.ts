@@ -8,6 +8,8 @@
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { MODEL_RANGE_MM } from "../sketch/model";
+import { DESIGN_KEYS } from "../ops/metadata";
+import { propertyChanges } from "./designProperties";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -148,6 +150,9 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Regions", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
+    case "designProperties":
+      // The changed fields only: the replay shows what OK applies.
+      return Object.entries(propertyChanges(d)).map(([k, v]) => [DESIGN_KEYS.find((r) => r.name === k)!.label, v || "(removed)"]);
     default:
       return [];
   }
@@ -157,7 +162,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
 export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh", designProperties: "Design Properties" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;

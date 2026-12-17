@@ -1,0 +1,293 @@
+// Adapted from solidcraft crates/doc/src/metadata.rs and crates/engine/src/cmd/metadata.rs at
+// 0d753a903ace19a2d8c0ddee6f98d845df70b223 (MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
+//
+// Design properties (upstream #1015): the design's `metadata` object. NuoCAD reads a few well-known, unprefixed text keys
+// from it (project, part number, revision, author, organization, description, material, finish, license), listed once in
+// DESIGN_KEYS with their labels. Another tool keeps its data under one reverse-DNS key (`com.example.tool`), holding an
+// object, which NuoCAD keeps as it is and never exports. document.metadata reads the object; document.metadata.set and
+// document.metadata.remove change it. cadops.ts checks a call here and appends it as a step; replay.ts runs the same
+// change here on every replay (applyMetadataStep), so the properties are whatever the steps on the path leave, saved with
+// the log, undone and redone with it. A property step builds no geometry.
+//
+// Where NuoCAD differs from upstream (each also in the CHANGELOG and the port ledger's notes):
+// - The properties are steps of the log, not a field of the document: one call is one entry (one undo step), as upstream's
+//   one undo step; a call that changes nothing appends nothing, as upstream's leaves the undo stack alone. A step records
+//   only the keys it changed, as the values they take (empty text as null): `{values}` for set, `{keys}` for remove.
+// - A design's part-only keys (bom_type, bom_quantity, virtual), part_number_expression (it follows the design's
+//   parameters), cache_level (how hard a save compresses) and also_export (Also save as) are refused with what NuoCAD
+//   lacks for them: components, parameters, a choice of compression and Also save as are not ported.
+// - The limits on the whole object (MAX_KEYS, MAX_TOTAL_BYTES) are checked when a call lands, and again on replay: a step
+//   an amend or a retract of an earlier one pushed past them fails, as a refusal would have.
+// - `values` given with `value` is refused (upstream ignores the `value`); an amend of a property step is refused (change
+//   the properties with another call, or undo the step); the change report's `metadata` names the keys that differ, where
+//   upstream's results carry `changed` and `removed`.
+
+import type { ErrorBase } from "./errors.js";
+
+export const PROJECT = "project";
+export const PART_NUMBER = "part_number";
+export const REVISION = "revision";
+export const AUTHOR = "author";
+export const ORGANIZATION = "organization";
+export const DESCRIPTION = "description";
+/** What the part is made of as it is ordered ("5052-H32, 0.090 in"): it names, it does not weigh. */
+export const MATERIAL = "material";
+/** The part's finish, free text: the coating or surface treatment with its colour, grade or gloss ("zinc plate, clear"). */
+export const FINISH = "finish";
+export const LICENSE = "license";
+
+/** NuoCAD's own design properties, in the order the Design Properties dialog shows them, each with its label (upstream
+ *  KEYS, `ui.design_properties.*` in English). A new key is one row here. */
+export const DESIGN_KEYS: readonly { readonly name: string; readonly label: string }[] = [
+  { name: PROJECT, label: "Project" },
+  { name: PART_NUMBER, label: "Part number" },
+  { name: REVISION, label: "Revision" },
+  { name: AUTHOR, label: "Author" },
+  { name: ORGANIZATION, label: "Organization" },
+  { name: DESCRIPTION, label: "Description" },
+  { name: MATERIAL, label: "Material" },
+  { name: FINISH, label: "Finish" },
+  { name: LICENSE, label: "License" },
+];
+
+/** Upstream's part properties only a component holds (PART_ONLY): NuoCAD has no components yet. */
+export const PART_ONLY = ["bom_type", "bom_quantity", "virtual"] as const;
+/** Upstream's design-only keys and the part number expression, with what NuoCAD lacks for them (refused, not kept: a key
+ *  nothing reads would look like a setting that works). */
+export const NOT_PORTED_KEYS: Readonly<Record<string, string>> = {
+  part_number_expression: "a part number built from the design's parameters, which are not ported to NuoCAD",
+  cache_level: "how hard a save compresses the saved model; NuoCAD's saves have no compression level to choose",
+  also_export: "the files every save also writes beside the design (Also save as), which is not ported to NuoCAD",
+};
+
+/** Upstream's common finishes (ui-egui finish_field.rs COMMON, English): the dialog offers them, nothing enforces them. */
+export const COMMON_FINISHES: readonly string[] = ["Powder coat, matt", "Powder coat, gloss", "Zinc plate, clear", "Anodized, clear", "Anodized, black", "Passivated", "Brushed", "Mill finish"];
+
+/** Longest key, in bytes. */
+export const MAX_KEY_BYTES = 128;
+/** Longest well-known text value, in bytes. */
+export const MAX_TEXT_BYTES = 4096;
+/** Largest namespaced value, as compact JSON. */
+export const MAX_VALUE_BYTES = 64 * 1024;
+/** Deepest nesting of a namespaced value. */
+export const MAX_VALUE_DEPTH = 32;
+/** Most keys, and largest object as compact JSON, that a change may grow the metadata to. */
+export const MAX_KEYS = 256;
+export const MAX_TOTAL_BYTES = 256 * 1024;
+
+/** A design's `metadata` object: its keys in sorted order (upstream's map is sorted), each value as saved. */
+export type Metadata = Readonly<Record<string, unknown>>;
+
+/** The commands that change the metadata, with the keys each call takes. */
+export const METADATA_KEYS = {
+  "document.metadata.set": ["key", "value", "values"],
+  "document.metadata.remove": ["key", "keys"],
+} as const;
+export type MetadataCommand = keyof typeof METADATA_KEYS;
+
+export function isMetadataCommand(id: string): id is MetadataCommand {
+  return Object.hasOwn(METADATA_KEYS, id);
+}
+
+const encoder = new TextEncoder();
+const bytes = (s: string) => encoder.encode(s).length;
+const jsonBytes = (v: unknown) => bytes(JSON.stringify(v));
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** A key NuoCAD reads as a design property. */
+export function isWellKnown(name: string): boolean {
+  return DESIGN_KEYS.some((k) => k.name === name) || (PART_ONLY as readonly string[]).includes(name) || Object.hasOwn(NOT_PORTED_KEYS, name);
+}
+
+/** A reverse-DNS key another tool keeps its data under: two or more dot-separated labels of ASCII letters, digits, `-`
+ *  and `_` (`com.example.tool`, `org.printfarm`). */
+export function isNamespaced(key: string): boolean {
+  const labels = key.split(".");
+  return bytes(key) <= MAX_KEY_BYTES && labels.length >= 2 && labels.every((l) => /^[A-Za-z0-9_-]+$/.test(l));
+}
+
+/** A control character as Rust's char::is_control reads it (Unicode Cc), but line breaks and tabs. */
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
+
+/** Why `text` can't be a property (`what` names it), or null: at most MAX_TEXT_BYTES, no control characters but line
+ *  breaks and tabs. */
+export function textError(what: string, text: string): string | null {
+  if (bytes(text) > MAX_TEXT_BYTES) return `${what} is longer than ${MAX_TEXT_BYTES} bytes`;
+  if (CONTROL.test(text)) return `${what} has a control character`;
+  return null;
+}
+
+/** How deep a JSON value nests (an object or a list counts one level, as upstream's depth), stopping past the limit. */
+function depth(v: unknown): number {
+  let deepest = 0;
+  const stack: [unknown, number][] = [[v, 1]];
+  while (stack.length) {
+    const [x, d] = stack.pop()!;
+    deepest = Math.max(deepest, d);
+    if (d > MAX_VALUE_DEPTH) break;
+    if (Array.isArray(x)) for (const y of x) stack.push([y, d + 1]);
+    else if (isRecord(x)) for (const y of Object.values(x)) stack.push([y, d + 1]);
+  }
+  return deepest;
+}
+
+/** The names of NuoCAD's design properties, as refusals list them. */
+export const KEY_LIST = DESIGN_KEYS.map((k) => k.name).join(", ");
+
+/** `value` as `key` may hold it in the design's metadata (null: remove the key), or why it can't (upstream check, for the
+ *  design). */
+export function checkValue(key: string, value: unknown): { readonly value: unknown } | { readonly error: string } {
+  if ((PART_ONLY as readonly string[]).includes(key)) return { error: `\`${key}\` is a component's part property (upstream's component.metadata.set): components are not ported to NuoCAD` };
+  if (Object.hasOwn(NOT_PORTED_KEYS, key)) return { error: `\`${key}\` is ${NOT_PORTED_KEYS[key]}` };
+  if (DESIGN_KEYS.some((k) => k.name === key)) {
+    if (value === null || value === "") return { value: null };
+    if (typeof value !== "string") return { error: `\`${key}\` takes text` };
+    const bad = textError(`\`${key}\``, value);
+    return bad ? { error: bad } : { value };
+  }
+  if (isNamespaced(key)) {
+    if (value === null) return { value: null };
+    if (!isRecord(value)) return { error: `\`${key}\` must hold an object (a tool keeps its own data as an object under its reverse-DNS key)` };
+    if (depth(value) > MAX_VALUE_DEPTH) return { error: `\`${key}\` is nested more than ${MAX_VALUE_DEPTH} levels deep` };
+    if (jsonBytes(value) > MAX_VALUE_BYTES) return { error: `\`${key}\` is larger than ${MAX_VALUE_BYTES / 1024} KiB` };
+    return { value };
+  }
+  const shown = [...key].slice(0, 64).join("");
+  return { error: `\`${shown}\` is not a design property: NuoCAD's are ${KEY_LIST}; another tool's data goes under a reverse-DNS key such as \`com.example.tool\`` };
+}
+
+/** The metadata with its keys in sorted order, as upstream's map keeps them (and as replies and the log list them). */
+function sorted(m: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(m).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/** `m` with each of `values` set (null removes the key), or why the result is past the limits: growing past them is
+ *  refused, a metadata object already past them may still shrink (upstream Metadata::set). */
+function withValues(m: Metadata, values: Readonly<Record<string, unknown>>): { readonly next: Metadata } | { readonly error: string } {
+  const next: Record<string, unknown> = { ...m };
+  for (const [k, v] of Object.entries(values)) {
+    const before = { keys: Object.keys(next).length, bytes: jsonBytes(next) };
+    if (v === null) delete next[k];
+    else next[k] = v;
+    const after = { keys: Object.keys(next).length, bytes: jsonBytes(next) };
+    if ((after.keys > MAX_KEYS && after.keys > before.keys) || (after.bytes > MAX_TOTAL_BYTES && after.bytes > before.bytes)) {
+      return { error: `design properties are limited to ${MAX_KEYS} keys and ${MAX_TOTAL_BYTES / 1024} KiB` };
+    }
+  }
+  return { next: sorted(next) };
+}
+
+/** A metadata refusal of `id`: BadParams at `pointer`, with upstream's reason. */
+export function metadataRefused(id: string, pointer: string, reason: string, got?: unknown): ErrorBase {
+  return { code: "BadParams", what: `${id}: ${reason}`, fix: "change the request (document.metadata lists the design's properties)", recovery: "fix the arguments and retry; nothing was changed", sideEffects: "none", context: { id, pointer, reason, ...(got !== undefined ? { got: typeof got === "string" ? [...got].slice(0, 64).join("") : got } : {}) } };
+}
+
+const given = (v: unknown) => v !== undefined;
+
+/** The entries a document.metadata.set call names, each checked (key and value, or values: all or nothing), with their
+ *  values as saved (empty text as null). What needs no document: the loader holds a step's params to it too. */
+function setEntries(id: string, p: Readonly<Record<string, unknown>>): [string, unknown][] | ErrorBase {
+  let entries: [string, unknown][];
+  if (given(p["values"]) && !given(p["key"]) && !given(p["value"])) {
+    const values = p["values"];
+    if (!isRecord(values)) return metadataRefused(id, "/values", "give `key` and `value`, or `values`: {key: value, …}");
+    if (Object.keys(values).length > MAX_KEYS) return metadataRefused(id, "/values", `\`values\` can hold at most ${MAX_KEYS} keys`);
+    entries = Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  } else if (given(p["key"]) && !given(p["values"])) {
+    if (typeof p["key"] !== "string") return metadataRefused(id, "/key", "`key` must be text", p["key"]);
+    if (!given(p["value"])) return metadataRefused(id, "/value", "`value` is required (null removes the key)");
+    entries = [[p["key"], p["value"]]];
+  } else return metadataRefused(id, "/", "give `key` and `value`, or `values`: {key: value, …}");
+  const out: [string, unknown][] = [];
+  for (const [k, v] of entries) {
+    const r = checkValue(k, v);
+    if ("error" in r) return metadataRefused(id, given(p["values"]) ? `/values/${k}` : "/value", r.error, k);
+    out.push([k, r.value]);
+  }
+  return out;
+}
+
+/** The keys a document.metadata.remove call names (key, or keys: a list of at most MAX_KEYS), each once. */
+function removeKeys(id: string, p: Readonly<Record<string, unknown>>): string[] | ErrorBase {
+  if (given(p["keys"]) && !given(p["key"])) {
+    const keys = p["keys"];
+    if (!Array.isArray(keys) || keys.length > MAX_KEYS) return metadataRefused(id, "/keys", `give \`key\`, or \`keys\`: a list of at most ${MAX_KEYS} keys`);
+    if (!keys.every((k) => typeof k === "string")) return metadataRefused(id, "/keys", "`keys` must be a list of keys");
+    return [...new Set(keys as string[])];
+  }
+  if (given(p["key"]) && !given(p["keys"])) {
+    if (typeof p["key"] !== "string") return metadataRefused(id, "/key", "`key` must be text", p["key"]);
+    return [p["key"]];
+  }
+  return metadataRefused(id, "/", `give \`key\`, or \`keys\`: a list of at most ${MAX_KEYS} keys`);
+}
+
+/** What is wrong with a metadata call's params beyond their keys (cadops.ts paramsError, the loader's check of a step), or
+ *  null. */
+export function metadataParamsError(id: MetadataCommand, p: Readonly<Record<string, unknown>>): ErrorBase | null {
+  const r = id === "document.metadata.set" ? setEntries(id, p) : removeKeys(id, p);
+  return Array.isArray(r) ? null : r;
+}
+
+/** A call against the metadata `m` as it stands: the params its step records (only the keys that change: `{values}`, each
+ *  as saved, or `{keys}`), the metadata after it and the keys it changed; or the refusal. `recorded` is null when nothing
+ *  changes (no step). */
+export function metadataCall(id: MetadataCommand, m: Metadata, p: Readonly<Record<string, unknown>>): { readonly recorded: Record<string, unknown> | null; readonly next: Metadata; readonly changed: readonly string[] } | ErrorBase {
+  if (id === "document.metadata.remove") {
+    const keys = removeKeys(id, p);
+    if (!Array.isArray(keys)) return keys;
+    const removed = keys.filter((k) => Object.hasOwn(m, k));
+    if (!removed.length) return { recorded: null, next: m, changed: [] };
+    const next = { ...m };
+    for (const k of removed) delete next[k];
+    return { recorded: { keys: removed }, next: sorted(next), changed: removed };
+  }
+  const entries = setEntries(id, p);
+  if (!Array.isArray(entries)) return entries;
+  const changes = entries.filter(([k, v]) => (v === null ? Object.hasOwn(m, k) : !Object.hasOwn(m, k) || JSON.stringify(m[k]) !== JSON.stringify(v)));
+  if (!changes.length) return { recorded: null, next: m, changed: [] };
+  const values = Object.fromEntries(changes);
+  const r = withValues(m, values);
+  if ("error" in r) return metadataRefused(id, "/", r.error);
+  return { recorded: { values }, next: r.next, changed: changes.map(([k]) => k) };
+}
+
+/** A metadata step's change on replay: `metadata` changed in place as the step records it, or why it can't (a step pushed
+ *  past the limits by an amend or a retract of an earlier one). */
+export function applyMetadataStep(id: MetadataCommand, p: Readonly<Record<string, unknown>>, metadata: Record<string, unknown>): string | null {
+  const r = metadataCall(id, metadata, p);
+  if (!("next" in r)) return r.what.replace(`${id}: `, "");
+  for (const k of Object.keys(metadata)) delete metadata[k];
+  Object.assign(metadata, r.next);
+  return null;
+}
+
+/** A well-known text property: null when the key is missing, empty or holds something other than text. */
+export function textOf(m: Metadata, key: string): string | null {
+  const v = m[key];
+  return typeof v === "string" && v !== "" ? v : null;
+}
+
+/** NuoCAD's design properties in `m`, each its text or null, in DESIGN_KEYS' order (document.metadata's `properties`). */
+export function properties(m: Metadata): Record<string, string | null> {
+  return Object.fromEntries(DESIGN_KEYS.map((k) => [k.name, textOf(m, k.name)]));
+}
+
+/** The keys NuoCAD does not read (other tools' data), kept as they are, in sorted order. */
+export function others(m: Metadata): [string, unknown][] {
+  return Object.entries(m).filter(([k]) => !isWellKnown(k));
+}
+
+/** The keys whose values differ between two metadata objects, sorted (an entry's change report). */
+export function changedKeys(before: Metadata, after: Metadata): string[] {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])).sort();
+}
+
+/** 3MF model metadata from the design properties, by the names the 3MF core specification gives them (upstream
+ *  threemf_metadata): the project as the title, the author as the designer, the description, the licence. Empty ones are
+ *  not written; other tools' keys never are. */
+export function threemfMetadata(m: Metadata): [string, string][] {
+  const rows: [string, string | null][] = [["Title", textOf(m, PROJECT)], ["Designer", textOf(m, AUTHOR)], ["Description", textOf(m, DESCRIPTION)], ["LicenseTerms", textOf(m, LICENSE)]];
+  return rows.filter((r): r is [string, string] => r[1] !== null);
+}

@@ -245,6 +245,13 @@ export async function start(id: string): Promise<void> {
       s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
       return;
     }
+    case "document.metadata":
+    case "document.metadata.set": {
+      // File › Design Properties… (upstream: ui.start of document.metadata or document.metadata.set opens the window).
+      const { newDesignPropertiesDialog } = await import("./designProperties");
+      s.openDialog(newDesignPropertiesDialog());
+      return;
+    }
     case "file.save_mesh": {
       // File › Save as mesh… (dialogs_save_mesh.rs): the dialog as last used, Bodies on Selected when bodies are selected.
       // An export is a read: a sketch being edited stays open (finishing it would land a log entry).

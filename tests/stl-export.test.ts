@@ -333,7 +333,8 @@ describe("file.save_mesh", () => {
 
   // Value: protects=a 3MF as upstream writes one: the three package parts, one object per body named after it with ids
   // from 2, one build item each, shared vertices (a box: 8 and 12 triangles), outward winding, the same bytes for the
-  // same design; NuoCAD's unit in `<model unit>` with the coordinates scaled, and the name as Title; fails_when=a part is
+  // same design; NuoCAD's unit in `<model unit>` with the coordinates scaled, and no Title without design properties
+  // (the name is the file's, not the design's title); fails_when=a part is
   // missing, vertices are not shared, the winding flips, the unit or its scale is wrong, or the zip carries a clock time;
   // why_new=3MF export (owner, 2026-12-16); seam=Replayer.printMesh; no_claim=a slicer opening it.
   it("writes the bodies as a 3MF, one object each, in the unit asked for", () => {
@@ -346,7 +347,7 @@ describe("file.save_mesh", () => {
     expect(r.bytes).toBe(bytes.length);
     const file = read3mf(bytes);
     expect(file.unit).toBe("millimeter");
-    expect(file.metadata).toEqual({ Application: "NuoCAD", Title: "design" });
+    expect(file.metadata).toEqual({ Application: "NuoCAD" });
     expect(file.objects.map((o) => [o.id, o.name])).toEqual([["2", "Box"], ["3", "Pin"]]);
     expect(file.items).toEqual(["2", "3"]);
     const [boxObject, pinObject] = file.objects;
@@ -362,9 +363,36 @@ describe("file.save_mesh", () => {
     // Inches: the unit named, every coordinate divided by 25.4.
     const inches = read3mf(binaryOf(must(ops.file.saveMesh({ format: "3MF", units: "in", bodies: ["Box"], name: "Bracket <A>" } as never))));
     expect(inches.unit).toBe("inch");
-    expect(inches.metadata["Title"]).toBe("Bracket &lt;A&gt;");
+    expect(inches.metadata).toEqual({ Application: "NuoCAD" });
     expect(enclosed(inches.objects[0]!.facets)).toBeCloseTo((40 * 30 * 20) / 25.4 ** 3, 6);
     expect(Math.max(...inches.objects[0]!.facets.flatMap((f) => f.corners.map((c) => c[0]!)))).toBe(Number(f32Plain(Math.fround(40 / 25.4))));
+  });
+});
+
+describe("file.save_mesh: the design properties in a 3MF", () => {
+  // Value: protects=upstream's mapping (crates/io/src/lib.rs threemf_metadata): the project as Title, the author as
+  // Designer, the description and the licence as Description and LicenseTerms, escaped, in that order after Application;
+  // an empty property, the organization, the other text properties and another tool's data never written, and an STL
+  // carrying none of them; the name names only the file; fails_when=a property lands under the wrong 3MF name, `name`
+  // still becomes the Title, a tool's key leaks into the file, or a property removed later is still written;
+  // why_new=design properties (owner, 2026-12-17); seam=document.metadata.set; no_claim=what a slicer shows.
+  it("writes Title, Designer, Description and LicenseTerms from the design properties, and nothing else of them", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops);
+    must(ops.document.metadataSet({ values: { project: "Bracket <A>", author: "Jane & Co", description: "two\nlines", license: "CC-BY-4.0", organization: "ACME", part_number: "PN-1", "com.acme.shop": { id: 7 } } }, meta(ops, "the design's properties")));
+    const xmlOf = (r: SavedMesh) => new TextDecoder().decode(unzipSync(binaryOf(r))["3D/3dmodel.model"]!);
+    const xml = xmlOf(must(ops.file.saveMesh({ format: "3mf", name: "file-name" })));
+    const rows = [...xml.matchAll(/<metadata name="([^"]+)">([^<]*)<\/metadata>/g)].map((m) => [m[1], m[2]]);
+    expect(rows).toEqual([["Application", "NuoCAD"], ["Title", "Bracket &lt;A&gt;"], ["Designer", "Jane &amp; Co"], ["Description", "two\nlines"], ["LicenseTerms", "CC-BY-4.0"]]);
+    expect(xml).not.toContain("file-name");
+    expect(xml).not.toContain("ACME");
+    expect(xml).not.toContain("acme.shop");
+    // A property removed is no longer written; an empty one never is.
+    must(ops.document.metadataSet({ values: { author: "", license: null } }, meta(ops, "no author, no licence")));
+    const fewer = [...xmlOf(must(ops.file.saveMesh({ format: "3mf" }))).matchAll(/<metadata name="([^"]+)">/g)].map((m) => m[1]);
+    expect(fewer).toEqual(["Application", "Title", "Description"]);
+    // STL holds none of them: the header text is the name and the unit.
+    expect(readBinary(binaryOf(must(ops.file.saveMesh()))).header).not.toContain("Bracket");
   });
 });
 

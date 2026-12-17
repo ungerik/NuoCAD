@@ -107,6 +107,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Context:** The plan's "Open, with a recommendation each" lists what the owner has not decided, first of all whose app shell a Studio user sees. The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
 - **Effort:** CC XL in all; per step in the plan's table. **Priority:** P1. **Depends on:** nothing; the construction-replay PR (#14) it builds on is merged.
 
+## P2 — Design properties: what the 2026-12-17 port left
+
+- **What:** upstream's design properties landed (`document.metadata*`, File › Design Properties…, 3MF Title, Designer,
+  Description and LicenseTerms; `CHANGELOG.md`). Left, each refused today with its reason: a component's part
+  properties (`bom_type`, `bom_quantity`, `virtual`, upstream's `component.metadata` and `component.metadata.set`), which
+  wait for components (step C1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`); `part_number_expression` (a
+  part number that follows the parameters), which waits for parameters (P1); `cache_level` (how hard a save
+  compresses) and `also_export` (Also save as: STL, 3MF or STEP written beside the design file), which need the app to
+  write files beside the design; the STEP header and product data, which come with the STEP export.
+- **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
+  weighs each candidate (Copyright, the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
+  not to add) with its cost.
+
 ## P1 — Surfaces and thicken (the plan)
 
 - **What:** `docs/plans/2026-12-07-surfaces.md`. Zero-thickness surface bodies, then `surface.thicken`, which makes a solid of one (owner, 2026-12-07). S1 (a body may be open; `surface.extrude` makes one) and S2 (`surface.thicken`, with join/cut/intersect through `GeometryKernel.boolean`, which landed 2026-12-13) come first; S3 to S6 port the rest of `surface.*`, revolve, loft and sweep together with their `solid.*` twins.

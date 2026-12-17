@@ -4,6 +4,50 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: design properties at 0d753a90 (2026-12-17)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged: upstream's roadmap has not
+moved since it).
+
+- **`document.metadata`, `document.metadata.set`, `document.metadata.remove`** (upstream `crates/doc/src/metadata.rs` and
+  `crates/engine/src/cmd/metadata.rs`, #1015, at `0d753a90`; `src/ops/metadata.ts`,
+  `src/ops/commands/document.metadata.ts`): the design's properties, read and changed as upstream's. Project, part
+  number, revision, author, organization, description, material, finish and license are text: at most 4096 bytes, no
+  control characters but line breaks and tabs; empty text or null removes one. Another tool keeps its data under its
+  reverse-DNS key (`com.example.tool`): any JSON value up to 64 KiB and 32 levels deep, kept as it is and never exported.
+  At most 256 keys and 256 KiB in all; growing past either is refused. `key` and `value`, or `values` (all or nothing);
+  `key` or `keys` to remove any key. Upstream's wording for each refusal. A call is one undo step, and a call that changes
+  nothing leaves the undo stack alone, as upstream's. Differences from upstream:
+  - The properties are steps of the log (as canvases are): a step records only the keys it changed, builds no geometry,
+    and replays, undoes and saves with the rest. Replay checks the whole-object limits again, so a step that an amend or
+    a retract of an earlier one pushed past them fails as a refusal would have. An amend of a property step is refused:
+    change the properties with another call, or undo it.
+  - The change report's `metadata` names the keys that differ, in place of upstream's `changed` and `removed` results.
+    The snapshot's `state.metadata` and a session's golden fingerprint carry the properties (only when there are any).
+  - `values` with `value` is refused (upstream ignores the `value`).
+  - Not ported, each refused by name with its reason: the part-only keys `bom_type`, `bom_quantity` and `virtual` (a
+    component's part properties, upstream's `component.metadata.set`: NuoCAD has no components), and
+    `part_number_expression` (a part number that follows the parameters), `cache_level` (how hard a save compresses)
+    and `also_export` (Also save as), which need what NuoCAD lacks. No `param_warnings` in the results.
+- **Design Properties dialog** (upstream `crates/ui-egui/src/design_properties.rs`; `src/ui/designProperties.ts`,
+  `src/ui/dialogs/DesignPropertiesDialog.tsx`): File › Design Properties… shows the nine properties in upstream's order
+  (Description on several lines, Finish with upstream's common finishes to pick from or type over), a note on what the
+  exports carry, and other tools' data, read only, each value cut at 80 characters. OK applies every changed field as one
+  `document.metadata.set` (one undo step); Cancel, or OK with nothing changed, makes no step. A refusal stays in the
+  error row with the dialog open, until a field changes. Not here: upstream's saved-model compression and Also save as
+  rows (not ported), its "not text" caption (every NuoCAD property is text: each step was checked when it landed), and
+  its note names STEP and IGES where NuoCAD's names 3MF and STL.
+- **3MF metadata** (`file.save_mesh` with `format: 3mf`): Title from the project, Designer from the author, Description
+  and LicenseTerms, after Application, as upstream's `write_3mf`; an empty property is not written, and other
+  properties and other tools' data never are. `name` names only the file and the STL's solid now. STL has no place for
+  properties.
+- Tests: `tests/design-properties.test.ts` (through `PilotCadOps`: set, read, remove, undo, only the changed keys
+  recorded, save and open, a tampered file refused on load, upstream's refusals, the limits, amend and retract),
+  `tests/ui-design-properties.test.ts`, the 3MF metadata in `tests/stl-export.test.ts`, and the `design-properties`
+  session.
+- Research: `docs/plans/2026-11-18-extensions-mesh-assemblies.md` § "Design properties in exports" weighs metadata beyond
+  upstream's for a decision; none of it is built.
+
 ## Unreleased: surface bodies and Thicken (2026-12-07)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged. S1 and S2 were ported at
@@ -98,8 +142,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     closed surface: …"); upstream writes it and warns. NuoCAD's print tessellation already refused such a body (M1).
   - `units` (mm, cm, m, in, ft; default mm): STL has no unit field, so 1 in the file is 1 of the unit named; a 3MF
     names it in `<model unit>` (inch, centimeter…), so a slicer scales it right. Upstream writes millimetres only.
-    `name` names the STL's solid (upstream takes it from the path's file stem) and is a 3MF's `Title` metadata
-    (upstream fills Title, Designer, Description and LicenseTerms from design properties NuoCAD does not have).
+    `name` names the STL's solid (upstream takes it from the path's file stem); a 3MF does not hold it. A 3MF's Title,
+    Designer, Description and LicenseTerms come from the design properties, as upstream's (see the design properties
+    entry above).
   - The header is `NuoCAD STL <name> units=<unit>`. ASCII holds the binary file's facets: the 32-bit values in the
     shortest `{:e}` form that reads back as the same float, collapsed facets skipped (upstream prints the 64-bit values
     and keeps every facet). Normals are computed from the 32-bit corners (upstream: the 64-bit ones).
