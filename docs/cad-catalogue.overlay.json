@@ -18351,7 +18351,7 @@
         "thickness (signed number, mm: along the faces' normals, negative against them)",
         "symmetric (half the thickness each way)",
         "operation: new|join|cut|intersect (the surface stays; new makes the solid a body of its own, the others apply it to the targets as an extrude does, upstream apply_traced)",
-        "targets (body names; default: every body before the step; a join or cut leaves the surface bodies out, an intersect only the thickened one and refuses any other)",
+        "targets (body names; default: every body before the step; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on a surface its tool meets), an intersect only the thickened one and refuses any other)",
         "name (the new solid body's name; default the next free BodyN; a new body or a join with nothing to join only)"
       ],
       "rejectedModes": [
@@ -18419,7 +18419,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step in the log; a join or cut leaves the surface bodies out, an intersect only the thickened surface, and it fails on any other surface body (name the solids instead)"
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step in the log; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on a surface body its tool meets), an intersect only the thickened surface, and it fails on any other surface body (name the solids instead)"
           },
           "name": {
             "type": "string",

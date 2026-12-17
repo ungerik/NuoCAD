@@ -189,6 +189,22 @@ function explain(operation: string, e: unknown, input: string): KernelFailure {
   return new KernelFailure(operation, detail, input);
 }
 
+/** Frees `xs` on the way out of a failure: never on a trapped instance (its heap is suspect), and a failure to free
+ *  never hides the failure being thrown, though a trap while freeing is latched as explain latches one. */
+function freeAfterFailure(...xs: unknown[]): void {
+  if (trapped) return;
+  try {
+    free(...xs);
+  } catch (e) {
+    latchTrap(e);
+  }
+}
+
+/** Latches a trap as explain does, for a failure rethrown as it is. */
+function latchTrap(e: unknown): void {
+  if (e instanceof WebAssembly.RuntimeError) trapped = e.message;
+}
+
 /** A free-form segment as one OCCT edge: its Bézier pieces as one B-spline whose interior knots have the degree's
  *  multiplicity (exactly the pieces, joined end to end; rational with weights), so the curve grows one wall. Its first
  *  and last poles are `from` and `to`, where the wire's neighbours meet it. */
@@ -635,7 +651,8 @@ export class ReplicadKernel implements GeometryKernel {
         for (const chain of chains) sheets.push(facingOut(prismOf(chainWire(chain, world, frame.normal, summary), frame.normal, length), chain, frame, origin));
         shape = sheets.length === 1 ? sheets[0]! : (makeCompound(sheets) as unknown as Shape3D);
       } catch (e) {
-        free(...sheets);
+        latchTrap(e);
+        freeAfterFailure(...sheets);
         throw e;
       }
       // A compound holds its own references to the sheets' shapes.
@@ -649,13 +666,14 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       topology = sheetTopology(shape, segments, frame, origin, length);
     } catch (e) {
-      free(shape);
-      throw explain("extrudeSheet", e, `topology of ${summary}`);
+      const failure = explain("extrudeSheet", e, `topology of ${summary}`);
+      freeAfterFailure(shape);
+      throw failure;
     }
     const roles = new Set(topology.faces.map((f) => f.role.replace(/#\d+$/, "")));
     const missing = segments.find((s) => !roles.has(`side:${s.curveId}`));
     if (missing) {
-      free(shape);
+      freeAfterFailure(shape);
       throw new KernelFailure("extrudeSheet", `the sheet has faces [${topology.faces.map((f) => f.role).join(", ")}], none grown from curve ${missing.curveId} (a curve below tolerance?)`, summary);
     }
     const body: ReplicadBody = { __brand: "Body", shape };
@@ -693,7 +711,8 @@ export class ReplicadKernel implements GeometryKernel {
           free(...solids);
         }
       } catch (e) {
-        free(...solids);
+        latchTrap(e);
+        freeAfterFailure(...solids);
         throw e;
       }
     } catch (e) {
@@ -708,9 +727,9 @@ export class ReplicadKernel implements GeometryKernel {
       if (open || !(volume > 0)) throw new KernelFailure("thicken", `the thickened body does not close (${open} open edges, volume ${volume.toPrecision(6)} mm³): its offset faces meet or cross each other; thicken by less`, summary);
       topology = thickTopology(out, made);
     } catch (e) {
-      free(out);
-      if (e instanceof KernelFailure) throw e;
-      throw explain("thicken", e, `topology of the ${summary} result`);
+      const failure = e instanceof KernelFailure ? e : explain("thicken", e, `topology of the ${summary} result`);
+      freeAfterFailure(out);
+      throw failure;
     }
     const result: ReplicadBody = { __brand: "Body", shape: out };
     return { body: result, topology };
@@ -2271,17 +2290,23 @@ function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Ve
     const tangent = add([frame.xDir[0] * t[0], frame.xDir[1] * t[0], frame.xDir[2] * t[0]], frame.yDir, t[1]);
     outward = dot(n, cross(tangent, frame.normal)) >= 0;
   } catch (e) {
-    sheet.delete();
+    // The caller (extrudeSheet) explains the failure; a trap is latched before anything is freed.
+    latchTrap(e);
+    freeAfterFailure(sheet, ...faces);
+    throw e;
+  }
+  free(...faces);
+  if (outward) return sheet;
+  let reversed: Occ | null = null;
+  try {
+    reversed = (sheet.wrapped as unknown as Occ).Reversed();
+    return cast(reversed as never) as unknown as Shape3D;
+  } catch (e) {
+    latchTrap(e);
     throw e;
   } finally {
-    free(...faces);
-  }
-  if (outward) return sheet;
-  const reversed = (sheet.wrapped as unknown as Occ).Reversed();
-  try {
-    return cast(reversed as never) as unknown as Shape3D;
-  } finally {
-    reversed.delete(), sheet.delete();
+    // cast made a handle of its own: the reversed shape and the sheet go either way.
+    freeAfterFailure(reversed, sheet);
   }
 }
 
