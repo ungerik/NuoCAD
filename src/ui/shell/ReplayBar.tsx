@@ -19,7 +19,7 @@ const MODES: readonly { mode: PaceMode; label: string }[] = [
   { mode: "even", label: "Evenly spaced" },
 ];
 const SPEEDS = [0.5, 1, 2, 4, 8, 16];
-const INTERVALS = [250, 500, 1000, 2000];
+const INTERVALS = [250, 500, 1000, 1500, 2000]; // 1.5 s: the demo pace (demos.ts DEMO_PACE)
 
 function Glyph({ d, bar }: { d: string; bar?: "left" | "right" }) {
   return (

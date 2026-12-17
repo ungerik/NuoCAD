@@ -42,6 +42,7 @@ E_MODEL|2|e_model|model not found: %s (request-id %s)
 E_RATE_LIMIT|3|e_rate_limit|rate limited after retries (request-id %s)
 E_NETWORK|3|e_network|network error: %s
 E_RECORD_CALL|1|e_record_call|%s: call %s did not do what the calls file says
+E_RECORD_THUMBNAIL|1|e_record_thumbnail|%s: the gallery picture: %s
 E_REPLAY_DIFFERS|1|e_replay_differs|%s: entry %s builds something else
 E_AUDIO|1|e_audio|%s: the voice note was not added: %s
 '

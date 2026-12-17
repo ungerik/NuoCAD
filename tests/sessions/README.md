@@ -7,6 +7,9 @@ back unchanged, stepping back and a cold replay agree, the final path alone buil
 and redoing it comes back, the app's Open shows it, and a scripted session records the same log again. A coverage gate
 fails when a command the core implements is in no recording.
 
+A **demo** (`demos/`, its README says how) is recorded the same way and gets the same checks; it shows a feature group
+to a person, so it holds no refusals or dead ends. Behaviour to pin down belongs here.
+
 ## When to add or change one
 
 - **A new command, or a command that gains a parameter or a behaviour:** add a session that uses it, or add calls to

@@ -10,6 +10,11 @@
 //   record <name>.calls.json
 //                    sends the calls through the runtime as the app does (src/runtime/record.ts) and writes
 //                    <name>.nuocad and <name>.golden.json beside it: how a script adds a session to tests/sessions/
+//                    or a demo to demos/ (a calls file with a title: demos/README.md). A demo's project also holds
+//                    the session track generated for it (sessions/demo.jsonl: captions, tools, dialogs, clicks); its
+//                    voice notes are kept when the log comes out the same, and a changed log refuses (E_AUDIO) until
+//                    they are removed, since they are keyed to the old revisions; and <name>.png, the gallery's
+//                    picture of the finished part (src/runtime/thumbnail.ts)
 //   audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]
 //                    adds a voice note to a project (src/project/audio.ts addAudio): the clip (webm, ogg, m4a, mp3,
 //                    wav, aac, flac) as an asset, played by a replay once it shows <revision>, before the step after
@@ -25,7 +30,9 @@ import { initReplicadKernel } from "../src/kernel/replicad.js";
 import { initPlanegcsSolver } from "../src/sketch/planegcs.js";
 import { newProject, readDesignFile, sessionsOf, writeProject, type Project } from "../src/project/container.js";
 import { recordCalls, type CallsFile } from "../src/runtime/record.js";
-import { addAudio, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
+import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../src/project/audio.js";
+import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
+import { demoThumbnail } from "../src/runtime/thumbnail.js";
 
 const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>]\n";
 
@@ -71,12 +78,23 @@ if (cmd === "record") {
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
-  fs.writeFileSync(out, writeProject({ ...newProject(r.log), files: new Map(Object.entries(r.assets)) }));
   const parsed = parseLog(r.log, COMMAND_IDS);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);
-  fs.writeFileSync(goldenPath(out), goldenText(goldenOf(new LogPlayer(kernel, solver), entries)));
-  process.stdout.write(`wrote ${out} and ${goldenPath(out)}: ${entries.length} entries\n`);
+  // Everything is made before anything is written: a refusal leaves the files of the recording before as they were.
+  const project = writeProject(recordedProject(out, r.log, r.assets, r.track));
+  const golden = goldenText(goldenOf(new LogPlayer(kernel, solver), entries));
+  const picture = r.track === undefined ? null : out.replace(/\.nuocad$/, ".png");
+  let png: Uint8Array | null = null;
+  try {
+    png = picture ? demoThumbnail(kernel, solver, r.log, r.assets) : null;
+  } catch (e) {
+    refuse("E_RECORD_THUMBNAIL", `${file}: the gallery picture: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  fs.writeFileSync(out, project);
+  fs.writeFileSync(goldenPath(out), golden);
+  if (picture && png) fs.writeFileSync(picture, png);
+  process.stdout.write(`wrote ${out}, ${goldenPath(out)}${picture ? ` and ${picture}` : ""}: ${entries.length} entries\n`);
   process.exit(0);
 }
 const { project, zip } = readFile(file);
@@ -90,6 +108,39 @@ const audio = zip ? audioOf(project, parsed.log.entries.length) : null;
 if (zip) process.stdout.write(`, ${project.files.size} other files, ${sessionsOf(project).size} session tracks, ${audio!.clips.length} voice notes`);
 process.stdout.write("\n");
 for (const w of [...parsed.log.warnings, ...(audio?.warnings ?? [])]) process.stderr.write(`warning: ${w}\n`);
+
+/** The project `record` writes: the log, the assets its canvas steps name, and a demo's generated track. A project
+ *  recorded before keeps its other files (voice notes, a recording's own tracks) while its log comes out the same, demo
+ *  or not (a calls file that lost its title drops only the demo track); a changed log with voice notes is refused, as
+ *  they would play at the wrong steps. A project file that cannot be read is recorded afresh, with a warning. */
+function recordedProject(out: string, log: string, assets: Readonly<Record<string, Uint8Array>>, track: string | undefined): Project {
+  const fresh = newProject(log);
+  const before = previousProject(out);
+  const same = before !== null && before.log === log;
+  if (before && !same && before.files.has(AUDIO_INDEX)) refuse("E_AUDIO", `${out} has voice notes for the log as it was, and the calls now record another: remove ${out} (or its ${AUDIO_INDEX}) and add the notes again`);
+  const files = new Map(same ? before.files : []);
+  for (const [name, bytes] of Object.entries(assets)) files.set(name, bytes);
+  if (track === undefined) files.delete(`sessions/${DEMO_TRACK_ID}.jsonl`);
+  else files.set(`sessions/${DEMO_TRACK_ID}.jsonl`, new TextEncoder().encode(track));
+  return { ...fresh, ...(same ? { manifest: before.manifest } : {}), files };
+}
+
+/** The project a recording was written to before, or null: none there, or one that cannot be read (a warning says so; the
+ *  new recording replaces it, keeping none of its files). */
+function previousProject(out: string): Project | null {
+  if (!fs.existsSync(out)) return null;
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(fs.readFileSync(out));
+  } catch (e) {
+    process.stderr.write(`warning: cannot read ${out} (${e instanceof Error ? e.message : String(e)}): recording it afresh\n`);
+    return null;
+  }
+  const r = readDesignFile(bytes);
+  if (r.ok) return r.project;
+  process.stderr.write(`warning: ${out} is refused (${r.code}: ${r.what}): recording it afresh, without its other files\n`);
+  return null;
+}
 
 /** `audio`: adds a voice note to a project file, in place. */
 function addAudioCommand(file: string | undefined, args: readonly string[]): never {

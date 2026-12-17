@@ -335,7 +335,7 @@ export interface AppState {
   fetchLog(): Promise<{ ok: true; log: string; revision: number; assets: Readonly<Record<string, Uint8Array>> } | { ok: false; error: ErrorBase }>;
   setDoc(doc: DocFile): void;
   /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
-  beginReplay(log?: { text: string; source: string }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  beginReplay(log?: { text: string; source: string; assets?: Readonly<Record<string, Uint8Array>> }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** Shows the first `upTo` entries of `history` (default: the one shown). Answers whether it was shown; a request
    *  overtaken by a later one is not adopted. */
   showReplay(upTo: number, history?: History): Promise<boolean>;
@@ -363,6 +363,8 @@ let previewPending: OpCall | null | undefined;
 const previews = overtaking();
 /** Each replay show overtakes the ones before it, and the end overtakes them all: an answer to an older show is dropped. */
 const replayShows = overtaking();
+/** A replay.show request is with the runtime, its answer not back yet. */
+let showing = false;
 /** Overtaken when a growth preview is cleared (a pause, a seek, the end): a growth answered later is dropped. */
 const replayGrowths = overtaking();
 
@@ -757,7 +759,7 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
-        const r = await c.request(log ? { kind: "replay.begin", log: log.text } : { kind: "replay.begin" });
+        const r = await c.request(log ? { kind: "replay.begin", log: log.text, ...(log.assets ? { assets: log.assets } : {}) } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
         const docRevision = get().snapshot?.state.revision ?? 0;
@@ -775,7 +777,10 @@ export const useStore = create<AppState>()((set, get) => {
       const h = history ?? rp.history;
       const current = replayShows.begin();
       return enqueue(async () => {
-        const r = await c.request({ kind: "replay.show", history: h, upTo });
+        // Overtaken while it waited its turn: the runtime is not moved to a step the bar no longer asks for.
+        if (!current() || !get().replay) return false;
+        showing = true;
+        const r = await c.request({ kind: "replay.show", history: h, upTo }).finally(() => (showing = false));
         // A later show, or the end, overtook this one: its answer is not what the bar asks for any more.
         if (!current() || !get().replay) return false;
         if (r.kind !== "replay.shown" || !r.ok) {
@@ -807,6 +812,16 @@ export const useStore = create<AppState>()((set, get) => {
     },
 
     setReplayPlaying(playing) {
+      // A play stopped (Stop, a pause, a seek) drops the step it asked for and the runtime has not answered yet: the
+      // replay halts on the step shown, not one more.
+      const rp = get().replay;
+      if (!playing && rp?.playing) {
+        replayShows.cancel();
+        // The runtime moves to the step it was asked for: it is shown the step on screen again, so measures and Take
+        // over read what the person sees.
+        const c = client;
+        if (showing && c) void enqueue(() => c.request({ kind: "replay.show", history: rp.history, upTo: rp.at })).catch(() => undefined);
+      }
       set((s) => ({ replay: s.replay && { ...s.replay, playing } }));
     },
 

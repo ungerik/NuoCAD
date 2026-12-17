@@ -265,7 +265,8 @@ describe("the free orbit (navigation.rs orbit_camera_styled)", () => {
 
   // Value: protects=view_navigation.rs's arrow keys through roll (the task: arrows follow the screen): on a rolled view
   // Left and Right turn about the screen's up axis and Up and Down about its right axis, each the same way on screen as
-  // on an upright view; an upright view still turns about Z and stays upright; fails_when=a rolled view's arrows turn
+  // on an upright view (Left and Right the way a mouse drag turns, the other way than upstream's arrows: owner,
+  // 2026-12-14); an upright view still turns about Z and stays upright; fails_when=a rolled view's arrows turn
   // about the world's axes (sideways on screen) or the other way round; why_new=roll is new; seam=arrowTurn, which
   // keys.ts runs; no_claim=the key listeners (tests/ui.test.ts).
   it("turns the arrows through the roll", () => {
@@ -276,10 +277,10 @@ describe("the free orbit (navigation.rs orbit_camera_styled)", () => {
       const left = axes(arrowTurn(c, "ArrowLeft", 15));
       const up = axes(arrowTurn(c, "ArrowUp", 15));
       if (roll !== 0) expect(dot(left.back, a.back)).toBeCloseTo(Math.cos(step), 9);
-      expect(dot(left.back, a.right)).toBeLessThan(0); // as on an upright view: Left raises the yaw
+      expect(dot(left.back, a.right)).toBeGreaterThan(0); // as on an upright view: Left lowers the yaw
       expect(dot(up.back, a.up)).toBeGreaterThan(0); // Up raises the eye
       if (roll === 0) {
-        expect(arrowTurn(c, "ArrowLeft", 15).yaw).toBeCloseTo(0.4 + step, 12);
+        expect(arrowTurn(c, "ArrowLeft", 15).yaw).toBeCloseTo(0.4 - step, 12);
         expect(arrowTurn(c, "ArrowUp", 15).pitch).toBeCloseTo(0.5 + step, 12);
       } else {
         expect(dist(left.up, a.up)).toBeLessThan(1e-9);

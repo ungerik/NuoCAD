@@ -104,6 +104,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 ### Planned / in progress
 
+Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
+
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, hole, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
@@ -114,6 +116,12 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
+- **Feature demos**: six scripted demos that together show every construction command but the plan-scan ones (SVG and
+  DXF import, canvases, emboss, engrave; their demo is still to come), watched in the app and then
+  taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
+  finished part ("Feature demos" in
+  [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from
+  Help › Demos…; Stop halts one, to resume it or to continue from that step as your own design.
 - **Mechanical-engineering knowledge library**: authoring the first reference unit
   (`parts/aircraft/rib.solid-sheet.md`) and runtime verification workflow once the core CAD
   milestones are ready ([docs/design.md](docs/design.md)).
@@ -152,13 +160,15 @@ run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
 | [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
 | [tests/sessions/README.md](tests/sessions/README.md) | How recorded `.nuocad` sessions and golden-file regression tests work |
+| [demos/README.md](demos/README.md) | The feature demos in Help › Demos…: how to script and record one, and what each demo shows |
+| [docs/plans/README.md](docs/plans/README.md) | Every plan, what it covers and its status |
 | [CHANGELOG.md](CHANGELOG.md) | Chronological log of port iterations (with upstream commits) and NuoCAD features |
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 
 Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
 `ui`, `image`, `compute`, `bridge`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
-generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), and
-`parts/` (home of upcoming engineering knowledge units).
+generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
+(the feature demos the app bundles), and `parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution
 

@@ -23,11 +23,11 @@ expect() {
   fi
 }
 
-# A scratch copy of the repo's docs, scripts and spec so checks that render or diff never touch the checkout.
+# A scratch copy of the repo's demos, docs, scripts and spec so checks that render or diff never touch the checkout.
 scratch() {
   local d="$TMP/scratch-$1"
   mkdir -p "$d"
-  cp -R "$ROOT/docs" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
+  cp -R "$ROOT/demos" "$ROOT/docs" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
   ln -s "$ROOT/node_modules" "$d/node_modules"
   cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
     "$ROOT/package.json" "$d/"
@@ -93,6 +93,10 @@ D=$(scratch allow); printf '\nUpstream names it `control.pending`.\n' >> "$D/doc
 expect "check-port-docs: allowlisted upstream name passes" 0 "all checks passed" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch frag); printf '\nSee [the runbook](solidcraft-porting-guide.md#no-such-heading).\n' >> "$D/docs/cad-api.md"
 expect "check-port-docs: broken #fragment → E_BROKEN_LINK" 1 "E_BROKEN_LINK" -- "$S/check-port-docs.sh" --root "$D" --quiet
+# A plan the plans index does not list: AGENTS.md sends every planner to docs/plans/README.md first, so an unlisted plan
+# is one nobody extends.
+D=$(scratch unindexed); printf '# A plan\n' > "$D/docs/plans/2099-01-01-unindexed.md"
+expect "check-port-docs: a plan missing from the plans index → E_BROKEN_LINK" 1 "2099-01-01-unindexed.md has no line in docs/plans/README.md" -- "$S/check-port-docs.sh" --root "$D" --quiet
 D=$(scratch stale); printf '\nedited by hand\n' >> "$D/docs/generated/solidcraft-features.md"
 expect "check-port-docs: hand-edited render → E_STALE_RENDER" 1 "E_STALE_RENDER" -- "$S/check-port-docs.sh" --root "$D" --quiet
 expect "check-port-docs: never writes into the checkout" 0 "" -- diff -q "$TMP/status.before" "$TMP/status.after"
@@ -835,6 +839,14 @@ printf '{"description":"x","calls":[{"intent":"finish nothing","call":{"op":"ske
 expect "project: a refused call in a calls file → E_RECORD_CALL" 1 "E_RECORD_CALL" -- bun "$S/project.ts" record "$P/bad.calls.json"
 printf '{"description":"x","calls":[{"intent":"a sketch","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/unmet.calls.json"
 expect "project: a call that lands where the file says refused → E_RECORD_CALL" 1 "landed; the file says it is refused" -- bun "$S/project.ts" record "$P/unmet.calls.json"
+# Value: protects=a demo (a calls file with a title) shows only what works and captions every step, so `record` refuses
+# one with a refused call or a call without `say`; fails_when=the recorder writes a demo that a viewer would see refuse
+# a step or play without a caption; why_new=the demo corpus (demos/, owner 2026-12-13); seam=scripts/project.ts record,
+# src/runtime/record.ts demoProblem; no_claim=the demo checks in tests/sessions.test.ts.
+printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"a sketch","say":"s","refused":"Disabled","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-refused.calls.json"
+expect "project: a demo with a refused call → E_RECORD_CALL" 1 "a demo shows only what works" -- bun "$S/project.ts" record "$P/demo-refused.calls.json"
+printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"a sketch","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-silent.calls.json"
+expect "project: a demo step without a caption → E_RECORD_CALL" 1 "a demo captions every step" -- bun "$S/project.ts" record "$P/demo-silent.calls.json"
 cp "$ROOT/tests/sessions/plate.nuocad" "$P/plate.nuocad"
 sed 's/"volume":19585\.[0-9]*/"volume":19000/' "$ROOT/tests/sessions/plate.golden.json" > "$P/plate.golden.json"
 expect "project: a moved golden → E_REPLAY_DIFFERS naming the entry" 1 'entry 7 (op, "extrude 10 mm")' -- bun "$S/project.ts" replay "$P/plate.nuocad"
@@ -882,6 +894,30 @@ with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("audio.jsonl", '{"kind":"audio","schema":99}\n')
 PY
 expect "project: check warns about a voice-note index it cannot read" 0 "warning: " -- bun "$S/project.ts" check "$P/newer-notes.nuocad"
+
+# Value: protects=recording a demo writes its generated track into the project and its gallery picture beside it, keeps the voice notes added to it while
+# the calls record the same log, and refuses to record a changed log over them (they are keyed to its revisions);
+# fails_when=a re-record drops a demo's voice notes, or keeps them on a log whose steps moved; why_new=feature demos D2
+# (the generated track); seam=scripts/project.ts record; no_claim=the track's events (tests/demo-track.test.ts).
+printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"a sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-voiced.calls.json"
+expect "project: record writes a demo's track and its picture" 0 "and $P/demo-voiced.png" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: a recorded demo holds its track" 0 "1 session tracks" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
+expect "project: audio onto a demo" 0 "added voice note" -- bun "$S/project.ts" audio "$P/demo-voiced.nuocad" "$P/note.wav" --at 1
+expect "project: recording the same demo again keeps its voice notes" 0 "" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: the kept voice note is still there" 0 "1 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
+printf '{"title":"T","group":"G","order":1,"description":"x","calls":[{"intent":"another sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"YZ"}}}]}\n' > "$P/demo-voiced.calls.json"
+expect "project: a changed demo log over voice notes → E_AUDIO" 1 "E_AUDIO" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+# A calls file whose title went (no demo any more) records the same log: the voice notes stay, the demo track goes.
+printf '{"description":"x","calls":[{"intent":"a sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-voiced.calls.json"
+expect "project: a demo recorded again without its title keeps its voice notes" 0 "" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: ... and drops only its demo track" 0 "0 session tracks, 1 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
+# Value: protects=a recording over a project file that cannot be read (truncated, corrupt) is written afresh with a
+# warning, as record did before it kept files; fails_when=record exits with that file's read error and the only way out
+# is deleting it by hand; why_new=/code-review of the feature demos (2026-12-16); seam=scripts/project.ts record
+# previousProject; no_claim=which read error a corrupt file gives.
+printf 'PK\003\004 truncated' > "$P/demo-voiced.nuocad"
+expect "project: record over an unreadable project warns and writes it afresh" 0 "recording it afresh" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: ... which then reads" 0 "0 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

@@ -217,18 +217,20 @@ export const orbitSnaps = (button: number, shiftNow: boolean): boolean => shiftN
 export const mouseFreeOrbit = (p: OrbitPrefs, flip: boolean): boolean => p.free_orbit !== flip;
 
 /** An arrow key's turn of `deg` degrees (engine view_navigation.rs, the arrow keys' steps): an upright view turns left
- *  and right about the world's up axis (Left raises the yaw) and up and down in its vertical plane, staying upright;
- *  a rolled view turns about the screen's own axes, so the arrows follow the screen however it is rolled. */
+ *  and right about the world's up axis and up and down in its vertical plane, staying upright; a rolled view turns about
+ *  the screen's own axes, so the arrows follow the screen however it is rolled. Left and right turn the way a mouse drag
+ *  that way does (Right raises the yaw), the other way than upstream's arrows (owner, 2026-12-14); up and down as
+ *  upstream. */
 export function arrowTurn(c: OrbitCamera, key: string, deg: number): OrbitCamera {
   const step = (deg * Math.PI) / 180;
   if (upright(c, 1e-6)) {
-    if (key === "ArrowLeft") return { ...c, yaw: c.yaw + step, roll: 0 };
-    if (key === "ArrowRight") return { ...c, yaw: c.yaw - step, roll: 0 };
+    if (key === "ArrowLeft") return { ...c, yaw: c.yaw - step, roll: 0 };
+    if (key === "ArrowRight") return { ...c, yaw: c.yaw + step, roll: 0 };
     // Up raises the eye. Upstream looks from the direction turned in the vertical plane, which past a pole flips the
     // view round and back on every frame of a held arrow; here the pitch stops at the pole, as the turntable's does.
     const dp = key === "ArrowUp" ? step : key === "ArrowDown" ? -step : 0;
     return dp === 0 ? c : { ...orbit(c, 0, dp / ORBIT_RAD_PER_PX), roll: 0 };
   }
-  const about: V3 | null = key === "ArrowLeft" ? [0, -step, 0] : key === "ArrowRight" ? [0, step, 0] : key === "ArrowUp" ? [-step, 0, 0] : key === "ArrowDown" ? [step, 0, 0] : null;
+  const about: V3 | null = key === "ArrowLeft" ? [0, step, 0] : key === "ArrowRight" ? [0, -step, 0] : key === "ArrowUp" ? [-step, 0, 0] : key === "ArrowDown" ? [step, 0, 0] : null;
   return about ? rotateInView(c, about) : c;
 }

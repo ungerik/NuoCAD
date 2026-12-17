@@ -198,19 +198,17 @@ export class CadRuntime {
         return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
       }
       case "asset": {
-        const bytes = typeof req.name === "string" ? this._ops.assets.get(req.name) : undefined;
+        // The design the session is shown: a replay's canvases show the replayed file's images.
+        const bytes = typeof req.name === "string" ? this.viewFor(session).assets.get(req.name) : undefined;
         if (!bytes) return { kind: "asset", ok: false, error: badParams("asset", "/name", "an asset of the open design (a canvas's `asset`)", req.name) };
         return { kind: "asset", ok: true, name: req.name, bytes };
       }
       case "open": {
         const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
         if (!parsed.ok) return { kind: "opened", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
-        const assets = new AssetStore();
-        const given = req.assets !== null && typeof req.assets === "object" ? Object.entries(req.assets) : [];
-        const warnings = [...parsed.log.warnings, ...assets.load(given).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
+        const { assets, warnings } = loadAssets(req.assets, parsed.log.entries.map((r) => r.entry), parsed.log.warnings);
         // A fresh document on the same kernel and solver, adopted only once it has replayed.
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
-        for (const name of missingAssets(parsed.log.entries.map((r) => r.entry), assets)) warnings.push(`E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
         this._ops = ops;
         this.documents++;
         session.held.clear();
@@ -224,13 +222,15 @@ export class CadRuntime {
       case "replay.begin": {
         let entries = this._ops.entries();
         let warnings: readonly string[] = [];
+        // The canvas images the prefixes show: the open document's for its own replay, a watched file's for that file's.
+        let assets = this._ops.assets;
         if (req.log !== undefined) {
           const parsed = parseLog(req.log, loadableCommands(), loadedParamsError);
           if (!parsed.ok) return { kind: "replay.begun", ok: false, error: fileRefused(parsed.error.code, parsed.error.what, parsed.error.line) };
           entries = parsed.log.entries;
-          warnings = parsed.log.warnings;
+          ({ assets, warnings } = loadAssets(req.assets, entries.map((r) => r.entry), parsed.log.warnings));
         }
-        const player = new LogPlayer(this.kernel, this.solver);
+        const player = new LogPlayer(this.kernel, this.solver, assets);
         const histories = { everything: historyOf(entries, "everything"), path: historyOf(entries, "path") };
         this.replay = { session, histories, player, shown: player.at(histories.everything, 0) };
         const index = new Map(entries.map((r) => [r.entry, r.index]));
@@ -473,6 +473,16 @@ export function onPolyline(p: Vec3, lines: Float32Array, start: number, count: n
     if (Math.hypot(cx, cy, cz) <= tol + 1e-6 * Math.max(1, Math.hypot(p[0], p[1], p[2]))) return true;
   }
   return false;
+}
+
+/** A file's assets as `open` and `replay.begin` take them, and the warnings of reading its log and them: one not named by
+ *  its bytes' SHA-256 is left out, and one a canvas step names but the file lacks leaves that canvas without its image. */
+function loadAssets(given: unknown, entries: readonly Entry[], logWarnings: readonly string[]): { assets: AssetStore; warnings: string[] } {
+  const assets = new AssetStore();
+  const files = given !== null && typeof given === "object" ? Object.entries(given as Record<string, Uint8Array>) : [];
+  const warnings = [...logWarnings, ...assets.load(files).map((n) => `asset ${n} is not named by its bytes' SHA-256, so it is left out`)];
+  for (const name of missingAssets(entries, assets)) warnings.push(`E_ASSET_MISSING: asset ${name} is not in the file, so the canvas that shows it has no image`);
+  return { assets, warnings };
 }
 
 /** The assets a log's canvas steps name (as sent or amended) that `assets` does not hold. */

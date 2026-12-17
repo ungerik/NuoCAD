@@ -9,6 +9,8 @@
 import { escapeSketch, escapeTwice, otherKey, repeatLast, start } from "./actions";
 import { COMMANDS } from "./commands";
 import { openPreferences, usePrefsWindow } from "./dialogs/prefsPages";
+import { useDemos } from "./dialogs/demosState";
+import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
 import { endRunningCommand } from "./shell/Toolbar";
@@ -18,7 +20,7 @@ import { dragCancel } from "./sketch/drag";
 import { canvasDragCancel } from "./viewport/canvasPick";
 import { deleteCanvases, selectedCanvases, setCanvasVisible, useCanvasRename } from "./canvasActions";
 import { newDesign, openDesign, saveDesign } from "./file";
-import { stopReplay } from "./replay";
+import { pause, play, stopReplay } from "./replay";
 import { unsaved, useStore } from "./store";
 import { voiceBusy } from "./voice";
 import { camera, pan } from "./viewport/camera";
@@ -90,9 +92,9 @@ export function installKeys(): () => void {
     const run = k === "s" ? () => saveDesign(e.shiftKey) : e.shiftKey ? null : k === "o" ? openDesign : k === "n" ? newDesign : k === "," ? () => openPreferences() : null;
     if (!run) return;
     e.preventDefault();
-    // Not behind the Preferences window, which is modal (Ctrl+, there would start it over at its first page). This
-    // listener runs before the window's own, so the window cannot stop it.
-    if (!e.repeat && !usePrefsWindow.getState().open) void run();
+    // Not behind the Preferences window or the demo gallery, which are modal (Ctrl+, there would start Preferences over
+    // at its first page). This listener runs before the windows' own, so they cannot stop it.
+    if (!e.repeat && !usePrefsWindow.getState().open && !useDemos.getState().open) void run();
   };
   const key = (e: KeyboardEvent) => {
     const s = useStore.getState();
@@ -142,6 +144,12 @@ export function installKeys(): () => void {
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
         return s.select(null);
+      case " ":
+        // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks, and not
+        // while Export Video records it (the replay bar locks its playback then too; End Replay cancels the export).
+        if (!s.replay || s.dialog || t.tagName === "BUTTON" || e.repeat || useExporting.getState()) return;
+        e.preventDefault();
+        return s.replay.playing ? pause() : void play();
       case "s":
       case "S":
         if (e.shiftKey) return;

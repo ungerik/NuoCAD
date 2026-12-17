@@ -2149,21 +2149,22 @@ describe("app state and sketch tools", () => {
   // cancels the tap's step (a 200 ms Shift press ends near 30°, not past 90°), another key's release stops the turn, a
   // stall jolts it, or blur leaves it turning; why_new=solidcraft sync to f79cbc216cf9 (release, stall, blur: /ship
   // coverage audit; the step kept: /ship review Red Team); seam=the key listeners with stand-in events, stepKeyHold and
-  // camera.tick driven by hand for the frames; no_claim=the frame loop itself (requestAnimationFrame; browser).
+  // camera.tick driven by hand for the frames; no_claim=the frame loop itself (requestAnimationFrame; browser). Left
+  // and right turn the other way than upstream's, as a mouse drag does (owner, 2026-12-14): Left lowers the yaw.
   it("steps the view per arrow tap and turns it steadily while an arrow is held", async () => {
     const { down, up, handlers, stepKeyHold, TAP_MS } = await keyListeners();
     const settle = () => camera.tick(performance.now() + 60_000);
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     down("ArrowLeft", 1000), up("ArrowLeft", 1050);
     expect(stepKeyHold(1066)).toBe(false);
-    expect(deg(camera.goal().yaw)).toBeCloseTo(15, 9);
+    expect(deg(camera.goal().yaw)).toBeCloseTo(-15, 9);
     camera.tick(performance.now() + 200); // part way
     const mid = deg(camera.get().yaw);
-    expect(mid > 0 && mid < 15).toBe(true);
+    expect(mid < 0 && mid > -15).toBe(true);
     down("ArrowLeft", 1300), up("ArrowLeft", 1350);
-    expect(deg(camera.goal().yaw)).toBeCloseTo(30, 9);
+    expect(deg(camera.goal().yaw)).toBeCloseTo(-30, 9);
     settle();
-    expect(deg(camera.get().yaw)).toBeCloseTo(30, 9);
+    expect(deg(camera.get().yaw)).toBeCloseTo(-30, 9);
     /** Holds an arrow for a second of 16 ms frames; returns the turn each frame adds to where the view is going. */
     const hold = (key: string, shift: boolean, repeats: boolean) => {
       camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
@@ -2181,15 +2182,15 @@ describe("app state and sketch tools", () => {
       expect(camera.goal().yaw).toBe(held);
       settle();
       // The tap's step and the steady turn, end to end.
-      expect(apart(deg(camera.get().yaw), (key === "ArrowLeft" ? 1 : -1) * (shift ? 90 : 15) + steps.reduce((a, b) => a + b, 0))).toBeCloseTo(0, 9);
+      expect(apart(deg(camera.get().yaw), (key === "ArrowLeft" ? -1 : 1) * (shift ? 90 : 15) + steps.reduce((a, b) => a + b, 0))).toBeCloseTo(0, 9);
       return steps;
     };
     const plain = hold("ArrowRight", false, false);
     const firstTurn = plain.findIndex((d) => d !== 0);
     expect(5016 + 16 * firstTurn).toBeGreaterThanOrEqual(5000 + TAP_MS);
-    for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(-90 * 0.016, 9);
+    for (const d of plain.slice(firstTurn)) expect(d).toBeCloseTo(90 * 0.016, 9);
     expect(hold("ArrowRight", false, true)).toEqual(plain);
-    for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(180 * 0.016, 9);
+    for (const d of hold("ArrowLeft", true, false).slice(firstTurn)) expect(d).toBeCloseTo(-180 * 0.016, 9);
     // Held past the tap's 0.5 s step, with the camera ticking every frame: the turn goes on at 90°/s on the camera itself.
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     const h0 = performance.now();
@@ -2202,7 +2203,7 @@ describe("app state and sketch tools", () => {
       if (t - h0 >= 700) late.push(deg(camera.get().yaw - before));
     }
     up("ArrowRight", h0 + 1000);
-    for (const d of late) expect(d).toBeCloseTo(-90 * 0.016, 9);
+    for (const d of late) expect(d).toBeCloseTo(90 * 0.016, 9);
     // A press just past a tap, with the step animating: one quarter turn plus the frames past the tap, never less.
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
     const t0 = performance.now();
@@ -2215,7 +2216,7 @@ describe("app state and sketch tools", () => {
     }
     up("ArrowLeft", t0 + 200);
     settle();
-    expect(apart(deg(camera.get().yaw), 90 + past * 180 * 0.016)).toBeCloseTo(0, 6);
+    expect(apart(deg(camera.get().yaw), -(90 + past * 180 * 0.016))).toBeCloseTo(0, 6);
     // Another key's release leaves the turn going; a frame after a stall turns at most 0.1 s worth; blur ends the hold
     // (a window that loses focus sends no keyup).
     camera.set({ ...DEFAULT_CAMERA, yaw: 0 });
@@ -2225,7 +2226,7 @@ describe("app state and sketch tools", () => {
     expect(stepKeyHold(9200)).toBe(true);
     const before = camera.goal().yaw;
     stepKeyHold(11200); // two seconds later
-    expect(deg(camera.goal().yaw - before)).toBeCloseTo(-9, 9);
+    expect(deg(camera.goal().yaw - before)).toBeCloseTo(9, 9);
     handlers.get("blur")!({});
     expect(stepKeyHold(11216)).toBe(false);
     settle();
@@ -4699,6 +4700,22 @@ describe("the replay's presentation", () => {
     expect(pointerAt([0, 0, 0], moves, GLIDE_MS / 4, 2).at![0]).toBeCloseTo(5, 6); // twice as fast
   });
 
+  // Value: protects=at the even pace a step with many picks (an 8-point spline) speeds its glides up so the pointer
+  // reaches the last pick before the next step, and a step whose glides fit keeps their pace; fails_when=the glides run
+  // at their own pace past the interval (Codex at ship, 2026-12-14: the spline of Constraints and dimensions lost its
+  // last clicks); why_new=the pointer test plays one step without a next one; seam=fitSpeed (the overlay passes it to
+  // pointerAt); no_claim=the frame loop.
+  it("fits a step's glides into the pause before the next step", async () => {
+    const { GLIDE_MS, fitSpeed, pointerAt } = await import("../src/ui/viewport/ReplayOverlay.js");
+    const spline = Array.from({ length: 8 }, (_, i) => ({ to: [[i * 10, 0, 0] as [number, number, number]], drag: false }));
+    const budget = 0.8 * 1500;
+    const speed = fitSpeed(spline, budget);
+    expect(speed).toBeCloseTo((8 * GLIDE_MS) / budget, 9);
+    expect(pointerAt([0, 0, 0], spline, budget, speed)).toMatchObject({ at: [70, 0, 0], done: true });
+    expect(fitSpeed(spline.slice(0, 2), budget)).toBe(1);
+    expect(fitSpeed(spline, 0)).toBe(1);
+  });
+
   // Value: protects=the recorder keeps a click in model coordinates on the open sketch's plane and a drag as its thinned
   // path, at the revision before the step they make, and the card names the dialog a step was made with and its values;
   // fails_when=a pick lands at the revision after its step (the player would draw it a step late), a drag keeps every
@@ -4755,6 +4772,38 @@ describe("the replay's presentation", () => {
     // Edit Fillet of an {all} fillet lists no edges: the card says what its chip says (/ship review, 2026-11-23).
     expect(dialogFields({ kind: "fillet", edges: [], radius: "2 mm", editing: "F1", all: "E1" })).toEqual([["Radius", "2 mm"], ["Edges", "All edges"]]);
     expect(stateAt([{ rev: 1, t: 0, kind: "dialog", dialog: { kind: "measure", items: [] } }], 1).dialog?.dialog?.kind).toBe("measure");
+  });
+
+  // Value: protects=a demo watched from its project shows each step's caption and the dialog it was made in, from the
+  // track recorded with it, and names the tool out at each point; fails_when=the overlay drops the caption, shows it a
+  // step early or late, or the generated track is refused against its log; why_new=feature demos D2 (a caption per step
+  // over the viewport); seam=startReplay of a watched project → ReplayOverlay; no_claim=the caption's layout and the
+  // pointer's motion (covered above).
+  it("shows a demo's caption and dialog card for the step playing", async () => {
+    const { readProject, sessionsOf } = await import("../src/project/container.js");
+    const { seek, shownRevision, startReplay, stopReplay } = await import("../src/ui/replay.js");
+    const { overlayCards } = await import("../src/ui/viewport/ReplayOverlay.js");
+    const { outLabel } = await import("../src/ui/shell/ReplayBar.js");
+    const { stateAt } = await import("../src/ui/track.js");
+    const r = readProject(new Uint8Array(fs.readFileSync(path.resolve(import.meta.dirname, "..", "demos", "sketch-basics.nuocad"))));
+    if (!r.ok) throw new Error(r.error.what);
+    await connected();
+    expect(await startReplay({ text: r.project.log, source: "sketch-basics.nuocad", tracks: [...sessionsOf(r.project).values()], project: r.project })).toBe(true);
+    const shown = async (rev: number) => {
+      await seek(rev);
+      const rp = useStore.getState().replay!;
+      return { ...overlayCards(rp.track, shownRevision(rp)), out: outLabel(stateAt(rp.track, shownRevision(rp))) };
+    };
+    // The bar's "then:" names what was out once the step landed: the tool of the step after it.
+    expect(await shown(1)).toMatchObject({ card: { title: "Create Sketch" }, caption: expect.stringContaining("Every part starts with a sketch"), out: commandLabel("sketch.line") });
+    expect(await shown(2)).toMatchObject({ card: null, caption: expect.stringContaining("The Line tool draws a chain"), out: commandLabel("sketch.arc.tangent") });
+    expect(await shown(11)).toEqual({
+      card: { title: "Extrude", fields: [["Distance", "5 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]] },
+      caption: expect.stringContaining("Extrude turns the profile into a solid"),
+      out: null,
+    });
+    expect(await shown(0)).toMatchObject({ card: null, caption: null });
+    await stopReplay();
   });
 
   // Value: protects=with no camera recorded, the view turns to what each step made: onto a sketch that opened, else onto
@@ -4858,6 +4907,14 @@ describe("the replay's presentation", () => {
     const refused = await exportReplayVideo({ source: null, makeCanvas: () => canvas, supported: () => false, makeRecorder: () => { throw new Error("no"); }, frame: () => 0, cancelFrame: () => undefined, afterRender: () => () => undefined, invalidate: () => undefined, download: () => undefined });
     expect([refused, useStore.getState().status?.error]).toEqual([false, true]);
     await stopReplay();
+    // Value (extension): protects=a demo's caption is wrapped to the card's width in the video (a canvas draws one line
+    // per fillText); fails_when=a long caption runs off the frame, or a word is dropped or split; why_new=feature demos D2
+    // (the caption card in the video export); seam=wrapText with a stand-in measure; no_claim=the font's real widths.
+    const { wrapText } = await import("../src/ui/video.js");
+    const mono = { measureText: (t: string) => ({ width: 10 * t.length }) as TextMetrics };
+    expect(wrapText(mono, "Every part starts  with a sketch", 120)).toEqual(["Every part", "starts with", "a sketch"]);
+    expect(wrapText(mono, "Unbreakablewordhere ok", 50)).toEqual(["Unbreakablewordhere", "ok"]);
+    expect(wrapText(mono, "", 50)).toEqual([]);
   });
 });
 

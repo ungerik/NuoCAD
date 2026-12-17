@@ -1,0 +1,365 @@
+// A demo's session track, made from its script (docs/plans/2026-11-18-construction-replay.md, "Feature demos", D2): no
+// one drew a demo, so what a replay shows beside the steps (the pointer at each click, the active tool, the dialog card
+// and the caption) is generated when the demo is recorded, from the calls as the runtime received them and the sketch
+// each one draws on. It records no camera, so the replay turns to each new feature as it does for any track without one.
+//
+// Per call, at the revision before it lands (the revision a person's events carry while they work towards that step):
+// its caption (`say`); the tool, when it changes (a sketch command's own id, none outside a sketch); the dialog the step
+// is made in (Create Sketch, Extrude, Fillet, Combine, Sketch Pattern, Offset, Intersect, Redefine Sketch Plane), closed
+// again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
+// click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
+
+import type { DisplayTessellation, Frame } from "../kernel/types.js";
+import type { SketchView } from "../ops/cadops.js";
+import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
+import { extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
+import type { Dialog } from "../ui/store.js";
+import type { TrackEvent } from "../ui/track.js";
+import type { BodyView, OpCall, Snapshot } from "./protocol.js";
+
+type V3 = [number, number, number];
+
+/** A demo's step as recording sent it: the call with its `$n` references filled in, its caption, the log revision before
+ *  it, the sketch it draws on (the one it names, else the open one; null outside a sketch), and where it picks in the
+ *  model (picksOf). */
+export interface DemoStep {
+  readonly call: OpCall;
+  readonly say: string;
+  readonly rev: number;
+  readonly sketch: SketchView | null;
+  readonly picks?: readonly V3[];
+}
+
+/** The id of a demo's generated track in its project (`sessions/demo.jsonl`). */
+export const DEMO_TRACK_ID = "demo";
+
+/** When a generated track says it started: the recording clock's start (record.ts recordingOptions). */
+const STARTED = "2026-01-01T00:00:00.000Z";
+
+/** Time between revisions in a generated track (ms): one second a step, as the recording clock reads. */
+const STEP_MS = 1000;
+
+/** The track a replay of the demo follows: its header names `log`, the log the steps wrote. */
+export function demoTrack(steps: readonly DemoStep[], log: string): string {
+  const id = logIdOf(log);
+  const events: TrackEvent[] = [];
+  let tool: string | null = null;
+  let dialogOpen = false;
+  for (const s of steps) {
+    const at = { rev: s.rev, t: s.rev * STEP_MS };
+    // The dialog of the step before closes once it landed: at this revision, before this step's own events.
+    if (dialogOpen) events.push({ ...at, kind: "dialog", dialog: null });
+    dialogOpen = false;
+    events.push({ ...at, kind: "caption", text: s.say });
+    const next = s.call.op === "sketch.edit" ? s.call.command : null;
+    if (next !== tool) events.push({ ...at, kind: "tool", tool: (tool = next) });
+    const dialog = dialogOf(s.call);
+    if (dialog) {
+      events.push({ ...at, kind: "dialog", dialog });
+      dialogOpen = true;
+    }
+    if (s.call.op === "sketch.edit" && s.sketch) for (const p of clicksOf(s.call.command, s.call.params as Record<string, unknown>, s.sketch)) events.push({ ...at, kind: "click", at: onFrame(s.sketch.frame, p) });
+    for (const p of s.picks ?? []) events.push({ ...at, kind: "click", at: p });
+  }
+  const to = id.revision;
+  if (dialogOpen) events.push({ rev: to, t: to * STEP_MS, kind: "dialog", dialog: null });
+  if (tool !== null) events.push({ rev: to, t: to * STEP_MS, kind: "tool", tool: null });
+  const header: TrackHeader = { kind: "track", schema: TRACK_SCHEMA, id: DEMO_TRACK_ID, started: STARTED, log: { first: id.first ?? "", from: 0, to } };
+  return serializeTrack(header, events);
+}
+
+/** The dialog a call is made in, with the values it sends, or null (a sketch command is a tool, not a dialog). */
+export function dialogOf(call: OpCall): Dialog | null {
+  switch (call.op) {
+    case "sketch.create":
+      return { kind: "createSketch" };
+    case "solid.extrude": {
+      const p = call.params;
+      const picked = Array.isArray(p.profiles) ? p.profiles : null;
+      // Where it runs as Edit Extrude shows a step's (Through All, To Object, Two Sides, the tapers); the keys an edit
+      // would send back (`held`) are no part of the card.
+      const { held: _held, ...extent } = extrudeExtentFields(p as unknown as Record<string, unknown>);
+      return {
+        kind: "extrude",
+        sketch: p.sketch ?? null,
+        distance: typeof p.distance === "number" ? `${p.distance} mm` : "",
+        direction: extrudeDirection(p as unknown as Record<string, unknown>),
+        reverse: p.direction === "negative",
+        ...extent,
+        // An index names a profile only against the sketch it was taken from: the card counts it, as it counts a pick.
+        profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
+        ...(picked ? {} : { all: true as const }),
+        ...(p.operation ? { operation: p.operation } : {}),
+        ...(p.targets ? { targets: p.targets } : {}),
+      };
+    }
+    case "solid.fillet": {
+      const p = call.params;
+      if (!Array.isArray(p.edges)) return { kind: "fillet", edges: [], radius: `${p.radius} mm`, all: p.edges.all };
+      return { kind: "fillet", edges: p.edges.map((ref, i) => ({ body: "", index: i, ref, label: `Edge ${i + 1}` })), radius: `${p.radius} mm` };
+    }
+    case "solid.combine": {
+      const p = call.params;
+      return { kind: "combine", target: p.target, tools: p.tools, operation: p.operation ?? "join", keepTools: p.keep_tools ?? false, active: "tools" };
+    }
+    case "execute": {
+      if (call.id !== "sketch.redefine") return null;
+      const p = (call.params ?? {}) as { sketch?: unknown; plane?: unknown; flip?: unknown };
+      const flip = p.flip === "x" || p.flip === "y" ? p.flip : p.flip === false ? "plane" : "keep";
+      return { kind: "redefine", sketch: String(p.sketch ?? ""), plane: p.plane ?? null, planeLabel: planeLabel(p.plane, flip), flip };
+    }
+    case "sketch.edit":
+      return sketchDialogOf(call.command, call.params as Record<string, unknown>);
+    default:
+      return null;
+  }
+}
+
+/** The dialog a sketch command is made in (the modify commands that open one, sketch_modify_ui.rs, and Intersect), with
+ *  the values the call sends as the dialog would show them; null for a command that is a drawing tool. */
+function sketchDialogOf(command: string, p: Record<string, unknown>): Dialog | null {
+  const mm = (v: unknown) => `${typeof v === "number" ? v : 0} mm`;
+  const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const idOrNull = (v: unknown) => (typeof v === "string" ? v : null);
+  switch (command) {
+    case "sketch.offset":
+      return {
+        kind: "offset",
+        curves: ids(p["curves"]),
+        mode: p["symmetric"] === true ? "symmetric" : typeof p["distance2"] === "number" ? "two" : "one",
+        distance: mm(p["distance"]),
+        distance2: mm(p["distance2"] ?? p["distance"]),
+        flip: p["flip"] === true,
+        chain: p["chain"] !== false,
+      };
+    case "sketch.pattern.rectangular":
+    case "sketch.pattern.circular": {
+      const circular = command === "sketch.pattern.circular";
+      const num = (v: unknown, d: number) => String(typeof v === "number" ? v : d);
+      return {
+        kind: "sketchPattern",
+        command,
+        entities: ids(p["entities"]),
+        direction: idOrNull(p["direction"]),
+        direction2: idOrNull(p["direction2"]),
+        center: idOrNull(p["center"]),
+        input: 0,
+        count: num(p["count"], circular ? 6 : 3),
+        spacing: mm(p["spacing"] ?? 20),
+        count2: num(p["count2"], 1),
+        spacing2: mm(p["spacing2"] ?? 20),
+        angle: `${typeof p["angle"] === "number" ? p["angle"] : 360} deg`,
+        centered: p["alignment"] === "center",
+        centered2: p["alignment2"] === "center",
+        flip: p["reversed"] === true,
+        flip2: p["reversed2"] === true,
+      };
+    }
+    case "sketch.intersect": {
+      const refs = Array.isArray(p["refs"]) ? p["refs"] : [];
+      return { kind: "intersect", items: refs.map((ref) => ({ ref, label: refLabel(ref) })), bodies: refs.length > 0 && refs.every((r) => r !== null && typeof r === "object" && "body" in r), projectionLink: p["projection_link"] !== false };
+    }
+    default:
+      return null;
+  }
+}
+
+/** A model reference as a dialog's chip names it: the face's role, an edge, a body. */
+function refLabel(ref: unknown): string {
+  if (ref === null || typeof ref !== "object") return String(ref);
+  const r = ref as { face?: { role?: string; index?: number }; edge?: { role?: string; index?: number }; body?: unknown };
+  if (r.face) return `face ${r.face.role ?? r.face.index ?? "?"}`;
+  if (r.edge) return `edge ${r.edge.role ?? r.edge.index ?? "?"}`;
+  if (r.body) return "body";
+  return "geometry";
+}
+
+/** The plane a Redefine Sketch Plane panel describes (Dialogs.tsx planeDescription): an origin plane, a face, or a plane
+ *  given by its frame. */
+function planeLabel(plane: unknown, flip: string): string | null {
+  if (plane === null || plane === undefined) return null;
+  const turned = flip === "x" || flip === "y" ? `, turned about ${flip}` : "";
+  if (typeof plane === "string") return `${plane} plane${turned}`;
+  if (typeof plane === "object" && "face" in plane) return `face ${(plane as { face: { role?: string } }).face.role ?? "?"}`;
+  return `a fixed plane${turned}`;
+}
+
+/** Where a person points to pick what a call names in the model, as the design stood before it (`before`, with every
+ *  mesh drawn so far): a face at its centre, an edge at its midpoint, a body at the middle of its bounds, and an
+ *  extrude's region picked by a point at that point on its sketch. A Create Sketch or Redefine Sketch Plane on a face,
+ *  Project and Intersect, an extrude's regions and target bodies, a fillet's edges, a combine's target and tools. A
+ *  reference no body answers is left out: the pointer does not go where nothing is drawn. */
+export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<string, DisplayTessellation>): V3[] {
+  const v3 = (v: readonly number[]): V3 => [v[0]!, v[1]!, v[2]!];
+  const part = (kind: "faces" | "edges", ref: { step?: unknown; role?: unknown; index?: unknown }): V3 | null => {
+    const want = typeof ref.role === "string" && typeof ref.step === "string" ? roleParts(ref.step, ref.role) : null;
+    // Exactly the parts the reference names, else the same parts on a face a later step split (`top#2`).
+    for (const loose of [false, true]) {
+      for (const b of before.bodies) {
+        const k = b[kind].findIndex((x) => {
+          if (x.ref === null) return false;
+          if (!want) return x.ref.step === ref.step && x.ref.index === ref.index;
+          return x.ref.role !== undefined && sameParts(want, roleParts(x.ref.step, x.ref.role), loose);
+        });
+        const m = k >= 0 ? meshes.get(b.meshId) : undefined;
+        const at = m ? (kind === "faces" ? m.faces[k]?.center : m.edges[k]?.midpoint) : undefined;
+        if (at) return v3(at);
+      }
+    }
+    return null;
+  };
+  const middle = (b: BodyView | undefined): V3 | null => {
+    const m = b ? meshes.get(b.meshId) : undefined;
+    if (!m || m.positions.length < 3) return null;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < m.positions.length; i++) {
+      lo[i % 3] = Math.min(lo[i % 3]!, m.positions[i]!);
+      hi[i % 3] = Math.max(hi[i % 3]!, m.positions[i]!);
+    }
+    return [0, 1, 2].map((i) => (lo[i]! + hi[i]!) / 2) as V3;
+  };
+  const at = (ref: unknown): V3 | null => {
+    if (ref === null || typeof ref !== "object") return null;
+    const r = ref as Record<string, unknown>;
+    const o = (v: unknown) => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+    if ("face" in r) return part("faces", o(r["face"]));
+    if ("edge" in r) return part("edges", o(r["edge"]));
+    if ("body" in r) return middle(bodyBuiltBy(before, o(r["body"])["step"]));
+    if ("step" in r) return part("edges", r); // a fillet names its edges bare
+    return null;
+  };
+  const named = (name: unknown) => middle(before.bodies.find((b) => b.name === name));
+  const out: (V3 | null)[] = [];
+  const p = ("params" in call ? call.params ?? {} : {}) as Record<string, unknown>;
+  switch (call.op) {
+    case "sketch.create":
+      out.push(at(p["plane"]));
+      break;
+    case "execute":
+      if (call.id === "sketch.redefine") out.push(at(p["plane"]));
+      break;
+    case "sketch.edit":
+      if (call.command === "sketch.project" || call.command === "sketch.intersect") for (const r of Array.isArray(p["refs"]) ? p["refs"] : []) out.push(at(r));
+      break;
+    case "solid.extrude": {
+      const sketch = sketchOf(before, p["sketch"]);
+      for (const pick of Array.isArray(p["profiles"]) ? p["profiles"] : []) {
+        const pt = o2(pick)["point"];
+        if (sketch && isXY(pt)) out.push(onFrame(sketch.frame, [pt[0], pt[1]]));
+      }
+      for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
+      break;
+    }
+    case "solid.fillet":
+      for (const e of Array.isArray(p["edges"]) ? p["edges"] : []) out.push(at(e));
+      break;
+    case "solid.combine":
+      out.push(named(p["target"]));
+      for (const t of Array.isArray(p["tools"]) ? p["tools"] : []) out.push(named(t));
+      break;
+  }
+  return out.filter((x): x is V3 => x !== null);
+}
+
+/** The body a step built, as it stands now: the body that step made, else the one a later step (a combine, a fillet)
+ *  carried its faces or edges into, as the runtime follows a `{body: {step}}` reference by the body's name (links.ts). */
+function bodyBuiltBy(before: Snapshot, step: unknown): BodyView | undefined {
+  if (typeof step !== "string") return undefined;
+  const from = (x: { ref: { step: string; role?: string } | null }) => x.ref !== null && (x.ref.step === step || (x.ref.role ?? "").split("|").some((r) => r.startsWith(`${step}:`)));
+  return before.bodies.find((b) => b.step === step) ?? before.bodies.find((b) => b.faces.some(from) || b.edges.some(from));
+}
+
+/** A role's parts, each named with the step it comes from: an extrude's own edge `side:l1|side:l2` and the same edge as a
+ *  later combine names it, `<extrude>:side:l1|<extrude>:side:l2`, give the same parts. */
+function roleParts(step: string, role: string): string[] {
+  return role.split("|").map((r) => (/^[0-9A-Z]{26}:/.test(r) ? r : `${step}:${r}`)).sort();
+}
+
+/** Whether two roles name the same parts; `loose` also takes a piece of a split face (`top#2`) for the face. */
+function sameParts(a: readonly string[], b: readonly string[], loose: boolean): boolean {
+  const norm = (x: string) => (loose ? x.replace(/#\d+$/, "") : x);
+  return a.length === b.length && a.every((x, i) => norm(x) === norm(b[i]!));
+}
+
+const o2 = (v: unknown) => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+
+/** The sketch an extrude takes: the one it names (step id or name), else the last one made. */
+function sketchOf(before: Snapshot, key: unknown): SketchView | null {
+  const made = before.steps.filter((s) => s.command === "sketch.create");
+  const id = key === undefined ? made.at(-1)?.stepId : (made.find((s) => s.stepId === key || s.params["name"] === key)?.stepId ?? key);
+  return before.sketches.find((s) => s.stepId === id) ?? null;
+}
+
+/** The points a sketch command's parameters place, in sketch coordinates and in the order a person clicks them: every
+ *  [x, y] and every point id of the sketch, through lists (a line's `points`) and nested parameters, in key order; then
+ *  a click for a size typed beside them (a radius, a slot's width). */
+export function clicksOf(command: string, params: Record<string, unknown>, sketch: SketchView): [number, number][] {
+  const points = new Map(sketch.points.map((p) => [p.id, p.pos] as const));
+  const out: [number, number][] = [];
+  const pointOf = (v: unknown): [number, number] | null => {
+    if (isXY(v)) return [v[0], v[1]];
+    if (typeof v !== "string") return null;
+    const p = points.get(v);
+    if (p) return [p[0], p[1]];
+    // A snapped point (sketchops.ts pointArg): "on:<curve>:x,y" and "x:<a>+<b>:x,y" say where, "mid:<line>" is the
+    // middle of that line.
+    const at = /^(?:on|x):[^:]+:(-?[\d.e+-]+),(-?[\d.e+-]+)$/.exec(v);
+    if (at) {
+      const xy: [number, number] = [Number(at[1]), Number(at[2])];
+      return isXY(xy) ? xy : null;
+    }
+    if (v.startsWith("mid:")) {
+      const line = sketch.curves.find((c) => c.id === v.slice(4) && c.type === "line") as { start: string; end: string } | undefined;
+      const a = line && points.get(line.start), b = line && points.get(line.end);
+      if (a && b) return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    }
+    return null;
+  };
+  const walk = (o: Record<string, unknown>) => {
+    for (const [k, v] of Object.entries(o)) {
+      if (k === "sketch") continue;
+      const p = pointOf(v);
+      if (p) {
+        out.push(p);
+        continue;
+      }
+      if (Array.isArray(v)) {
+        for (const x of v) {
+          const q = pointOf(x);
+          if (q) out.push(q);
+        }
+      } else if (v !== null && typeof v === "object") walk(v as Record<string, unknown>);
+    }
+    // The click that sets a size typed beside the points: a radius on the circle (a polygon's at its first corner, 90°
+    // unless `angle` says), a slot's width beside the middle of its two points.
+    const c = pointOf(o["center"]);
+    const r = typeof o["radius"] === "number" ? o["radius"] : typeof o["diameter"] === "number" ? o["diameter"] / 2 : null;
+    if (c && r !== null) {
+      const a = "sides" in o || "angle" in o || /polygon/.test(command) ? ((typeof o["angle"] === "number" ? o["angle"] : 90) * Math.PI) / 180 : 0;
+      out.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+    }
+    // An ellipse's minor radius typed beside its axes: on the minor axis, a quarter turn from the major axis's end.
+    const major = pointOf(o["major"]);
+    if (c && major && typeof o["minor_radius"] === "number") {
+      const d = Math.hypot(major[0] - c[0], major[1] - c[1]) || 1;
+      out.push([c[0] - ((major[1] - c[1]) / d) * o["minor_radius"], c[1] + ((major[0] - c[0]) / d) * o["minor_radius"]]);
+    }
+    // A slot's two arc centres: p0 and p1 (centre to centre), or the centre and one end mirrored (centre point).
+    const end = pointOf(o["end"]);
+    const p0 = pointOf(o["p0"]) ?? (c && end ? ([2 * c[0] - end[0], 2 * c[1] - end[1]] as [number, number]) : null), p1 = pointOf(o["p1"]) ?? end;
+    if (p0 && p1 && typeof o["width"] === "number") {
+      const d = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+      const h = o["width"] / 2;
+      out.push([(p0[0] + p1[0]) / 2 - ((p1[1] - p0[1]) / d) * h, (p0[1] + p1[1]) / 2 + ((p1[0] - p0[0]) / d) * h]);
+    }
+  };
+  walk(params);
+  return out;
+}
+
+const isXY = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x));
+
+/** A sketch point in model coordinates. */
+function onFrame(f: Frame, [x, y]: [number, number]): [number, number, number] {
+  return [0, 1, 2].map((i) => f.origin[i]! + x * f.xDir[i]! + y * f.yDir[i]!) as [number, number, number];
+}

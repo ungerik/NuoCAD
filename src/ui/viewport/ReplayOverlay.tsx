@@ -1,12 +1,15 @@
 // What a replay draws over the viewport from the session track (docs/plans/2026-11-18-construction-replay.md step 4):
 // a pointer that moves to each recorded click and traces each recorded drag before the step they made, and a card with
 // the dialog the step was made with and its field values. The pointer lives in model coordinates and is projected every
-// frame, so it stays on its pick while the view turns. `overlayFrame` holds what is on screen for the video export.
+// frame, so it stays on its pick while the view turns. A demo's track also carries a caption per step (its calls file's
+// `say`, "Feature demos" in the plan): shown while that step plays. `overlayFrame` holds what is on screen for the video
+// export.
 
 import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
-import { dialogFields, dialogTitle, picksFor, stateAt, type TrackEvent } from "../track";
+import { useDemos } from "../dialogs/demosState";
+import { captionFor, dialogFields, dialogTitle, picksFor, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
 
@@ -51,14 +54,30 @@ export function pointerAt(from: V3 | null, moves: readonly PointerMove[], t: num
   return { at: start, trail: [], pressing: false, done: true };
 }
 
+/** How much faster than `pointerAt`'s own pace the moves must run to end within `budgetMs`: 1 when they fit, more for
+ *  a step with many picks (an 8-point spline) whose glides would outlast the pause before the next step. */
+export function fitSpeed(moves: readonly PointerMove[], budgetMs: number): number {
+  const total = moves.reduce((n, m) => n + GLIDE_MS + (m.drag ? TRACE_MS : 0), 0);
+  return budgetMs > 0 && total > budgetMs ? total / budgetMs : 1;
+}
+
 const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
 const mix = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
 /** What the overlay shows this frame, in viewport pixels (read by the video export). */
-export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean } | null; trail: { x: number; y: number }[]; card: { title: string; fields: [string, string][] } | null } = { pointer: null, trail: [], card: null };
+export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean } | null; trail: { x: number; y: number }[]; card: { title: string; fields: [string, string][] } | null; caption: string | null } = { pointer: null, trail: [], card: null, caption: null };
+
+/** The cards over the entry shown at revision `rev`: the dialog its step was made in, and a demo's caption for it. */
+export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<typeof overlayFrame, "card" | "caption"> {
+  if (!track.length || rev <= 0) return { card: null, caption: null };
+  const made = stateAt(track, rev - 1).dialog?.dialog;
+  return { card: made ? { title: dialogTitle(made), fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
+}
 
 export function ReplayOverlay() {
   const rp = useStore((s) => s.replay);
+  // A demo's banner (DemoBanner) holds the top of the viewport: the caption goes under it.
+  const demo = useDemos((d) => d.playing !== null);
   const pace = usePace();
   const [frame, setFrame] = useState(overlayFrame);
   const rev = rp ? shownRevision(rp) : 0;
@@ -77,7 +96,8 @@ export function ReplayOverlay() {
     let raf = 0;
     const tick = () => {
       // As fast as possible: no glide, the pointer sits on the last pick.
-      const p = pace.mode === "fast" ? pointerAt(from, moves, Infinity) : pointerAt(from, moves, performance.now() - t0, pace.mode === "recorded" ? pace.speed : 1);
+      // Even pace: every pick is reached within most of the pause after the step, however many it has.
+      const p = pace.mode === "fast" ? pointerAt(from, moves, Infinity) : pointerAt(from, moves, performance.now() - t0, pace.mode === "recorded" ? pace.speed : fitSpeed(moves, 0.8 * pace.intervalMs));
       if (p.at) lastAt = p.at;
       overlayFrame.pointer = p.at ? { ...project(p.at), pressing: p.pressing } : null;
       overlayFrame.trail = p.trail.map(project);
@@ -94,13 +114,19 @@ export function ReplayOverlay() {
       cancelAnimationFrame(raf);
       off();
     };
-  }, [track, rev, pace.mode, pace.speed]);
+  }, [track, rev, pace.mode, pace.speed, pace.intervalMs]);
 
-  const made = track?.length ? stateAt(track, rev - 1).dialog?.dialog : null;
-  overlayFrame.card = made && rev > 0 ? { title: dialogTitle(made), fields: dialogFields(made) } : null;
+  const cards = overlayCards(track ?? [], rev);
+  overlayFrame.card = cards.card;
+  overlayFrame.caption = cards.caption;
   if (!rp) return null;
   return (
     <>
+      {overlayFrame.caption && (
+        <div className={`replay-caption${demo ? " under-banner" : ""}`} onPointerDown={(e) => e.stopPropagation()}>
+          {overlayFrame.caption}
+        </div>
+      )}
       {overlayFrame.card && (
         <div className="replay-card" onPointerDown={(e) => e.stopPropagation()}>
           <div className="title">{overlayFrame.card.title}</div>
