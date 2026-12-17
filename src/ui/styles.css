@@ -426,8 +426,9 @@ input, select, textarea { font: inherit; }
 .dialog.insert-svg .pair input[type="text"] { width: 100px; }
 .dialog.insert-svg label { font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
 /* A window beside the command dialog (DesignPropertiesDialog.tsx): the left edge, under the sketch's DOF line, nearly the
-   viewport's height, clear of the overlay chip at the bottom. */
-.dialog.properties-dialog { max-width: 440px; right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
+   viewport's height, clear of the overlay chip at the bottom. Below the command dialog (z-index 20) and the sketch
+   palette (19): while a sketch is open the command dialog docks left too, and stays whole above the window. */
+.dialog.properties-dialog { z-index: 18; max-width: 440px; right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
 .dialog.properties-dialog .lbl.changed { color: var(--accent); }
 .dialog.properties-dialog .lbl.changed::after { content: " •"; }
 .dialog.properties-dialog hr.group { border: none; border-top: 1px solid var(--border); margin: 0; }

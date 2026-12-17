@@ -60,6 +60,6 @@ export async function applyDesignProperties(d: DesignPropertiesState): Promise<v
   const r = await s.mutate({ op: "execute", id: "document.metadata.set", params: { values } }, `design properties: ${Object.keys(values).join(", ")}`);
   // Close this opening only: the window may have been closed and opened again while the change was in flight.
   if (useStore.getState().propertiesGen !== gen) return;
-  if (r.ok) useStore.getState().openProperties(null);
+  if (r.ok) useStore.getState().openProperties(null, true);
   else useStore.getState().setPropertiesError(r.error.what.replace(/^document\.metadata\.set: /, ""));
 }

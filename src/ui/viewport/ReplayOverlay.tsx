@@ -68,12 +68,12 @@ const mix = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (
 export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean } | null; trail: { x: number; y: number }[]; card: { title: string; fields: [string, string][] } | null; caption: string | null } = { pointer: null, trail: [], card: null, caption: null };
 
 /** The cards over the entry shown at revision `rev`: the dialog its step was made in (the Design Properties window when
- *  that closed as the step landed: its OK made it), and a demo's caption for it. */
+ *  its OK closed it as the step landed, never a Cancel's close), and a demo's caption for it. */
 export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<typeof overlayFrame, "card" | "caption"> {
   if (!track.length || rev <= 0) return { card: null, caption: null };
   const was = stateAt(track, rev - 1);
   const props = was.properties?.properties;
-  if (props && track.some((e) => e.kind === "properties" && e.rev === rev && e.properties === null)) return { card: { title: "Design Properties", fields: propertiesFields(props) }, caption: captionFor(track, rev) };
+  if (props && track.some((e) => e.kind === "properties" && e.rev === rev && e.properties === null && e.applied === true)) return { card: { title: "Design Properties", fields: propertiesFields(props) }, caption: captionFor(track, rev) };
   const made = was.dialog?.dialog;
   return { card: made ? { title: dialogTitle(made), fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
 }

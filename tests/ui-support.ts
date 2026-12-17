@@ -58,8 +58,9 @@ export function screenOf(p: string | readonly [number, number]): { x: number; y:
   return projector(sk)(pos)!;
 }
 
-/** The keydown listener installKeys adds, driven with stand-in events (no DOM in the unit lane): `key(k, {ctrl, shift})`. */
-export async function standInKeys(): Promise<(k: string, mods?: { ctrl?: boolean; shift?: boolean; timeStamp?: number }) => void> {
+/** The keydown listener installKeys adds, driven with stand-in events (no DOM in the unit lane): `key(k, {ctrl, shift})`;
+ *  `inside` names a class the event's target sits in. */
+export async function standInKeys(): Promise<(k: string, mods?: { ctrl?: boolean; shift?: boolean; timeStamp?: number; inside?: string }) => void> {
   const g = globalThis as unknown as { addEventListener: unknown; removeEventListener: unknown; innerWidth: number; innerHeight: number };
   const saved = [g.addEventListener, g.removeEventListener];
   const handlers = new Map<string, (e: unknown) => void>();
@@ -72,5 +73,5 @@ export async function standInKeys(): Promise<(k: string, mods?: { ctrl?: boolean
   [g.addEventListener, g.removeEventListener] = saved;
   let clock = 100_000;
   return (k, m = {}) =>
-    handlers.get("keydown")!({ key: k, repeat: false, ctrlKey: m.ctrl ?? false, metaKey: false, altKey: false, shiftKey: m.shift ?? false, timeStamp: m.timeStamp ?? (clock += 5000), target: { tagName: "DIV" }, preventDefault: () => undefined });
+    handlers.get("keydown")!({ key: k, repeat: false, ctrlKey: m.ctrl ?? false, metaKey: false, altKey: false, shiftKey: m.shift ?? false, timeStamp: m.timeStamp ?? (clock += 5000), target: m.inside ? { tagName: "DIV", closest: (sel: string) => (sel === `.${m.inside}` ? {} : null) } : { tagName: "DIV" }, preventDefault: () => undefined });
 }

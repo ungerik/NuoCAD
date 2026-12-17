@@ -50,7 +50,7 @@ export function endRunningCommand(id: string, by: "button" | "key"): boolean {
   // The Design Properties window, a window beside the command dialog, closes as a running command does (toolbar.rs
   // design properties' `close`).
   if (id === "document.metadata" && s.properties) {
-    s.openProperties(null);
+    if (!s.busy) s.openProperties(null); // an applied change in flight keeps its window, as a dialog's does
     return true;
   }
   if (activeCommand() !== id) return false;

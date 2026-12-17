@@ -30,6 +30,7 @@ import { view } from "./viewport/view";
 import { useNavMode } from "./viewport/NavBar";
 import { selectAll } from "./selectAll";
 import { standardView } from "./viewport/gestures";
+import { WINDOW_CLASS } from "./shell/focus";
 
 let pointer = { x: innerWidth / 2, y: innerHeight / 2 };
 
@@ -100,6 +101,9 @@ export function installKeys(): () => void {
     const s = useStore.getState();
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
+    // A key pressed in a window beside the command dialog (Design Properties) is that window's (its Frame handles Esc and
+    // Enter): Esc there must not also close the command dialog, nor Delete retract the selected feature.
+    if (t.closest?.(`.${WINDOW_CLASS}`)) return;
     if (e.key === "Shift" && !e.repeat) shiftChanged(true);
     // Only Esc pressed twice in a row finishes a sketch: any other key in between resets it (modifiers alone are not keys).
     if (e.key !== "Escape" && !MODIFIERS.has(e.key)) otherKey();

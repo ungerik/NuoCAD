@@ -19,7 +19,7 @@ import { SaveMeshDialog } from "./SaveMeshDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
-import { useDialogFocus } from "../shell/focus";
+import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
@@ -93,7 +93,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
     return () => removeEventListener("keydown", key);
   }, [props.ok, okEnabled, win]);
   return (
-    <div ref={ref} className={`dialog ${left ? "left" : ""} ${props.className ?? ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`dialog ${left ? "left" : ""} ${win ? WINDOW_CLASS : ""} ${props.className ?? ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
         <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
         <span id={titleId}>{props.title}</span>

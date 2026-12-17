@@ -13,7 +13,11 @@ import { changesNote, DesignPropertiesDialog, EXPORTS_NOTE, GROUP_ENDS } from ".
 import { eventShapeOk, propertiesFields, type TrackEvent } from "../src/ui/track.js";
 import { overlayCards } from "../src/ui/viewport/ReplayOverlay.js";
 import { useStore } from "../src/ui/store.js";
-import { connected, mutated } from "./ui-support.js";
+import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
+import { outLabel } from "../src/ui/shell/ReplayBar.js";
+import { WINDOW_CLASS } from "../src/ui/shell/focus.js";
+import { stateAt } from "../src/ui/track.js";
+import { connected, mutated, standInKeys } from "./ui-support.js";
 
 const at = (name: string): number => DESIGN_KEYS.findIndex((k) => k.name === name);
 const dialog = (): DesignPropertiesState => useStore.getState().properties!;
@@ -46,6 +50,7 @@ describe("Design Properties", () => {
     const before = revision();
     await applyDesignProperties(dialog());
     expect(useStore.getState().properties).toBeNull();
+    expect(useStore.getState().propertiesApplied).toBe(true); // the track marks this close as OK's
     expect(revision()).toBe(before + 1);
     expect(metadata()).toEqual({ "com.acme.shop": { sku: 7 }, material: "PETG", project: "Bracket" });
     await mutated({ op: "undo" }, "undo");
@@ -61,6 +66,7 @@ describe("Design Properties", () => {
     await start("document.metadata");
     type("author", "Jane Doe");
     useStore.getState().openProperties(null);
+    expect(useStore.getState().propertiesApplied).toBe(false);
     expect(revision()).toBe(before);
     expect(metadata()).toEqual({});
     await start("document.metadata");
@@ -141,10 +147,17 @@ describe("Design Properties", () => {
     const track: TrackEvent[] = [
       { kind: "dialog", dialog: null, rev: 0, t: 0 },
       { kind: "properties", properties: typed, rev: 0, t: 1 },
-      { kind: "properties", properties: null, rev: 1, t: 2 },
+      { kind: "properties", properties: null, applied: true, rev: 1, t: 2 },
     ];
     expect(track.every(eventShapeOk)).toBe(true);
     expect(overlayCards(track, 1).card).toEqual({ title: "Design Properties", fields: [["Project", "Bracket"]] });
+    // A Cancel at the revision another dialog's step landed: that dialog's card, not the window's.
+    const cancelled: TrackEvent[] = [{ kind: "dialog", dialog: { kind: "createSketch" }, rev: 0, t: 0 }, track[1]!, { kind: "properties", properties: null, rev: 1, t: 2 }];
+    expect(overlayCards(cancelled, 1).card?.title).toBe("Create Sketch");
+    expect(eventShapeOk({ kind: "properties", properties: null, applied: "yes", rev: 0, t: 0 } as never)).toBe(false);
+    // The replay bar's "then:" names the window when no dialog is out, the dialog when one is.
+    expect(outLabel(stateAt(track.slice(1, 2), 0))).toBe("the Design Properties window");
+    expect(outLabel(stateAt(cancelled.slice(0, 2), 0))).toBe("the Create Sketch dialog");
     const ok = (p: unknown) => eventShapeOk({ kind: "properties", properties: p, rev: 0, t: 0 } as never);
     expect(ok({ ...d, ...withField(d, at("license"), "x".repeat(20_000)) })).toBe(true);
     expect(ok({ ...d, fields: d.fields.slice(1) })).toBe(false);
@@ -167,5 +180,35 @@ describe("Design Properties", () => {
     expect(useStore.getState().propertiesGen).toBe(gen);
     expect(useStore.getState().propertiesError).toBeNull();
     expect(metadata()).toEqual({ project: "Bracket" });
+  });
+
+  // Value: protects=a key pressed in the window is the window's: Esc there leaves the command dialog open and Delete
+  // leaves the selected feature, while the same keys pressed elsewhere still reach the app; the window's toolbar button
+  // closes it, but not while its change is in flight; fails_when=keys.ts handles keys from the window (it did: Esc also
+  // closed the command dialog, Delete retracted the selection) or the button closes a window whose OK is landing;
+  // why_new=the window is no dialog to keys.ts; seam=keys.ts with stand-in events, Toolbar endRunningCommand;
+  // no_claim=Frame's own Esc and Enter (React, not mounted here).
+  it("keeps the keys pressed in it, and its button waits for a change in flight", async () => {
+    await connected();
+    const key = await standInKeys();
+    const set = await mutated({ op: "execute", id: "document.metadata.set", params: { key: "author", value: "Jane" } }, "an author");
+    await start("sketch.create");
+    await start("document.metadata");
+    useStore.getState().select({ kind: "feature", step: set.feature });
+    const before = revision();
+    key("Escape", { inside: WINDOW_CLASS });
+    key("Delete", { inside: WINDOW_CLASS });
+    expect(useStore.getState().dialog?.kind).toBe("createSketch");
+    expect(revision()).toBe(before);
+    key("Escape");
+    expect(useStore.getState().dialog).toBeNull();
+    expect(useStore.getState().properties).not.toBeNull();
+    useStore.setState({ busy: true });
+    expect(endRunningCommand("document.metadata", "button")).toBe(true);
+    expect(useStore.getState().properties).not.toBeNull();
+    useStore.setState({ busy: false });
+    expect(endRunningCommand("document.metadata", "button")).toBe(true);
+    expect(useStore.getState().properties).toBeNull();
+    expect(metadata()).toEqual({ author: "Jane" });
   });
 });

@@ -28,8 +28,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
   | { readonly kind: "tool"; readonly tool: string | null }
   | { readonly kind: "tab"; readonly tab: string }
   | { readonly kind: "dialog"; readonly dialog: Dialog | null }
-  /** The Design Properties window (store `properties`), a window beside the command dialog. */
-  | { readonly kind: "properties"; readonly properties: DesignPropertiesState | null }
+  /** The Design Properties window (store `properties`), a window beside the command dialog; `applied` on the close its
+   *  OK made (a step landed), never on a Cancel's. */
+  | { readonly kind: "properties"; readonly properties: DesignPropertiesState | null; readonly applied?: boolean }
   /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
@@ -229,7 +230,7 @@ export function eventShapeOk(e: TrackEvent): boolean {
     case "dialog":
       return x["dialog"] === null || dialogShapeOk(x["dialog"]);
     case "properties":
-      return x["properties"] === null || propertiesShapeOk(x["properties"]);
+      return (x["applied"] === undefined || typeof x["applied"] === "boolean") && (x["properties"] === null || propertiesShapeOk(x["properties"]));
     case "display":
       return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
         && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
@@ -383,7 +384,7 @@ export class TrackRecorder {
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
-      if (n.properties !== p.properties) this.push({ kind: "properties", properties: n.properties });
+      if (n.properties !== p.properties) this.push({ kind: "properties", properties: n.properties, ...(n.properties === null && n.propertiesApplied ? { applied: true } : {}) });
       if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.
