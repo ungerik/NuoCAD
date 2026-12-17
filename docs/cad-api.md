@@ -137,7 +137,8 @@ The four failure outcomes and their next safe actions are in the guide, §7.
 
 A step exposes what it names. An extrude names its faces (`top`, `bottom`, `side:<curveId>`) and
 its edges (`<roleA>|<roleB>`, sorted) and corners (`<roleA>|<roleB>|<roleC>`, sorted; 2026-11-19, which
-reference geometry reads). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
+reference geometry reads). A surface extrude and a thicken name theirs by role too (2026-12-07; the guide, §6), but no
+reference takes those roles yet (`BadParams`). A boolean (`solid.combine`, or an extrude's join, cut or intersect; 2026-12-13) gives each
 result face the role of the operand face it came from, qualified by the maker step of that face's body
 (`<makerStep>:<role>`; an extrude's own faces `<makerStep>:<extrudeStep>:<role>`), and names edges and corners from
 those roles (the guide, §6). A fillet (2026-12-13) keeps the roles of the faces it trims and names each round after
@@ -219,11 +220,12 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-14 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-16 with `--dry-run`
 at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
-+ 6 non-catalogue), 87 params schemas (81 authored, 6 generated from the command registry), 454 of 541 fell
-back to a draft from the params doc (771 params were opaque and carry only a description; every draft
-validates as JSON Schema), 616,693 bytes of serialised tool definitions (616,552 the same day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
++ 6 non-catalogue), 89 params schemas (83 authored, 6 generated from the command registry), 452 of 541 fell
+back to a draft from the params doc (765 params were opaque and carry only a description; every draft
+validates as JSON Schema), 617,425 bytes of serialised tool definitions (616,693 on 2026-12-14, before `surface.extrude`
+and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
 plan-scans branch brought `canvas.*` into scope and its SVG import and canvas schemas; 580,516 before the ports at this
@@ -249,8 +251,10 @@ understate the authored ones.
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
-  or overlap; 2026-12-13), and sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
-(a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13). Degrees and mm on
+  or overlap; 2026-12-13), sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
+(a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
+bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
+for a surface body). Degrees and mm on
   both sides; adapters convert. Implementation: `ReplicadKernel` (`src/kernel/replicad.ts`, the
   pilot subset).
 - `SketchSolver`: `solve`, `solveAfterValueEdit`, with `SolveReport { dof, redundant, conflicting,
@@ -288,7 +292,7 @@ the batch.
 // tools/call solid_fillet           {"edges":[{"step":"01M8…","role":"side:l1|side:l2"},…],"radius":5,"intent":"round the vertical corners","expected_revision":4,"operationId":"op-5"}
 //   → {"feature":"01M9…","revision":5,"changed_bodies":["Plate"],"evaluation":{"status":"ok"}}
 // tools/call inspect_measure        {"body":"Plate"}
-//   → {"bodies":[{"name":"Plate","measures":{"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
+//   → {"bodies":[{"name":"Plate","measures":{"closed":true,"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
 // tools/call parameters_change      {"name":"w","expression":"50","unit":"mm","intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
 //   → (future: the rectangle's p1 bound to w) {"revision":6,"recomputed":["01M8…","01M9…"]}
 ```

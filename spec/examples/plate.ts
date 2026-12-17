@@ -66,5 +66,6 @@ export function buildPlate(ops: CadOps): { readonly plate: OpResult; readonly vo
   const stale = ops.solid.fillet({ edges: vertical, radius: 1 }, meta(0, "a stale write", "op-7"));
   if (stale.ok || stale.error.code !== "Conflict") throw new Error("a stale revision must be a Conflict");
 
-  return { plate, volumeBefore: before.volume_mm3, volumeAfter: after.volume_mm3 };
+  // The plate is a solid: its volume is never null.
+  return { plate, volumeBefore: before.volume_mm3!, volumeAfter: after.volume_mm3! };
 }

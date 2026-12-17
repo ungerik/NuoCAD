@@ -1,0 +1,26 @@
+{
+  "title": "Surface modeling",
+  "group": "Surface modeling",
+  "order": 7,
+  "description": "A bent angle bracket made the way sheet metal is drawn: an open profile (a floor, a bend and a wall) on the upright XZ plane swept into a surface body with Surface Extrude, and Thicken turning that sheet into the solid bracket, then edited thicker. A hole is cut through the floor with an Extrude Cut that leaves the sheet alone; a second sheet across the wall, thickened with Cut, makes an adjusting slot. Last, the sheet is edited wider, and the bracket, its hole and its slot follow.",
+  "calls": [
+    { "intent": "a sketch on the upright plane through the origin", "say": "The bracket starts as its side view: a sketch on the upright plane through the origin, its X along the world's −X and Z up, so the floor reaches towards the viewer.", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 0], "x_dir": [-1, 0, 0], "y_dir": [0, 0, 1] }, "name": "Profile" } } },
+    { "intent": "the floor", "say": "Line: the floor of the bracket, 30 mm long. The profile stays open: a surface needs no closed loop.", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-30, 0], [0, 0]] } } },
+    { "intent": "the bend, radius 4", "say": "3-Point Arc: a quarter-circle bend of radius 4 mm turns the floor upwards, as a sheet-metal brake would.", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": [0, 0], "through": [2.8284271247461903, 1.1715728752538097], "end": [4, 4] } } },
+    { "intent": "the wall", "say": "Line: the wall rises from the end of the bend, 26 mm up.", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[4, 4], [4, 30]] } } },
+    { "intent": "done with the profile", "say": "Finish Sketch. The three curves are one open chain, ready to sweep.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep the profile into a sheet, 40 mm wide", "say": "Surface Extrude sweeps the picked curves 40 mm, half to each side of the sketch: a surface body of zero thickness, the bracket's outer skin, named Sheet.", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["l1", "a1", "l2"], "distance": 40, "extent": "symmetric", "name": "Sheet" } } },
+    { "intent": "thicken the sheet into the bracket", "say": "Thicken grows the sheet 2 mm into a solid, inwards towards the bend's centre, so the sheet stays the outside. The solid is a new body, Bracket; the sheet stays as it was.", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["Sheet"], "thickness": -2, "name": "Bracket" } } },
+    { "intent": "a thicker plate", "say": "The Thicken edited to a 3 mm plate instead of 2. It still fits inside the 4 mm bend.", "call": { "op": "amend", "stepId": "$6", "params": { "thickness": -3 } } },
+    { "intent": "a sketch on the ground plane for the floor's hole", "say": "Create Sketch on XY, the plane the floor's underside lies on.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Hole" } } },
+    { "intent": "the mounting hole", "say": "Center Diameter Circle: an 8 mm mounting hole near the floor's free end.", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [18, 0], "radius": 4 } } },
+    { "intent": "done with the hole", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "cut the hole through the floor", "say": "Extrude with Cut, 10 mm up through the floor. With no target picked it cuts the solids and leaves the surface body alone.", "call": { "op": "solid.extrude", "params": { "distance": 10, "operation": "cut" } } },
+    { "intent": "a sketch across the wall, 14 mm up", "say": "Create Sketch on a plane parallel to the ground, 14 mm up, where the wall's slot starts.", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 14], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "Slot" } } },
+    { "intent": "a line through the wall", "say": "Line: one line straight through the wall, along the bracket's middle.", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-10, 0], [4, 0]] } } },
+    { "intent": "done with the slot's line", "say": "Finish Sketch.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "sweep the line up into a second sheet", "say": "Surface Extrude sweeps the line 10 mm up: a flat sheet standing across the wall, named SlotSheet.", "call": { "op": "execute", "id": "surface.extrude", "params": { "curves": ["l1"], "distance": 10, "name": "SlotSheet" } } },
+    { "intent": "thicken it as a cut: the slot", "say": "Thicken with Cut, 5 mm about the sheet's middle, targeting Bracket: the thickened sheet is cut from the wall, leaving a slot 5 mm wide and 10 mm tall.", "call": { "op": "execute", "id": "surface.thicken", "params": { "bodies": ["SlotSheet"], "thickness": 5, "symmetric": true, "operation": "cut", "targets": ["Bracket"] } } },
+    { "intent": "a wider bracket", "say": "The first Surface Extrude edited to 50 mm wide instead of 40. The bracket is rebuilt from the wider sheet, and its hole and slot follow.", "call": { "op": "amend", "stepId": "$5", "params": { "distance": 50 } } }
+  ]
+}

@@ -14,7 +14,7 @@ import { describeCommand } from "../src/runtime/commands.js";
 
 const REL = 1e-6;
 const close = (got: number, want: number, rel = REL) => expect(Math.abs(got - want)).toBeLessThanOrEqual(rel * Math.max(1, Math.abs(want)));
-const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3;
+const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3!;
 const engrave = (ops: PilotCadOps, params: Record<string, unknown>, intent = "engrave") => ops.execute("solid.engrave", params, meta(ops, intent));
 const landed = (r: OpResult) => expect(r.evaluation.status).toBe("ok");
 const BLOCK = 40 * 30 * 10;
@@ -333,7 +333,7 @@ describe("GeometryKernel sweep and revolve", () => {
     ] };
     const arc = { kind: "arc" as const, from: [10, 0] as [number, number], to: [-10, 0] as [number, number], center: [0, 0] as [number, number], mid: [0, 10] as [number, number], ccw: true, curveId: "a1" };
     const swept = kernel.sweep(square, { frame, segments: [arc] }, [0, 0, 1]);
-    close(kernel.measure(swept.body).volume_mm3, 4 * 10 * Math.PI);
+    close(kernel.measure(swept.body).volume_mm3!, 4 * 10 * Math.PI);
     expect(kernel.measure(swept.body).bbox.min[2]).toBeCloseTo(-2, 9);
     expect(swept.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:floor", "side:left", "side:right", "side:top", "start"]);
     const tight = { ...arc, from: [0.5, 0] as [number, number], to: [-0.5, 0] as [number, number], mid: [0, 0.5] as [number, number] };
@@ -346,10 +346,10 @@ describe("GeometryKernel sweep and revolve", () => {
     ] };
     const axis = { origin: [0, 0] as [number, number], direction: [0, 1] as [number, number] };
     const whole = kernel.revolve(quarter, frame, axis, 360);
-    close(kernel.measure(whole.body).volume_mm3, (2 / 3) * Math.PI * 27);
+    close(kernel.measure(whole.body).volume_mm3!, (2 / 3) * Math.PI * 27);
     expect(whole.topology.faces.map((f) => f.role).sort()).toEqual(["side:base", "side:round"]);
     const part = kernel.revolve(quarter, frame, axis, 90);
-    close(kernel.measure(part.body).volume_mm3, (2 / 3) * Math.PI * 27 / 4);
+    close(kernel.measure(part.body).volume_mm3!, (2 / 3) * Math.PI * 27 / 4);
     expect(part.topology.faces.map((f) => f.role).sort()).toEqual(["end", "side:base", "side:round", "start"]);
     const across = { segments: [
       { kind: "line" as const, from: [-1, 0] as [number, number], to: [1, 0] as [number, number], curveId: "a" },

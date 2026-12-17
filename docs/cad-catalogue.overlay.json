@@ -3848,31 +3848,54 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
+                    "closed": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "false for a surface body (open edges): it encloses no volume"
+                    },
                     "volume_mm3": {
-                      "type": "number",
-                      "x-kind": "number"
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "x-kind": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "x-kind": "nullable",
+                      "description": "null for a surface body"
                     },
                     "area_mm2": {
                       "type": "number",
                       "x-kind": "number"
                     },
                     "center_of_mass": {
-                      "type": "array",
-                      "prefixItems": [
+                      "anyOf": [
                         {
-                          "type": "number"
+                          "type": "array",
+                          "prefixItems": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "number"
+                            }
+                          ],
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": false,
+                          "x-kind": "point3"
                         },
                         {
-                          "type": "number"
-                        },
-                        {
-                          "type": "number"
+                          "type": "null"
                         }
                       ],
-                      "minItems": 3,
-                      "maxItems": 3,
-                      "items": false,
-                      "x-kind": "point3"
+                      "x-kind": "nullable",
+                      "description": "null for a surface body"
                     },
                     "bbox": {
                       "type": "object",
@@ -3931,6 +3954,7 @@
                     }
                   },
                   "required": [
+                    "closed",
                     "volume_mm3",
                     "area_mm2",
                     "center_of_mass",
@@ -17891,12 +17915,205 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "distance (number, mm)",
+        "extent: distance|symmetric (symmetric: distance is the total length, split evenly; upstream's total_distance). NuoCAD's solid.extrude keys: upstream spells this direction: symmetric",
+        "direction: positive|negative",
+        "sketch (defaults to the last finished sketch)",
+        "curves: open or closed chains of sketch curves meeting end to end (upstream curve_chains)",
+        "profiles: \"all\" (the default when no curves are given: every profile, shared sides merged), or index, {curves: [ids]} and {point: [x, y]} picks as solid.extrude",
+        "name (a surface body: walls only, no caps; each wall faces the curve's direction crossed with the sketch normal)"
+      ],
+      "rejectedModes": [
+        "distance as an expression string (needs the ExpressionEvaluator seam)",
+        "to / to_offset (To Object)",
+        "to_next (each wall runs on until it meets a body)",
+        "convention: legacy_per_side",
+        "distance2 (a second side)",
+        "start_offset",
+        "taper / corner (a leaning wall; closed profiles only upstream)",
+        "body_name"
+      ],
+      "dependencies": [
+        "sketch.finish"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "distance"
+        ],
+        "if": {
+          "properties": {
+            "extent": {
+              "const": "symmetric"
+            }
+          },
+          "required": [
+            "extent"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "direction"
+            ]
+          }
+        },
+        "properties": {
+          "curves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "sketch curve ids (not construction geometry), chained end to end where their ends meet within 1e-6 mm (turned round where they must be): each chain, open or closed, sweeps one run of walls. With profiles, both are swept"
+          },
+          "profiles": {
+            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile, the sides two regions share merged away (upstream merge_regions); \"all\" for every profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
+            "oneOf": [
+              {
+                "const": "all"
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10000,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "curves"
+                      ],
+                      "properties": {
+                        "curves": {
+                          "type": "array",
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "point"
+                      ],
+                      "properties": {
+                        "point": {
+                          "type": "array",
+                          "minItems": 2,
+                          "maxItems": 2,
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "distance": {
+            "type": "number",
+            "description": "mm; with extent symmetric the total length, split evenly about the sketch plane (upstream's total_distance)",
+            "maximum": 1000000,
+            "minimum": 0.000001
+          },
+          "extent": {
+            "enum": [
+              "distance",
+              "symmetric"
+            ],
+            "default": "distance"
+          },
+          "direction": {
+            "enum": [
+              "positive",
+              "negative"
+            ],
+            "default": "positive"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a sketch: its sketch.create step id; default the last finished sketch"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new surface body's name; default the next free BodyN"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "name",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "S1 of docs/plans/2026-12-07-surfaces.md. The body is a surface body: inspect.measure answers closed false with a null volume and centre of mass, and a print tessellation refuses it."
     },
     "surface.fair": {
       "canonicalId": "surface.fair",
@@ -18129,12 +18346,138 @@
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "bodies: [one surface body name] (the thicken records the step that made it: renaming the body later keeps the thicken)",
+        "thickness (signed number, mm: along the faces' normals, negative against them)",
+        "symmetric (half the thickness each way)",
+        "operation: new|join|cut|intersect (the surface stays; new makes the solid a body of its own, the others apply it to the targets as an extrude does, upstream apply_traced)",
+        "targets (body names; default: every body before the step; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on any other surface its tool meets), an intersect only the thickened one and refuses any other)",
+        "name (the new solid body's name; default the next free BodyN; a new body or a join with nothing to join only)"
+      ],
+      "rejectedModes": [
+        "thickness as an expression string (needs the ExpressionEvaluator seam)",
+        "bodies with more than one body (one thicken per surface for now)",
+        "body_name",
+        "form_half_walls / form_planar_walls",
+        "operation: new_component, component_name, new_component (components are not ported)",
+        "keep_removed (a cut that also keeps the material it removes as bodies, upstream #29393)"
+      ],
+      "dependencies": [
+        "surface.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies",
+          "thickness"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "the surface body to thicken (one with open edges): exactly one for now"
+          },
+          "thickness": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "not": {
+              "type": "number",
+              "exclusiveMinimum": -0.000001,
+              "exclusiveMaximum": 0.000001
+            },
+            "description": "mm along the faces' normals (negative: against them), at least 1e-06 either way; with symmetric the total, half each way. Refused where the offset reaches a curved face's radius of curvature (the face would collapse)"
+          },
+          "symmetric": {
+            "type": "boolean",
+            "default": false
+          },
+          "operation": {
+            "enum": [
+              "new",
+              "join",
+              "cut",
+              "intersect"
+            ],
+            "default": "new",
+            "description": "new: the solid is a body of its own; join, cut or intersect: the solid applied to the targets as an extrude's tool is. The surface stays either way"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "join/cut/intersect only: the bodies it applies to, by name (recorded by the step that made each, so a rename keeps them). Omitted: every body before the step in the log; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on any other surface body its tool meets), an intersect only the thickened surface, and it fails on any other surface body (name the solids instead)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the new solid's name; default the next free BodyN. Only for a new body, or a join with no targets while the design has no solid"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "created_bodies",
+          "faces",
+          "edges"
+        ],
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "index",
+                "role"
+              ],
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "role": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "authored": true,
+      "note": "S2 of docs/plans/2026-12-07-surfaces.md. Built with OCCT's offset by join, a ruled wall on each open edge and sewing, not MakeThickSolidBySimple (wrong volume at a sharp crease). Roles: the skin on the side the normals point to keeps the face's role, the other skin is opposite:<role>, the wall on open edge E is wall:E."
     },
     "surface.trim": {
       "canonicalId": "surface.trim",

@@ -66,7 +66,7 @@ describe("tessellate for print", () => {
       expect(print.indices.length).toBeLessThanOrEqual(display.indices.length);
       expect(print.positions.length).toBeLessThan(display.positions.length);
       // Chords lie within 0.01 mm of the surface, so the volumes differ by at most about area × tolerance.
-      expect(Math.abs(enclosed(print) - m.volume_mm3)).toBeLessThan(m.area_mm2 * 0.01);
+      expect(Math.abs(enclosed(print) - m.volume_mm3!)).toBeLessThan(m.area_mm2 * 0.01);
     }
   });
 
@@ -81,7 +81,8 @@ describe("tessellate for print", () => {
     const open = { __brand: "Body", shape: face } as unknown as Body;
     expect(kernel.tessellate(open, "display").indices.length).toBe(6);
     expect(() => kernel.tessellate(open, "print")).toThrow(KernelFailure);
-    expect(() => kernel.tessellate(open, "print")).toThrow(/not closed: 4 open edges/);
+    // Refused by the body's kind before any mesh is made (a surface body, as surface.extrude builds; tests/surfaces.test.ts).
+    expect(() => kernel.tessellate(open, "print")).toThrow(/surface body \(4 open edges\)/);
     const pinched = { __brand: "Body", shape: makeBox([0, 0, 0], [10, 10, 10]).fuse(makeBox([10, 10, 0], [20, 20, 10])) } as unknown as Body;
     expect(() => kernel.tessellate(pinched, "print")).toThrow(/not closed: 0 open edges, 2 edges run twice the same way/);
   });

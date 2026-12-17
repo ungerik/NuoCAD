@@ -24,7 +24,7 @@ function openPlate(runtime: CadRuntime): Response {
 function measuredVolume(r: Response): number {
   if (r.kind !== "measured" || !r.ok) throw new Error(`expected a measure, got ${JSON.stringify(r)}`);
   expect(r.bodies.map((b) => b.name)).toEqual(["Body1"]);
-  return r.bodies[0]!.measures.volume_mm3;
+  return r.bodies[0]!.measures.volume_mm3!;
 }
 
 describe("nuocad (the core entry)", () => {

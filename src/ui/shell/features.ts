@@ -19,8 +19,9 @@ export interface FeatureItem {
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
-const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave" };
-const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave" };
+const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken" };
+/** Feature names by command: upstream's type names (document.rs type_name), numbered per kind. */
+const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken" };
 
 /** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
  *  upstream #3584); the folder is shown only when there are any. */
@@ -52,12 +53,13 @@ export function featureList(snap: Snapshot): FeatureItem[] {
     const kind = KIND[s.command]!;
     const n = (counts.get(kind) ?? 0) + 1;
     counts.set(kind, n);
-    // A sketch is broken when any of its own steps is: the finish carries the solve.
+    // A sketch is broken when any of its own steps is: the finish carries the solve. A step with an item of its own (an
+    // extrude or a surface extrude that reads the sketch) shows its status there.
     let worst: StepStatus = st?.status ?? "ok";
     let error = st?.error;
     if (s.command === "sketch.create") {
       for (const own of snap.steps) {
-        if (own.params["sketch"] !== s.stepId || own.retracted || own.command === "solid.extrude") continue;
+        if (own.params["sketch"] !== s.stepId || own.retracted || own.command === "solid.extrude" || own.command === "surface.extrude") continue;
         const o = status.get(own.stepId);
         if (o && o.status !== "ok" && o.status !== "retracted") (worst = o.status), (error = o.error);
       }

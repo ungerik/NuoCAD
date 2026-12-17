@@ -113,6 +113,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Skins, fairings, wingtips and cowlings are surfaces first; thickening one gives the part.
 - **Cons:** Every body command, the measures, export and the viewport learn that a body can be open.
 - **Effort:** S1 and S2 CC M each; S3 to S6 CC L each. **Priority:** P1. **Depends on:** nothing for S1.
+- **Done (2026-12-07):** S1 and S2 (`surface.extrude`, `surface.thicken`; its join, cut and intersect 2026-12-13,
+  after the booleans landed). **Left of S1:** a
+  surface's faces and edges in `model.faces` / `model.edges`, and STEP export, wait for those commands' own ports
+  (none exists yet). Fillet edges, sketches on a face and projections take roles of extrude, fillet and combine steps
+  only, so a surface's or a thickened body's roles cannot be referenced yet. One body per thicken; `bodies` with several waits
+  for a decision on how the new bodies are named. Upstream's STL and 3MF write a surface's mesh, while NuoCAD's print
+  tessellation refuses it: an open question for the owner once export is ported.
+- **Open from the S1/S2 review (2026-12-08):** Thicken refuses a ring whose outline and hole grow into each other;
+  joining them is not ported. A solid OCCT left with a sewing gap now measures as a surface (no volume), as
+  upstream's does. Closed 2026-12-10: a thicken records the step that made its surface, so a rename keeps it; the
+  timeline lists both surface commands, and a surface extrude leaves its sketch shown, as upstream's does. Left: a
+  thicken's `bodies` keeps the name it was given, so after a rename its params show the old name (replay reads the
+  recorded step; `foldedSteps` gives the current one in `bodyNames.bodies` since 2026-12-17); double-clicking a surface step in the timeline says the command is not ported, until the surface
+  dialogs are.
+- **Found at `0d753a90` (2026-12-13):** upstream sweeps a whole spline or ellipse into one wall (8521e0c81a, #27717);
+  NuoCAD gives an ellipse four walls (`side:e1` to `side:e1#4`) and a spline one per span, so porting it renames those
+  walls. A boolean's message for a surface operand names Thicken only, until Surface › Trim and Stitch are ported.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

@@ -15,8 +15,8 @@ import { heights, type WallFace } from "../src/ops/emboss.js";
 
 const REL = 1e-6;
 const close = (got: number, want: number, rel = REL) => expect(Math.abs(got - want)).toBeLessThanOrEqual(rel * Math.max(1, Math.abs(want)));
-const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3;
-const centerOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.center_of_mass;
+const volumeOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.volume_mm3!;
+const centerOf = (ops: PilotCadOps, name: string) => ops.getState().bodies.find((b) => b.name === name)!.measures.center_of_mass!;
 const emboss = (ops: PilotCadOps, params: Record<string, unknown>, intent = "emboss") => ops.execute("solid.emboss", params, meta(ops, intent));
 
 /** Upstream block_logo: the box Block, 40 × 30 × 10, and the sketch Logo on its top with one rectangle p0..p1. `onFace`

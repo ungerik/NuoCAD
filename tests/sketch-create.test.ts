@@ -27,7 +27,7 @@ function pos(ops: PilotCadOps, id: string): readonly [number, number] {
 function volume(ops: PilotCadOps): number {
   must(ops.sketch.finish({}, meta(ops, "done")));
   must(ops.solid.extrude({ distance: 10 }, meta(ops, "10 mm")));
-  return ops.getState().bodies[0]!.measures.volume_mm3;
+  return ops.getState().bodies[0]!.measures.volume_mm3!;
 }
 
 function dof(r: OpResult): number | undefined {

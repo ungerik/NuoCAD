@@ -43,7 +43,8 @@ export interface SketchChange {
 export interface BodyChange {
   readonly name: string;
   readonly change: "created" | "changed" | "removed";
-  readonly volume_mm3: { before?: number; after?: number };
+  /** Null on a side where the body is a surface body (it encloses no volume). */
+  readonly volume_mm3: { before?: number | null; after?: number | null };
   readonly faces: { before?: number; after?: number };
   readonly edges: { before?: number; after?: number };
 }

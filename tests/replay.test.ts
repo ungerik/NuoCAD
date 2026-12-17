@@ -286,7 +286,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
     const { extrude } = box(ops, { plane: "XY", distance: 20, name: "Box" });
     const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
     must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
-    const once = ops.getState().bodies[0]!.measures.volume_mm3;
+    const once = ops.getState().bodies[0]!.measures.volume_mm3!;
     expect(Math.abs(once - (40 * 30 * 20 - (4 - Math.PI) * 25 * 20))).toBeLessThan(1e-6);
     must(ops.solid.fillet({ edges: [{ step: extrude.feature, role: "side:l1|top" }], radius: 2 }, meta(ops, "and one top edge")));
     const twice = ops.getState().bodies[0]!.measures;
@@ -299,7 +299,7 @@ describe("second fillets, retract resolutions and stranded sketches", () => {
     const e = box(fresh, { plane: "XY", distance: 20, name: "Box" }).extrude;
     must(fresh.solid.fillet({ edges: vertical.map((role) => ({ step: e.feature, role })), radius: 4 }, meta(fresh, "round the corners")));
     must(fresh.solid.fillet({ edges: [{ step: e.feature, role: "side:l1|top" }], radius: 2 }, meta(fresh, "and one top edge")));
-    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(fresh.getState().bodies[0]!.measures.volume_mm3, 9);
+    expect(ops.getState().bodies[0]!.measures.volume_mm3).toBeCloseTo(fresh.getState().bodies[0]!.measures.volume_mm3!, 9);
   });
 
   // Value: protects=a fillet reference to an edge an earlier fillet rounded away makes the fillet fail loudly, also
@@ -653,7 +653,7 @@ describe("memo keys and bound", () => {
       ...kernelReads(kernel),
       extrude: () => (extrudes++, { body: { __brand: "Body" }, topology: { faces: [], edges: [] } }),
       fillet: (b) => ({ body: b, topology: { faces: [], edges: [] } }),
-      measure: () => ({ volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
+      measure: () => ({ closed: true, volume_mm3: 0, area_mm2: 0, center_of_mass: [0, 0, 0], bbox: { min: [0, 0, 0], max: [0, 0, 0] }, faces: 0, edges: 0 }),
       topology: () => ({ faces: [], edges: [] }),
       // Only display meshes are asked for here (the runtime draws them), so the stub gives one for any purpose.
       tessellate: <P extends TessellationPurpose>() => empty as TessellationFor<P>,
@@ -809,7 +809,7 @@ describe("recorded decisions", () => {
     const edges = rb.getState().steps.find((s) => s.stepId === e2.feature)!.topology!.edges;
     expect(edges.find((x) => x.index === index)!.role).not.toBe("bottom|side:l1"); // the index now names another edge
     expect(status(rb, fa.feature)).toBe("ok");
-    const v = rb.getState().bodies.find((b) => b.name === "A")!.measures.volume_mm3;
+    const v = rb.getState().bodies.find((b) => b.name === "A")!.measures.volume_mm3!;
     expect(Math.abs(v - (40 * 30 * 10 - (1 - Math.PI / 4) * 4 * 40))).toBeLessThanOrEqual(1e-6 * v);
   });
 
@@ -1032,7 +1032,7 @@ describe("amends of a step's own picks and values (D3)", () => {
     const x = must(ops.solid.extrude({ distance: 10, name: "X" }, meta(ops, "both regions")));
     return { ops, puck, x, bottom: x.edges!.find((e) => e.role === "bottom|side:l1")!.index };
   };
-  const removed = (ops: PilotCadOps, plate: number) => plate - ops.getState().bodies[0]!.measures.volume_mm3;
+  const removed = (ops: PilotCadOps, plate: number) => plate - ops.getState().bodies[0]!.measures.volume_mm3!;
   const round = (r: number, length: number) => (1 - Math.PI / 4) * r * r * length;
 
   // Value: protects=QA ISSUE-001: a fillet settled by a rebind (by role or by index) takes an amend that sends its edges
@@ -1426,7 +1426,7 @@ describe("amends that resend, reorder or keep what a step had (third pass)", () 
     expect([status(ops, fillet.feature), ops.getState().conflicts.map((c) => c.conflictKey)]).toEqual(["conflict", [key]]);
     must(ops.resolve(key, { rebind: rebindOf("role", second) }, meta(ops, "onto the new extrude")));
     expect(status(ops, fillet.feature)).toBe("ok");
-    expectClose(40 * 30 * 20 - ops.getState().bodies[0]!.measures.volume_mm3, round(3, 20), 1e-4);
+    expectClose(40 * 30 * 20 - ops.getState().bodies[0]!.measures.volume_mm3!, round(3, 20), 1e-4);
   });
 
   // Value: protects=the id floor's per-sketch walk for minting steps without a record of their own (points written by hand
@@ -1758,7 +1758,7 @@ describe("a step's own amend, resolutions and previews: the remaining core cells
       const { ops, f, a2 } = settled((a) => ({ rebind: { step: a.feature, index: a.edges!.find((e) => e.role === CORNER)!.index } }));
       must(ops.amend(a2.feature, { distance: 30 }, meta(ops, "taller")));
       expect(status(ops, f.feature)).toBe("ok");
-      expectClose(40 * 30 * 30 + Math.PI * 25 * 30 - ops.getState().bodies[0]!.measures.volume_mm3, (1 - Math.PI / 4) * 4 * 30, 1e-4);
+      expectClose(40 * 30 * 30 + Math.PI * 25 * 30 - ops.getState().bodies[0]!.measures.volume_mm3!, (1 - Math.PI / 4) * 4 * 30, 1e-4);
     }],
     ["a fillet dropped by its resolution refuses an amend and stays dropped across earlier changes", () => {
       const { ops, puck, r, f } = settled(() => ({ retract: true }));

@@ -354,7 +354,7 @@ describe("profiles whose curve ends nearly meet", () => {
     expect(Math.abs(ps.reduce((s, p) => s + p.area, 0) - 400)).toBeLessThan(1e-3);
     const frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] } as const;
     const { body } = kernel.extrude(ps, frame, { type: "distance", distance: 5, direction: "positive" });
-    expect(Math.abs(kernel.measure(body).volume_mm3 - 2000)).toBeLessThan(5e-3);
+    expect(Math.abs(kernel.measure(body).volume_mm3! - 2000)).toBeLessThan(5e-3);
   });
 
   // Value: protects=profile finding never throws on a fan of lines whose inner ends are spread under the join distance

@@ -270,8 +270,8 @@ export interface Totals {
 
 export function totals(bodies: readonly { measures: Measures }[]): Totals {
   const ms = bodies.map((b) => b.measures);
-  const volume = ms.reduce((s, m) => s + m.volume_mm3, 0);
-  const com = [0, 1, 2].map((k) => ms.reduce((s, m) => s + m.center_of_mass[k]! * m.volume_mm3, 0) / (volume || 1)) as [number, number, number];
+  const volume = ms.reduce((s, m) => s + (m.volume_mm3 ?? 0), 0);
+  const com = [0, 1, 2].map((k) => ms.reduce((s, m) => s + (m.center_of_mass?.[k] ?? 0) * (m.volume_mm3 ?? 0), 0) / (volume || 1)) as [number, number, number];
   const min = [0, 1, 2].map((k) => Math.min(...ms.map((m) => m.bbox.min[k]!))) as [number, number, number];
   const max = [0, 1, 2].map((k) => Math.max(...ms.map((m) => m.bbox.max[k]!))) as [number, number, number];
   return { body_count: ms.length, volume_mm3: volume, area_mm2: ms.reduce((s, m) => s + m.area_mm2, 0), center_of_mass: com, bbox: { min, max }, faces: ms.reduce((s, m) => s + m.faces, 0) };

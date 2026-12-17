@@ -38,7 +38,7 @@ describe("the kernel boolean", () => {
     const m = kernel.measure(r.body!);
     expectClose(m.volume_mm3, 45571.68026350791, 1e-9);
     expectClose(m.area_mm2, 8634.336052701581, 1e-9);
-    expectClose([...m.center_of_mass], [26.46176756194705, 20, 13.970793611305016], 1e-9);
+    expectClose([...m.center_of_mass!], [26.46176756194705, 20, 13.970793611305016], 1e-9);
     expect(m.bbox).toEqual({ min: [0, 0, 0], max: [52, 40, 40] });
     expect(m.faces).toBe(9);
     expect(r.pieces).toBe(1);

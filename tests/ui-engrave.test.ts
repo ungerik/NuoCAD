@@ -35,7 +35,7 @@ const dialog = () => {
   expect(d?.kind).toBe("engrave");
   return d as Extract<Dialog, { kind: "engrave" }>;
 };
-const volume = (name: string) => useStore.getState().snapshot!.state.bodies.find((b) => b.name === name)!.measures.volume_mm3;
+const volume = (name: string) => useStore.getState().snapshot!.state.bodies.find((b) => b.name === name)!.measures.volume_mm3!;
 
 describe("the Engrave dialog", () => {
   // Value: protects=Engrave is listed after Emboss in SOLID › CREATE with its own icon although upstream has no such

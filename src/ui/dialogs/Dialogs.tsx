@@ -638,9 +638,9 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
           return (
             <div key={name} style={{ marginBottom: 6 }}>
               <b>{name}</b>
-              <div><span className="k">Volume</span>{f(m.volume_mm3)} mm³</div>
+              <div><span className="k">Volume</span>{m.volume_mm3 === null ? "none (a surface body)" : `${f(m.volume_mm3)} mm³`}</div>
               <div><span className="k">Area</span>{f(m.area_mm2)} mm²</div>
-              <div><span className="k">Centre of mass</span>{m.center_of_mass.map(f).join(", ")}</div>
+              {m.center_of_mass && <div><span className="k">Centre of mass</span>{m.center_of_mass.map(f).join(", ")}</div>}
               <div><span className="k">Size</span>{m.bbox.max.map((v, i) => f(v - m.bbox.min[i]!)).join(" × ")} mm</div>
               <div><span className="k">Faces / edges</span>{m.faces} / {m.edges}</div>
             </div>

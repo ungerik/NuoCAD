@@ -265,25 +265,33 @@ describe("file.save_mesh", () => {
     expect(must(ops.file.saveMesh()).triangles).toBeGreaterThan(12);
   });
 
-  // Value: protects=a body whose mesh is not closed (an open surface) is refused with upstream's reason, never written
-  // as a solid; fails_when=the kernel's refusal escapes as a throw or the export writes the open mesh; why_new=
+  // Value: protects=a body whose mesh is not closed is refused with upstream's reason, and a surface body (open edges)
+  // with the print tessellation's reason naming it, never written as a solid; fails_when=the kernel's refusal escapes as
+  // a throw, the export writes the open mesh, or the mesh refusal loses upstream's wording; why_new=
   // docs/plans/2026-12-07-surfaces.md:25,68 (STL refuses a surface); seam=a kernel whose print tessellation is handed an
-  // open replicad face (no command builds a surface yet); no_claim=surface bodies themselves (S1).
+  // open replicad face (a surface body, refused before meshing since S1), and one whose print mesh fails the closed
+  // check (no real closed body meshes open); no_claim=the mesh check's counts on a real body.
   it("refuses a body whose mesh is not closed, with upstream's reason", () => {
     const face = { __brand: "Body", shape: (drawRectangle(10, 10).sketchOnPlane("XY") as Sketch).face() } as unknown as Body;
-    const openPrint: GeometryKernel = {
+    const withPrint = (tessellate: GeometryKernel["tessellate"]): GeometryKernel => ({
       ...kernelReads(kernel),
       extrude: (...a) => kernel.extrude(...a),
       fillet: (...a) => kernel.fillet(...a),
       measure: (b) => kernel.measure(b),
       topology: (b) => kernel.topology(b),
-      tessellate: ((b: Body, p: "display" | "print", t?: number) => kernel.tessellate(p === "print" ? face : b, p, t)) as GeometryKernel["tessellate"],
-    };
-    const ops = new PilotCadOps(openPrint, solver);
-    box(ops);
-    const r = refused(ops.file.saveMesh(), "KernelFailed");
+      tessellate,
+    });
+    const surface = new PilotCadOps(withPrint(((b: Body, p: "display" | "print", t?: number) => kernel.tessellate(p === "print" ? face : b, p, t)) as GeometryKernel["tessellate"]), solver);
+    box(surface);
+    expect(refused(surface.file.saveMesh(), "KernelFailed").what).toMatch(/^file\.save_mesh: Box: the body is a surface body \(4 open edges\).*Thicken/);
+    const open = new PilotCadOps(withPrint(((b: Body, p: "display" | "print", t?: number) => {
+      if (p === "print") throw new KernelFailure("tessellate", "the print mesh is not closed: 4 open edges, 0 edges run twice the same way", "print");
+      return kernel.tessellate(b, p, t);
+    }) as GeometryKernel["tessellate"]), solver);
+    box(open);
+    const r = refused(open.file.saveMesh(), "KernelFailed");
     expect(r.what).toBe("file.save_mesh: Box: the mesh written is not a clean closed surface (4 open edges, 0 edges run twice the same way); STL export takes closed solids only, as a slicer would report or repair it");
-    expect(refused(ops.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
+    expect(refused(open.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
   });
 
   // Value: protects=an export never hands back a file with no triangles (an 84-byte STL, an empty solid, a 3MF of empty

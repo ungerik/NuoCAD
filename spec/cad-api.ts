@@ -126,10 +126,13 @@ export interface OpResult {
   readonly operationId: string;
 }
 
+/** A surface body (one with open edges) is not `closed`: it encloses no volume, so `volume_mm3` and `center_of_mass` are
+ *  null (upstream inspect.rs measure_sheet). */
 export interface Measures {
-  readonly volume_mm3: number;
+  readonly closed: boolean;
+  readonly volume_mm3: number | null;
   readonly area_mm2: number;
-  readonly center_of_mass: Vec3;
+  readonly center_of_mass: Vec3 | null;
   readonly bbox: { readonly min: Vec3; readonly max: Vec3 };
   readonly faces: number;
   readonly edges: number;

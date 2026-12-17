@@ -47,9 +47,9 @@ describe("solid.extrude taper", () => {
     const r = must(ops.solid.extrude({ distance: 30, taper: 10, name: "Frustum" }, meta(ops, "a tapered block")));
     expect(r.evaluation.status).toBe("ok");
     const m = body(ops, "Frustum");
-    close(m.volume_mm3, 61814.82595953696);
+    close(m.volume_mm3!, 61814.82595953696);
     close(m.area_mm2, 9676.91517028238);
-    close(m.center_of_mass[2], 16.162703882981894);
+    close(m.center_of_mass![2], 16.162703882981894);
     close(m.bbox.max[0], 25.28980942125395);
     close(m.bbox.max[2], 30);
     expect(r.faces!.map((f) => f.role).sort()).toEqual(["bottom", "side:l1", "side:l2", "side:l3", "side:l4", "top"].sort());
@@ -66,20 +66,20 @@ describe("solid.extrude taper", () => {
       must(ops.solid.extrude({ name: "B", ...params }, meta(ops, "a tapered block")));
       return body(ops, "B");
     };
-    close(one({ distance: 30, taper: -10 }).volume_mm3, frustum(40, 30, -10));
+    close(one({ distance: 30, taper: -10 }).volume_mm3!, frustum(40, 30, -10));
     const down = one({ distance: 30, taper: 10, direction: "negative" });
-    close(down.volume_mm3, frustum(40, 30, 10));
+    close(down.volume_mm3!, frustum(40, 30, 10));
     close(down.bbox.min[2], -30);
     close(down.bbox.max[2], 0);
     const sym = one({ distance: 30, extent: "symmetric", taper: 10 });
-    close(sym.volume_mm3, 2 * frustum(40, 15, 10));
+    close(sym.volume_mm3!, 2 * frustum(40, 15, 10));
     close(sym.bbox.min[2], -15);
     const two = one({ distance: 20, distance2: 10, taper: 5, taper2: -5 });
-    close(two.volume_mm3, frustum(40, 20, 5) + frustum(40, 10, -5));
+    close(two.volume_mm3!, frustum(40, 20, 5) + frustum(40, 10, -5));
     close(two.bbox.min[2], -10);
     close(two.bbox.max[2], 20);
     // taper2 left out: the second side leans as the first does.
-    close(one({ distance: 20, distance2: 10, taper: 5 }).volume_mm3, frustum(40, 20, 5) + frustum(40, 10, 5));
+    close(one({ distance: 20, distance2: 10, taper: 5 }).volume_mm3!, frustum(40, 20, 5) + frustum(40, 10, 5));
   });
 
   // Value: protects=upstream's refusals of a taper it cannot build: one that closes the profile before the far end, one on
@@ -115,20 +115,20 @@ describe("solid.extrude Through All", () => {
     circle(ops, [20, 15]);
     const hole = must(ops.solid.extrude({ through_all: true, operation: "cut" }, meta(ops, "a hole through")));
     expect(hole.evaluation.status).toBe("ok");
-    close(body(ops, "Box").volume_mm3, 40 * 30 * 20 - HOLE * 20);
+    close(body(ops, "Box").volume_mm3!, 40 * 30 * 20 - HOLE * 20);
     must(ops.amend(extrude.feature, { distance: 50 }, meta(ops, "a taller box")));
-    close(body(ops, "Box").volume_mm3, 40 * 30 * 50 - HOLE * 50);
+    close(body(ops, "Box").volume_mm3!, 40 * 30 * 50 - HOLE * 50);
     // The other spelling, symmetric from a plane in the middle, cuts both ways.
     const other = new PilotCadOps(kernel, solver);
     box(other, { distance: 20 });
     circle(other, [20, 15], { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(other.solid.extrude({ extent: "through_all", direction: "negative", operation: "cut" }, meta(other, "down from the middle")));
-    close(body(other, "Box").volume_mm3, 40 * 30 * 20 - HOLE * 10);
+    close(body(other, "Box").volume_mm3!, 40 * 30 * 20 - HOLE * 10);
     const both = new PilotCadOps(kernel, solver);
     box(both, { distance: 20 });
     circle(both, [20, 15], { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(both.solid.extrude({ through_all: true, extent: "symmetric", operation: "cut" }, meta(both, "both ways")));
-    close(body(both, "Box").volume_mm3, 40 * 30 * 20 - HOLE * 20);
+    close(body(both, "Box").volume_mm3!, 40 * 30 * 20 - HOLE * 20);
   });
 
   // Value: protects=upstream's reach per operation: a join stops on the bodies' far corner exactly (no margin past the
@@ -140,7 +140,7 @@ describe("solid.extrude Through All", () => {
     box(ops, { distance: 20 });
     circle(ops, [60, 15]);
     must(ops.solid.extrude({ through_all: true, operation: "join" }, meta(ops, "a post as tall as the box")));
-    close(body(ops, "Box").volume_mm3, 40 * 30 * 20 + HOLE * 20);
+    close(body(ops, "Box").volume_mm3!, 40 * 30 * 20 + HOLE * 20);
     circle(ops, [80, 15]);
     must(ops.solid.extrude({ through_all: true, name: "Post" }, meta(ops, "a post past the box")));
     close(body(ops, "Post").bbox.max[2], 20 * 1.02 + 1);
@@ -160,7 +160,7 @@ describe("solid.extrude Two Sides", () => {
     square(ops);
     must(ops.solid.extrude({ distance: 20, distance2: 10, name: "A" }, meta(ops, "two sides")));
     close(body(ops, "A").bbox.min[2], -10);
-    close(body(ops, "A").volume_mm3, 1600 * 30);
+    close(body(ops, "A").volume_mm3!, 1600 * 30);
     square(ops, { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(ops.solid.extrude({ distance: 20, direction: "negative", distance2: 5, name: "B" }, meta(ops, "the other way")));
     close(body(ops, "B").bbox.min[2], -20);
@@ -174,7 +174,7 @@ describe("solid.extrude Two Sides", () => {
     box(cut, { distance: 20 });
     circle(cut, [20, 15], { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(cut.solid.extrude({ distance: 5, through_all2: true, operation: "cut" }, meta(cut, "a blind hole from below")));
-    close(body(cut, "Box").volume_mm3, 40 * 30 * 20 - HOLE * 15);
+    close(body(cut, "Box").volume_mm3!, 40 * 30 * 20 - HOLE * 15);
   });
 
   // Value: protects=the second side's refusals in upstream's words: symmetric has no second side, distance2 and
@@ -203,9 +203,9 @@ describe("solid.extrude To Object", () => {
     circle(ops, [60, 15]);
     const post = must(ops.solid.extrude({ to: [20, 15, 20], name: "Post" }, meta(ops, "a post up to the box's top")));
     expect(opParams(ops, post.feature)["to"]).toEqual({ face: { step: extrude.feature, role: "top" } });
-    close(body(ops, "Post").volume_mm3, HOLE * 20);
+    close(body(ops, "Post").volume_mm3!, HOLE * 20);
     must(ops.amend(extrude.feature, { distance: 35 }, meta(ops, "a taller box")));
-    close(body(ops, "Post").volume_mm3, HOLE * 35);
+    close(body(ops, "Post").volume_mm3!, HOLE * 35);
     must(ops.amend(post.feature, { to_offset: 5 }, meta(ops, "a little past it")));
     close(body(ops, "Post").bbox.max[2], 40);
     circle(ops, [80, 15]);
@@ -218,7 +218,7 @@ describe("solid.extrude To Object", () => {
     close(body(ops, "Free").bbox.max[2], 7);
     // A fresh session replays the log to the same bodies.
     const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
-    for (const name of ["Box", "Post", "Corner", "Free"]) close(body(fresh, name).volume_mm3, body(ops, name).volume_mm3);
+    for (const name of ["Box", "Post", "Corner", "Free"]) close(body(fresh, name).volume_mm3!, body(ops, name).volume_mm3!);
   });
 
   // Value: protects=upstream's To refusals: a slanted or curved To face, a To object where the extrude starts, and To with
@@ -252,11 +252,11 @@ describe("solid.extrude To Object", () => {
     must(ops.solid.extrude({ to: [500, 500, -12], to_offset: 3, name: "Down" }, meta(ops, "down past a point")));
     close(body(ops, "Down").bbox.min[2], -15);
     close(body(ops, "Down").bbox.max[2], 0);
-    close(body(ops, "Down").volume_mm3, 1600 * 15);
+    close(body(ops, "Down").volume_mm3!, 1600 * 15);
     square(ops, { origin: [200, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] });
     must(ops.solid.extrude({ to: [500, 500, -12], to_offset: 3, taper: 10, name: "Drafted" }, meta(ops, "down and drafted")));
     const m = body(ops, "Drafted");
-    close(m.volume_mm3, frustum(40, 15, 10));
+    close(m.volume_mm3!, frustum(40, 15, 10));
     close(m.bbox.min[2], -15);
     close(m.bbox.max[2], 0);
     // The profile grows toward the far end, which is below.
