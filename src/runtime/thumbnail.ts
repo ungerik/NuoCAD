@@ -27,10 +27,11 @@ const norm = (a: V3): V3 => {
 };
 const rgb = (hex: string): V3 => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
-/** The design `log` builds, drawn as the gallery shows it: PNG bytes. */
-export function demoThumbnail(kernel: GeometryKernel, solver: SketchSolver, log: string): Uint8Array {
+/** The design `log` builds, drawn as the gallery shows it: PNG bytes. `assets`: the images its canvases name, opened with
+ *  the log as the app opens a project. Throws when the log does not open. */
+export function demoThumbnail(kernel: GeometryKernel, solver: SketchSolver, log: string, assets?: Readonly<Record<string, Uint8Array>>): Uint8Array {
   const rt = new CadRuntime(kernel, solver);
-  const r = rt.handle({ kind: "open", log });
+  const r = rt.handle({ kind: "open", log, ...(assets ? { assets } : {}) });
   if (r.kind !== "opened" || !r.ok) throw new Error(`the log does not open: ${r.kind === "opened" && !r.ok ? r.error.what : r.kind}`);
   const meshes = r.snapshot.bodies.map((b) => r.snapshot.meshes[b.meshId]).filter((m): m is DisplayTessellation => m !== undefined);
   return encodePng(renderMeshes(meshes, THUMB_WIDTH, THUMB_HEIGHT), THUMB_WIDTH, THUMB_HEIGHT);

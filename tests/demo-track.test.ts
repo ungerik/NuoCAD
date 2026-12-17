@@ -54,6 +54,17 @@ describe("a demo's generated track", () => {
       kind: "extrude", sketch: null, distance: "5 mm", direction: "symmetric", reverse: true, profiles: [], all: true, operation: "cut", targets: ["Plate"],
     });
     expect(dialogOf({ op: "solid.extrude", params: { distance: 2, profiles: [0, { curves: ["c1"] }] } })).toMatchObject({ profiles: [{ curves: [] }, { curves: ["c1"] }] });
+    // Value (extension): protects=an extrude that is not one plain distance shows where it runs, as Edit Extrude would:
+    // Through All, the To object and its offset, Two Sides with Distance 2 or All, and the tapers; fails_when=the card
+    // reads "Distance: undefined mm, One side" for a Through All cut; why_new=/code-review of the feature demos
+    // (2026-12-16); seam=dialogOf → dialogFields; no_claim=the To object's label beyond its role.
+    const card = (params: Record<string, unknown>) => dialogFields(dialogOf({ op: "solid.extrude", params } as never)!);
+    expect(card({ through_all: true, operation: "cut" })).toEqual([["Extent", "Through All"], ["Direction", "One side"], ["Profiles", "All profiles"], ["Operation", "Cut"]]);
+    expect(card({ extent: "through_all" })).toContainEqual(["Extent", "Through All"]);
+    expect(card({ to: { face: { step: "E1", role: "end" } }, to_offset: 2 })).toEqual([["To Object", "Face end"], ["To Offset", "2 mm"], ["Direction", "One side"], ["Profiles", "All profiles"]]);
+    expect(card({ distance: 5, distance2: 3, taper: 4, taper2: -2 })).toEqual([["Distance", "5 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Taper Angle", "4 deg"], ["Taper Angle 2", "-2 deg"], ["Profiles", "All profiles"]]);
+    expect(card({ distance: 5, through_all2: true, direction: "negative" })).toEqual([["Distance", "5 mm"], ["Direction", "Two Sides"], ["Reverse", "yes"], ["Extent 2", "Through All"], ["Profiles", "All profiles"]]);
+    expect(dialogOf({ op: "solid.extrude", params: { distance: 5, to_offset: 1 } as never })).not.toHaveProperty("held");
     expect(dialogOf({ op: "solid.fillet", params: { edges: { all: "E1" }, radius: 1 } })).toEqual({ kind: "fillet", edges: [], radius: "1 mm", all: "E1" });
     expect(dialogOf({ op: "solid.fillet", params: { edges: [{ step: "E1", role: "a" }] as never, radius: 1 } })).toMatchObject({ edges: [{ label: "Edge 1" }] });
     expect(dialogOf({ op: "solid.combine", params: { target: "A", tools: ["B"] } })).toEqual({ kind: "combine", target: "A", tools: ["B"], operation: "join", keepTools: false, active: "tools" });

@@ -1036,6 +1036,9 @@ and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 #### E_RECORD_CALL
 **What:** `scripts/project.ts record`: a call in a `tests/sessions/*.calls.json` file was refused, landed a failed step, or landed where the file says it is refused; the call's index and intent are named. **Fix:** correct the call or its `refused` code (`tests/sessions/README.md`). Exit 1. The loader's own codes (`E_LOG_*`, `E_PROJECT_*`) are listed in `src/log/file.ts` and `src/project/container.ts`.
 
+#### E_RECORD_THUMBNAIL
+**What:** `scripts/project.ts record`: a demo's calls recorded, but the log they wrote does not open again in a fresh runtime, so the gallery's picture (`src/runtime/thumbnail.ts`) cannot be drawn; nothing is written. **Fix:** the message names why the log does not open: a defect in the recorder or the loader, not in the calls file. Exit 1.
+
 #### E_REPLAY_DIFFERS
 **What:** `scripts/project.ts replay`: a recorded session builds something else than its golden file at the entry named, with its intent and what moved. **Fix:** fix the change that moved it, or, when the move is meant, write the golden again (`scripts/project.ts golden`) and say why in the commit. Exit 1.
 

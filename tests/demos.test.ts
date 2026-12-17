@@ -61,6 +61,14 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
+/** A PNG's header (tests/canvas.test.ts png): enough for a canvas image of `w` × `h`. */
+function png(w: number, h: number): Uint8Array {
+  const b = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52];
+  for (const v of [w, h]) b.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+  b.push(8, 6, 0, 0, 0, 0, 0, 0, 0);
+  return new Uint8Array(b);
+}
+
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
 }
@@ -114,6 +122,9 @@ describe("the demo catalog", () => {
     );
     expect(made.map((d) => d.image ?? null).sort()).toEqual(["a.png", null, null]);
     expect(made.map((d) => d.name).sort()).toEqual(["a", "b", "c"]);
+    // A name holding an extension's text keeps it: only the suffix goes (/code-review, 2026-12-16).
+    const odd = demos.catalogOf({ "/d/a.png-trace.calls.json": file("T", "x", 0) }, { "/d/a.png-trace.nuocad": load }, { "/d/a.png-trace.png": "t.png" });
+    expect(odd.map((d) => [d.name, d.image])).toEqual([["a.png-trace", "t.png"]]);
     demos.setDemoCatalog(made);
     expect(demos.useDemos.getState().list.map((d) => d.title)).toEqual(["A", "C", "B"]);
   });
@@ -562,6 +573,96 @@ describe("the demo banner", () => {
     await until(() => document.activeElement === link);
     expect(document.activeElement).toBe(link);
     expect(useStore.getState().status?.text).toBe("Demo Sketch basics: offline");
+  });
+
+  // Value: protects=a later pick that fails while an earlier one still begins its replay leaves no replay behind: the
+  // earlier one, replaced, is ended once it began, the person's pace comes back and the status line keeps the failure;
+  // fails_when=the earlier replay stays on screen paused at step 0 with no banner and the demo pace; why_new=/code-review
+  // of the feature demos (2026-12-16): only later picks that began were covered; seam=playDemo over a runtime whose
+  // replay.show answers late; no_claim=which pick's error wins when several fail.
+  it("ends an earlier pick's replay when the pick that replaced it fails", async () => {
+    await mounted();
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    replay.setPace({ mode: "fast" });
+    const basics = demos.useDemos.getState().list.find((d) => d.name === "sketch-basics")!;
+    const broken = { ...basics, title: "Broken", load: async () => { throw new Error("offline"); } };
+    showDelayMs = 60;
+    const beginning = demos.playDemo(basics);
+    await until(() => replay.usePace.getState().mode !== "fast"); // inside startReplay, the demo pace set
+    const [a, b] = await Promise.all([beginning, demos.playDemo(broken)]);
+    expect([a, b]).toEqual([null, false]);
+    expect([useStore.getState().replay, demos.useDemos.getState().playing, replay.usePace.getState().mode]).toEqual([null, null, "fast"]);
+    expect(useStore.getState().status).toMatchObject({ text: "Demo Broken: offline", error: true });
+  });
+
+  // Value: protects=a demo whose canvas shows an image plays with that image and hands it over on Take over, so the
+  // person's design has it too; fails_when=the replay or the opened copy lacks the project's assets (the canvas drawn
+  // blank, with no word of it); why_new=/code-review of the feature demos (2026-12-16); seam=playDemo → startReplay →
+  // replay.begin, takeOverDemo → openHandedOver; no_claim=the drawing of the image.
+  it("plays and hands over a demo's canvas images", async () => {
+    await mounted();
+    const { newProject, writeProject } = await import("../src/project/container.js");
+    const made = new CadRuntime(kernel, solver);
+    const added = made.handle({ kind: "asset.add", bytes: png(400, 200) });
+    const name = added.kind === "asset.added" && added.ok ? added.asset.asset : "";
+    made.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "canvas.insert", params: { path: name, width: 40, plane: "XZ" } }, intent: "a reference photo", expectedRevision: 0 } });
+    const saved = made.handle({ kind: "log" });
+    if (saved.kind !== "log") throw new Error(saved.kind);
+    const bytes = writeProject({ ...newProject(saved.log), files: new Map(Object.entries(saved.assets)) });
+    const { appDemos } = await import("../src/ui/demoCatalog.js");
+    demos.setDemoCatalog(appDemos(fromDisk));
+    const basics = demos.useDemos.getState().list[0]!;
+    const pictured = { ...basics, name: "pictured", title: "Pictured", load: async () => bytes };
+    expect(await demos.playDemo(pictured)).toBe(true);
+    demos.stopDemo();
+    await replay.seek(1);
+    expect(useStore.getState().status?.text).not.toContain("E_ASSET_MISSING");
+    expect(await useStore.getState().asset(name)).toMatchObject({ ok: true });
+    expect(await demos.takeOverDemo()).toBe(true);
+    expect(useStore.getState().status?.text).not.toContain("E_ASSET_MISSING");
+    expect(useStore.getState().snapshot!.state.canvases).toHaveLength(1);
+    expect(await useStore.getState().asset(name)).toMatchObject({ ok: true });
+  });
+
+  // Value: protects=a view the person orbited after a replayed sketch opened (the player's Look At) is kept when a later
+  // step draws past it; fails_when=the step after the Look At refits the view, throwing the orbit away, because the player
+  // never took the Look At's view as its own; why_new=/code-review of the feature demos (2026-12-16); seam=the replay's
+  // store subscription with the Viewport's look-at (facedSketch) and fitViewIfOutside; no_claim=the glide.
+  it("keeps a view orbited after a replayed sketch opened", async () => {
+    await mounted();
+    const { camera, DEFAULT_CAMERA, orbit } = await import("../src/ui/viewport/camera.js");
+    const { syncCamera, view } = await import("../src/ui/viewport/view.js");
+    const { facedSketch } = await import("../src/ui/viewTurns.js");
+    (await import("../src/ui/track.js")).recorder.dispose(); // no recorded camera: the replay turns to each new feature
+    view.width = 800;
+    view.height = 600;
+    await useStore.getState().mutate({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [-110, -50], p1: [110, 50] } }, "a large one");
+    const close = { ...DEFAULT_CAMERA, target: [0, 0, 0] as [number, number, number], distance: 60 };
+    const settle = () => (camera.set(camera.goal()), syncCamera(camera.get()));
+    /** Replays the design to the sketch, the person orbiting after its Look At or not, then the step past the view. */
+    const after = async (turn: boolean) => {
+      replay.setPace({ mode: "fast" });
+      expect(await replay.startReplay()).toBe(true);
+      camera.set(close);
+      syncCamera(camera.get());
+      await replay.seek(1);
+      // The Viewport's look-at as it lands (its effect needs a drawn view): the view faces the sketch, up close.
+      camera.animateTo(close);
+      facedSketch(useStore.getState().snapshot!.state.activeSketch!, camera.goal());
+      settle();
+      if (turn) (camera.set(orbit(camera.goal(), 90, 20)), settle());
+      const before = camera.goal();
+      await replay.seek(2);
+      const now = camera.goal();
+      await replay.stopReplay();
+      return { before, now };
+    };
+    const kept = await after(true);
+    expect(kept.now).toEqual(kept.before);
+    const framed = await after(false);
+    expect(framed.now.distance).toBeGreaterThan(framed.before.distance);
   });
 
   // Value: protects=a replayed design that grows past the view (a 220 mm sketch at the open design's zoom) is framed

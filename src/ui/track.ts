@@ -68,9 +68,17 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [];
     case "extrude":
       return [
-        ["Distance", d.distance],
-        ["Direction", d.direction === "symmetric" ? "Symmetric" : "One side"],
+        // Extent Type: the distance, Through All, or the To object and its offset.
+        ...((d.extent === "all"
+          ? [["Extent", "Through All"]]
+          : d.extent === "to"
+            ? [["To Object", d.to?.label ?? "none"], ...(d.toOffset?.trim() ? [["To Offset", d.toOffset]] : [])]
+            : [["Distance", d.distance]]) as [string, string][]),
+        ["Direction", d.direction === "symmetric" ? "Symmetric" : d.direction === "two" ? "Two Sides" : "One side"],
         ...(d.reverse ? ([["Reverse", "yes"]] as [string, string][]) : []),
+        ...(d.direction === "two" ? ([d.extent2 === "all" ? ["Extent 2", "Through All"] : ["Distance 2", d.distance2 ?? ""]] as [string, string][]) : []),
+        ...(d.taper?.trim() ? ([["Taper Angle", d.taper]] as [string, string][]) : []),
+        ...(d.direction === "two" && d.taper2?.trim() ? ([["Taper Angle 2", d.taper2]] as [string, string][]) : []),
         ["Profiles", d.all ? "All profiles" : String(d.profiles.length)],
         ...(d.operation && d.operation !== "new"
           ? ([["Operation", d.operation === "join" ? "Join" : d.operation === "cut" ? "Cut" : "Intersect"]] as [string, string][])

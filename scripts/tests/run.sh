@@ -911,6 +911,13 @@ expect "project: a changed demo log over voice notes → E_AUDIO" 1 "E_AUDIO" --
 printf '{"description":"x","calls":[{"intent":"a sketch","say":"s","call":{"op":"sketch.create","params":{"plane":"XY"}}}]}\n' > "$P/demo-voiced.calls.json"
 expect "project: a demo recorded again without its title keeps its voice notes" 0 "" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
 expect "project: ... and drops only its demo track" 0 "0 session tracks, 1 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
+# Value: protects=a recording over a project file that cannot be read (truncated, corrupt) is written afresh with a
+# warning, as record did before it kept files; fails_when=record exits with that file's read error and the only way out
+# is deleting it by hand; why_new=/code-review of the feature demos (2026-12-16); seam=scripts/project.ts record
+# previousProject; no_claim=which read error a corrupt file gives.
+printf 'PK\003\004 truncated' > "$P/demo-voiced.nuocad"
+expect "project: record over an unreadable project warns and writes it afresh" 0 "recording it afresh" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
+expect "project: ... which then reads" 0 "0 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

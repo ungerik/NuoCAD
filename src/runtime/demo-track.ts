@@ -12,6 +12,7 @@
 import type { DisplayTessellation, Frame } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
+import { extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
 import type { Dialog } from "../ui/store.js";
 import type { TrackEvent } from "../ui/track.js";
 import type { BodyView, OpCall, Snapshot } from "./protocol.js";
@@ -75,12 +76,16 @@ export function dialogOf(call: OpCall): Dialog | null {
     case "solid.extrude": {
       const p = call.params;
       const picked = Array.isArray(p.profiles) ? p.profiles : null;
+      // Where it runs as Edit Extrude shows a step's (Through All, To Object, Two Sides, the tapers); the keys an edit
+      // would send back (`held`) are no part of the card.
+      const { held: _held, ...extent } = extrudeExtentFields(p as unknown as Record<string, unknown>);
       return {
         kind: "extrude",
         sketch: p.sketch ?? null,
-        distance: `${p.distance} mm`,
-        direction: p.extent === "symmetric" ? "symmetric" : "one",
+        distance: typeof p.distance === "number" ? `${p.distance} mm` : "",
+        direction: extrudeDirection(p as unknown as Record<string, unknown>),
         reverse: p.direction === "negative",
+        ...extent,
         // An index names a profile only against the sketch it was taken from: the card counts it, as it counts a pick.
         profiles: picked ? picked.map((x) => (typeof x === "number" ? { curves: [] } : x)) : [],
         ...(picked ? {} : { all: true as const }),

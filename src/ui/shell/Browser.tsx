@@ -21,7 +21,7 @@ import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/replay";
 import { pickBody } from "../dialogs/bodyPicks";
-import { extrudeExtentFields } from "../dialogs/calls";
+import { extrudeDirection, extrudeExtentFields } from "../dialogs/calls";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -424,7 +424,7 @@ export async function editFeature(step: string): Promise<void> {
       sketch: String(p["sketch"]),
       profiles,
       distance: p["distance"] === undefined ? "10 mm" : `${Number(p["distance"])} mm`,
-      direction: p["extent"] === "symmetric" ? "symmetric" : p["distance2"] !== undefined || p["through_all2"] === true ? "two" : "one",
+      direction: extrudeDirection(p),
       reverse: p["direction"] === "negative",
       ...extrudeExtentFields(p),
       editing: step,

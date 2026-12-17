@@ -29,8 +29,17 @@ export function lookAtOpenedSketch(sketch: string): void {
   } else preSketch = { sketch, before, facing: before };
 }
 
+/** The Viewport's look-ats so far, and the view the last one turned to: a replay takes it as the view it framed. */
+let faced: { readonly count: number; readonly view: OrbitCamera | null } = { count: 0, view: null };
+
+/** How many look-ats the Viewport ran, and the view the last one turned to. */
+export function lastLookAt(): { readonly count: number; readonly view: OrbitCamera | null } {
+  return faced;
+}
+
 /** The Viewport turned the view to face `sketch` (its look-at): that is the view the sketch opened with. */
 export function facedSketch(sketch: string, facing: OrbitCamera): void {
+  faced = { count: faced.count + 1, view: facing };
   if (preSketch?.sketch === sketch && !preSketch.facing) preSketch = { ...preSketch, facing };
 }
 

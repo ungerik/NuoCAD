@@ -7,6 +7,7 @@
 import type { GeometryKernel } from "../kernel/types.js";
 import type { Entry, LogEntry } from "../log/document.js";
 import type { SketchSolver } from "../sketch/solver.js";
+import type { AssetStore } from "./assets.js";
 import { PilotCadOps } from "./cadops.js";
 import { Replayer } from "./replay.js";
 
@@ -35,16 +36,19 @@ export function historyOf(entries: readonly LogEntry[], history: History): Entry
 export class LogPlayer {
   private readonly replayer: Replayer;
 
+  /** `assets`: the images the log's canvases name, which every prefix shares (the open document's for its own replay, a
+   *  watched file's for that file's); none by default. */
   constructor(
     private readonly kernel: GeometryKernel,
     private readonly solver: SketchSolver,
+    private readonly assets?: AssetStore,
   ) {
     this.replayer = new Replayer(kernel, solver);
   }
 
   /** The design after the first `upTo` entries, as a document of its own (the open document is never touched). */
   at(entries: readonly Entry[], upTo: number): PilotCadOps {
-    return PilotCadOps.fromEntries(this.kernel, this.solver, entries.slice(0, Math.max(0, Math.min(upTo, entries.length))), { replayer: this.replayer });
+    return PilotCadOps.fromEntries(this.kernel, this.solver, entries.slice(0, Math.max(0, Math.min(upTo, entries.length))), { replayer: this.replayer, ...(this.assets ? { assets: this.assets } : {}) });
   }
 }
 

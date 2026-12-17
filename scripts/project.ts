@@ -78,13 +78,22 @@ if (cmd === "record") {
   const r = recordCalls(kernel, solver, calls);
   if (!r.ok) refuse("E_RECORD_CALL", `${file}: ${r.what}`);
   const out = file.replace(/\.calls\.json$/, ".nuocad");
-  fs.writeFileSync(out, writeProject(recordedProject(out, r.log, r.assets, r.track)));
   const parsed = parseLog(r.log, COMMAND_IDS);
   if (!parsed.ok) refuse(parsed.error.code, parsed.error.what);
   const entries = parsed.log.entries.map((x) => x.entry);
-  fs.writeFileSync(goldenPath(out), goldenText(goldenOf(new LogPlayer(kernel, solver), entries)));
+  // Everything is made before anything is written: a refusal leaves the files of the recording before as they were.
+  const project = writeProject(recordedProject(out, r.log, r.assets, r.track));
+  const golden = goldenText(goldenOf(new LogPlayer(kernel, solver), entries));
   const picture = r.track === undefined ? null : out.replace(/\.nuocad$/, ".png");
-  if (picture) fs.writeFileSync(picture, demoThumbnail(kernel, solver, r.log));
+  let png: Uint8Array | null = null;
+  try {
+    png = picture ? demoThumbnail(kernel, solver, r.log, r.assets) : null;
+  } catch (e) {
+    refuse("E_RECORD_THUMBNAIL", `${file}: the gallery picture: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  fs.writeFileSync(out, project);
+  fs.writeFileSync(goldenPath(out), golden);
+  if (picture && png) fs.writeFileSync(picture, png);
   process.stdout.write(`wrote ${out}, ${goldenPath(out)}${picture ? ` and ${picture}` : ""}: ${entries.length} entries\n`);
   process.exit(0);
 }
@@ -103,10 +112,10 @@ for (const w of [...parsed.log.warnings, ...(audio?.warnings ?? [])]) process.st
 /** The project `record` writes: the log, the assets its canvas steps name, and a demo's generated track. A project
  *  recorded before keeps its other files (voice notes, a recording's own tracks) while its log comes out the same, demo
  *  or not (a calls file that lost its title drops only the demo track); a changed log with voice notes is refused, as
- *  they would play at the wrong steps. */
+ *  they would play at the wrong steps. A project file that cannot be read is recorded afresh, with a warning. */
 function recordedProject(out: string, log: string, assets: Readonly<Record<string, Uint8Array>>, track: string | undefined): Project {
   const fresh = newProject(log);
-  const before = fs.existsSync(out) ? readFile(out).project : null;
+  const before = previousProject(out);
   const same = before !== null && before.log === log;
   if (before && !same && before.files.has(AUDIO_INDEX)) refuse("E_AUDIO", `${out} has voice notes for the log as it was, and the calls now record another: remove ${out} (or its ${AUDIO_INDEX}) and add the notes again`);
   const files = new Map(same ? before.files : []);
@@ -114,6 +123,23 @@ function recordedProject(out: string, log: string, assets: Readonly<Record<strin
   if (track === undefined) files.delete(`sessions/${DEMO_TRACK_ID}.jsonl`);
   else files.set(`sessions/${DEMO_TRACK_ID}.jsonl`, new TextEncoder().encode(track));
   return { ...fresh, ...(same ? { manifest: before.manifest } : {}), files };
+}
+
+/** The project a recording was written to before, or null: none there, or one that cannot be read (a warning says so; the
+ *  new recording replaces it, keeping none of its files). */
+function previousProject(out: string): Project | null {
+  if (!fs.existsSync(out)) return null;
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(fs.readFileSync(out));
+  } catch (e) {
+    process.stderr.write(`warning: cannot read ${out} (${e instanceof Error ? e.message : String(e)}): recording it afresh\n`);
+    return null;
+  }
+  const r = readDesignFile(bytes);
+  if (r.ok) return r.project;
+  process.stderr.write(`warning: ${out} is refused (${r.code}: ${r.what}): recording it afresh, without its other files\n`);
+  return null;
 }
 
 /** `audio`: adds a voice note to a project file, in place. */

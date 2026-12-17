@@ -7,7 +7,7 @@ import type { CallsFile } from "../runtime/record";
 import type { DesignRead } from "../project/container";
 import { readDesignFile, sessionsOf } from "../project/container";
 import { label } from "./commands";
-import { pause, play, seek, shownRevision, startReplay, usePace } from "./replay";
+import { pause, play, seek, shownRevision, startReplay, stopReplay, usePace } from "./replay";
 import { projectUpTo } from "../project/handover";
 import { openHandedOver } from "./file";
 import type { Pace } from "./pacing";
@@ -86,7 +86,11 @@ export function catalogOf(calls: Readonly<Record<string, CallsFile>>, projects: 
   });
 }
 
-const baseName = (p: string, ext: string) => p.slice(p.lastIndexOf("/") + 1).replace(ext, "");
+/** A file's name without its folder and without the extension `ext` at its end. */
+const baseName = (p: string, ext: string) => {
+  const n = p.slice(p.lastIndexOf("/") + 1);
+  return n.endsWith(ext) ? n.slice(0, -ext.length) : n;
+};
 
 /** The pace the person had before a demo set its own; put back when the demo's replay ends. */
 let ownPace: Pace | null = null;
@@ -98,6 +102,23 @@ let picked = 0;
  *  after the one before and ends it (startReplay stops a replay running), and the pace saved is the person's. */
 let beginning: Promise<void> = Promise.resolve();
 
+/** A replay an earlier pick began after a later pick replaced it, which shows no banner: the later pick ends it as its
+ *  own replay begins (startReplay), or, when it fails before that, as it gives up (pickFailed). */
+let stray = false;
+
+/** A pick that could not be read: once the pick still beginning has begun or failed, a replay it began goes (no later
+ *  pick will end it), and the status line says why this one failed. False, or null when a later pick replaced it. */
+async function pickFailed(mine: number, why: string): Promise<false | null> {
+  await beginning;
+  if (mine !== picked) return null;
+  if (stray) {
+    stray = false;
+    if (useStore.getState().replay) await stopReplay();
+  }
+  useStore.getState().say(why, true);
+  return false;
+}
+
 /** Plays a demo: its project read as Watch Recording reads a file, replayed at the demo pace from the start. False (the
  *  status line says why) when it could not be read or did not begin; null when a later pick replaced it. */
 export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<DesignRead> = async (b) => readDesignFile(b)): Promise<boolean | null> {
@@ -108,11 +129,11 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
   try {
     bytes = await demo.load();
   } catch (e) {
-    return mine === picked ? (s.say(`Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`, true), false) : null;
+    return mine === picked ? pickFailed(mine, `Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`) : null;
   }
   const r = await read(bytes);
   if (mine !== picked) return null;
-  if (!r.ok) return s.say(`Demo ${demo.title}: ${r.code}: ${r.what}`, true), false;
+  if (!r.ok) return pickFailed(mine, `Demo ${demo.title}: ${r.code}: ${r.what}`);
   const before = beginning;
   let begun!: () => void;
   beginning = new Promise((done) => (begun = done));
@@ -123,14 +144,15 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
     usePace.setState(DEMO_PACE);
     // Set once the replay began: startReplay ends a replay already running, whose end must not put this pace back.
     ownPace = null;
+    stray = false;
     const began = await startReplay({ text: r.project.log, source: `the demo "${demo.title}"`, tracks: [...sessionsOf(r.project).values()], project: r.project });
     if (!began) {
       usePace.setState(own);
       return false;
     }
     ownPace = own;
-    // A later pick waits to begin, and ends this replay when it does.
-    if (mine !== picked) return null;
+    // A later pick waits to begin, and ends this replay when it does (or, failing first, as it gives up).
+    if (mine !== picked) return (stray = true), null;
     useDemos.setState({ playing: { demo, project: r.project } });
     void play();
     return true;
@@ -145,6 +167,7 @@ useStore.subscribe((n, p) => {
   if (p.replay && !n.replay) {
     if (ownPace) usePace.setState(ownPace);
     ownPace = null;
+    stray = false;
     if (useDemos.getState().playing) useDemos.setState({ playing: null });
   }
 });
@@ -183,7 +206,7 @@ export async function takeOverDemo(): Promise<boolean> {
   const refusal = takeOverRefusal(rp);
   if (refusal) return useStore.getState().say(`Take over: ${refusal}`, true), false;
   const revision = shownRevision(rp);
-  const ok = await openHandedOver(projectUpTo(playing.project, revision), `${playing.demo.title} (from demo)`);
-  if (ok) useStore.getState().say(`${playing.demo.title}: the design is yours from step ${rp.at} of ${rp.histories.everything.length}; undo walks back through the demo's steps`);
-  return ok;
+  const warnings = await openHandedOver(projectUpTo(playing.project, revision), `${playing.demo.title} (from demo)`);
+  if (warnings) useStore.getState().say(`${playing.demo.title}: the design is yours from step ${rp.at} of ${rp.histories.everything.length}; undo walks back through the demo's steps${warnings.length ? ` (${warnings.join("; ")})` : ""}`);
+  return warnings !== null;
 }

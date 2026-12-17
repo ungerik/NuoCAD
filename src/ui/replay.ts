@@ -10,13 +10,14 @@ import { clearReplayAudio, setReplayAudio, silence, speakAt, useNarration } from
 import type { Project } from "../project/container";
 import { endTool } from "./sketch/tools";
 import { drawingMode, setDrawingMode, type DrawingMode } from "./sketch/lineType";
-import { sessionsOf } from "../project/container";
+import { assetsOf, sessionsOf } from "../project/container";
 import { useStore, type AppState } from "./store";
 import { logIdOf, mergeTracks, recorder, stateAt } from "./track";
 import { camera, type OrbitCamera } from "./viewport/camera";
 import { fitBodies, fitViewIfOutside } from "./viewport/Viewport";
 import type { Snapshot } from "../runtime/protocol";
 import { reloadOnHotUpdate } from "./hot";
+import { lastLookAt } from "./viewTurns";
 
 /** How the player paces its steps; kept between replays. */
 export const usePace = create<Pace>()(() => DEFAULT_PACE);
@@ -66,7 +67,8 @@ export async function startReplay(log?: { text: string; source: string; tracks?:
   const own = ownDisplay();
   kept = own;
   recordedShown = false;
-  const r = await s.beginReplay(log);
+  // A watched file's canvases show its own images.
+  const r = await s.beginReplay(log && { text: log.text, source: log.source, ...(log.project ? { assets: assetsOf(log.project) } : {}) });
   if (ends !== ended) {
     // Ended while it began: this call stops rather than keep a snapshot no later end would match, and a replay the store
     // took up after that end is ended here, the person's display put back.
@@ -200,9 +202,11 @@ export function newFeature(before: Snapshot | null, after: Snapshot | null): { s
 }
 
 /** For a track without cameras: the view the player last framed, and whether the person has turned it since (then a
- *  sketch growing past the view no longer moves it). */
+ *  sketch growing past the view no longer moves it). `looking`: the Viewport's look-at count when the player asked it to
+ *  face a sketch, until the step after (the look-at lands in a later frame, its view read then). */
 let framed: OrbitCamera | null = null;
 let turned = false;
+let looking: number | null = null;
 
 // The view follows the shown entry; a camera the player did not place lets go of the recording. With no camera recorded,
 // it turns to each new feature instead. The store moves the position in the same update that adopts the prefix's
@@ -210,14 +214,20 @@ let turned = false;
 useStore.subscribe((n, p) => {
   const a = n.replay, b = p.replay;
   // A replay that begins or ends forgets the camera the last one placed: it is not this replay's to compare against.
-  if (!a !== !b) (placed = null), (framed = null), (turned = false);
+  if (!a !== !b) (placed = null), (framed = null), (turned = false), (looking = null);
   if (a && (a.at !== b?.at || a.history !== b?.history || (a.follow && !b?.follow) || a.track !== b?.track)) applyTrack();
   if (!a || !b || a.at === b.at) return;
   if (a.track.some((e) => e.kind === "camera")) return;
   const goal = camera.goal();
+  // The Look At asked for at the step before has landed: the view it turned to is the one the player framed, so an orbit
+  // since then counts as the person's turn.
+  const look = lastLookAt();
+  if (looking !== null && look.count !== looking && look.view) framed = look.view;
+  looking = null;
   if (framed && !near(goal, framed) && !near(goal, camera.projected(framed))) turned = true;
   const f = newFeature(p.snapshot, n.snapshot);
   if (f && "sketch" in f) {
+    looking = lastLookAt().count;
     n.requestLookAtSketch();
     framed = null; // the Look At lands in a later frame: its view is taken as the player's at the next step
   } else if (f) {

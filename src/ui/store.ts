@@ -335,7 +335,7 @@ export interface AppState {
   fetchLog(): Promise<{ ok: true; log: string; revision: number; assets: Readonly<Record<string, Uint8Array>> } | { ok: false; error: ErrorBase }>;
   setDoc(doc: DocFile): void;
   /** Starts a replay of the open design's log, or of a log file (`log`, from file `source`), showing the empty design. */
-  beginReplay(log?: { text: string; source: string }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
+  beginReplay(log?: { text: string; source: string; assets?: Readonly<Record<string, Uint8Array>> }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** Shows the first `upTo` entries of `history` (default: the one shown). Answers whether it was shown; a request
    *  overtaken by a later one is not adopted. */
   showReplay(upTo: number, history?: History): Promise<boolean>;
@@ -759,7 +759,7 @@ export const useStore = create<AppState>()((set, get) => {
       const c = client;
       if (!c) return Promise.resolve({ ok: false as const, error: internalError("the CAD runtime is not connected") });
       return enqueue(async () => {
-        const r = await c.request(log ? { kind: "replay.begin", log: log.text } : { kind: "replay.begin" });
+        const r = await c.request(log ? { kind: "replay.begin", log: log.text, ...(log.assets ? { assets: log.assets } : {}) } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
         const docRevision = get().snapshot?.state.revision ?? 0;

@@ -114,7 +114,7 @@ export function ReplayOverlay() {
       cancelAnimationFrame(raf);
       off();
     };
-  }, [track, rev, pace.mode, pace.speed]);
+  }, [track, rev, pace.mode, pace.speed, pace.intervalMs]);
 
   const cards = overlayCards(track ?? [], rev);
   overlayFrame.card = cards.card;

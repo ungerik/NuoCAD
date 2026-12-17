@@ -184,19 +184,20 @@ export async function watchRecording(): Promise<boolean> {
 /** Take over (src/ui/demos.ts): the watched project, already cut at the step shown (src/project/handover.ts), replaces the
  *  open design as an unsaved design `name` with no file to write back to, so Save asks where. It counts as saved as it
  *  opens: leaving it untouched asks nothing. The replay ends only once the person agreed to drop their changes; a
- *  refusal leaves it running where it was. */
-export async function openHandedOver(project: Project, name: string): Promise<boolean> {
-  if (!(await dropChanges("Take over"))) return false;
+ *  refusal leaves it running where it was. The answer: the warnings of opening it (a canvas image the file lacks), or null
+ *  when it did not open. */
+export async function openHandedOver(project: Project, name: string): Promise<readonly string[] | null> {
+  if (!(await dropChanges("Take over"))) return null;
   await stopReplay();
   endTool();
   const s = useStore.getState();
-  const r = await s.replaceDocument({ kind: "open", log: project.log });
-  if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), false;
+  const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
+  if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
   replaced++;
   dropVoice(); // a note under way belongs to the design that closed
   useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
   recorder.start();
-  return true;
+  return r.warnings;
 }
 
 /** New Design: an empty design in place of this one. */
