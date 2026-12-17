@@ -63,6 +63,12 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   step's body: renaming the surface keeps the thicken, a body made later under the old name is not thickened
   instead, and an amend may name only a body made before the thicken. An entry without the record reads the body the
   last step before it of that name made, never one made after it.
+- **Kernel failure paths** (pre-landing review): a surface extrude or a thicken that fails after building a shape frees
+  it, and a WebAssembly trap is latched before anything is freed, so a free on a trapped instance never hides the
+  failure or lets a later build run on the suspect heap.
+- **STL and 3MF export of a surface body** (rebase on the mesh export, PR #49): the print tessellation refuses it as a
+  surface body before meshing (S1), so `file.save_mesh` names it as one; a closed body whose mesh comes out open keeps
+  upstream's "not a clean closed surface" reason. `tests/stl-export.test.ts` covers both.
 - Ledger: `surface.extrude`, `surface.thicken`, `SurfaceExtrude` and `Thicken` ported and reconciled at `0d753a90`;
   `inspect.measure` reconciled. Upstream's one wall for a whole spline or ellipse in a surface extrude (8521e0c81a,
   #27717) is listed in `TODOS.md` to port later. Recorded session `tests/sessions/surfaces`, recorded again: main's
