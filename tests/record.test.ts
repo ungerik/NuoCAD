@@ -21,6 +21,9 @@ describe("demo calls files", () => {
   // caption per call, no refused call; fails_when=a demo without a caption or with a refusal passes, or a session (no
   // title) is held to the demo rules; why_new=the demo corpus is new (owner, 2026-12-13); seam=isDemo, demoProblem;
   // no_claim=how the caption is shown (step D2).
+  // Value (read row): protects=a demo holds no read entry (an export between its steps), which it could not play or
+  // caption; fails_when=the read check is dropped and the gallery lists a demo with a step that is no step;
+  // why_new=reads and demos met in the merge of main; seam=none; no_claim=none beyond protects.
   it("names what a demo lacks, and leaves sessions alone", () => {
     expect(isDemo(demo())).toBe(true);
     expect(demoProblem(demo())).toBeNull();
@@ -32,6 +35,7 @@ describe("demo calls files", () => {
     expect(demoProblem(demo({ description: "" }))).toMatch(/description/);
     expect(demoProblem(demo({ calls: [{ intent: "a sketch", call: sketch }] }))).toBe('call 0 ("a sketch") has no say: a demo captions every step');
     expect(demoProblem(demo({ calls: [{ intent: "a sketch", say: "s", refused: "Disabled", call: sketch }] }))).toMatch(/shows only what works/);
+    expect(demoProblem(demo({ calls: [...demo().calls, { read: "file.save_mesh", intent: "an STL" }] }))).toBe('call 1 ("an STL") is a read: a demo plays steps; reads belong to tests/sessions/');
   });
 
   // Value: protects=the recorder refuses an unfit demo before it sends a call, and records a fit one like any session;

@@ -79,6 +79,16 @@ export interface Prefs {
   readonly upright_orbit_unrolls: boolean;
   readonly sketch_keys_only: boolean;
   readonly frame_images_in_sketch: boolean;
+  /** Save as mesh (prefs/fields/unpaged.rs): the last format and quality, set from the dialog only. */
+  readonly save_mesh_format: "stl" | "3mf" | "3mf-tagged";
+  readonly save_mesh_quality: "standard" | "fine" | "finest";
+  /** Save as mesh, NuoCAD's own: a chord tolerance in mm in place of the quality (null: the quality), ASCII rather than
+   *  binary, the unit, which bodies, and one file per body (a zip). */
+  readonly save_mesh_chord: number | null;
+  readonly save_mesh_ascii: boolean;
+  readonly save_mesh_units: "mm" | "cm" | "m" | "in" | "ft";
+  readonly save_mesh_bodies: "selected" | "visible" | "all";
+  readonly save_mesh_per_body: boolean;
 }
 
 /** The Preferences pages: upstream's, and NuoCAD's own Compute (its settings are src/ui/compute.ts's, not fields here). */
@@ -158,6 +168,15 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   // Insert Canvas's "Frame the image in the sketch" (prefs/fields/unpaged.rs at 0d753a90): kept for the next image, set
   // from the card only.
   frame_images_in_sketch: { default: false, page: null, check: bool },
+  // Save as mesh (prefs/fields/unpaged.rs at 0d753a90): the last choices, set from the dialog only. NuoCAD offers STL
+  // alone, but keeps upstream's field and values. The chord, ASCII, unit, bodies and per-body fields are NuoCAD's.
+  save_mesh_format: { default: "stl", page: null, check: oneOf("stl", "3mf", "3mf-tagged") },
+  save_mesh_quality: { default: "standard", page: null, check: oneOf("standard", "fine", "finest") },
+  save_mesh_chord: { default: null, page: null, check: (v): v is number | null => v === null || numberIn(0.001, 1000)(v) },
+  save_mesh_ascii: { default: false, page: null, check: bool },
+  save_mesh_units: { default: "mm", page: null, check: oneOf("mm", "cm", "m", "in", "ft") },
+  save_mesh_bodies: { default: "visible", page: null, check: oneOf("selected", "visible", "all") },
+  save_mesh_per_body: { default: false, page: null, check: bool },
 };
 
 const KEYS = Object.keys(FIELDS) as (keyof Prefs)[];

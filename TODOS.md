@@ -42,7 +42,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
   the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); step 1 of the
   workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
-  `MeshSurface`) and M4 (mesh export, `file.save_mesh`), which also touch `src/runtime/protocol.ts`.
+  `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL
+  and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
+  units or Files change (keep the print meshes per body and chord while it is open, and stop a per-body run the dialog
+  moved past), and a design whose file name is over 200 characters is refused as a multi-body export's `name` (clip it).
+  Evidence follow-ups from the outside review: a per-body zip's record names the dialog's params, not each member's
+  own call; `project.ts evidence` trusts a record's revision without checking it against the log; adding the index
+  does not check the container's entry and byte limits as `addAudio` does; "One per body" with one body writes a
+  plain file, not a zip.
 
   **Runtime and replay (`src/runtime/**`, `src/ops/replay.ts`), one after the other:** "Incremental replay",
   "Sketch edits replay twice and clone the model per step", "get_state payload", "One document's WebAssembly trap
@@ -93,7 +100,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) and M4 (mesh export) can start. **C1 (components) goes first among what is open** (owner, 2026-12-01, decision 24): components are the base of assemblies (A1 to A3 wait for it) and of extensions (an extension step that makes a part owns a component; E3's open part and E4 wait for it). It waits for nothing.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) can start; M4 (mesh export) is done for STL and 3MF (2026-12-16). **C1 (components) goes first among what is open** (owner, 2026-12-01, decision 24): components are the base of assemblies (A1 to A3 wait for it) and of extensions (an extension step that makes a part owns a component; E3's open part and E4 wait for it). It waits for nothing.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.

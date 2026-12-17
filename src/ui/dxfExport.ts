@@ -1,15 +1,14 @@
 // Export DXF… on a sketch (upstream crates/ui-egui/src/context_menu.rs "ui.exportDxf" at 578451de): the sketch as DXF,
 // saved where the person picks, named after the sketch. The text is the core's (src/sketch/dxf.ts, the same function
-// ops.sketch.exportDxf answers with), made here from the snapshot's solved sketch so no worker round trip is needed.
+// ops.sketch.exportDxf answers with), made here from the snapshot's solved sketch so no worker round trip is needed. The
+// file it saves leaves an evidence record with the design (src/project/evidence.ts), as every export does.
 
 import { exportGateError } from "../ops/dxfops";
 import { sketchDxf } from "../sketch/dxf";
 import { asModel } from "./sketch/geom";
 import { useStore } from "./store";
-
-type SaveWindow = {
-  showSaveFilePicker?: (o: unknown) => Promise<{ name: string; createWritable(): Promise<{ write(d: string): Promise<void>; close(): Promise<void> }> }>;
-};
+import { recordExport, saveExport } from "./file";
+import { evidenceFile } from "../project/evidence";
 
 /** Saves sketch `step` (its sketch.create step id) as `<name>.dxf`. */
 export async function exportSketchDxf(step: string, name: string): Promise<void> {
@@ -25,24 +24,18 @@ export async function exportSketchDxf(step: string, name: string): Promise<void>
     return s.say(`Export DXF: ${e instanceof Error ? e.message : String(e)}`, true);
   }
   const file = `${name.replace(/[\\/:*?"<>|]+/g, "_") || "sketch"}.dxf`;
-  const w = globalThis as unknown as SaveWindow;
-  if (w.showSaveFilePicker) {
-    try {
-      const h = await w.showSaveFilePicker({ suggestedName: file, types: [{ description: "DXF drawing", accept: { "image/vnd.dxf": [".dxf"] } }] });
-      const out = await h.createWritable();
-      await out.write(text);
-      await out.close();
-      return s.say(`Exported ${name} to ${h.name}`);
-    } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") return;
-      return s.say(`Export DXF: ${e instanceof Error ? e.message : String(e)}`, true);
-    }
+  const bytes = new TextEncoder().encode(text);
+  // The revision the DXF was made from: the snapshot's, read before the picker waits on the person.
+  const rev = s.snapshot?.state.revision ?? 0;
+  let saved: Awaited<ReturnType<typeof saveExport>>;
+  try {
+    saved = await saveExport(file, bytes, { description: "DXF drawing", mime: "image/vnd.dxf", extensions: [".dxf"] });
+  } catch (e) {
+    return s.say(`Export DXF: ${e instanceof Error ? e.message : String(e)}`, true);
   }
-  const url = URL.createObjectURL(new Blob([text], { type: "image/vnd.dxf" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  s.say(`Exported ${name} to ${file}`);
+  if (saved === null) return; // cancelled
+  const written = saved.name;
+  // Every export leaves an evidence record with the design (src/project/evidence.ts).
+  const rec = recordExport("sketch.export_dxf", { sketch: step }, rev, saved.design, [evidenceFile(written, bytes)]);
+  s.say("error" in rec ? `Exported ${name} to ${written}; ${rec.error}` : `Exported ${name} to ${written} (export record ${rec.id}, kept with the design when it is saved)`, "error" in rec);
 }

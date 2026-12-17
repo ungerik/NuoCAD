@@ -84,6 +84,18 @@ export function disabled(id: string, precondition: string, satisfiedBy: string):
   };
 }
 
+/** The kernel could not do what the command asked of a body (a mesh that does not close, say): `what` says why. */
+export function kernelFailed(id: string, what: string, fix: string, cause?: string): ErrorBase {
+  return {
+    code: "KernelFailed",
+    what: `${id}: ${what}`,
+    fix,
+    recovery: "change the design or the parameters and retry; nothing was changed",
+    sideEffects: "none",
+    context: { id, ...(cause !== undefined ? { cause } : {}) },
+  };
+}
+
 export function badParams(id: string, path: string, expected: string, got: unknown): ErrorBase {
   const pointer = clip(path); // an unknown key is part of the pointer
   return {

@@ -3,7 +3,7 @@
 // is the app's: src/ui/demoCatalog.ts bundles demos/ and hands it over from main.tsx, so the library build (an
 // embedding app) has no gallery unless it sets one (the plan's open point: app only for now).
 
-import type { CallsFile } from "../runtime/record";
+import type { CallsFile, RecordedCall } from "../runtime/record";
 import type { DesignRead } from "../project/container";
 import { readDesignFile, sessionsOf } from "../project/container";
 import { label } from "./commands";
@@ -49,13 +49,13 @@ export function setDemoCatalog(list: readonly Demo[]): void {
 
 /** A demo from its calls file and a loader for its project. */
 export function demoOf(name: string, calls: CallsFile, load: () => Promise<Uint8Array>, image?: string): Demo {
-  const commands = [...new Set(calls.calls.map((c) => callLabel(c.call)))];
+  const commands = [...new Set(calls.calls.flatMap((c) => ("call" in c ? [callLabel(c.call)] : [])))]; // a demo holds no reads (demoProblem)
   return { name, title: calls.title ?? name, group: calls.group ?? "", order: calls.order ?? 0, description: calls.description, steps: calls.calls.length, commands, load, ...(image ? { image } : {}) };
 }
 
 /** What a call is called on a gallery card: its command's label (a sketch command's, an `execute`'s command), or what
  *  the history operations do (`amend` edits a step). */
-function callLabel(call: CallsFile["calls"][number]["call"]): string {
+function callLabel(call: RecordedCall["call"]): string {
   switch (call.op) {
     case "sketch.edit":
       return label(call.command);

@@ -1,0 +1,22 @@
+{
+  "description": "STL export (file.save_mesh, a read: it lands nothing) between the steps of a part: a plain block saved as a 12-facet binary STL; its vertical edges rounded and a pin added as a second body; the pin alone as ASCII in inches; both bodies at Fine quality and at a chord of 0.05 mm; both as a 3MF in centimetres; a chord out of range and a body that does not exist refused.",
+  "calls": [
+    { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Block" } } },
+    { "intent": "save the block as STL", "read": "file.save_mesh", "params": {}, "expect": { "format": "StlBinary", "units": "mm", "name": "Block", "encoding": "base64", "triangles": 12, "bytes": 684, "bodies": [{ "name": "Block", "triangles": 12 }] } },
+    { "intent": "round the vertical edges", "call": { "op": "solid.fillet", "params": { "edges": [{ "step": "$3", "role": "side:l1|side:l2" }, { "step": "$3", "role": "side:l2|side:l3" }, { "step": "$3", "role": "side:l3|side:l4" }, { "step": "$3", "role": "side:l1|side:l4" }], "radius": 5 } } },
+    { "intent": "the pin's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the pin's section", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [60, 15], "radius": 6 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the pin", "call": { "op": "solid.extrude", "params": { "distance": 30, "name": "Pin" } } },
+    { "intent": "the pin alone as ASCII in inches", "read": "file.save_mesh", "params": { "bodies": ["Pin"], "ascii": true, "units": "in", "name": "pin" }, "expect": { "format": "StlAscii", "units": "in", "name": "pin", "encoding": "text", "bodies": [{ "name": "Pin" }] } },
+    { "intent": "both bodies at Fine quality", "read": "file.save_mesh", "params": { "quality": "fine" }, "expect": { "format": "StlBinary", "name": "design", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
+    { "intent": "both bodies at a 0.05 mm chord", "read": "file.save_mesh", "params": { "chord": 0.05 }, "expect": { "bodies": [{ "name": "Block", "chord": 0.05 }, { "name": "Pin", "chord": 0.05 }] } },
+    { "intent": "both bodies as a 3MF in centimetres", "read": "file.save_mesh", "params": { "format": "3mf", "units": "cm", "name": "bracket" }, "expect": { "format": "ThreeMf", "units": "cm", "name": "bracket", "encoding": "base64", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
+    { "intent": "ASCII is an STL choice, not a 3MF one", "read": "file.save_mesh", "params": { "format": "3mf", "ascii": true }, "refused": "BadParams" },
+    { "intent": "a chord finer than 1 µm", "read": "file.save_mesh", "params": { "chord": 0.0001 }, "refused": "BadParams" },
+    { "intent": "a body that does not exist", "read": "file.save_mesh", "params": { "bodies": ["Lid"] }, "refused": "UnresolvedReference" }
+  ]
+}

@@ -17,10 +17,10 @@ import { add, camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { project, syncCamera } from "../src/ui/viewport/view.js";
 import type { OpResult, SketchView } from "../src/ops/cadops.js";
 import type { OpCall } from "../src/runtime/protocol.js";
-import type { CallsFile } from "../src/runtime/record.js";
+import type { CallsFile, RecordedCall } from "../src/runtime/record.js";
 import { connected, mutated } from "./ui-support.js";
 
-const SESSION = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "sessions/extrude-arrow.calls.json"), "utf8")) as CallsFile;
+const SESSION = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "sessions/extrude-arrow.calls.json"), "utf8")) as CallsFile & { calls: readonly RecordedCall[] }; // mutations only
 
 function dialog(): ExtrudeDialog {
   const d = useStore.getState().dialog;

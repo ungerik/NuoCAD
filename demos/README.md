@@ -18,7 +18,8 @@ A recorded session in `tests/sessions/` tests behaviour: refusals, undo dead end
 feature group is used, to a person seeing it for the first time:
 
 - **One part, built the way a person would.** Each step moves the part forward; no step exists only to test a rule.
-- **Only what works.** No `refused` call; the recorder rejects one in a demo.
+- **Only what works.** No `refused` call and no read (an export or a query, `tests/sessions/README.md`); the recorder
+  rejects either in a demo.
 - **A caption per step** (`say`): one or two plain sentences on what the step does and why, shown while it plays. The
   `intent` stays the short line the replay bar and the timeline show.
 

@@ -8,7 +8,7 @@ and redoing it comes back, the app's Open shows it, and a scripted session recor
 fails when a command the core implements is in no recording.
 
 A **demo** (`demos/`, its README says how) is recorded the same way and gets the same checks; it shows a feature group
-to a person, so it holds no refusals or dead ends. Behaviour to pin down belongs here.
+to a person, so it holds no refusals, reads or dead ends. Behaviour to pin down belongs here.
 
 ## When to add or change one
 
@@ -26,7 +26,9 @@ to a person, so it holds no refusals or dead ends. Behaviour to pin down belongs
 `OpCall` the UI sends (`src/runtime/protocol.ts`) with its `intent`. Images a canvas shows go in `assets` (base64 PNG or JPEG bytes): they enter the design's asset store
 before the first call, a call names one as `assets/<sha256>.<ext>`, and recording saves them in the project file. A string `$<n>` stands for the step id call `n`
 made, `$<n>.<path>` for a value of its result (`$1.created.points.0`). A call with `"refused": "<ErrorCode>"` must be
-refused with that code. Then:
+refused with that code. A read (an export or a query, which lands nothing) sits between the calls as
+`{"read": "file.save_mesh", "params": {...}, "intent": "..."}`, with `refused` or with `expect`: values its result must
+hold, each key given (recursively; a list item by item). Then:
 
 ```sh
 bun scripts/project.ts record tests/sessions/<name>.calls.json   # writes <name>.nuocad and <name>.golden.json
@@ -87,3 +89,4 @@ reads it without replaying.
 | `emboss` | calls | `solid.emboss` (plan scans P8): upstream's block_logo square raised with no face, undone, then sunk onto the picked top face, shifted and turned; the deboss amended shallower and to an emboss, the block amended taller and renamed, the emboss following; an unknown mode and a mark off the face refused; a label raised from a flat top whose edges are rounded, beside the first emboss on that face; (2026-12-14) a tag sketched on a plane touching a can's wall, wrapped onto the picked wall and amended deeper, moved past the can's top and refused; a band touching the wall sunk round it with no face picked; undo, redo |
 | `extrude-extents` | calls | `solid.extrude`'s extents (upstream at `0d753a90`): a hole cut Through All that stays through when the box is amended taller; a post To Object up to the box's top picked by a point (recorded as the face) with `to_offset`, following the box amended lower; a pin up to a corner; a block on Two Sides with `taper` and `taper2`; a symmetric tapered block; a blind hole with `through_all2` from a mid plane; a slanted To face, a taper that closes the profile and `to2` refused; undo, redo |
 | `engrave` | calls | `solid.engrave` (plan scans P9, NuoCAD's own command): grooves along a sketch on a block's top: an open corner of two lines cut with a V, a circle with a ball on the picked top face (beside the first groove), an arc and a control point spline with a flat end mill, the sketch named by its name; the V amended to a narrower one with a tip; a ball wider than the circle bends, a mill through the block and a curve the sketch lacks refused; the block amended taller, the grooves following; undo, redo |
+| `stl-export` | calls | `file.save_mesh` (M4, a read between the steps): a block saved as a 12-facet binary STL; its vertical edges rounded and a pin added; the pin alone as ASCII in inches; both bodies at Fine and at a 0.05 mm chord; both as a 3MF in centimetres; ASCII with 3MF, a chord under 1 µm and an unknown body refused |

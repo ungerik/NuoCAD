@@ -168,7 +168,8 @@ describe("read(id, params)", () => {
       const empty = ops.read(d.id, {});
       expect(ops.read(d.id), d.id).toEqual(empty);
       expect(ops.read(d.id, null), d.id).toEqual(empty);
-      if (d.id !== "sketch.drawing_bounds") must(empty);
+      // file.save_mesh needs a body, and the bracket is a sketch: it refuses {} as it refuses absent params.
+      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh") must(empty);
     }
   });
 });
@@ -196,6 +197,8 @@ describe("a read's reply and its published schema", () => {
       ["sketch.solve", must(ops.read("sketch.solve", {}))],
       ["inspect.measure", must(ops.read("inspect.measure", {}))],
       ["sketch.export_dxf", must(ops.read("sketch.export_dxf", {}))],
+      ["file.save_mesh", must(ops.read("file.save_mesh", {}))],
+      ["file.save_mesh", must(ops.read("file.save_mesh", { ascii: true, units: "in", quality: "fine" }))],
     ];
     const rows = (replies[0]![1] as { constraints: Record<string, unknown>[] }).constraints;
     expect(rows.some((k) => k["inside"] === true) && rows.some((k) => k["circles"] === "crossing")).toBe(true);

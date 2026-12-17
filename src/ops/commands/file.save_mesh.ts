@@ -1,0 +1,165 @@
+// file.save_mesh (upstream crates/engine/src/cmd/file.rs save_mesh, chord_quality and named_bodies, and
+// crates/io/src/lib.rs MeshQuality, at 0d753a903ace19a2d8c0ddee6f98d845df70b223, MIT OR Apache-2.0, taken under MIT; see
+// NOTICE and ATTRIBUTION.md): the bodies as an STL or 3MF file, meshed from the print tessellation (step M4 of
+// docs/plans/2026-11-18-extensions-mesh-assemblies.md). Its parameters, defaults and refusals are upstream's.
+//
+// Where NuoCAD differs:
+// - The core writes no files, so it is a read (no log entry): `path` is refused and the file comes back as `data`
+//   (base64 for binary, the text for ASCII), which the app saves (File › Save as mesh…), as sketch.export_dxf does.
+//   With no path to name the file, `name` gives the solid's name (upstream: the path's file stem).
+// - STL and 3MF (src/ops/threemf.ts); not ported: 3MF with face tags (`3mf-tagged`), 3MF objects with parts
+//   (`objects: component`, which waits for components), the slicer hand-off and laying bodies on their print faces.
+// - `units` (NuoCAD's): STL names no unit, so the export says which it writes (docs/design.md, units are explicit on
+//   export); upstream always writes mm. The unit goes in a binary STL's header text and in a 3MF's `<model unit>`.
+// - `ascii: true` with 3MF is refused (upstream ignores `ascii` unless the format is STL).
+// - Export is refused while a step does not build (docs/design.md, the failure table), and a body whose mesh is not
+//   closed is refused (docs/plans/2026-12-07-surfaces.md), with upstream's warning as the reason; upstream writes it.
+// - `ascii` is read whenever the format is STL; upstream's save_mesh reads it only with `format: stl` given (with no
+//   path extension to go by, an absent format is STL here).
+
+import { KernelFailure } from "../../kernel/types.js";
+import { exportGateError } from "../dxfops.js";
+import { badParams, fail, kernelFailed, ok, unresolvedReference, disabled } from "../errors.js";
+import { defineCommand } from "../registry.js";
+import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
+import { asciiWord, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
+import { write3mf } from "../threemf.js";
+
+const ID = "file.save_mesh";
+
+/** How closely the mesh follows curved faces (upstream MeshQuality): a share of each body's size (its box diagonal). */
+export const MESH_QUALITIES = { standard: 2e-4, fine: 5e-5, finest: 1e-5 } as const;
+export type MeshQuality = keyof typeof MESH_QUALITIES;
+/** The finest and coarsest chord tolerance `chord` takes, in mm (upstream MIN_CHORD and MAX_CHORD); a quality's chord
+ *  is never finer than MIN_CHORD either. */
+export const MIN_CHORD = 1e-3;
+export const MAX_CHORD = 1e3;
+
+/** The chord tolerance in mm for a body whose box diagonal is `size` (upstream MeshQuality::chord). */
+export function chordFor(quality: MeshQuality | { readonly chord: number }, size: number): number {
+  const chord = typeof quality === "string" ? size * MESH_QUALITIES[quality] : Math.min(quality.chord, MAX_CHORD);
+  return Math.max(chord, MIN_CHORD);
+}
+
+/** A string matched to one of `values` with ASCII case and surrounding spaces ignored (upstream reads the names so). */
+function caseless<const V extends readonly string[]>(values: V, description: string): Schema<V[number]> {
+  const base = oneOf(values, description);
+  const expected = `one of ${values.join(", ")} (ASCII case ignored)`;
+  return { ...base, check: (v, at) => (typeof v === "string" && values.includes(v.trim().toLowerCase()) ? null : { pointer: at, expected, got: v }) };
+}
+
+/** A number from `min` to `max` mm (the schema builder has no ranged number). */
+function between(min: number, max: number, description: string): Schema<number> {
+  const base = number(description);
+  const expected = `a number of mm from ${min} to ${max}`;
+  return {
+    ...base,
+    check: (v, at) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? null : { pointer: at, expected, got: v }),
+    json: () => ({ ...base.json(), minimum: min, maximum: max }),
+  };
+}
+
+const UNITS = Object.keys(STL_UNITS) as StlUnit[];
+
+const params = object({
+  path: optional(literal(null, "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Save as mesh…)")),
+  format: optional(nullable(caseless(["stl", "3mf"], "stl (the default) or 3mf (one object per body, in the unit `units` names; 3mf-tagged is not ported); null is the default"))),
+  bodies: optional(nullable(array(text(), { max: 10_000 }, "the bodies to save, by name (default: every body); all go into one solid"))),
+  ascii: optional(nullable(flag("STL only: true writes ASCII STL (default false: binary)"))),
+  quality: optional(nullable(caseless(["standard", "fine", "finest"], "how closely the mesh follows curved faces: a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size (its box diagonal), at least 0.001 mm; default standard"))),
+  chord: optional(nullable(between(MIN_CHORD, MAX_CHORD, "instead of quality: the farthest a facet may stand off a curved face, in mm, the same for every body; coarser gives fewer triangles"))),
+  units: optional(nullable(caseless(UNITS, "the unit one coordinate in the file is: mm (default), cm, m, in or ft; the coordinates are scaled to it; a 3MF names it (`<model unit>`), a binary STL's header text names it, since STL itself has no unit field"))),
+  name: optional(nullable(text(200, "the design's name in the file (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; 3MF: the Title metadata, its objects keeping their bodies' names); default the one body's name, else \"design\""))),
+});
+
+const result = object({
+  format: oneOf(["StlBinary", "StlAscii", "ThreeMf"], "the file's format, as upstream names it"),
+  units: oneOf(UNITS, "the unit one coordinate in the file is"),
+  name: string("the name as written (STL: the solid's; 3MF: the Title)"),
+  encoding: oneOf(["base64", "text"], "how `data` holds the file: base64 for binary STL and 3MF, the text itself for ASCII STL"),
+  data: string("the file"),
+  bytes: integer("the file's size in bytes"),
+  triangles: integer("how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"),
+  bodies: array(object({ name: text(), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm") })),
+});
+
+export type SaveMeshParams = Infer<typeof params>;
+export type SavedMesh = Infer<typeof result>;
+
+/** The kernel's refusal of a mesh that is not closed (src/kernel/replicad.ts tessellate). */
+const NOT_CLOSED = /^the print mesh is not closed: (.*)$/;
+
+export const fileSaveMesh = defineCommand({
+  id: ID,
+  effects: "read-only",
+  summary: "The bodies as an STL (binary or ASCII) or 3MF file at a chosen mesh quality and unit, returned for the caller to save; refused while a step does not build or a body's mesh is not closed.",
+  params,
+  result,
+  supported: ["format stl|3mf", "bodies (default all)", "ascii (STL)", "quality standard|fine|finest", "chord (mm, 0.001 to 1000)", "units mm|cm|m|in|ft (NuoCAD's)", "name (the solid's name, for the path's file stem)"],
+  rejected: [
+    "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
+    "format 3mf-tagged (3MF with each triangle's B-rep face is not ported)",
+    "slicer, single_instance (no slicer hand-off: the app saves the file)",
+    "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
+    "lay_on_print_faces (body.print_face is not ported)",
+    "flat_faces (OCCT meshes a flat face from its boundary, as upstream's compact; upstream's shaped faces come from its own mesher)",
+    "solids: face (file.export_stl's per-face ASCII solids)",
+  ],
+  check: (p) => {
+    if (p.quality != null && p.chord != null) return badParams(ID, "/chord", "absent when `quality` is given: `chord` sets the tolerance `quality` would (give one, not both)", p.chord);
+    if (p.ascii === true && p.format?.trim().toLowerCase() === "3mf") return badParams(ID, "/ascii", "absent or false with `format: 3mf`: ASCII is a kind of STL, and a 3MF is a zip of XML", p.ascii);
+    return null;
+  },
+  read: (p, doc) => {
+    // The gate answers before the bodies are looked up, as sketch.export_dxf's does.
+    const intents = new Map(doc.folded.steps.map((s) => [s.stepId, s.intent]));
+    const gate = exportGateError(doc.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })), ID);
+    if (gate) return fail(gate);
+    const all = [...doc.state.bodies.keys()];
+    if (!all.length) return fail(disabled(ID, "the design has no body to save", "solid.extrude"));
+    const asked = p.bodies ?? [];
+    const unknown = asked.find((b) => !doc.state.bodies.has(b));
+    if (unknown !== undefined) return fail({ ...unresolvedReference(unknown, unknown, all, "bodies"), context: { pointer: `/bodies/${asked.indexOf(unknown)}`, ref: unknown, candidates: all } });
+    // In the design's order, each once (upstream: the bodies as the design places them).
+    const names = asked.length ? all.filter((n) => asked.includes(n)) : all;
+    const quality: MeshQuality | { chord: number } = p.chord != null ? { chord: p.chord } : ((p.quality?.trim().toLowerCase() ?? "standard") as MeshQuality);
+    const units = (p.units?.trim().toLowerCase() ?? "mm") as StlUnit;
+    const threeMf = p.format?.trim().toLowerCase() === "3mf";
+    const meshes: StlMesh[] = [];
+    const bodies = [];
+    for (const name of names) {
+      const body = doc.state.bodies.get(name)!.body;
+      const { min, max } = doc.replayer.measure(body).bbox;
+      const chord = chordFor(quality, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
+      try {
+        const mesh = doc.replayer.printMesh(body, chord);
+        meshes.push(mesh);
+        bodies.push({ name, triangles: mesh.indices.length / 3, chord });
+      } catch (e) {
+        if (!(e instanceof KernelFailure)) throw e;
+        const open = NOT_CLOSED.exec(e.detail);
+        // Upstream writes such a body with this warning (io mesh_topology_note); STL export here takes closed solids only.
+        if (open) return fail(kernelFailed(ID, `${name}: the mesh written is not a clean closed surface (${open[1]}); ${threeMf ? "3MF" : "STL"} export takes closed solids only, as a slicer would report or repair it`, `leave ${name} out of \`bodies\`, or close it into a solid`, e.message));
+        return fail(kernelFailed(ID, `${name}: ${e.detail}`, `leave ${name} out of \`bodies\`, or change it so it meshes`, e.message));
+      }
+    }
+    const named = p.name ?? (names.length === 1 ? names[0]! : "design");
+    if (threeMf) {
+      const { bytes, triangles } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, named);
+      const total = triangles.reduce((a, b) => a + b, 0);
+      if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
+      return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies });
+    }
+    const solid = asciiWord(named);
+    const ascii = p.ascii === true;
+    if (ascii) {
+      // ASCII: one byte per character.
+      const { text: stl, triangles } = stlAscii(meshes, solid, units);
+      if (!triangles) return fail(kernelFailed(ID, "STL export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
+      return ok({ format: "StlAscii" as const, units, name: solid, encoding: "text" as const, data: stl, bytes: stl.length, triangles, bodies });
+    }
+    const { bytes, triangles } = stlBinary(meshes, solid, units);
+    if (!triangles) return fail(kernelFailed(ID, "STL export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
+    return ok({ format: "StlBinary" as const, units, name: solid, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles, bodies });
+  },
+});

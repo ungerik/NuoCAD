@@ -43,6 +43,14 @@ NuoCAD is built around three pillars:
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
+- **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
+  is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
+  and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
+  `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
+  file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
+  `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
+  A new export lands with its evidence record (`recordExport` in `src/ui/file.ts`,
+  `src/project/evidence.ts`).
 - **General-purpose core, open to domain specialization.** NuoCAD is general-purpose first. It
   ships both as a standalone browser CAD app and as a library (`nuocad`) that host applications can
   embed and extend with domain-specific commands (`defineCommand`, `registerExtension`). Aviation —
@@ -72,8 +80,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 - **Append-only document & `.nuocad` project container** (`src/log/`, `src/project/`,
   `src/ops/replay.ts`): log parsing/serialization, deterministic memoized replay, undo/redo via
-  `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, and session/voice-note
-  sidecars), and step-by-step construction playback.
+  `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, session/voice-note
+  sidecars, and export evidence records), and step-by-step construction playback.
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
@@ -84,7 +92,8 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), fillet, emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
-  semantic face/edge/corner role naming, exact measurements, and display/print tessellation.
+  semantic face/edge/corner role naming, exact measurements, display/print tessellation, and mesh
+  export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body).
 - **Canvases and plan scans** (`src/ops/canvas*.ts`, `src/image/`, `src/compute/`, `src/bridge/`,
   [docs/compute-bridge.md](docs/compute-bridge.md)): reference images on a plane or a body's face
   (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch

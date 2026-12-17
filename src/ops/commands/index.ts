@@ -4,13 +4,14 @@
 
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
 import { docOpen, fileSave } from "./file.js";
+import { fileSaveMesh } from "./file.save_mesh.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

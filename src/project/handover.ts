@@ -5,6 +5,7 @@
 
 import { audioOf, removeAudio } from "./audio.js";
 import type { Project } from "./container.js";
+import { evidenceUpTo } from "./evidence.js";
 import { MAX_TRACK_EVENTS } from "./track-file.js";
 
 /** Kinds of track event that describe the view at a revision rather than the step about to be made: kept at the cut
@@ -13,9 +14,9 @@ import { MAX_TRACK_EVENTS } from "./track-file.js";
 const VIEW_KINDS: ReadonlySet<string> = new Set(["camera", "viewport", "selection", "display", "tab"]);
 
 /** `project` as it stood at log revision `revision` (0: the empty design): its log's first `revision` entries, each
- *  session track ending there, and the voice notes recorded at or before it. A track that begins after it, whose
- *  header cannot be read, or any track at revision 0 (a log without entries, which no track's header can name) is left
- *  out: a replay could not place it. Other files are kept. */
+ *  session track ending there, and the voice notes and export records (evidence.ts) made at or before it. A track that
+ *  begins after it, whose header cannot be read, or any track at revision 0 (a log without entries, which no track's
+ *  header can name) is left out: a replay could not place it. Other files are kept. */
 export function projectUpTo(project: Project, revision: number): Project {
   const lines = project.log.split("\n").filter((l) => l.trim() !== "");
   const log = lines.slice(0, 1 + Math.max(0, revision)).join("\n") + "\n";
@@ -33,7 +34,7 @@ export function projectUpTo(project: Project, revision: number): Project {
     // An index this app cannot rewrite stays as it is: a replay skips a note past the log's revision with a warning.
     if (r.ok) out = r.project;
   }
-  return out;
+  return evidenceUpTo(out, revision);
 }
 
 /** A session track's text ending at `revision`, or null when nothing of it is left or its header is unreadable. */

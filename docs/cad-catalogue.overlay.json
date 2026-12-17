@@ -3201,21 +3201,253 @@
       "toolName": "file_save_mesh",
       "method": "ops.file.saveMesh",
       "namespace": "file",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "path",
-        "format: stl|3mf|3mf-tagged",
-        "bodies",
-        "ascii"
+        "format stl|3mf",
+        "bodies (default all)",
+        "ascii (STL)",
+        "quality standard|fine|finest",
+        "chord (mm, 0.001 to 1000)",
+        "units mm|cm|m|in|ft (NuoCAD's)",
+        "name (the solid's name, for the path's file stem)"
       ],
       "rejectedModes": [
-        "slicer (opening the file in an installed slicer is a desktop feature)"
+        "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
+        "format 3mf-tagged (3MF with each triangle's B-rep face is not ported)",
+        "slicer, single_instance (no slicer hand-off: the app saves the file)",
+        "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
+        "lay_on_print_faces (body.print_face is not ported)",
+        "flat_faces (OCCT meshes a flat face from its boundary, as upstream's compact; upstream's shaped faces come from its own mesher)",
+        "solids: face (file.export_stl's per-face ASCII solids)"
       ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": true
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Save as mesh…)"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stl",
+                  "3mf"
+                ],
+                "x-kind": "one-of",
+                "description": "stl (the default) or 3mf (one object per body, in the unit `units` names; 3mf-tagged is not ported); null is the default"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 10000,
+                "x-kind": "array",
+                "description": "the bodies to save, by name (default: every body); all go into one solid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "ascii": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "STL only: true writes ASCII STL (default false: binary)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "standard",
+                  "fine",
+                  "finest"
+                ],
+                "x-kind": "one-of",
+                "description": "how closely the mesh follows curved faces: a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size (its box diagonal), at least 0.001 mm; default standard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "chord": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "instead of quality: the farthest a facet may stand off a curved face, in mm, the same for every body; coarser gives fewer triangles",
+                "minimum": 0.001,
+                "maximum": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mm",
+                  "cm",
+                  "m",
+                  "in",
+                  "ft"
+                ],
+                "x-kind": "one-of",
+                "description": "the unit one coordinate in the file is: mm (default), cm, m, in or ft; the coordinates are scaled to it; a 3MF names it (`<model unit>`), a binary STL's header text names it, since STL itself has no unit field"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "the design's name in the file (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; 3MF: the Title metadata, its objects keeping their bodies' names); default the one body's name, else \"design\""
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "StlBinary",
+              "StlAscii",
+              "ThreeMf"
+            ],
+            "x-kind": "one-of",
+            "description": "the file's format, as upstream names it"
+          },
+          "units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of",
+            "description": "the unit one coordinate in the file is"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the name as written (STL: the solid's; 3MF: the Title)"
+          },
+          "encoding": {
+            "enum": [
+              "base64",
+              "text"
+            ],
+            "x-kind": "one-of",
+            "description": "how `data` holds the file: base64 for binary STL and 3MF, the text itself for ASCII STL"
+          },
+          "data": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file"
+          },
+          "bytes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the file's size in bytes"
+          },
+          "triangles": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "triangles": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "its triangles in the print tessellation"
+                },
+                "chord": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the chord tolerance it was meshed at, mm"
+                }
+              },
+              "required": [
+                "name",
+                "triangles",
+                "chord"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "format",
+          "units",
+          "name",
+          "encoding",
+          "data",
+          "bytes",
+          "triangles",
+          "bodies"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "file.send_to_app": {
       "canonicalId": "file.send_to_app",

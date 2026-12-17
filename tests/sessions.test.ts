@@ -361,4 +361,29 @@ describe("recording from a calls file", () => {
     expect(record({ ...finishNothing, refused: "BadParams" })).toMatchObject({ ok: false, what: expect.stringMatching(/^call 0 \("finish nothing"\) was refused with Disabled, not BadParams: /) });
     expect(record(finishNothing, sketch)).toMatchObject({ ok: true });
   });
+
+  // Value: protects=a read in a calls file (file.save_mesh between the steps) is checked, not just run: a result that departs
+  // from `expect` (a value, a list's length, a nested key) fails the recording naming the read and where, and so do a read
+  // marked `refused` that answers, a refusal with another code and an unexpected refusal; fails_when=departure() passes
+  // every value, or recordCalls ignores `refused` on a read, so stl-export.calls.json's expect blocks guard nothing;
+  // why_new=stl-export is the only corpus file with reads and only its passing path runs; seam=recordCalls;
+  // no_claim=the corpus's own expect values (the re-record test runs those).
+  it("checks a read's result against `expect`, and its refusal against `refused`", () => {
+    const record = (...calls: CallsFile["calls"]) => recordCalls(kernel, solver, { description: "x", calls });
+    const block: CallsFile["calls"] = [
+      { intent: "a sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "the outline", call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } } as never },
+      { intent: "done", call: { op: "sketch.finish", params: {} } },
+      { intent: "the block", call: { op: "solid.extrude", params: { distance: 20, name: "Block" } } },
+    ];
+    const save = (rest: Omit<Extract<CallsFile["calls"][number], { read: string }>, "read" | "intent">) => ({ intent: "save it", read: "file.save_mesh", ...rest });
+    expect(record(...block, save({ expect: { triangles: 12, bodies: [{ name: "Block", triangles: 12 }] } }))).toMatchObject({ ok: true });
+    expect(record(...block, save({ expect: { triangles: 13 } }))).toEqual({ ok: false, what: 'read 4 ("save it") answered otherwise than the file expects at /triangles: expected 13, got 12' });
+    expect(record(...block, save({ expect: { bodies: [{ name: "Block" }, { name: "Pin" }] } }))).toMatchObject({ ok: false, what: expect.stringContaining("at /bodies: expected a list of 2, got ") });
+    expect(record(...block, save({ expect: { bodies: [{ name: "Lid" }] } }))).toMatchObject({ ok: false, what: expect.stringContaining('at /bodies/0/name: expected "Lid", got "Block"') });
+    expect(record(...block, save({ refused: "BadParams" }))).toEqual({ ok: false, what: 'read 4 ("save it") answered; the file says it is refused with BadParams' });
+    expect(record(...block, save({ params: { chord: 0 }, refused: "Disabled" }))).toMatchObject({ ok: false, what: expect.stringMatching(/^read 4 \("save it"\) was refused with BadParams, not Disabled: /) });
+    expect(record(save({}))).toMatchObject({ ok: false, what: expect.stringMatching(/^read 0 \("save it"\) was refused: Disabled: /) });
+    expect(record(save({ refused: "Disabled" }), ...block)).toMatchObject({ ok: true });
+  });
 });

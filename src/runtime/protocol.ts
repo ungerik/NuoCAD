@@ -116,7 +116,7 @@ export type Request =
   | { readonly kind: "measure"; readonly body?: string }
   /** sketch.inspect of a sketch (default: the open one), for the Sketch Report window. */
   | { readonly kind: "sketch.inspect"; readonly sketch?: string }
-  /** A read-only command of the registry (src/ops/commands/: sketch.inspect, sketch.solve, inspect.measure,
+  /** A read-only command of the registry (src/ops/commands/: sketch.inspect, sketch.solve, inspect.measure, file.save_mesh,
    *  sketch.export_dxf) by id; during the client's own replay it answers for the prefix shown. */
   | { readonly kind: "read"; readonly id: string; readonly params: unknown }
   /** The document's log as a file (src/log/file.ts), for Save, with the assets its entries name (a project file keeps

@@ -11,6 +11,9 @@
 //
 // Images a canvas shows are given as `assets` (base64), put into the design's asset store before the first call as the
 // app's Insert Canvas does (`asset.add`); a call names one by its asset name, `assets/<sha256>.<ext>`.
+// A read (an export, a query) may sit between the calls as `{"read": <id>, "params", "intent"}`: it runs on the design as
+// it stands there and lands nothing; `refused` names the code it must be refused with, and `expect` values its result
+// must hold (each key given, recursively; a list item by item, of the same length). Its result is no `$<n>`.
 
 import type { DisplayTessellation, GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
@@ -29,15 +32,49 @@ export interface CallsFile {
   /** A demo's feature group ("Sketch drawing"), and its place among the demos. */
   readonly group?: string;
   readonly order?: number;
-  readonly calls: readonly {
-    readonly call: OpCall;
-    readonly intent: string;
-    readonly refused?: string;
-    /** A demo's caption for the step: a sentence or two on what it does, shown while it plays. */
-    readonly say?: string;
-  }[];
+  readonly calls: readonly (RecordedCall | RecordedRead)[];
   /** Images (PNG or JPEG bytes, base64) put into the design's asset store before the first call. */
   readonly assets?: readonly string[];
+}
+
+/** A mutation of a calls file: what the UI would send, with its intent; `refused`: the code it must be refused with. */
+export interface RecordedCall {
+  readonly call: OpCall;
+  readonly intent: string;
+  readonly refused?: string;
+  /** A demo's caption for the step: a sentence or two on what it does, shown while it plays. */
+  readonly say?: string;
+}
+
+/** A read of a calls file (file.save_mesh, inspect.measure…): run where it stands, landing nothing. */
+export interface RecordedRead {
+  readonly read: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+  readonly intent: string;
+  readonly refused?: string;
+  /** Values the result must hold. */
+  readonly expect?: Readonly<Record<string, unknown>>;
+}
+
+/** Where `got` departs from `want` (every key of `want`, recursively; lists item by item and of one length), or null. */
+export function departure(want: unknown, got: unknown, at = ""): string | null {
+  if (Array.isArray(want)) {
+    if (!Array.isArray(got) || got.length !== want.length) return `${at || "/"}: expected a list of ${want.length}, got ${JSON.stringify(got)?.slice(0, 80)}`;
+    for (let i = 0; i < want.length; i++) {
+      const d = departure(want[i], got[i], `${at}/${i}`);
+      if (d) return d;
+    }
+    return null;
+  }
+  if (want !== null && typeof want === "object") {
+    if (got === null || typeof got !== "object" || Array.isArray(got)) return `${at || "/"}: expected an object, got ${JSON.stringify(got)?.slice(0, 80)}`;
+    for (const [k, w] of Object.entries(want)) {
+      const d = departure(w, (got as Record<string, unknown>)[k], `${at}/${k}`);
+      if (d) return d;
+    }
+    return null;
+  }
+  return Object.is(want, got) ? null : `${at || "/"}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)?.slice(0, 80)}`;
 }
 
 /** Whether a calls file is a demo: it has a title. */
@@ -54,6 +91,7 @@ export function demoProblem(file: CallsFile): string | null {
   if (typeof file.order !== "number" || !Number.isFinite(file.order)) return "a demo names its order, a number";
   if (!text(file.description)) return "a demo has a description";
   for (const [i, c] of file.calls.entries()) {
+    if ("read" in c) return `call ${i} ("${c.intent}") is a read: a demo plays steps; reads belong to tests/sessions/`;
     if (c.refused !== undefined) return `call ${i} ("${c.intent}") is refused: a demo shows only what works`;
     if (!text(c.say)) return `call ${i} ("${c.intent}") has no say: a demo captions every step`;
   }
@@ -104,6 +142,20 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     if (r.kind === "snapshot") keep((shown = r.snapshot));
   }
   for (const [i, c] of file.calls.entries()) {
+    if ("read" in c) {
+      const r = rt.handle({ kind: "read", id: c.read, params: c.params ?? {} });
+      if (r.kind !== "read") return { ok: false, what: `read ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
+      results.push(null);
+      if (c.refused) {
+        if (r.ok) return { ok: false, what: `read ${i} ("${c.intent}") answered; the file says it is refused with ${c.refused}` };
+        if (r.error.code !== c.refused) return { ok: false, what: `read ${i} ("${c.intent}") was refused with ${r.error.code}, not ${c.refused}: ${r.error.what}` };
+        continue;
+      }
+      if (!r.ok) return { ok: false, what: `read ${i} ("${c.intent}") was refused: ${r.error.code}: ${r.error.what}` };
+      const off = c.expect ? departure(c.expect, r.value) : null;
+      if (off) return { ok: false, what: `read ${i} ("${c.intent}") answered otherwise than the file expects at ${off}` };
+      continue;
+    }
     let call: OpCall;
     try {
       call = substituteRefs(c.call, results as unknown as (Record<string, unknown> | null)[]) as OpCall;

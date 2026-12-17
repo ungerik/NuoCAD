@@ -525,8 +525,11 @@ describe("command model", () => {
   it("keeps every implemented command on a panel the toolbar draws", () => {
     const drawn = new Set([...SOLID_PANELS.map((p) => `SOLID/${p}`), ...SKETCH_PANELS.map((p) => `SKETCH/${p}`)]);
     const offToolbar = [...IMPLEMENTED].filter((id) => !drawn.has(`${BY_ID.get(id)!.tab}/${BY_ID.get(id)!.panel}`));
-    // Placeless upstream too (no `.at(…)`): reached from menus, keys and the S box.
-    expect(offToolbar.map((id) => [id, BY_ID.get(id)!.tab]).filter(([, tab]) => tab !== "")).toEqual([]);
+    // Placeless upstream too (no `.at(…)`): reached from menus, keys and the S box. Upstream's INSERT › FILES panel
+    // (Save As Mesh) is NuoCAD's app bar File menu: no toolbar tab draws INSERT.
+    const fileMenu = (id: string) => BY_ID.get(id)!.tab === "INSERT" && BY_ID.get(id)!.panel === "FILES";
+    expect(offToolbar.filter((id) => !fileMenu(id)).map((id) => [id, BY_ID.get(id)!.tab]).filter(([, tab]) => tab !== "")).toEqual([]);
+    expect(offToolbar.filter(fileMenu)).toEqual(["file.save_mesh"]);
     expect(panelCommands("SKETCH", "CREATE").map((c) => c.id)).toEqual(expect.arrayContaining(["sketch.project", "sketch.intersect", "sketch.include_3d"]));
     expect(BY_ID.get("sketch.inspect")).toMatchObject({ tab: "SKETCH", panel: "INSPECT" });
     expect(["sketch.cancel", "sketch.drag", "sketch.break_link"].map(commandLabel)).toEqual(["Cancel Sketch", "Drag Sketch Geometry", "Break Link"]);
@@ -3154,12 +3157,20 @@ describe("app state and sketch tools", () => {
     await mutated({ op: "sketch.finish", params: {} }, "finish");
     const w = globalThis as unknown as { showSaveFilePicker?: unknown };
     const saved: { name?: string | undefined; text?: string } = {};
-    w.showSaveFilePicker = async (o: { suggestedName: string }) => ((saved.name = o.suggestedName), { name: o.suggestedName, createWritable: async () => ({ write: async (d: string) => void (saved.text = d), close: async () => {} }) });
+    w.showSaveFilePicker = async (o: { suggestedName: string }) => ((saved.name = o.suggestedName), { name: o.suggestedName, createWritable: async () => ({ write: async (d: Uint8Array) => void (saved.text = new TextDecoder().decode(d)), close: async () => {} }) });
     try {
       await exportSketchDxf(s.feature, "Plate: v2");
       expect(saved.name).toBe("Plate_ v2.dxf");
       expect(saved.text).toContain("\nENTITIES\n");
-      expect(useStore.getState().status).toMatchObject({ error: false, text: "Exported Plate: v2 to Plate_ v2.dxf" });
+      expect(useStore.getState().status).toMatchObject({ error: false });
+      expect(useStore.getState().status?.text).toMatch(/^Exported Plate: v2 to Plate_ v2\.dxf \(export record x\d+, kept with the design when it is saved\)$/);
+      // The export's evidence record (src/project/evidence.ts): the file's hash and the revision it came from.
+      const { evidenceOf } = await import("../src/project/evidence.js");
+      const { sha256Bytes } = await import("../src/ops/sha256.js");
+      const record = evidenceOf(useStore.getState().doc.project).records.at(-1)!;
+      expect(record).toMatchObject({ command: "sketch.export_dxf", params: { sketch: s.feature }, rev: useStore.getState().snapshot!.state.revision });
+      expect(record.files).toEqual([{ name: "Plate_ v2.dxf", bytes: saved.text!.length, sha256: sha256Bytes(new TextEncoder().encode(saved.text!)) }]);
+      expect(useStore.getState().doc.changed).toBe(true);
 
       const ex = await mutated({ op: "solid.extrude", params: { distance: 20 } }, "a block");
       const fi = await mutated({ op: "solid.fillet", params: { edges: { all: ex.feature }, radius: 1 } }, "round it");

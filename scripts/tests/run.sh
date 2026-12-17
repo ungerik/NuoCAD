@@ -919,5 +919,28 @@ printf 'PK\003\004 truncated' > "$P/demo-voiced.nuocad"
 expect "project: record over an unreadable project warns and writes it afresh" 0 "recording it afresh" -- bun "$S/project.ts" record "$P/demo-voiced.calls.json"
 expect "project: ... which then reads" 0 "0 voice notes" -- bun "$S/project.ts" check "$P/demo-voiced.nuocad"
 
+# Value: protects=`evidence` lists a project's export records and traces a file to the record and revision it came
+# from (exit 0), says so for a file no record names (exit 1), and escapes control characters a crafted record carries;
+# fails_when=the exit codes or the member search break, or a record's text reaches the terminal raw; why_new=/ship
+# pre-landing review of mesh export (testing specialist, red team); seam=scripts/project.ts evidence;
+# no_claim=how the app writes records (tests/evidence.test.ts, tests/ui-save-mesh.test.ts).
+cp "$ROOT/tests/sessions/plate.nuocad" "$P/exported.nuocad"
+printf 'solid x\nendsolid x\n' > "$P/part.stl"
+printf 'solid y\nendsolid y\n' > "$P/other.stl"
+python3 -I - "$P/exported.nuocad" "$P/part.stl" <<'PY'
+import hashlib, json, sys, zipfile
+f, stl = sys.argv[1], open(sys.argv[2], "rb").read()
+rec = lambda i, name: json.dumps({"id": f"x{i}", "rev": 3, "at": "2026-12-17T00:00:00Z", "command": "file.save_mesh", "params": {"ascii": True}, "files": [{"name": name, "bytes": len(stl), "sha256": hashlib.sha256(stl).hexdigest()}]})
+index = "\n".join([json.dumps({"kind": "evidence", "schema": 1}), rec(1, "part.stl"), rec(2, "evil\x1b[2Kname.stl")]) + "\n"
+with zipfile.ZipFile(f, "a") as z:
+    z.writestr("evidence.jsonl", index)
+PY
+expect "project: evidence lists the records" 0 "x1 rev 3 2026-12-17T00:00:00Z file.save_mesh" -- bun "$S/project.ts" evidence "$P/exported.nuocad"
+expect "project: ... a record's control characters escaped" 0 'evil\\u001b\[2Kname.stl' -- bun "$S/project.ts" evidence "$P/exported.nuocad"
+expect "project: evidence traces a file to its record and revision" 0 "x1, revision 3, file.save_mesh" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/part.stl"
+expect "project: evidence of a file no record names exits 1" 1 "no record: not exported from this design" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/other.stl"
+expect "project: evidence of a file it cannot read is usage" 2 "cannot read" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/missing.stl"
+expect "project: evidence of a design without records says so" 0 "no export records" -- bun "$S/project.ts" evidence "$ROOT/tests/sessions/plate.nuocad"
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]

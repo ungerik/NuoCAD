@@ -111,7 +111,15 @@ log.jsonl                     line 1 the header, then one log record per line
 assets/<sha256>.<ext>         binaries, named by content hash, referenced from log entries or audio.jsonl
 sessions/<id>.jsonl           session tracks (step 4)
 audio.jsonl                   the voice notes' index ("Voice notes", below)
+evidence.jsonl                export evidence records (added 2026-12-16, below)
 ```
+
+`evidence.jsonl` records what was exported from the design (`src/project/evidence.ts`): line 1
+`{"kind":"evidence","schema":1}`, then one export per line with the command, its parameters, the log revision it
+read, and each file written with its name, size and SHA-256 (an archive lists its members' hashes too). Like the
+voice notes it is not part of the log, so recording an export does not advance the revision; like the log it is
+append-only. Every export adds a record when its file is saved (STL, 3MF and DXF today); `bun scripts/project.ts evidence
+<file.nuocad> [<exported file>...]` lists the records, or names the record and revision an exported file came from.
 
 A log record is `LogEntry` as the code holds it: `index`, `parent`, `revision`, `entry`. Loading appends
 the entries in order to a fresh `DocumentLog`, which computes index, parent and revision again; the loader
@@ -346,7 +354,8 @@ demos/
 The calls file gains three header fields beside `description`: `title` (the gallery's name, "Sketch basics"),
 `group` (the feature group, for ordering) and `order`. Each call gains an optional `say`: a sentence or two explaining
 the step, shown as a caption card over the viewport while the step plays (the `intent` stays the short line in the
-replay bar). A demo has no `refused` calls; the recorder rejects one in `demos/`.
+replay bar). A demo has no `refused` calls and no reads (an export or a query, which a session's calls file may hold
+between its calls); the recorder rejects either in `demos/`.
 
 `bun scripts/project.ts record demos/<name>.calls.json` records it as it does a session, and also writes the generated
 track (below). Recording again keeps the project's `audio.jsonl` and its assets when every note's revision still
@@ -486,7 +495,8 @@ something a person can try.
    **Take over the design** and **Watch again**; × or Esc leaves the demo. The step's caption moves under the banner.
    Take over follows the hand-over above: it asks before dropping the person's unsaved changes (a no leaves the demo
    where it stood), opens the project cut at the step shown (`src/project/handover.ts`: the log's entries up to it,
-   each session track ending there without the next step's caption, tool or picks, the voice notes at or before it),
+   each session track ending there without the next step's caption, tool or picks, the voice notes and, since
+   2026-12-16, the export records (`evidence.jsonl`) at or before it),
    named `<title> (from demo)` with no file, counted as saved. With the replay showing the final path it is refused:
    the log cut there can hold entries the path left out. `tests/handover.test.ts` opens every demo cut at its first,
    middle and last step to the golden design there; `tests/demos.test.ts` drives the banner in the mounted app.
