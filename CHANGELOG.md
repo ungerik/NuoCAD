@@ -50,7 +50,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     as upstream's Combine does (#15913, #18708).
   - `solid.emboss` and `solid.engrave` take the same rules for their scope (an emboss joins, a deboss and an engrave
     cut), as upstream's emboss applies its tools through `apply_traced`: a sheet beside the block they mark is left
-    alone. They landed with plan scans (PR #47) after this branch began.
+    alone. They landed with plan scans (PR #47) after this branch began. An emboss or an engrave on a surface's face, and
+    a deboss whose only body is a tube sheet (which the wrap onto a wall would take), fail naming the surface.
+  - An intersect (an extrude's or a thicken's) or a raised emboss with no targets is refused when it is called if the
+    design has only surface bodies, as a cut with no body is.
   - Upstream's messages also point to Surface › Trim and Stitch, which NuoCAD does not have yet.
 - **Thicken keeps its surface across a rename** (owner, 2026-12-10), unlike upstream, whose `Thicken { bodies }`
   reads the body by name. The entry records the step that made the body (`decided.bodies`), and replay reads that

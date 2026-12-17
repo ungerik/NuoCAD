@@ -882,6 +882,68 @@ describe("surface.thicken join, cut and intersect", () => {
     expect(measures(ops, "Sheet").closed).toBe(false);
   });
 
+  // Value: protects=the emboss's paths that skip the default scope: an emboss on a sheet's face (refused when called, as
+  // every reference to a surface role is; a log edited by hand fails naming the surface) and a deboss with only a cylinder
+  // sheet before it (which the wrap onto a wall would take) fail instead of building an open body; fails_when=a surface
+  // reaches the face or wrap boolean; why_new=code review of the rebase onto plan scans; seam=replay emboss.
+  it("refuses an emboss on a sheet's face and a deboss with only a tube before it", () => {
+    const { ops, box: made } = boxAndSheet();
+    const sheet = ops.getState().steps.find((s) => s.command === "surface.extrude")!.stepId;
+    const logo = must(ops.sketch.create({ plane: { origin: [0, 0, 20], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Logo" } as never, meta(ops, "a logo on the box")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [20, 5], p1: [30, 15] }, meta(ops, "beside the sheet")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    refused(ops.execute("solid.emboss", { sketch: logo.feature, depth: 1, face: { step: sheet, role: "side:l1" } }, meta(ops, "emboss the sheet")), "BadParams");
+    const r = must(ops.execute("solid.emboss", { sketch: logo.feature, depth: 1, face: { step: made, role: "top" } }, meta(ops, "emboss the box")));
+    expect(r.evaluation.status).toBe("ok");
+    const edited = ops.entries().map((e) => e.entry).map((e) => (e.kind === "op" && e.stepId === r.feature ? { ...e, params: { ...e.params, face: { step: sheet, role: "side:l1" } } } : e));
+    const fresh = replayLog(kernel, solver, edited);
+    expect(fresh.getState().steps.find((s) => s.stepId === r.feature)!.error).toMatch(/Sheet is a surface body, and a join needs solids: Thicken it first/);
+
+    const tube = new PilotCadOps(kernel, solver);
+    must(tube.sketch.create({ plane: "XY", name: "Ring" }, meta(tube, "a ring")));
+    must(tube.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(tube, "a circle")));
+    must(tube.sketch.finish({}, meta(tube, "done")));
+    must(tube.surface.extrude({ distance: 20, name: "Tube" }, meta(tube, "a tube")));
+    // A plane tangent to the tube at y = -10, facing -y (x along +x, y along +z).
+    const mark = must(tube.sketch.create({ plane: { origin: [0, -10, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, name: "Mark" } as never, meta(tube, "a mark on the tube")));
+    must(tube.sketch.rectangleTwoPoint({ p0: [-3, 5], p1: [3, 15] }, meta(tube, "a label")));
+    must(tube.sketch.finish({}, meta(tube, "done")));
+    // A deboss that fails as it lands is refused, naming the surface.
+    expect(refused(tube.execute("solid.emboss", { sketch: mark.feature, depth: 1, mode: "deboss" }, meta(tube, "deboss the tube")), "BadParams").what).toMatch(/Tube is a surface body, and a cut needs a solid: Thicken it first/);
+    expect(measures(tube, "Tube").closed).toBe(false);
+  });
+
+  // Value: protects=an intersect (an extrude's, a thicken's) or a raised emboss with no targets and only surface bodies
+  // before it is refused when it is called, as a cut with no body is, rather than logged and failing in replay;
+  // fails_when=the guard counts surface bodies as bodies to intersect or raise onto; why_new=code review of the rebase;
+  // seam=cadops solid.extrude, solid.emboss, surface.thicken.
+  it("refuses an intersect or a raised emboss when the design has only surface bodies", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Blade" }, meta(ops, "the sheet's sketch")));
+    must(ops.sketch.line({ points: [[10, -10], [10, 40]] }, meta(ops, "a line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves: ["l1"], distance: 20, name: "Sheet" }, meta(ops, "the sheet")));
+    const plate = must(ops.sketch.create({ plane: "XY", name: "Plate" }, meta(ops, "a plate's sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 20] }, meta(ops, "a square")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    refused(ops.solid.extrude({ sketch: plate.feature, distance: 5, operation: "intersect" }, meta(ops, "intersect")), "Disabled");
+    refused(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, operation: "intersect" }, meta(ops, "intersect")), "Disabled");
+    refused(ops.execute("solid.emboss", { sketch: plate.feature, depth: 1 }, meta(ops, "emboss")), "Disabled");
+  });
+
+  // Value: protects=foldedSteps names a thicken's surface by its binding, so Edit Thicken and the timeline show the
+  // renamed body; fails_when=the params' old name is shown after a rename; why_new=code review of the rebase;
+  // seam=cadops foldedSteps bodyNames.
+  it("names a thicken's surface as it is called now", () => {
+    const { ops } = boxAndSheet();
+    const r = must(ops.surface.thicken({ bodies: ["Sheet"], thickness: 2, name: "Slab" }, meta(ops, "a slab")));
+    const sheet = ops.getState().steps.find((s) => s.command === "surface.extrude")!.stepId;
+    must(ops.amend(sheet, { name: "Bent" }, meta(ops, "rename the sheet")));
+    const step = ops.foldedSteps().find((s) => s.stepId === r.feature)!;
+    expect(step.params["bodies"]).toEqual(["Sheet"]);
+    expect(step.bodyNames).toEqual({ bodies: ["Bent"] });
+  });
+
   // Value: protects=the owner's rule that references survive renames, for a thicken's targets: the cut records the box's
   // maker, so renaming the box keeps the cut, an amend of the thickness rebuilds it, and a fresh replay of the log builds
   // the same; fails_when=the thicken binds its targets by name, or its memo key misses the thickness under a boolean;
@@ -914,5 +976,43 @@ describe("surface.thicken join, cut and intersect", () => {
     expect(r.evaluation.status).toBe("ok");
     expect(r.warnings).toContain("the cut removes no material; check that the thickened surface overlaps a body");
     expectClose(volume(ops, "Box"), BOX, 1e-9);
+  });
+});
+
+describe("surface bodies beside the rest of replay and the kernel", () => {
+  // Value: protects=a surface extrude a log written by hand leaves nameless takes a name no later step holds, as an
+  // extrude does (freshName); fails_when=it takes Body1 and the later extrude named Body1 fails on a taken name;
+  // why_new=code review of the rebase; seam=replay surface.extrude.
+  it("names a nameless surface extrude in a log by freshName", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Blade" }, meta(ops, "the sheet's sketch")));
+    must(ops.sketch.line({ points: [[50, 0], [50, 10]] }, meta(ops, "a line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves: ["l1"], distance: 5, name: "Sheet" }, meta(ops, "the sheet")));
+    box(ops, { name: "Body1" });
+    const entries = ops.entries().map((e) => e.entry).map((e) => {
+      if (e.kind !== "op" || e.command !== "surface.extrude") return e;
+      const { name: _name, ...params } = e.params as Record<string, unknown>;
+      return { ...e, params };
+    });
+    const fresh = replayLog(kernel, solver, entries);
+    expect(fresh.getState().steps.every((s) => s.status === "ok")).toBe(true);
+    expect(fresh.getState().bodies.map((b) => b.name).sort()).toEqual(["Body1", "Body2"]);
+  });
+
+  // Value: protects=the wrap's and the sweep's tiny-piece checks read an arc's chord, as before surfaces: a nearly closed
+  // arc (ends 1e-7 apart) is refused by name rather than handed to OCCT's three-point arc; only extrudeSheet measures
+  // along the arc, and splits such an arc; fails_when=the shared length helper measures along the arc; why_new=code
+  // review of the rebase (engrave sweeps with it); seam=ReplicadKernel.sweep.
+  it("refuses a nearly closed arc as a sweep's path", () => {
+    const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
+    const square = { segments: [
+      { kind: "line" as const, from: [-1, -2] as [number, number], to: [1, -2] as [number, number], curveId: "floor" },
+      { kind: "line" as const, from: [1, -2] as [number, number], to: [1, 0] as [number, number], curveId: "right" },
+      { kind: "line" as const, from: [1, 0] as [number, number], to: [-1, 0] as [number, number], curveId: "top" },
+      { kind: "line" as const, from: [-1, 0] as [number, number], to: [-1, -2] as [number, number], curveId: "left" },
+    ] };
+    const loop = { kind: "arc" as const, from: [10, 0] as [number, number], to: [10, 1e-7] as [number, number], center: [0, 0] as [number, number], mid: [-10, 0] as [number, number], ccw: true, curveId: "a1" };
+    expect(() => kernel.sweep(square, { frame, segments: [loop] }, [0, 0, 1])).toThrow(/piece a1 is shorter than/);
   });
 });

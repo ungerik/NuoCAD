@@ -916,6 +916,8 @@ export class PilotCadOps implements CadOps {
         if (targets) return fail(targets);
         // Upstream: a cut or intersect with no body in its scope is an error; a join with none makes a new body.
         if ((operation === "cut" || operation === "intersect") && !this.state.bodies.size) return fail(disabled("solid.extrude", `no body to ${operation}`, "solid.extrude with operation new"));
+        // An intersect's default scope refuses a surface body (replay boolScope), so one with only surfaces before it can't land.
+        if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled("solid.extrude", "no solid body to intersect: the design has only surface bodies", "surface.thicken, or solid.extrude with operation new"));
         // The body name is fixed when the op lands, so a later retract never renames another body. Only an extrude that
         // makes a body takes one: a join with no body to join, or a new body.
         const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
@@ -998,6 +1000,8 @@ export class PilotCadOps implements CadOps {
         const picks = this.profilePicksError("solid.emboss", sketch, params.profiles);
         if (picks) return fail(picks);
         if (!this.state.bodies.size) return fail(disabled("solid.emboss", "no body to emboss", "solid.extrude"));
+        // A raised emboss's default scope leaves surface bodies alone (replay solidScope): with only surfaces it has none.
+        if ((params.mode ?? "emboss") === "emboss" && !params.targets && !params.face && !this.hasSolidBody()) return fail(disabled("solid.emboss", "no solid body to emboss: the design has only surface bodies", "surface.thicken, or solid.extrude"));
         const targets = this.targetsError("solid.emboss", "/targets", params.targets);
         if (targets) return fail(targets);
         const p: Record<string, unknown> = { sketch, depth: params.depth };
@@ -1107,6 +1111,8 @@ export class PilotCadOps implements CadOps {
         if (surface) return fail(surface);
         const targets = this.targetsError(id, "/targets", params.targets);
         if (targets) return fail(targets);
+        // An intersect's default scope leaves the thicken's own surface out and refuses any other (replay boolScope).
+        if (params.operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new"));
         // Only a thicken that makes a body takes a name: a new body, or a join with no targets and no solid to join.
         const operation = params.operation ?? "new";
         const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
@@ -1927,7 +1933,7 @@ export class PilotCadOps implements CadOps {
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
    *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
    *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile). */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[] } }[] {
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -1939,7 +1945,7 @@ export class PilotCadOps implements CadOps {
     return this.folded.steps.map((s) => {
       const picks = recordedPicks(s, this.folded.resolutions);
       const nested = (s.command === "solid.extrude" || s.command === "solid.emboss") && s.decided?.["profiles"] === NESTED;
-      let bodyNames: { target?: string; tools?: string[]; targets?: string[] } | undefined;
+      let bodyNames: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } | undefined;
       if (s.command === "solid.combine") {
         const target = nameOf(s.decided?.["target"], s.params["target"]);
         const tools = Array.isArray(s.params["tools"])
@@ -1949,6 +1955,12 @@ export class PilotCadOps implements CadOps {
       } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "surface.thicken") && Array.isArray(s.params["targets"])) {
         const targets = s.params["targets"].map((t, i) => nameOf(Array.isArray(s.decided?.["targets"]) ? s.decided["targets"][i] : undefined, t));
         bodyNames = { targets };
+      }
+      if (s.command === "surface.thicken" && Array.isArray(s.params["bodies"])) {
+        // The surface it thickens, by the step it bound (replay thickenBinding; that step's body's maker names it now).
+        const bound = Array.isArray(s.decided?.["bodies"]) ? s.decided["bodies"][0] : undefined;
+        const maker = typeof bound === "string" ? (this.state.makerOf.get(bound) ?? bound) : undefined;
+        bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
       }
       return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
     });

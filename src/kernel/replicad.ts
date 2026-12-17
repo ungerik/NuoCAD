@@ -155,10 +155,16 @@ function arcSweep(s: ProfileSegment & { kind: "arc" }): number {
   return ((turn % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
 }
 
-/** The length of a segment's curve (an arc's along the arc, a free-form one's polyline). */
+/** The length of a sheet's curve: an arc's along the arc (extrudeSheet splits a nearly closed arc in halves, so its
+ *  length, not its chord, says whether it grows a wall), else segmentLength. */
+function sheetCurveLength(s: ProfileSegment): number {
+  return s.kind === "arc" ? Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]) * arcSweep(s) : segmentLength(s);
+}
+
+/** The length of a segment's curve (a free-form one's polyline; an arc's chord, which the wrap's and the sweep's
+ *  tiny-piece checks read: they build an arc from its three points, which fails for ends that nearly meet). */
 function segmentLength(s: ProfileSegment): number {
   if (s.kind === "circle") return 2 * Math.PI * s.r;
-  if (s.kind === "arc") return Math.hypot(s.from[0] - s.center[0], s.from[1] - s.center[1]) * arcSweep(s);
   if (s.kind === "bezier") return bezierPolyline(s).reduce((sum, p, i, all) => sum + (i ? Math.hypot(p[0] - all[i - 1]![0], p[1] - all[i - 1]![1]) : 0), 0);
   return Math.hypot(s.to[0] - s.from[0], s.to[1] - s.from[1]);
 }
@@ -610,7 +616,7 @@ export class ReplicadKernel implements GeometryKernel {
     const summary = `${chains.length} chain(s), ${segments.length} curves`;
     if (!chains.length || chains.some((c) => !c.length)) throw new KernelFailure("extrudeSheet", "no curves to extrude", summary);
     // A curve below OCCT's tolerance collapses its wall: the sheet would come out without it.
-    const tiny = segments.find((s) => segmentLength(s) < MIN_LENGTH_MM);
+    const tiny = segments.find((s) => sheetCurveLength(s) < MIN_LENGTH_MM);
     if (tiny) throw new KernelFailure("extrudeSheet", `curve ${tiny.curveId} is shorter than ${MIN_LENGTH_MM} mm, so it would grow no wall`, summary);
     const { start, length } = extentSpan(extent);
     if (!(length >= MIN_LENGTH_MM)) throw new KernelFailure("extrudeSheet", `extent must be at least ${MIN_LENGTH_MM} mm`, JSON.stringify(extent));
@@ -624,8 +630,16 @@ export class ReplicadKernel implements GeometryKernel {
     try {
       const world = (p: Vec2): [number, number, number] => add(add(origin, frame.xDir, p[0]), frame.yDir, p[1]) as [number, number, number];
       // One prism per chain, each turned to face the way upstream's walls face; several chains make one body.
-      const sheets = chains.map((chain) => facingOut(prismOf(chainWire(chain, world, frame.normal, summary), frame.normal, length), chain, frame, origin));
-      shape = sheets.length === 1 ? sheets[0]! : (makeCompound(sheets) as unknown as Shape3D);
+      const sheets: Shape3D[] = [];
+      try {
+        for (const chain of chains) sheets.push(facingOut(prismOf(chainWire(chain, world, frame.normal, summary), frame.normal, length), chain, frame, origin));
+        shape = sheets.length === 1 ? sheets[0]! : (makeCompound(sheets) as unknown as Shape3D);
+      } catch (e) {
+        free(...sheets);
+        throw e;
+      }
+      // A compound holds its own references to the sheets' shapes.
+      if (sheets.length > 1) free(...sheets);
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("extrudeSheet", e, `${summary}, extent ${JSON.stringify(extent)}`);
@@ -658,18 +672,25 @@ export class ReplicadKernel implements GeometryKernel {
       if (collapse) throw new KernelFailure("thicken", collapse, summary);
       // Each shell on its own (a profile's outer loop and its hole are two): each closes into a solid of its own.
       const shells = shellsOf(shape);
-      let solids: Shape3D[];
+      // Every solid built is freed on any way out but the one that returns it (a compound holds its own references).
+      const solids: Shape3D[] = [];
       try {
-        solids = shells.map((shell) => thickShell(shell, thickness, symmetric, roles, made));
-      } finally {
-        freeAll(shells);
-      }
-      const overlap = solids.map(selfCrossError).find((x) => x !== null) ?? overlapError(solids);
-      if (overlap) {
+        try {
+          for (const shell of shells) solids.push(thickShell(shell, thickness, symmetric, roles, made));
+        } finally {
+          freeAll(shells);
+        }
+        const overlap = solids.map(selfCrossError).find((x) => x !== null) ?? overlapError(solids);
+        if (overlap) throw new KernelFailure("thicken", overlap, summary);
+        if (solids.length === 1) out = solids[0]!;
+        else {
+          out = makeCompound(solids) as unknown as Shape3D;
+          free(...solids);
+        }
+      } catch (e) {
         free(...solids);
-        throw new KernelFailure("thicken", overlap, summary);
+        throw e;
       }
-      out = solids.length === 1 ? solids[0]! : (makeCompound(solids) as unknown as Shape3D);
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("thicken", e, summary);

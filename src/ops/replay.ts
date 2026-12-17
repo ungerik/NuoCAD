@@ -656,7 +656,7 @@ export class Replayer {
         if (!target.finished) return { result: { ...base, status: "skipped", error: "sketch is not finished or did not solve", memoHit: false } };
         const extent = sheetExtent(p);
         if (!extent) return { result: { ...base, status: "failed", error: "distance must be a positive finite number and extent/direction a known value", memoHit: false } };
-        const name = typeof p["name"] === "string" ? p["name"] : `Body${ctx.bodyOfStep.size + 1}`;
+        const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
         const curves = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
@@ -700,7 +700,8 @@ export class Replayer {
         const tool = () => this.kernel.thicken(current.body, t, symmetric, made.topology);
         // Upstream apply_traced: a join, cut or intersect applies the thickened solid to the bodies it targets, as an
         // extrude's does; the surface stays (a thicken leaves its own surface alone unless it names it).
-        const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation, current.step);
+        // Its own surface is known by its maker (the bound step may be a later one that changed the body).
+        const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation, ctx.makerOf.get(current.step) ?? current.step);
         if (scope && "result" in scope) return scope;
         if (!scope || (operation === "join" && !scope.targets.length)) {
           const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
@@ -1690,6 +1691,8 @@ export class Replayer {
       if ("result" in located) return located;
       const body = this.namedBody(ctx, located.part.maker, located.part.name, step.stepId);
       if ("error" in body) return failed(`the face's body: ${body.error}`);
+      // A face of a surface body is no solid to raise onto or sink into (upstream apply_traced refuses a named surface).
+      if (this.isSurface(body.body)) return failed(surfaceRefusal(body.name, deboss ? "cut" : "join"));
       // Upstream: an emboss on a picked face keeps that face's body as its one target.
       const decided = step.decided?.["targets"];
       const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
@@ -1708,7 +1711,8 @@ export class Replayer {
     const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
     return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
       const placed = profiles();
-      const wrap = this.inferWrapTarget(scope.targets, target.frame, placed, deboss ? -depth : depth);
+      // A deboss with only surface bodies in scope keeps them (solidScope), but a wall to wrap onto is a solid's.
+      const wrap = this.inferWrapTarget(scope.targets.filter((t) => !this.isSurface(t.body)), target.frame, placed, deboss ? -depth : depth);
       if (wrap) return this.wrapOnWall(ctx, step, wrap.body, target.frame, placed, wrap.plan, depth, deboss);
       const tool = this.kernel.extrude(placed, target.frame, { type: "distance", distance: depth, direction: deboss ? "negative" : "positive" });
       return this.applyTool(ctx, step, deboss ? "cut" : "join", tool, scope.targets, scope.named, deboss ? "deboss" : "emboss");
@@ -1811,6 +1815,7 @@ export class Replayer {
       if ("result" in located) return located;
       const body = this.namedBody(ctx, located.part.maker, located.part.name, step.stepId);
       if ("error" in body) return failed(`the face's body: ${body.error}`);
+      if (this.isSurface(body.body)) return failed(surfaceRefusal(body.name, "cut"));
       // As an emboss on a picked face: the face's body is the one target.
       const decided = step.decided?.["targets"];
       const names = Array.isArray(p["targets"]) ? (p["targets"] as unknown[]) : undefined;
@@ -1857,7 +1862,8 @@ export class Replayer {
     }
     const made = this.engraveTool(frame, normal, pieces, tool);
     for (const t of targets) {
-      if (!this.kernel.meets(t.body, made.body)) continue;
+      // A surface body the groove meets is refused by applyTool, naming it; it has no thickness to cut through.
+      if (this.isSurface(t.body) || !this.kernel.meets(t.body, made.body)) continue;
       const { min, max } = this.measure(t.body).bbox;
       let below = -Infinity;
       for (let k = 0; k < 8; k++) {
@@ -2040,8 +2046,10 @@ export class Replayer {
       const sectorRoled: RoledBody = { body: sector.body, faceRoles: [] };
       const bodyRoled: RoledBody = { body: body.body, faceRoles: [] };
       const met = raised ? this.kernel.boolean("intersect", bodyRoled, [sectorRoled]) : this.kernel.boolean("cut", sectorRoled, [bodyRoled]);
-      // Touching along the wall is not meeting: what a boolean leaves of it there is a sliver, not volume.
-      if (met.body && (this.measure(met.body).volume_mm3 ?? 0) > 1e-6 * (this.measure(sector.body).volume_mm3 ?? 0)) {
+      // Touching along the wall is not meeting: what a boolean leaves of it there is a sliver, not volume. A result with
+      // open edges (no volume to measure) is taken as meeting, so a broken boolean is refused rather than wrapped past.
+      const metVolume = met.body ? this.measure(met.body).volume_mm3 : 0;
+      if (met.body && (metVolume === null || metVolume > 1e-6 * (this.measure(sector.body).volume_mm3 ?? 0))) {
         throw new RangeError(raised ? "cylinder emboss: the raised profile runs into another part of the body" : "cylinder emboss: the sunk profile breaks through another face of the body");
       }
     }
@@ -2358,13 +2366,13 @@ function qualified(ctx: Ctx, role: string): boolean {
   return colon > 0 && ctx.order.has(role.slice(0, colon));
 }
 
-/** Upstream empty_intersection: nothing of the target would remain; `check` names what should overlap it. */
 /** Upstream's refusal of a surface body as a boolean's target (apply_traced_with, #17587) or a join's operand (Combine):
  *  NuoCAD has no Surface › Trim or Stitch yet, so it names Thicken alone. */
 function surfaceRefusal(name: string, operation: BooleanOperation): string {
   return operation === "join" ? `${name} is a surface body, and a join needs solids: Thicken it first` : `${name} is a surface body, and ${operation === "cut" ? "a cut" : "an intersect"} needs a solid: Thicken it first`;
 }
 
+/** Upstream empty_intersection: nothing of the target would remain; `check` names what should overlap it. */
 function emptyIntersection(target: string, check: string): string {
   return `the intersection is empty: nothing of \`${target}\` would remain; ${check} the body`;
 }
@@ -2540,7 +2548,6 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 /** The commands that make a new body and name it with their `name` param. */
 export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken"]);
 
-/** The surface body a thicken names (its one `bodies` entry), or null. */
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
  *  entry that records none. */
 export function thickenBinding(step: FoldedStep): string | null {
@@ -2561,6 +2568,7 @@ function thickenMaker(step: FoldedStep, folded: Folded): string | null {
   return null;
 }
 
+/** The surface body a thicken names (its one `bodies` entry), or null. */
 export function thickenSource(p: Record<string, unknown>): string | null {
   const b = p["bodies"];
   return Array.isArray(b) && b.length === 1 && typeof b[0] === "string" ? b[0] : null;
