@@ -700,9 +700,12 @@ export class ReplicadKernel implements GeometryKernel {
       try {
         try {
           for (const shell of shells) solids.push(thickShell(shell, thickness, symmetric, roles, made));
-        } finally {
-          freeAll(shells);
+        } catch (e) {
+          latchTrap(e);
+          freeAfterFailure(...shells);
+          throw e;
         }
+        freeAll(shells);
         const overlap = solids.map(selfCrossError).find((x) => x !== null) ?? overlapError(solids);
         if (overlap) throw new KernelFailure("thicken", overlap, summary);
         if (solids.length === 1) out = solids[0]!;
@@ -2297,17 +2300,19 @@ function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Ve
   }
   free(...faces);
   if (outward) return sheet;
+  // cast makes a handle of its own: the reversed shape and the sheet go either way.
   let reversed: Occ | null = null;
+  let out: Shape3D;
   try {
     reversed = (sheet.wrapped as unknown as Occ).Reversed();
-    return cast(reversed as never) as unknown as Shape3D;
+    out = cast(reversed as never) as unknown as Shape3D;
   } catch (e) {
     latchTrap(e);
-    throw e;
-  } finally {
-    // cast made a handle of its own: the reversed shape and the sheet go either way.
     freeAfterFailure(reversed, sheet);
+    throw e;
   }
+  free(reversed, sheet);
+  return out;
 }
 
 /** Roles of an extruded sheet (GeometryKernel.extrudeSheet): `side:<curveId>` per wall; an edge two walls share

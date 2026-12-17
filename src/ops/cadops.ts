@@ -1099,7 +1099,7 @@ export class PilotCadOps implements CadOps {
      * against them), or half each way when `symmetric`. The surface stays. With operation new the solid is a body of its
      * own (`name`, default the next free BodyN); a join, cut or intersect applies it to `targets` as an extrude's does
      * (default: every body before the step; a join leaves the surface bodies out, a cut too when it has a solid to cut and
-     * else fails on a surface its tool meets, an intersect only its own and fails on any other, as upstream's
+     * else fails on any other surface its tool meets, an intersect only its own and fails on any other, as upstream's
      * apply_traced_with). Refused for a body that is closed already.
      */
     thicken: (params: { bodies: string[]; thickness: number; symmetric?: boolean; operation?: "new" | "join" | "cut" | "intersect"; targets?: string[]; name?: string }, meta: Meta): Result<OpResult> =>
