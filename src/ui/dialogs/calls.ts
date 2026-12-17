@@ -65,6 +65,11 @@ export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | s
   return { op: "solid.extrude", params: { sketch: d.sketch!, ...params, ...(asDefault ? {} : { profiles }) } };
 }
 
+/** Edit Extrude's Direction for a step's params: Symmetric, Two Sides when it has a second side, else One Side. */
+export function extrudeDirection(p: Readonly<Record<string, unknown>>): "one" | "two" | "symmetric" {
+  return p["extent"] === "symmetric" ? "symmetric" : p["distance2"] !== undefined || p["through_all2"] === true ? "two" : "one";
+}
+
 /** Edit Extrude's fields for where a step runs (the inverse of extrudeCall's): Extent Type, the To object and its offset,
  *  the second side and the tapers. A recorded To point (on no body) has no object to show: the dialog asks for one. */
 export function extrudeExtentFields(p: Readonly<Record<string, unknown>>): Partial<Extract<Dialog, { kind: "extrude" }>> {

@@ -14,6 +14,8 @@ import { breakLinks, cancelSketch, createSketchOn, disabledReason, finishSketch,
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { SketchReportWindow } from "../dialogs/SketchReport";
+import { DemosLink } from "../dialogs/DemosWindow";
+import { DemoBanner } from "./DemoBanner";
 import { Menu, type MenuItem } from "../shell/Menu";
 import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
@@ -56,7 +58,7 @@ import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
 import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
-import { minZoomDistance, onPlane, rayAt, syncCamera, view } from "./view";
+import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
@@ -315,6 +317,20 @@ export async function toggleDrivenDimension(id: string): Promise<void> {
 export function fitBodies(names: readonly string[]): void {
   const b = sceneBounds(new Set(names));
   if (b) camera.animateTo(fit(camera.get(), b.min, b.max, view.width / Math.max(1, view.height)));
+}
+
+/** Frames the whole design when a corner of its bounds lies outside the view (a replayed sketch growing past it, at the
+ *  zoom the open design had): true when it moved the view. A view still gliding (a Look At) is left to arrive. */
+export function fitViewIfOutside(): boolean {
+  const b = sceneBounds();
+  if (!b || view.width < 1 || view.height < 1 || camera.goal() !== camera.get()) return false;
+  for (const x of [b.min[0], b.max[0]])
+    for (const y of [b.min[1], b.max[1]])
+      for (const z of [b.min[2], b.max[2]]) {
+        const p = toScreen([x, y, z]);
+        if (!p || p.x < 0 || p.y < 0 || p.x > view.width || p.y > view.height) return fitView(), true;
+      }
+  return false;
 }
 
 export function fitView(): void {
@@ -920,6 +936,8 @@ export function Viewport() {
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />
+      <DemosLink />
+      <DemoBanner />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
       {!ready && <div className={`startup ${startError ? "error" : ""}`}>{startError ?? "Starting the CAD runtime (OpenCascade and planegcs)…"}</div>}
     </div>

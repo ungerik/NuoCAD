@@ -6,7 +6,7 @@
 
 import { assetsOf, newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
 import { endTool } from "./sketch/tools";
-import { startReplay } from "./replay";
+import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
@@ -198,6 +198,25 @@ export async function watchRecording(): Promise<boolean> {
   const read = await readPicked(picked.bytes);
   if (!read.ok) return useStore.getState().say(`Watch Recording ${picked.name}: ${read.code}: ${read.what}`, true), false;
   return startReplay({ text: read.project.log, source: picked.name, tracks: [...sessionsOf(read.project).values()], project: read.project });
+}
+
+/** Take over (src/ui/demos.ts): the watched project, already cut at the step shown (src/project/handover.ts), replaces the
+ *  open design as an unsaved design `name` with no file to write back to, so Save asks where. It counts as saved as it
+ *  opens: leaving it untouched asks nothing. The replay ends only once the person agreed to drop their changes; a
+ *  refusal leaves it running where it was. The answer: the warnings of opening it (a canvas image the file lacks), or null
+ *  when it did not open. */
+export async function openHandedOver(project: Project, name: string): Promise<readonly string[] | null> {
+  if (!(await dropChanges("Take over"))) return null;
+  await stopReplay();
+  endTool();
+  const s = useStore.getState();
+  const r = await s.replaceDocument({ kind: "open", log: project.log, assets: assetsOf(project) });
+  if (!r.ok) return s.say(`Take over: ${r.error.what}`, true), null;
+  replaced++;
+  dropVoice(); // a note under way belongs to the design that closed
+  useStore.getState().setDoc({ name, savedRevision: useStore.getState().snapshot?.state.revision ?? 0, project, handle: null });
+  recorder.start();
+  return r.warnings;
 }
 
 /** New Design: an empty design in place of this one. */

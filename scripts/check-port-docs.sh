@@ -7,7 +7,8 @@
 #
 # Checks: command ids in D2/D3/D4 docs exist in the committed D8 JSON (grammar below, allowlist
 # scripts/port-docs-allowlist.txt, `<prefix>.*` passes when a catalogue id has that prefix); relative
-# links and #fragments in D1–D6 and README resolve; rendered markdown (generated tables, ledger,
+# links and #fragments in D1–D6, README and the plans index resolve; every file in docs/plans/ has a line in
+# docs/plans/README.md; rendered markdown (generated tables, ledger,
 # tool table) is fresh; the ledger validates (schema + discipline); the §9 companion table's keys equal
 # the ledger's featureKinds; the overlay's keys equal the scope and every canonicalId is in the
 # generated union and toolNames are unique; the manifest sha equals the ledger pin; every E_* code
@@ -97,7 +98,7 @@ else
 fi
 
 # ---- 2. relative links and fragments --------------------------------------------------------------
-LINK_DOCS="docs/solidcraft-investigation.md docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md README.md"
+LINK_DOCS="docs/solidcraft-investigation.md docs/solidcraft-porting-guide.md docs/cad-api.md docs/solidcraft-port-ledger.md docs/design.md README.md docs/plans/README.md"
 python3 -I - "$ROOT" $LINK_DOCS <<'PY' > "$TMP/links" 2> "$TMP/links.err" || true
 import re, sys, os
 root, *docs = sys.argv[1:]
@@ -131,6 +132,13 @@ sys.exit(1 if bad else 0)
 PY
 if [ -s "$TMP/links.err" ]; then cat "$TMP/links.err" >&2; bad "the link check crashed (traceback above) [E_PREREQ]"; fi
 if [ -s "$TMP/links" ]; then while IFS= read -r l; do bad "$l"; done < "$TMP/links"; else note "links: ok"; fi
+
+# ---- 2b. every plan is in the plans index -------------------------------------------------------
+for plan in "$ROOT"/docs/plans/*.md; do
+  name=$(basename "$plan")
+  [ "$name" = README.md ] && continue
+  grep -qF "]($name)" "$ROOT/docs/plans/README.md" 2>/dev/null || bad "docs/plans/$name has no line in docs/plans/README.md: add one with what it covers and its status [E_BROKEN_LINK]"
+done
 
 # ---- 3. stale renders ------------------------------------------------------------------------------
 mkdir -p "$TMP/render"

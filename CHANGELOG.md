@@ -55,12 +55,136 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **Sessions take reads**: a calls file (`tests/sessions/README.md`) may hold `{read, params, intent, refused?, expect?}`
   entries, checked when recorded and leaving no log entry. The `stl-export` session exports a block and a pin, in inches,
   at Fine, at a 0.05 mm chord and as a 3MF in centimetres, and is refused ASCII 3MF, a 0.0001 mm chord and an unknown
-  body.
+  body. A demo (a calls file with a `title`) holds no reads: it plays steps.
 - `file.save`'s `also_export` (STL, 3MF or STEP written beside the design file) stays refused: NuoCAD's core writes no
   files, and a browser has no folder beside the design to write into; Save As Mesh is the way to an STL or 3MF.
 - Tests: `tests/stl-export.test.ts` (facets of a box, ASCII equal to binary, triangle counts against the chord, units,
   bodies, refusals, the gate, an open surface through a wrapped kernel, a 3MF read back from its package, the writers), `tests/ui-save-mesh.test.ts`,
   `tests/evidence.test.ts`, the DXF export's record in `tests/ui.test.ts`, and the `stl-export` session.
+
+## Unreleased: feature demos, D4 the demo banner and Take over (2026-12-14)
+
+- **A demo says it is one:** while a demo plays, a banner across the top of the viewport names it and its step, with a
+  large Stop button (Space stops and plays on too). Its caption moves under the banner.
+- **Stop, then Resume or continue yourself:** stopped, the banner offers Resume and Continue from here myself. Continuing
+  opens the design shown as an unsaved design `<title> (from demo)`: undo walks back through the demo's steps, Save
+  asks where to write, and leaving it untouched asks nothing. The rest of the demo is dropped, so it cannot be resumed.
+  At the end the banner offers Take over the design and Watch again; × or Esc leaves the demo.
+- The replay bar's interval list holds 1.5 s, the pace demos play at; it showed 0.25 s for it.
+- **A demo's pointer goes to what a step picks in the model:** a face at its centre (a sketch on a face, Project,
+  Intersect), an edge at its midpoint (a fillet's, also once a combine renamed it), a body at its middle (a combine's
+  bodies, an extrude's targets), and an extrude's region at its point. Sketch Pattern, Offset, Intersect and Redefine
+  Sketch Plane steps show their dialog card. Three demos recorded again for it (their logs unchanged).
+- Take over before a demo's first step leaves no session track behind in the new design (each named the demo's log).
+- **The arrow keys after merging `main`:** main's port of upstream's arrow keys (`arrowTurn`, through a rolled view
+  too) turns left and right the way a mouse drag that way does, as the owner asked for the arrow keys on 2026-12-14;
+  up and down stay upstream's.
+- **Pre-landing review fixes:**
+  - Take over closes the dialog and puts down the tool of the step it stops at, so a later replay of the design shows
+    no demo dialog card over the person's own steps. A malformed line in a track is skipped, a track that ended earlier
+    is left as it ended, and a full track keeps room for the closes.
+  - Space and the banner's buttons wait while Export Video records the demo, as the replay bar does. A stopped play
+    returns at once, so a cancelled export no longer holds the lock through a long voice note.
+  - Stop halts on the step shown even while the worker still answers the next one, and the runtime shows that step too,
+    so a measure reads the body on screen. The newest demo picked plays, however the loads and the replay's begin
+    finish, and the person's pace comes back after it.
+  - A demo picked from Help › Demos… leaves the focus off the Help button, so Space stops it; a demo that cannot start
+    gives the focus back (a pick a later one replaced leaves it to that one). A demo shows its own bodies though the
+    open design hid bodies of the same name.
+  - The pointer reaches every pick of a step within the 1.5 s pause (an 8-point spline lost its last clicks), clicks a
+    snapped line end, a centre-point slot's width and an ellipse's minor radius, and finds a body a later step changed.
+    Two demos recorded again for it (their logs unchanged).
+  - A demo whose sketch grows past the view is framed whole, unless the view was turned by hand or still glides to a
+    sketch.
+  - The gallery cards name Redefine Sketch Plane, Edit Step, Undo and Redo rather than the raw operations.
+  - The badge's dot stops pulsing under reduced motion.
+  - `bun scripts/project.ts record` keeps a project's voice notes and other files while its log comes out the same, also
+    for a calls file that lost its title.
+
+## Unreleased: feature demos, D5 six demos covering every construction command (2026-12-14)
+
+- **Five new demos** beside Sketch basics, several feature groups to a demo (owner: "a handful"): Shapes and curves (a
+  control panel tag), Constraints and dimensions (a lever), Sketch editing (a mounting plate), Solid modeling (a pillow
+  block), Sketching on a part (an angle bracket). Together they show every command a log can hold.
+- **A demo coverage gate** (`tests/sessions.test.ts`): every logged command and the op, amend and undo/redo entries
+  appear in some demo; the list of gaps may only shrink. It was empty; merging `main` (PR #47) put the eleven
+  plan-scans commands on it (SVG and DXF import, the canvas commands, emboss, engrave), whose demo is a TODO.
+- Every demo is also a test that replays it as fast as possible without the UI and compares the picture of its
+  finished part with the stored one, besides the recorded-session checks.
+- **The dev server watches `demos/`**: a demo recorded while `bun run dev` runs now reaches Help › Demos…; it watched
+  only `src/ui`, so the gallery kept the demos it started with until a restart.
+- Six NuoCAD faults the scripts worked around are listed in `TODOS.md` ("Faults found while scripting the demos").
+
+## Unreleased: the demo gallery's pictures (2026-12-14)
+
+- **Help › Demos… is a large window of picture cards**, a grid by feature group; each card shows the finished part,
+  then its title, step count, what it builds and the commands it shows (owner request: not a vertical list).
+- **`bun scripts/project.ts record` draws a demo's picture** (`demos/<name>.png`, 640 × 400): the display meshes the
+  viewport draws, from the home view, shaded in the theme's body colour with its dark edges on a transparent
+  background (`src/runtime/thumbnail.ts`, a small software renderer, so recording needs no browser; PNGs written by
+  `src/project/png.ts`). The app bundles the pictures with the demos.
+- Tests: `tests/thumbnail.test.ts` (PNG round trip, a block drawn fitted with dark edges on a clear background); the
+  sessions lane draws each demo's picture again and fails when more than 0.5 % of its pixels moved;
+  `tests/demos.test.ts` checks the bundled picture and the card.
+
+## Unreleased: the viewport's mouse orbit (2026-12-14)
+
+- **Orbiting turns the view the other way left-right** (owner request; upstream's direction until now): a mouse drag,
+  the Left and Right arrows and a trackpad's Shift+swipe, all alike, in `orbit` (`src/ui/viewport/camera.ts`). Up-down
+  is unchanged. `tests/viewport-orbit.test.ts` drags, presses Right and swipes in the mounted app.
+
+## Unreleased: feature demos, D3 the gallery (2026-12-14)
+
+NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D3 in
+`docs/plans/2026-11-18-construction-replay.md`.
+
+- **Help › Demos…** lists the demos by feature group (title, what it builds, its step count, the commands it shows) in
+  a modal window like Preferences; picking one plays it over the open design, which stays as it is. An empty design
+  shows a "New to NuoCAD? Watch a demo" link to it.
+- **The demo pace:** a step every 1.5 s, features growing, voice notes heard; the person's own pace comes back when the
+  demo ends.
+- **App only:** `src/ui/demoCatalog.ts` bundles `demos/` and only the app's `main.tsx` imports it, so the library build
+  carries no demos and an embedding app shows neither the menu item nor the link.
+- The `sketch-basics` caption names the toolbar's "Center Diameter Circle" (it said "Center Circle"); recorded again,
+  its log unchanged.
+- Tests: `tests/demos.test.ts` (the bundled catalog, the menu item and link in the mounted app, the window keeping the
+  app's keys behind it, a picked demo playing at the demo pace and the pace put back).
+
+## Unreleased: feature demos, D2 the generated track (2026-12-13)
+
+NuoCAD's own feature, not a port unit (no ledger row): "Feature demos" step D2 in
+`docs/plans/2026-11-18-construction-replay.md`.
+
+- **A demo plays with a pointer, its tools, dialog cards and captions.** `bun scripts/project.ts record` writes a
+  session track generated from the demo's calls into its project (`sessions/demo.jsonl`, `src/runtime/demo-track.ts`):
+  per step its caption, the sketch tool, the dialog it is made in (Create Sketch, Extrude, Fillet, Combine) and a
+  click at every point it places, in model coordinates on the sketch's plane. No camera: the replay turns to each new
+  feature. `demos/sketch-basics.nuocad` is recorded again with it.
+- **A `caption` track event**, shown as a card at the top centre of the viewport while its step plays, and drawn into
+  Export Video (wrapped to the card's width).
+- **Re-recording a demo keeps its voice notes** while the log comes out the same, and refuses with `E_AUDIO` when the
+  log changed under them.
+- The session track's file shape (header, `serializeTrack`, `logIdOf`) moved to `src/project/track-file.ts`, so a
+  script writes a track without loading the UI; `src/ui/track.ts` re-exports it.
+- Tests: `tests/demo-track.test.ts` (clicks, dialogs, event revisions, a non-XY plane), the sessions lane compares each
+  demo's stored track with a fresh one, `tests/ui.test.ts` checks the caption and card over the replay and the video's
+  wrapping, `scripts/tests/run.sh` the voice-note rule.
+
+## Unreleased: feature demos, D1 the demo corpus (2026-12-13)
+
+NuoCAD's own feature, not a port unit (no ledger row). The plan is "Feature demos" in
+`docs/plans/2026-11-18-construction-replay.md`, which also gains the two owner requests it came from;
+`docs/plans/README.md` now indexes every plan, `AGENTS.md` points agents at it before they plan, and
+`scripts/check-port-docs.sh` fails while a plan has no line there.
+
+- **`demos/`**: one scripted demo per feature group, each also a regression test. The first, `sketch-basics`, builds a
+  mounting plate (Line, Tangent Arc, the three circle tools, a slot, a hexagon, Extrude; 21,297.8 mm³). Watch it with
+  File › Watch Recording…; the gallery, the pointer track and Take over follow (D2 to D4).
+- **A calls file with a `title` is a demo** (`src/runtime/record.ts`): it names its `group` and `order`, gives every
+  call a `say` caption, and refuses no call; `bun scripts/project.ts record` refuses an unfit demo (`E_RECORD_CALL`).
+- **`tests/sessions.test.ts` runs over `tests/sessions/` and `demos/`**, and checks every demo for its calls file,
+  captions, no failed step or open conflict, unique titles and orders, and a line in `demos/README.md`.
+  `tests/record.test.ts` covers the demo rules, `scripts/tests/run.sh` the CLI refusals.
 
 ## Unreleased: plan scans read again at 0d753a90 (2026-12-13)
 

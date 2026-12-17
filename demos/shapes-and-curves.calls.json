@@ -1,0 +1,27 @@
+{
+  "title": "Shapes and curves",
+  "group": "Sketch drawing",
+  "order": 2,
+  "description": "A control panel tag from one sketch: an outline of two midpoint lines and two arcs, then cut-outs drawn with the rectangle, polygon, slot, ellipse and spline tools; one extrude makes the tag, every inner shape a hole.",
+  "calls": [
+    { "intent": "a sketch on the XY plane", "say": "A new sketch on XY, the ground plane, for a control panel tag.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Tag" } } },
+    { "intent": "the bottom edge from its middle", "say": "Midpoint Line starts at the middle of the line and ends at one end; the other end mirrors it. Handy when the centre is what you know.", "call": { "op": "sketch.edit", "command": "sketch.line.midpoint", "params": { "mid": [50, 0], "end": [100, 0] } } },
+    { "intent": "the top edge from its middle", "say": "A second Midpoint Line for the top edge, centred above the first.", "call": { "op": "sketch.edit", "command": "sketch.line.midpoint", "params": { "mid": [50, 60], "end": [100, 60] } } },
+    { "intent": "a round right end", "say": "Center Point Arc: first its centre, then where it starts and where it ends. It joins the two right ends in a half circle.", "call": { "op": "sketch.edit", "command": "sketch.arc.center_point", "params": { "center": [100, 30], "start": "$1.created.points.1", "end": "$2.created.points.1" } } },
+    { "intent": "a gently curved left end", "say": "3-Point Arc runs from one end to the other through a third point, so you set how far it bulges. It closes the outline.", "call": { "op": "sketch.edit", "command": "sketch.arc.three_point", "params": { "start": "$2.created.points.0", "end": "$1.created.points.0", "through": [-15, 30] } } },
+    { "intent": "a mark for the hanging hole", "say": "Point places a single point, here a mark for the centre of the hanging hole.", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [108, 30] } } },
+    { "intent": "a hexagonal hanging hole", "say": "Circumscribed Polygon: the radius reaches the middles of the sides, so this hexagon fits a 14 mm spanner across its flats.", "call": { "op": "sketch.edit", "command": "sketch.polygon.circumscribed", "params": { "center": [108, 30], "radius": 7 } } },
+    { "intent": "an oval window", "say": "Ellipse: the centre, the end of the long axis, then the short radius. Its axes come along as construction lines.", "call": { "op": "sketch.edit", "command": "sketch.ellipse", "params": { "center": [2, 30], "major": [2, 42], "minor_radius": 6 } } },
+    { "intent": "a display window by two corners", "say": "2-Point Rectangle: two opposite corners, square to the sketch axes.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [15, 40], "p1": [30, 52] } } },
+    { "intent": "a button opening from its centre", "say": "Center Rectangle: the centre first, then a corner; the opposite corner mirrors it.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.center", "params": { "center": [42, 46], "corner": [48, 51] } } },
+    { "intent": "a slider slot by its ends", "say": "Overall Slot: the two outer ends of the slot, then its width.", "call": { "op": "sketch.edit", "command": "sketch.slot.overall", "params": { "p0": [57, 46], "p1": [79, 46], "width": 8 } } },
+    { "intent": "an arched opening", "say": "Control Point Spline: the curve is pulled towards each point without passing through the middle ones, which gives a soft arch.", "call": { "op": "sketch.edit", "command": "sketch.spline.control_point", "params": { "points": [[84, 38], [84, 52], [90, 56], [96, 52], [96, 38]] } } },
+    { "intent": "close the arch", "say": "A Line from the spline's end back to its start closes the arch, so it can be a hole.", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": ["$11.created.points.4", "$11.created.points.0"] } } },
+    { "intent": "a tilted label recess", "say": "3-Point Rectangle: two corners give one edge at any angle, the third sets the width. Good for a tilted rectangle.", "call": { "op": "sketch.edit", "command": "sketch.rectangle.three_point", "params": { "p0": [15, 8], "p1": [27, 14], "p2": [24, 20] } } },
+    { "intent": "a pentagon on its base", "say": "Edge Polygon builds the polygon on one edge: two clicks for that edge, here a pentagon standing on its base.", "call": { "op": "sketch.edit", "command": "sketch.polygon.edge", "params": { "p0": [35, 8], "p1": [43, 8], "sides": 5 } } },
+    { "intent": "a slot from its centre", "say": "Center Point Slot: the middle of the slot, then the centre of one round end, then the width.", "call": { "op": "sketch.edit", "command": "sketch.slot.center_point", "params": { "center": [62, 15], "end": [70, 15], "width": 8 } } },
+    { "intent": "a free-form cut-out", "say": "Fit Point Spline passes through every point. Made periodic, it closes on itself in one smooth loop.", "call": { "op": "sketch.edit", "command": "sketch.spline.fit_point", "params": { "points": [[78, 12], [86, 7], [94, 12], [92, 21], [86, 16], [80, 21]], "periodic": true } } },
+    { "intent": "done drawing", "say": "Finish Sketch. The outline is the tag; every closed shape inside it is a hole.", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the tag, 4 mm thick", "say": "Extrude makes the tag 4 mm thick, and every cut-out goes right through.", "call": { "op": "solid.extrude", "params": { "distance": 4, "name": "Tag" } } }
+  ]
+}

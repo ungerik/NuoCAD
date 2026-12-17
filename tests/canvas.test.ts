@@ -699,6 +699,37 @@ describe("canvas steps in the log", () => {
     // A design with no canvases saves no assets.
     expect(new CadRuntime(kernel, solver).handle({ kind: "log" })).toMatchObject({ assets: {} });
   });
+
+  // Value: protects=a watched file's replay (a demo, Watch Recording) shows its canvases' images: replay.begin takes the
+  // file's assets and the client that replays reads them, while another client keeps the open design's; the open
+  // design's own replay shows its own; fails_when=the player builds its prefixes without assets, or `asset` answers from
+  // the open design during a replay, so a demo's canvas is drawn blank; why_new=/code-review of the feature demos
+  // (2026-12-16): canvas demos played without their images; seam=CadRuntime replay.begin and asset; no_claim=the drawing.
+  it("replays a watched file with its canvases' images", () => {
+    const made = new CadRuntime(kernel, solver);
+    const added = made.handle({ kind: "asset.add", bytes: png(400, 200) });
+    const name = added.kind === "asset.added" && added.ok ? added.asset.asset : "";
+    made.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "canvas.insert", params: { path: name, width: 40, plane: "XZ" } }, intent: "a reference photo", expectedRevision: 0 } });
+    const saved = made.handle({ kind: "log" });
+    if (saved.kind !== "log") throw new Error(saved.kind);
+
+    const rt = new CadRuntime(kernel, solver);
+    const me = rt.connect(() => {});
+    const other = rt.connect(() => {});
+    expect(rt.handle({ kind: "replay.begin", log: saved.log, assets: saved.assets }, me)).toMatchObject({ kind: "replay.begun", ok: true, warnings: [] });
+    expect(rt.handle({ kind: "replay.show", history: "everything", upTo: 1 }, me)).toMatchObject({ ok: true });
+    expect(rt.handle({ kind: "asset", name }, me)).toMatchObject({ kind: "asset", ok: true });
+    expect(rt.handle({ kind: "asset", name }, other)).toMatchObject({ kind: "asset", ok: false }); // the open design has none
+    rt.handle({ kind: "replay.end" }, me);
+    // Without them it still replays, and says the canvas has no image.
+    const bare = rt.handle({ kind: "replay.begin", log: saved.log }, me);
+    expect(bare.kind === "replay.begun" && bare.ok && bare.warnings.join(" ")).toContain(`E_ASSET_MISSING: asset ${name}`);
+    rt.handle({ kind: "replay.end" }, me);
+    // The open design's own replay shows the images it holds.
+    expect(made.handle({ kind: "replay.begin" })).toMatchObject({ ok: true });
+    made.handle({ kind: "replay.show", history: "everything", upTo: 1 });
+    expect(made.handle({ kind: "asset", name })).toMatchObject({ kind: "asset", ok: true });
+  });
 });
 
 describe("an SVG drawn into a PNG (src/ui/canvasSvg.ts, upstream canvas_svg.rs)", () => {

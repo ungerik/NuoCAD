@@ -138,8 +138,9 @@ export type Request =
    *  watched without replacing the document. Until replay.end (or the client's disconnect), every client's mutation,
    *  preview, open and new is refused. Snapshot, state, measure and read answer the client that began it for the prefix
    *  shown, and every other client for the open document. replay.show, replay.grow and replay.end act on the client's
-   *  own replay only. */
-  | { readonly kind: "replay.begin"; readonly log?: string }
+   *  own replay only. `assets`: a watched log's canvas images, as `open` takes them (the open document's own replay
+   *  shows its own). */
+  | { readonly kind: "replay.begin"; readonly log?: string; readonly assets?: Readonly<Record<string, Uint8Array>> }
   /** Shows the design after the first `upTo` entries of a history. */
   | { readonly kind: "replay.show"; readonly history: History; readonly upTo: number }
   /** Ends the replay: the answer is the open document's snapshot. */
