@@ -2857,7 +2857,7 @@
               "license"
             ],
             "x-kind": "object",
-            "description": "each of NuoCAD's design properties, in the Design Properties dialog's order"
+            "description": "each of NuoCAD's design properties, in the Design Properties window's order"
           }
         },
         "required": [

@@ -8,8 +8,8 @@
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { MODEL_RANGE_MM } from "../sketch/model";
-import { DESIGN_KEYS } from "../ops/metadata";
-import { propertyChanges } from "./designProperties";
+import { DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { propertyChanges, type DesignPropertiesState } from "./designProperties";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -28,6 +28,8 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
   | { readonly kind: "tool"; readonly tool: string | null }
   | { readonly kind: "tab"; readonly tab: string }
   | { readonly kind: "dialog"; readonly dialog: Dialog | null }
+  /** The Design Properties window (store `properties`), a window beside the command dialog. */
+  | { readonly kind: "properties"; readonly properties: DesignPropertiesState | null }
   /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
    *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
   | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
@@ -150,9 +152,6 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Regions", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
-    case "designProperties":
-      // The changed fields only: the replay shows what OK applies.
-      return Object.entries(propertyChanges(d)).map(([k, v]) => [DESIGN_KEYS.find((r) => r.name === k)!.label, v || "(removed)"]);
     default:
       return [];
   }
@@ -162,7 +161,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
 export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh", designProperties: "Design Properties" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -229,6 +228,8 @@ export function eventShapeOk(e: TrackEvent): boolean {
       return str(x["tab"]);
     case "dialog":
       return x["dialog"] === null || dialogShapeOk(x["dialog"]);
+    case "properties":
+      return x["properties"] === null || propertiesShapeOk(x["properties"]);
     case "display":
       return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
         && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
@@ -314,6 +315,17 @@ function dialogShapeOk(d: unknown): boolean {
   }
 }
 
+function propertiesShapeOk(d: unknown): boolean {
+  // A text property has no length limit of its own (metadata.ts): the whole metadata object's bound caps each field.
+  const fields = (v: unknown) => Array.isArray(v) && v.length === DESIGN_KEYS.length && v.every((f) => typeof f === "string" && f.length <= MAX_TOTAL_BYTES);
+  return obj(d) && d["kind"] === "designProperties" && fields(d["opened"]) && fields(d["fields"]);
+}
+
+/** The Design Properties window's fields a replay card lists: the changed ones only, what OK applies. */
+export function propertiesFields(d: DesignPropertiesState): [string, string][] {
+  return Object.entries(propertyChanges(d)).map(([k, v]) => [DESIGN_KEYS.find((r) => r.name === k)!.label, v || "(removed)"]);
+}
+
 /** The events of every track that belongs to the log, in revision order (a design saved and opened several times has
  *  one track per sitting). Tracks that belong elsewhere are skipped. */
 export function mergeTracks(texts: readonly string[], log: LogId): TrackEvent[] {
@@ -371,6 +383,7 @@ export class TrackRecorder {
       if (n.tool !== p.tool) this.push({ kind: "tool", tool: n.tool });
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
+      if (n.properties !== p.properties) this.push({ kind: "properties", properties: n.properties });
       if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.

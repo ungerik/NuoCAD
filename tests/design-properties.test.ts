@@ -190,4 +190,59 @@ describe("design property steps in the log", () => {
     must(ops.amend(extrude.feature, { distance: 30 }, meta(ops, "taller")));
     expect(ops.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
   });
+
+  // Value: protects=replay checks the limits again: a retract of an earlier remove that brings a key back pushes a later
+  // set past 256 keys, and that later step fails while the rest of the design stands; fails_when=applyMetadataStep stops
+  // checking the limits on replay (the design then holds 257 keys no call could have set) or the failure throws;
+  // why_new=the existing tests only refuse calls as they land, never a step pushed past by a retract; seam=replay.ts
+  // applyMetadataStep; no_claim=what the timeline shows for the failed step.
+  it("fails a later step a retract pushed past the limits", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${i}`, {}])) }));
+    const removed = must(remove(ops, { key: "org.k0" }));
+    const later = must(set(ops, { key: "org.new", value: {} }));
+    must(ops.retract(removed.feature, meta(ops, "bring org.k0 back")));
+    const step = ops.getState().steps.find((s) => s.stepId === later.feature)!;
+    expect(step.status).toBe("failed");
+    expect(read(ops).metadata).toHaveProperty("org.k0");
+    expect(read(ops).metadata).not.toHaveProperty("org.new");
+    expect(Object.keys(read(ops).metadata)).toHaveLength(MAX_KEYS);
+  });
+
+  // Value: protects=a step a retract left with nothing to change keeps every other key on replay; fails_when=
+  // applyMetadataStep empties the metadata when the step changes nothing (it did: `next` was the object it cleared, so the
+  // design lost every property and other tools' data); why_new=the other retract tests only replay steps that still
+  // change something; seam=metadata.ts applyMetadataStep; no_claim=none beyond protects.
+  it("keeps the other keys when a retract leaves a later step nothing to change", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const first = must(set(ops, { key: "project", value: "P" }));
+    must(set(ops, { values: { author: "Jane", "org.example.tool": { a: 1 } } }));
+    must(remove(ops, { key: "project" }));
+    must(ops.retract(first.feature, meta(ops, "take project back")));
+    expect(read(ops).metadata).toEqual({ author: "Jane", "org.example.tool": { a: 1 } });
+    expect(ops.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
+  });
+
+  // Value: protects=a design property set while a sketch is open does not take sketch.cancel away, and the cancel leaves
+  // the property; fails_when=cancelBlocker counts the property step as a change outside the sketch (it did: the cancel
+  // was refused); why_new=property steps are new in the log, upstream keeps them outside the timeline; seam=cadops.ts
+  // cancelBlocker; no_claim=an undo of the property step mid-sketch (a head entry blocks the cancel, as for any undo).
+  it("lets a sketch opened before a property change be cancelled, keeping the property", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(set(ops, { key: "author", value: "Jane" }));
+    must(ops.sketch.cancel({}, meta(ops, "never mind the sketch")));
+    expect(ops.getState().activeSketch).toBeNull();
+    expect(read(ops).metadata).toEqual({ author: "Jane" });
+  });
+
+  // Value: protects=NuoCAD refuses `values` given together with `value` (upstream ignores the `value`), so an agent's
+  // ambiguous call changes nothing; fails_when=the shape check lets one form win silently; why_new=a NuoCAD difference no
+  // test names; seam=metadata.ts setEntries; no_claim=none beyond protects.
+  it("refuses values given with value", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    expect(reason(set(ops, { values: { author: "A" }, value: "B" }))).toBe("give `key` and `value`, or `values`: {key: value, …}");
+    expect(reason(set(ops, { key: "author", value: "A", values: { project: "P" } }))).toBe("give `key` and `value`, or `values`: {key: value, …}");
+    expect(read(ops).metadata).toEqual({});
+  });
 });

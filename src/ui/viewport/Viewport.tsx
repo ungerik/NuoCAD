@@ -14,6 +14,7 @@ import { breakLinks, cancelSketch, createSketchOn, disabledReason, finishSketch,
 import { label } from "../commands";
 import { DialogDock, SketchPalette } from "../dialogs/Dialogs";
 import { SketchReportWindow } from "../dialogs/SketchReport";
+import { DesignPropertiesWindow } from "../dialogs/DesignPropertiesDialog";
 import { DemosLink } from "../dialogs/DemosWindow";
 import { DemoBanner } from "./DemoBanner";
 import { Menu, type MenuItem } from "../shell/Menu";
@@ -936,6 +937,7 @@ export function Viewport() {
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />
+      <DesignPropertiesWindow />
       <DemosLink />
       <DemoBanner />
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}

@@ -247,9 +247,10 @@ export async function start(id: string): Promise<void> {
     }
     case "document.metadata":
     case "document.metadata.set": {
-      // File › Design Properties… (upstream: ui.start of document.metadata or document.metadata.set opens the window).
+      // File › Design Properties… (upstream: ui.start of document.metadata or document.metadata.set opens the window, a
+      // window of its own: the command dialog and the tool stay).
       const { newDesignPropertiesDialog } = await import("./designProperties");
-      s.openDialog(newDesignPropertiesDialog());
+      s.openProperties(newDesignPropertiesDialog());
       return;
     }
     case "file.save_mesh": {

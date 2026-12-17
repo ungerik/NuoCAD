@@ -42,6 +42,7 @@ export function entryCaption(e: { kind: string; intent: string; command?: string
 export function outLabel(was: ReturnType<typeof stateAt>): string | null {
   const d = was.dialog?.dialog;
   if (d) return `the ${dialogTitle(d)} dialog`;
+  if (was.properties?.properties) return "the Design Properties window";
   return was.tool?.tool ? label(was.tool.tool) : null;
 }
 

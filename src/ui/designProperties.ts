@@ -2,14 +2,15 @@
 // MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): the design's project, part number, revision,
 // author, organization, description, material, finish (with common finishes to pick from) and licence, and a read-only
 // list of the data other tools keep in the design. OK applies every changed field through one document.metadata.set (one
-// step, one undo); Cancel changes nothing; a refusal stays in the error row until a field changes, and the dialog stays.
+// step, one undo); Cancel changes nothing; a refusal stays in the error row until a field changes, and the window stays.
+// As upstream's, it is a window of its own beside the command dialog: starting a command keeps what was typed in it.
 // Not here: upstream's saved-model compression and Also save as rows (cache_level and also_export are not ported) and its
 // "not text" caption (a NuoCAD design holds only text under its own keys: every step was checked when it landed).
 
 import { DESIGN_KEYS, others, type Metadata } from "../ops/metadata";
 import { useStore } from "./store";
 
-/** The dialog's fields (store Dialog `designProperties`): each property's text when the dialog opened and as edited, in
+/** The window's fields (store `properties`): each property's text when the dialog opened and as edited, in
  *  DESIGN_KEYS' order. The properties themselves live in the design. */
 export interface DesignPropertiesState {
   readonly kind: "designProperties";
@@ -49,16 +50,16 @@ export function otherTools(m: Metadata): [string, string][] {
   return others(m).map(([k, v]) => [k, preview(v)]);
 }
 
-/** OK (upstream apply): every changed field through one document.metadata.set, then the dialog closes; nothing changed
- *  closes it at once. A refusal stays in the error row, with the dialog open, until a field changes. */
+/** OK (upstream apply): every changed field through one document.metadata.set, then the window closes; nothing changed
+ *  closes it at once. A refusal stays in the error row, with the window open, until a field changes. */
 export async function applyDesignProperties(d: DesignPropertiesState): Promise<void> {
   const s = useStore.getState();
   const values = propertyChanges(d);
-  const gen = s.dialogGen;
-  if (!Object.keys(values).length) return s.openDialog(null);
+  const gen = s.propertiesGen;
+  if (!Object.keys(values).length) return s.openProperties(null);
   const r = await s.mutate({ op: "execute", id: "document.metadata.set", params: { values } }, `design properties: ${Object.keys(values).join(", ")}`);
-  // Close this dialog only: another may have opened while the change was in flight.
-  if (useStore.getState().dialogGen !== gen) return;
-  if (r.ok) useStore.getState().openDialog(null);
-  else useStore.getState().setDialogError(r.error.what.replace(/^document\.metadata\.set: /, ""));
+  // Close this opening only: the window may have been closed and opened again while the change was in flight.
+  if (useStore.getState().propertiesGen !== gen) return;
+  if (r.ok) useStore.getState().openProperties(null);
+  else useStore.getState().setPropertiesError(r.error.what.replace(/^document\.metadata\.set: /, ""));
 }

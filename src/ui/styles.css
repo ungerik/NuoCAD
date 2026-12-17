@@ -425,7 +425,14 @@ input, select, textarea { font: inherit; }
 .dialog.insert-svg .pair { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .dialog.insert-svg .pair input[type="text"] { width: 100px; }
 .dialog.insert-svg label { font-size: 12.5px; display: flex; align-items: center; gap: 4px; }
-.dialog.properties-dialog { max-width: 440px; }
+/* A window beside the command dialog (DesignPropertiesDialog.tsx): the left edge, under the sketch's DOF line, nearly the
+   viewport's height, clear of the overlay chip at the bottom. */
+.dialog.properties-dialog { max-width: 440px; right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
+.dialog.properties-dialog .lbl.changed { color: var(--accent); }
+.dialog.properties-dialog .lbl.changed::after { content: " •"; }
+.dialog.properties-dialog hr.group { border: none; border-top: 1px solid var(--border); margin: 0; }
+.dialog.properties-dialog .footer .changes { font-size: 12.5px; color: var(--text_dim); }
+.dialog.properties-dialog .footer .changes.some { color: var(--text); }
 .dialog.properties-dialog .body { grid-template-columns: minmax(92px, max-content) 220px; }
 .dialog.properties-dialog input[type="text"] { width: 220px; }
 .dialog.properties-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 2px; padding: 2px 4px; font-size: 13px; }
@@ -433,7 +440,7 @@ input, select, textarea { font: inherit; }
 .dialog.properties-dialog .others summary { font-size: 13px; cursor: default; }
 .dialog.properties-dialog .others dl { margin: 4px 0 0; max-height: 132px; overflow-y: auto; font-size: 12.5px; }
 .dialog.properties-dialog .others dl div { display: flex; gap: 8px; }
-.dialog.properties-dialog .others dt { color: var(--text_dim); flex: none; }
+.dialog.properties-dialog .others dt { color: var(--text_dim); flex: 0 1 auto; max-width: 45%; overflow-wrap: anywhere; }
 .dialog.properties-dialog .others dd { margin: 0; overflow-wrap: anywhere; }
 .dialog.canvas-dialog { max-width: 440px; }
 .dialog.canvas-dialog .body { grid-template-columns: minmax(92px, max-content) 200px; }

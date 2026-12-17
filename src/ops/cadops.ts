@@ -2618,7 +2618,9 @@ export class PilotCadOps implements CadOps {
     const own = new Set([opener, ...this.folded.steps.filter((s) => s.command.startsWith("sketch.") && sessionOpener(this.folded, s)?.stepId === opener).map((s) => s.stepId)]);
     const path = this.log.path();
     const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener) + 1);
-    const outside = since.find((e) => !("stepId" in e.entry) || !own.has(e.entry.stepId));
+    // A design property step concerns no sketch (it builds nothing): one set while the sketch was open stays when the
+    // cancel retracts the opener, as upstream keeps the properties outside the timeline.
+    const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && !(e.entry.kind === "op" && isMetadataCommand(e.entry.command))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
 

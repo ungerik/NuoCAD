@@ -31,14 +31,20 @@ moved since it).
     component's part properties, upstream's `component.metadata.set`: NuoCAD has no components), and
     `part_number_expression` (a part number that follows the parameters), `cache_level` (how hard a save compresses)
     and `also_export` (Also save as), which need what NuoCAD lacks. No `param_warnings` in the results.
-- **Design Properties dialog** (upstream `crates/ui-egui/src/design_properties.rs`; `src/ui/designProperties.ts`,
-  `src/ui/dialogs/DesignPropertiesDialog.tsx`): File › Design Properties… shows the nine properties in upstream's order
+- **Design Properties window** (upstream `crates/ui-egui/src/design_properties.rs`; `src/ui/designProperties.ts`,
+  `src/ui/dialogs/DesignPropertiesDialog.tsx`): File › Design Properties… opens a window of its own beside the command
+  dialog, as upstream's, so starting a command keeps what was typed in it; it docks to the viewport's left edge with
+  most of its height (upstream floats it at the right edge, which NuoCAD's command dialogs hold). It shows the nine properties in upstream's order
   (Description and License on several lines, Finish with upstream's common finishes to pick from or type over), a note on what the
   exports carry, and other tools' data, read only, each value cut at 80 characters. OK applies every changed field as one
   `document.metadata.set` (one undo step); Cancel, or OK with nothing changed, makes no step. A refusal stays in the
-  error row with the dialog open, until a field changes. Not here: upstream's saved-model compression and Also save as
+  error row with the window open, until a field changes. NuoCAD's own additions: a thin rule between the groups
+  upstream's order makes, a mark on each changed row, and the count of changes beside OK; a replay shows the window's
+  card for the step its OK made. Not here: upstream's saved-model compression and Also save as
   rows (not ported), its one-line License field (NuoCAD's takes a whole licence text with its line breaks), its "not text" caption (every NuoCAD property is text: each step was checked when it landed), and
   its note names STEP and IGES where NuoCAD's names 3MF and STL.
+- A property set while a sketch is open no longer keeps `sketch.cancel` from cancelling it: a property step concerns no
+  sketch (upstream keeps the properties outside the timeline altogether), and the cancel leaves it in place.
 - **3MF metadata** (`file.save_mesh` with `format: 3mf`): Title from the project, Designer from the author, Description
   and LicenseTerms, after Application, as upstream's `write_3mf`; an empty property is not written, and other
   properties and other tools' data never are. `name` names only the file and the STL's solid now. STL has no place for

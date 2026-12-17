@@ -1,8 +1,12 @@
 // DESIGN PROPERTIES (upstream crates/ui-egui/src/design_properties.rs `show` at 0d753a903ace19a2d8c0ddee6f98d845df70b223):
-// one row per property in upstream's order, the description and the license on several lines (upstream: the description
-// only; a NuoCAD license may hold a whole licence text), the finish with upstream's common finishes
-// to pick from (never enforced), the note on which exports carry them, and the data other tools keep, read only. OK and
-// Cancel as src/ui/designProperties.ts says.
+// a window of its own beside the command dialog, as upstream's, docked to the viewport's left edge with most of its
+// height (upstream: floating at the right edge, below the axis view; NuoCAD's command dialogs hold that edge). One row per
+// property in upstream's order, the description and the license on several lines (upstream: the description only; a
+// NuoCAD license may hold a whole licence text), the finish with upstream's common finishes to pick from (never
+// enforced), the note on which exports carry them, and the data other tools keep, read only. NuoCAD's own additions: a
+// thin rule between the groups upstream's order already makes (the part, who made it, what it is, how it is made, its
+// license), a mark on each changed row, and the count of changes beside OK. OK and Cancel as src/ui/designProperties.ts
+// says.
 
 import { Fragment } from "react";
 import { COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
@@ -13,26 +17,54 @@ import { Frame } from "./Dialogs";
 /** What the exports carry (NuoCAD exports 3MF and STL; upstream's note names STEP, IGES and 3MF). */
 export const EXPORTS_NOTE = "A 3MF export carries the project as its title, the author as its designer, the description and the license. STL has no place for them.";
 
+/** The properties a thin rule follows: the part (project, part number, revision), who made it (author, organization),
+ *  what it is (description), how it is made (material, finish); the license comes last. */
+export const GROUP_ENDS: ReadonlySet<string> = new Set(["revision", "organization", "description", "finish"]);
+
+/** The line beside OK: how many fields OK applies, or that none changed yet. */
+export function changesNote(changed: number): string {
+  return changed ? `${changed} changed` : "Nothing changed yet";
+}
+
+/** The Design Properties window while it is open (store `properties`), each opening its own instance. */
+export function DesignPropertiesWindow() {
+  const d = useStore((s) => s.properties);
+  const gen = useStore((s) => s.propertiesGen);
+  return d ? <DesignPropertiesDialog key={gen} d={d} /> : null;
+}
+
 export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
   const s = useStore.getState();
   const metadata = useStore((x) => x.snapshot?.state.metadata);
+  const error = useStore((x) => x.propertiesError);
   const tools = otherTools(metadata ?? {});
-  const changed = Object.keys(propertyChanges(d)).length;
+  const changes = propertyChanges(d);
+  const changed = Object.keys(changes).length;
+  const status = (
+    <span className={`changes ${changed ? "some" : ""}`} role="status" title={changed ? "OK applies them as one step (one undo)" : undefined}>
+      {changesNote(changed)}
+    </span>
+  );
   return (
-    <Frame title="DESIGN PROPERTIES" className="properties-dialog" ok={{ enabled: true, current: true, run: () => void applyDesignProperties(d) }}>
-      {DESIGN_KEYS.map((k, i) =>
-        k.name === DESCRIPTION || k.name === LICENSE ? (
+    <Frame title="DESIGN PROPERTIES" className="properties-dialog" ok={{ enabled: true, current: true, run: () => void applyDesignProperties(d) }} window={{ cancel: () => s.openProperties(null), error, status }}>
+      {DESIGN_KEYS.map((k, i) => {
+        const wide = k.name === DESCRIPTION || k.name === LICENSE;
+        const mark = Object.hasOwn(changes, k.name);
+        const edit = (text: string) => s.patchProperties(withField(d, i, text));
+        return (
           <Fragment key={k.name}>
-            <span className="lbl full">{k.label}</span>
-            <textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} onChange={(e) => s.patchDialog(withField(d, i, e.target.value))} />
+            <span className={`lbl ${wide ? "full" : ""} ${mark ? "changed" : ""}`} title={mark ? (changes[k.name] ? "changed" : "removed by OK") : undefined}>
+              {k.label}
+            </span>
+            {wide ? (
+              <textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} onChange={(e) => edit(e.target.value)} />
+            ) : (
+              <input type="text" value={d.fields[i]} aria-label={k.label} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => edit(e.target.value)} />
+            )}
+            {GROUP_ENDS.has(k.name) && <hr className="full group" aria-hidden="true" />}
           </Fragment>
-        ) : (
-          <Fragment key={k.name}>
-            <span className="lbl">{k.label}</span>
-            <input type="text" value={d.fields[i]} aria-label={k.label} list={k.name === FINISH ? "design-finishes" : undefined} title={k.name === FINISH ? "free text: pick a common finish or type your own" : undefined} onChange={(e) => s.patchDialog(withField(d, i, e.target.value))} />
-          </Fragment>
-        ),
-      )}
+        );
+      })}
       <datalist id="design-finishes">
         {COMMON_FINISHES.map((f) => (
           <option key={f} value={f} />
@@ -53,9 +85,6 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
           </dl>
         </details>
       )}
-      <span className="hint full" role="status">
-        {changed ? `${changed} changed: OK applies them as one step (one undo)` : "Nothing changed yet"}
-      </span>
     </Frame>
   );
 }

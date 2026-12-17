@@ -38,7 +38,7 @@ export const MATERIAL = "material";
 export const FINISH = "finish";
 export const LICENSE = "license";
 
-/** NuoCAD's own design properties, in the order the Design Properties dialog shows them, each with its label (upstream
+/** NuoCAD's own design properties, in the order the Design Properties window shows them, each with its label (upstream
  *  KEYS, `ui.design_properties.*` in English). A new key is one row here. */
 export const DESIGN_KEYS: readonly { readonly name: string; readonly label: string }[] = [
   { name: PROJECT, label: "Project" },
@@ -256,6 +256,9 @@ export function metadataCall(id: MetadataCommand, m: Metadata, p: Readonly<Recor
 export function applyMetadataStep(id: MetadataCommand, p: Readonly<Record<string, unknown>>, metadata: Record<string, unknown>): string | null {
   const r = metadataCall(id, metadata, p);
   if (!("next" in r)) return r.what.replace(`${id}: `, "");
+  // A step an amend or a retract of an earlier one left with nothing to change: `next` is `metadata` itself, which the
+  // clearing below would empty before copying it back.
+  if (r.next === metadata) return null;
   for (const k of Object.keys(metadata)) delete metadata[k];
   Object.assign(metadata, r.next);
   return null;
