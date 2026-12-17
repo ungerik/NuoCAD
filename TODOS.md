@@ -235,7 +235,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.
 - **Stage 1 landed 2026-12-07 (assets and tokens):** `scripts/gen-ui-assets.ts` reads `crates/look/icons/design` and `crates/color/inputs/palette.toml` at `54dafd85`; `scripts/gen-theme-tokens.ts` generates the 271 tokens' light and dark values (269 taken) for `theme.ts`; IBM Plex replaces Ubuntu Light; the command list holds the 493-id scope, with Project, Intersect and Include 3D Geometry kept in SKETCH › CREATE until stage 2. **Icons and upstream's brand licence:** since 2026-11-10 most masters are under `LICENSE-BRAND`, whose §3a needs the maintainers' written permission to use them in another program, so the script vendors only masters published under MIT OR Apache-2.0 (60 from the pin, 375 as they were before the licence) and leaves out 125 (`src/ui/assets/icons/SOURCE.md` lists them). **Owner decision (2026-12-07): draw NuoCAD's own** for the 13 masters in-scope commands use (`src/ui/assets/icons-nuocad`), so every command works now; the drawings still need a visual review (below). A master that comes into scope later and is not vendored needs a NuoCAD drawing too (`tests/ui.test.ts` fails until it has one).
-- **Review NuoCAD's own icons (P2, owner):** the 18 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
+- **Review NuoCAD's own icons (P2, owner):** the 23 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review; two at `b01cd951`: Offset Curve in a Face, Living Hinge) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
 - **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). What it changed:
   - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
   - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
@@ -428,6 +428,40 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
 - **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet.
   **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
+
+## P2 — Upstream changes found at b01cd951, not ported yet
+
+- **What:** The `b01cd951` pin move (CHANGELOG "pin moved to b01cd951") recorded a decision for every change to a
+  ported unit; each row's `notes` names the upstream commit. These are the *port candidate* and *adapt* decisions
+  not ported in that round. None is started.
+  - **Small (S each):** deleting a curve an offset follows releases the offset, its copies stay as geometry and
+    their distance dimension goes (e0c81dbd39, 88d156f2de; `pruneOffsets` in `src/sketch/offset.ts` still refuses);
+    `inspect.measure` `count_only`, `limit`/`offset` paging with `truncated` (711a833fe1); a joined DXF export draws
+    every other nesting level, matched by area, so the lens and crescents of crossing circles in a hole survive
+    (834ee53b8f, `holeKeys` in `src/sketch/dxf.ts`); a flat DXF import of a drawing that leaves one plane warns
+    (4bcd94bf28, without the `three_d` hint); an all-profiles extrude warns when an outline crosses itself and
+    bounds several regions (f29a1ae335, `src/sketch/profiles.ts`).
+  - **Medium (M each):** Break and Trim of a curve a `surface.extrude` lists in `curves` put every piece in the list
+    (53fceb367d; NuoCAD keeps the piece that keeps the id); Offset leaves out a short line its neighbours' copies
+    overrun and joins them at their crossing (6c157cd66c, 694dad64cd, 241d58d2cc); a driving dimension on an
+    offset's outputs moves its sources (4ebc50896c, 5224cf3bf0); `sketch.dimension` `far` takes a model edge
+    (03376f9a2a, with the 0d753a90 `far` item); Fillet of a whole circle and a line at their crossing, `at` picks
+    the side kept (cafbfa4851 and three follow-ups; after the crossing-circles fillet, #2379).
+  - **Owner decision (M):** upstream builds an extrude's default profiles from the drawn curves only
+    (`default_extrude_profiles`, already so at `0d753a90`), so a join over a projected outline with an inward offset
+    fills the centre and now warns (1dd68b6210, 4ad76b754d, #32645). NuoCAD's `selectProfiles` nests every profile,
+    projected ones included, and builds the rim (read from the code, not run). Following upstream changes what
+    existing designs build.
+  - **Refused for now (overlay `rejectedModes`):** `sketch.fillet` `at`, `sketch.move` `spatial`, 3D operands of
+    Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `inspect.measure`
+    `count_only`/`limit`/`offset`, `file.save_mesh` `curved_faces`.
+  - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
+    `parameters.group.*` (4), `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`.
+  - **UI:** the triage at `b01cd951` (1,043 commits since `0d753a90`) put 10 commits in PORT; they are listed in
+    `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at b01cd951". `ui.baseline` moved to `b01cd951`.
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** human S / CC S per small item, M / S-M per medium. **Priority:** P2. **Depends on:** the owner
+  decision for the extrude default.
 
 ## P2 — Upstream changes found at 0d753a90, not ported yet
 

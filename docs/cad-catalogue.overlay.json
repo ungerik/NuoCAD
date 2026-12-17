@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
+  "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
   "entries": {
     "body.edge_lines": {
       "canonicalId": "body.edge_lines",
@@ -3094,6 +3094,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "engine.script_types": {
+      "canonicalId": "engine.script_types",
+      "toolName": "engine_script_types",
+      "method": "ops.engine.scriptTypes",
+      "namespace": "engine",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "expr.evaluate": {
       "canonicalId": "expr.evaluate",
       "toolName": "expr_evaluate",
@@ -3165,6 +3179,20 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.export_face_dxf": {
+      "canonicalId": "file.export_face_dxf",
+      "toolName": "file_export_face_dxf",
+      "method": "ops.file.exportFaceDxf",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -3452,6 +3480,7 @@
         "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
         "lay_on_print_faces (body.print_face is not ported)",
         "flat_faces (OCCT meshes a flat face from its boundary, as upstream's compact; upstream's shaped faces come from its own mesher)",
+        "curved_faces (shaped|chord, upstream ef26d25133: OCCT's tessellation is set by quality or chord alone)",
         "solids: face (file.export_stl's per-face ASCII solids)"
       ],
       "dependencies": [],
@@ -4054,7 +4083,8 @@
       ],
       "rejectedModes": [
         "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
-        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)"
+        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)",
+        "count_only, limit, offset (count or page the bodies; upstream 711a833fe1 at b01cd9515700)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4701,6 +4731,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "model.select": {
+      "canonicalId": "model.select",
+      "toolName": "model_select",
+      "method": "ops.model.select",
+      "namespace": "model",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "model.threads": {
       "canonicalId": "model.threads",
       "toolName": "model_threads",
@@ -5015,6 +5059,62 @@
       "resultSchema": null,
       "authored": false
     },
+    "parameters.group.assign": {
+      "canonicalId": "parameters.group.assign",
+      "toolName": "parameters_group_assign",
+      "method": "ops.parameters.groupAssign",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.group.create": {
+      "canonicalId": "parameters.group.create",
+      "toolName": "parameters_group_create",
+      "method": "ops.parameters.groupCreate",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.group.delete": {
+      "canonicalId": "parameters.group.delete",
+      "toolName": "parameters_group_delete",
+      "method": "ops.parameters.groupDelete",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.group.rename": {
+      "canonicalId": "parameters.group.rename",
+      "toolName": "parameters_group_rename",
+      "method": "ops.parameters.groupRename",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "parameters.import": {
       "canonicalId": "parameters.import",
       "toolName": "parameters_import",
@@ -5131,6 +5231,20 @@
       "canonicalId": "select.clear",
       "toolName": "select_clear",
       "method": "ops.select.clear",
+      "namespace": "select",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "select.dimensions_on_click": {
+      "canonicalId": "select.dimensions_on_click",
+      "toolName": "select_dimensions_on_click",
+      "method": "ops.select.dimensionsOnClick",
       "namespace": "select",
       "effects": "mutating",
       "batchable": true,
@@ -8125,7 +8239,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a drawn 3D line with a plane or {face, body?} (upstream ad618c4388; 3D sketches are not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -8502,7 +8618,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a drawn 3D curve with a 2D curve, model edge or plane (upstream ad618c4388; 3D sketches are not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -10775,7 +10893,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "at (the side of a circle kept when rounding a circle with a line, upstream cafbfa4851 at b01cd9515700; rounding a circle with a line is not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -11437,7 +11557,8 @@
         "dpi and size_from viewbox (SVG-only: a DXF has no pixels and no sheet)",
         "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
         "DWG (a DWG is not a DXF: save it as DXF first)",
-        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)",
+        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; 3D sketches are not ported)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -14014,7 +14135,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "spatial / rotation (move planar curves into exact 3D curves, upstream 7e99baf300; 3D sketches are not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -17717,6 +17840,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "solid.living_hinge": {
+      "canonicalId": "solid.living_hinge",
+      "toolName": "solid_living_hinge",
+      "method": "ops.solid.livingHinge",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "solid.loft": {
       "canonicalId": "solid.loft",
       "toolName": "solid_loft",
@@ -18502,6 +18639,20 @@
       "canonicalId": "surface.patch",
       "toolName": "surface_patch",
       "method": "ops.surface.patch",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "surface.rebuild": {
+      "canonicalId": "surface.rebuild",
+      "toolName": "surface_rebuild",
+      "method": "ops.surface.rebuild",
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,

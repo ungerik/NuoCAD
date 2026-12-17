@@ -4,6 +4,41 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pin moved to b01cd951 (2026-12-17)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (2026-12-17, Cargo version 0.67.0), the new
+ledger pin, 5,294 commits past `0d753a90`. Nothing is ported in this step; every ported unit was re-read and its
+decision is in its ledger row. The ports that follow from it come in their own commits.
+
+- **Upstream's roadmap:** `ROADMAP.md` was rewritten as a list of live milestones, with no progress counts; surfacing
+  (patch, trim, stitch, thicken) and drawings now count as working, and CNC machining is planned as a CamCraft
+  workspace inside SolidCraft. `docs/roadmap-detail.md` folds the October plan into a collapsed history. The G2
+  fillet now also runs along lofted spline faces and closed spline rims; NuoCAD's fillet has no G2 type. Two
+  architecture moves: scripting is TypeScript on QuickJS-NG (`crates/script`, Rhai kept for generators only), and
+  the app builds and tests with a stub kernel, without solidcore. Neither changes a ported unit.
+- **The catalogue:** 1,181 commands (1,160 before), 21 added and none removed; the design format went from 91 to 95;
+  two feature kinds were added (`LivingHinge`, `SurfaceRebuild`, 108). No new namespace. 10 new ids fall under
+  in-scope prefixes and get `not_started` rows (551 in scope): `engine.script_types`, `file.export_face_dxf`,
+  `model.select`, `parameters.group.*`, `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`. No
+  oracle case changed; the 13 fixture rows advanced.
+- **Ported units:** 94 rows were read and reconciled with a note, 14 advanced. The 9 compatibility events all have a
+  decision and were cleared:
+  - New keys NuoCAD refuses, listed in the overlay's `rejectedModes`: `sketch.fillet` `at`, `sketch.move`
+    `spatial`, the 3D-sketch operands of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`, `layers`,
+    `by_layer` and `flatten`, `inspect.measure` `count_only`, `limit` and `offset`, and `file.save_mesh`
+    `curved_faces` (a key upstream's params doc does not list yet).
+  - Reworded docs on `selection.delete` (new reply keys), `solid.fillet` (G2 wording), `sketch.dimension` (`far`
+    takes a model edge) and `featureKind:Sketch` (`PlaneRef::AtAngle` `auto_base`, construction planes only).
+  - The ports for later are in `TODOS.md` "Upstream changes found at b01cd951", one of them an owner decision (an
+    extrude's default profiles from drawn curves only).
+- **The UI triage:** 1,043 upstream UI commits since `0d753a90`: 10 PORT, about 330 WAITS, about 703 IRRELEVANT,
+  listed in `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at b01cd951"; none is ported yet. `ui.baseline`
+  moved to `b01cd951`.
+- **Two stand-in icons** drawn for NuoCAD, as upstream's masters are brand-licensed: `face_offset_curve`
+  (`surface.offset_curve`'s master changed) and `living_hinge`.
+- **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin
+  facts in the porting guide, `docs/cad-api.md` (557 tools, 635,168 bytes of tool definitions) and `ATTRIBUTION.md`.
+
 ## Unreleased: 3MF text that reads back as written (2026-12-18)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged; upstream's `esc`

@@ -1053,3 +1053,54 @@ Examples: 3720f3d7ab.
 - **Possible NuoCAD bug (outside the triage; fixed on the booleans branch the same day):** `src/ui/shell/features.ts` lists only `sketch.create`, `solid.extrude` and `solid.fillet` in `ICON` and `KIND`, and `featureList` skips any other command, so Combine steps do not show in the timeline or the Browser's Features folder (two readers noticed it independently).
 - **Bases before follow-ups:** the 3-Point Arc tangent snap (`7b7d33f435` first), label scrubbing (`08fa0420`), value stepping (`a49698ee`), dialog buttons at the top (`2d629069`), woken centres (`5d17fa97`), the dimension value window (`7bd66b7c`), Switch to Radius/Diameter (`2243b72a`, which also needs the `sketch.toggle_diameter` command, WAITS `d139e415`), Extrude Invert (`853e955f`), sketch state icons (`261d00fb`), the feature-row sketch button (`25ad6c72`), the Origin visibility preference (`8ff9f490`, `95f791f6`, `2c5c29b2`).
 - **Judgement calls:** tooltip timing (`13870b0548`, 300 ms and shown while the pointer moves) is WAITS under stage 6, though it would fit `src/ui/tooltip.ts` now; the Preferences redesign 2–8/11 commits are IRRELEVANT (NuoCAD draws its own Preferences, upstream's window design is brand-licensed); `f3ee34d372` (US spelling) is PORT, it could be read as localization.
+
+## Triaged at b01cd951 (2026-12-17)
+
+The `b01cd951` pin move's triage: 1,043 commits under the ledger's `ui` paths from `0d753a90` to `b01cd951`. 10 PORT,
+about 330 WAITS, about 703 IRRELEVANT (530 of them merge commits). The WAITS/IRRELEVANT split is by subject and
+keyword, so those counts are approximate; every PORT line was read against its diff, and two (f44cc19ede,
+be9ecd4d0c) were checked again by hand. None is ported yet; `ui.baseline` moved to `b01cd951`.
+
+### PORT (10)
+
+- **f44cc19ede** double Esc no longer finishes a sketch by default: `src/ui/prefs.ts` `escape_twice_finishes_sketch`
+  default `true` → `false`, and a saved `true` is read as off once (upstream `escape_twice_migrated`), after which the
+  user's choice sticks. Recorded sessions that rely on a double Esc turn the preference on first.
+- **787e78ab39** Cancel restores the selection a dialog took: `src/ui/actions.ts` preselection clears the selection
+  when a pick dialog opens; remember it and put it back on Cancel (`store.ts` `openDialog(null)`) only if the design
+  revision and active sketch are unchanged and nothing newer was selected. Drop it after OK.
+- **aff37b258d** (follow-up) no restore when Undo or Redo ran while the dialog was open.
+- **e82b91ef5b** (follow-up) count successful undo/redo steps so a return to the same state cannot restore old picks;
+  its construction-window half waits on construction planes.
+- **a9de4af40e** Undo/Redo tooltips name the next action: `src/ui/shell/AppBar.tsx` titles become
+  `Undo (Ctrl+Z)\n<label>`, plain text when there is none; `src/runtime/protocol.ts` must expose the labels.
+- **0bec5dbbc6** Extrude Join preview keeps the joined body's colour and tints only the faces the feature adds
+  (upstream `preview.rs` `tint_new`); `src/ui/viewport/Viewport.tsx` paints the whole changed body in `preview_add`.
+  Target Bodies highlight only while that input is active. Needs per-face detection of new faces.
+- **b6f1641750** the Dimension tool's highlight follows the typed value: draw it from the dry-run sketch
+  (`LiveDimension.draft.sketch`, `src/ui/sketch/tools.ts`), not the committed one.
+- **dd4a40b25c** V on a feature row hides or shows the bodies that feature made (`src/ui/keys.ts` `v` toggles only
+  canvases today; Features folder in `Browser.tsx`).
+- **be9ecd4d0c** the Sketch Grid choice is remembered: enable the disabled checkbox in `src/ui/dialogs/Dialogs.tsx`
+  (its "ignored upstream too" title is stale), a new preference `sketch_grid_hidden` (default `false`) applied to new
+  sketches inside the step that creates them, and `Viewport.tsx` stops always drawing the grid in an open sketch.
+- **7e99baf300** sketch Move and Copy with 3D move/turn handles and a snapping pivot (1,314 lines upstream, a new
+  `sketch_move_ui.rs`); NuoCAD's two-click tool in `src/ui/sketch/tools.ts` has no handle component yet. Largest item.
+
+### WAITS (about 330, by feature)
+
+Drawings 69; assemblies and moved components 51 (exploded views, joints, isolate, drag scope, interference); surfaces
+20 (extend, midsurface, offset curve, rebuild, untrim, ruled, patch); parameters and expression autocomplete 18
+(namespaces, groups, create variable); plugins 17; living hinge 15; parts and the fastener gallery 10; problem
+reports 10; welds 7; dimensions on the 3D model 11; Browser arrow-key navigation, history marker, folder eye;
+sketch text; dimension on a body's round edge (auto-project); revolve; construction planes and axes; solid
+rectangular pattern total length; pattern on path; split body/face; loft; thread; extrude Two Sides with To Object;
+solid Move handles; wider ribbon buttons (shell stage 2); panel layout, forms, 3D mouse, scan align, review markups,
+agent chat, face → DXF export.
+
+### IRRELEVANT (about 703)
+
+530 merge commits (312 branch-merge noise, 218 PR merges whose commits are bucketed above); agent, control and
+threading work; translations; desktop and egui rendering internals; tests, formatting and clippy. The icon redraws
+(ecf84f9, 4740f1b, 4eadd92) are brand-licensed masters NuoCAD cannot vendor, but the look-alike problem they fix
+(circle/circle2, slot/slot_center) is in NuoCAD's copies too: NuoCAD would draw its own.

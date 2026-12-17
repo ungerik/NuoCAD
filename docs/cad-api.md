@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1160 commands at the pin)
-filtered by the ledger's `scope` block (541 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
+filtered by the ledger's `scope` block (551 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-five (`sketch`,
@@ -222,11 +222,12 @@ Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-17 with `--dry-run`
-at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
-+ 6 non-catalogue), 93 params schemas (84 authored, 9 generated from the command registry), 448 of 541 fell
-back to a draft from the params doc (758 params were opaque and carry only a description; every draft
-validates as JSON Schema), 619,044 bytes of serialised tool definitions (618,386 the same day before the
-`document.metadata*` schemas; 617,425 on 2026-12-16; 616,693 on 2026-12-14, before `surface.extrude`
+at the `b01cd951` pin (no API key was available in the implementation session): 557 tools (551 catalogue
++ 6 non-catalogue), 93 params schemas, 458 of 551 fell
+back to a draft from the params doc (800 params were opaque and carry only a description; every draft
+validates as JSON Schema), 635,826 bytes of serialised tool definitions (635,168 the same day before the
+`document.metadata*` schemas joined this pin; 619,044 at `0d753a90` with them; 617,425 on 2026-12-16 at `0d753a90`, before
+this pin's 10 new in-scope ids and its longer params docs; 616,693 on 2026-12-14, before `surface.extrude`
 and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the

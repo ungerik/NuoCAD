@@ -109,6 +109,7 @@ export const fileSaveMesh = defineCommand({
     "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
     "lay_on_print_faces (body.print_face is not ported)",
     "flat_faces (OCCT meshes a flat face from its boundary, as upstream's compact; upstream's shaped faces come from its own mesher)",
+    "curved_faces (shaped|chord, upstream ef26d25133: OCCT's tessellation is set by quality or chord alone)",
     "solids: face (file.export_stl's per-face ASCII solids)",
   ],
   check: (p) => {
