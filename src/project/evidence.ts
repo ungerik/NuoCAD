@@ -129,7 +129,7 @@ export function addEvidence(project: Project, record: Omit<ExportEvidence, "id">
   const lines = r.state === "ok" ? r.lines : 0;
   if (lines >= MAX_EVIDENCE) return { ok: false, what: `the design holds ${MAX_EVIDENCE} export records, as many as it keeps; no record of this export was added` };
   // The next id past every one in use: a Take over cut (evidenceUpTo) can leave gaps, so the line count may name a kept one.
-  const top = r.state === "ok" ? Math.max(lines, ...r.records.map((x) => Number(/^x(\d+)$/.exec(x.id)?.[1] ?? 0))) : 0;
+  const top = r.state === "ok" ? Math.max(lines, ...r.records.map((x) => Number(/^x(\d{1,15})$/.exec(x.id)?.[1] ?? 0))) : 0;
   const added: ExportEvidence = { id: `x${top + 1}`, ...record };
   const before = r.state === "ok" ? new TextDecoder().decode(project.files.get(EVIDENCE_INDEX)!) : `${JSON.stringify({ kind: "evidence", schema: EVIDENCE_SCHEMA })}\n`;
   const text = `${before.endsWith("\n") ? before : `${before}\n`}${JSON.stringify(added)}\n`;
