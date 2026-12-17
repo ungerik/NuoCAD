@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { MAX_KEYS, MAX_TEXT_BYTES, MAX_VALUE_BYTES, MAX_VALUE_DEPTH } from "../src/ops/metadata.js";
+import { MAX_KEYS, MAX_TOTAL_BYTES, MAX_VALUE_BYTES, MAX_VALUE_DEPTH } from "../src/ops/metadata.js";
 import type { Result } from "../src/ops/errors.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -83,7 +83,7 @@ describe("document.metadata.set, .remove and the read", () => {
     box(ops);
     const r = must(set(ops, { values: { material: "CRS, 16 ga", finish: "Zinc plate, clear" } }));
     expect(r.changed?.metadata).toEqual(["finish", "material"]);
-    for (const hostile of ["a\u0007b", "x".repeat(MAX_TEXT_BYTES + 1), 5, { a: 1 }]) {
+    for (const hostile of ["a\u0007b", 5, { a: 1 }]) {
       const before = ops.getState().revision;
       refused(set(ops, { key: "finish", value: hostile }), "BadParams");
       expect(ops.getState().revision).toBe(before);
@@ -103,7 +103,7 @@ describe("document.metadata.set, .remove and the read", () => {
 
 describe("design property checks (upstream metadata.rs)", () => {
   // Value: protects=upstream's set_checks_keys_kinds_and_sizes and a_text_key_takes_up_to_its_limit: text keys take text
-  // up to 4096 bytes with line breaks and tabs, a tool's reverse-DNS key holds an object, unprefixed keys are reserved,
+  // of any length (NuoCAD: upstream stops at 4096 bytes) with line breaks and tabs, a tool's reverse-DNS key holds an object, unprefixed keys are reserved,
   // each refusal in upstream's words and changing nothing; fails_when=a bound moves, a control character or a number
   // lands, or a refused call lands part of its values; why_new=new commands; seam=metadata.ts; no_claim=none.
   it("checks keys, kinds and sizes in upstream's words", () => {
@@ -118,9 +118,11 @@ describe("design property checks (upstream metadata.rs)", () => {
       "`colour` is not a design property: NuoCAD's are project, part_number, revision, author, organization, description, material, finish, license; another tool's data goes under a reverse-DNS key such as `com.example.tool`",
     );
     for (const bad of ["", "com.", ".com", "com..x", "com.ex ample", "com.é", "single", "Author", "author "]) refused(set(ops, { key: bad, value: {} }), "BadParams");
-    expect(reason(set(ops, { key: "author", value: "x".repeat(MAX_TEXT_BYTES + 1) }))).toBe("`author` is longer than 4096 bytes");
-    expect(reason(set(ops, { key: "author", value: `${"x".repeat(MAX_TEXT_BYTES - 1)}é` }))).toBe("`author` is longer than 4096 bytes");
-    must(set(ops, { key: "author", value: "é".repeat(MAX_TEXT_BYTES / 2) }));
+    // A whole licence text (GPL 3 is about 35 KB) is one property; only the whole object's limit bounds a text.
+    const licence = `© 2026 Jane Doe\n\n${"Permission is hereby granted… ".repeat(1200)}`;
+    must(set(ops, { key: "license", value: licence }));
+    expect(read(ops).properties.license).toBe(licence);
+    expect(reason(set(ops, { key: "description", value: "é".repeat(MAX_TOTAL_BYTES / 2) }))).toBe("design properties are limited to 256 keys and 256 KiB");
     for (const c of ["\u0000", "\u001b", "\u007f", "\u0085"]) expect(reason(set(ops, { key: "author", value: `a${c}b` }))).toBe("`author` has a control character");
     must(set(ops, { key: "author", value: "a\nb\r\nc\td" }));
     expect(reason(set(ops, { key: "org.big", value: { a: "x".repeat(MAX_VALUE_BYTES) } }))).toBe("`org.big` is larger than 64 KiB");

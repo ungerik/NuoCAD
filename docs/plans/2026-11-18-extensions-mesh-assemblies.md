@@ -534,9 +534,9 @@ recommendation:
 | **Mass and density** | density beside the material, so mass can be computed | an inspector, a BOM | M: a material library and units | **Don't make them properties.** Material is text that names, not weighs. Mass belongs to a material library and to upstream's mass per occurrence (after A1, a component placed several times) |
 
 The owner decides which rows to build. Recommended for a first round: the two dates and the SPDX suggestions, about
-one S each. The copyright notice goes into the license property's text (owner, 2026-12-17), which holds at most 4096
-bytes, upstream's limit for every property: enough for a notice with a licence id and its URL, or the whole MIT or BSD
-text (about 1 KB); not for the whole Apache 2.0 (about 10 KB), CC BY 4.0 (about 17 KB) or GPL 3 (about 35 KB) text. `partnumber` follows C1, and the STEP mapping follows
+one S each. The copyright notice goes into the license property's text (owner, 2026-12-17), which takes text of
+any length, a whole licence text included (upstream stops every property at 4096 bytes; NuoCAD dropped that limit, and
+only the 256 KiB of all the properties together bounds it). `partnumber` follows C1, and the STEP mapping follows
 the STEP export.
 
 ## Steps

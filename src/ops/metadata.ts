@@ -18,6 +18,8 @@
 //   lacks for them: components, parameters, a choice of compression and Also save as are not ported.
 // - The limits on the whole object (MAX_KEYS, MAX_TOTAL_BYTES) are checked when a call lands, and again on replay: a step
 //   an amend or a retract of an earlier one pushed past them fails, as a refusal would have.
+// - A text property has no length limit of its own (upstream: 4096 bytes), so the license can hold a whole licence text;
+//   the whole object's MAX_TOTAL_BYTES still bounds it (owner, 2026-12-17).
 // - `values` given with `value` is refused (upstream ignores the `value`); an amend of a property step is refused (change
 //   the properties with another call, or undo the step); the change report's `metadata` names the keys that differ, where
 //   upstream's results carry `changed` and `removed`.
@@ -65,8 +67,6 @@ export const COMMON_FINISHES: readonly string[] = ["Powder coat, matt", "Powder 
 
 /** Longest key, in bytes. */
 export const MAX_KEY_BYTES = 128;
-/** Longest well-known text value, in bytes. */
-export const MAX_TEXT_BYTES = 4096;
 /** Largest namespaced value, as compact JSON. */
 export const MAX_VALUE_BYTES = 64 * 1024;
 /** Deepest nesting of a namespaced value. */
@@ -109,10 +109,9 @@ export function isNamespaced(key: string): boolean {
 /** A control character as Rust's char::is_control reads it (Unicode Cc), but line breaks and tabs. */
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 
-/** Why `text` can't be a property (`what` names it), or null: at most MAX_TEXT_BYTES, no control characters but line
- *  breaks and tabs. */
+/** Why `text` can't be a property (`what` names it), or null: no control characters but line breaks and tabs. Any
+ *  length (NuoCAD: upstream's MAX_TEXT_BYTES, 4096, is dropped), within the whole object's MAX_TOTAL_BYTES. */
 export function textError(what: string, text: string): string | null {
-  if (bytes(text) > MAX_TEXT_BYTES) return `${what} is longer than ${MAX_TEXT_BYTES} bytes`;
   if (CONTROL.test(text)) return `${what} has a control character`;
   return null;
 }

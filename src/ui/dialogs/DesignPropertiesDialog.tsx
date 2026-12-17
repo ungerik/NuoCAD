@@ -1,10 +1,11 @@
 // DESIGN PROPERTIES (upstream crates/ui-egui/src/design_properties.rs `show` at 0d753a903ace19a2d8c0ddee6f98d845df70b223):
-// one row per property in upstream's order, the description on several lines, the finish with upstream's common finishes
+// one row per property in upstream's order, the description and the license on several lines (upstream: the description
+// only; a NuoCAD license may hold a whole licence text), the finish with upstream's common finishes
 // to pick from (never enforced), the note on which exports carry them, and the data other tools keep, read only. OK and
 // Cancel as src/ui/designProperties.ts says.
 
 import { Fragment } from "react";
-import { COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH } from "../../ops/metadata";
+import { COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
 import { applyDesignProperties, otherTools, propertyChanges, withField, type DesignPropertiesState } from "../designProperties";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
@@ -20,10 +21,10 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
   return (
     <Frame title="DESIGN PROPERTIES" className="properties-dialog" ok={{ enabled: true, current: true, run: () => void applyDesignProperties(d) }}>
       {DESIGN_KEYS.map((k, i) =>
-        k.name === DESCRIPTION ? (
+        k.name === DESCRIPTION || k.name === LICENSE ? (
           <Fragment key={k.name}>
             <span className="lbl full">{k.label}</span>
-            <textarea className="full" rows={3} value={d.fields[i]} aria-label={k.label} onChange={(e) => s.patchDialog(withField(d, i, e.target.value))} />
+            <textarea className="full" rows={k.name === LICENSE ? 4 : 3} value={d.fields[i]} aria-label={k.label} onChange={(e) => s.patchDialog(withField(d, i, e.target.value))} />
           </Fragment>
         ) : (
           <Fragment key={k.name}>

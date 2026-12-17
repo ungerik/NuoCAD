@@ -12,8 +12,8 @@ moved since it).
 - **`document.metadata`, `document.metadata.set`, `document.metadata.remove`** (upstream `crates/doc/src/metadata.rs` and
   `crates/engine/src/cmd/metadata.rs`, #1015, at `0d753a90`; `src/ops/metadata.ts`,
   `src/ops/commands/document.metadata.ts`): the design's properties, read and changed as upstream's. Project, part
-  number, revision, author, organization, description, material, finish and license are text: at most 4096 bytes, no
-  control characters but line breaks and tabs; empty text or null removes one. Another tool keeps its data under its
+  number, revision, author, organization, description, material, finish and license are text: no control characters
+  but line breaks and tabs; empty text or null removes one. Another tool keeps its data under its
   reverse-DNS key (`com.example.tool`): any JSON value up to 64 KiB and 32 levels deep, kept as it is and never exported.
   At most 256 keys and 256 KiB in all; growing past either is refused. `key` and `value`, or `values` (all or nothing);
   `key` or `keys` to remove any key. Upstream's wording for each refusal. A call is one undo step, and a call that changes
@@ -24,6 +24,8 @@ moved since it).
     change the properties with another call, or undo it.
   - The change report's `metadata` names the keys that differ, in place of upstream's `changed` and `removed` results.
     The snapshot's `state.metadata` and a session's golden fingerprint carry the properties (only when there are any).
+  - A text property has no length limit of its own (upstream refuses text past 4096 bytes), so the license can hold a
+    whole licence text with its copyright notice (owner, 2026-12-17). The whole object's 256 KiB still bounds it.
   - `values` with `value` is refused (upstream ignores the `value`).
   - Not ported, each refused by name with its reason: the part-only keys `bom_type`, `bom_quantity` and `virtual` (a
     component's part properties, upstream's `component.metadata.set`: NuoCAD has no components), and
@@ -31,11 +33,11 @@ moved since it).
     and `also_export` (Also save as), which need what NuoCAD lacks. No `param_warnings` in the results.
 - **Design Properties dialog** (upstream `crates/ui-egui/src/design_properties.rs`; `src/ui/designProperties.ts`,
   `src/ui/dialogs/DesignPropertiesDialog.tsx`): File › Design Properties… shows the nine properties in upstream's order
-  (Description on several lines, Finish with upstream's common finishes to pick from or type over), a note on what the
+  (Description and License on several lines, Finish with upstream's common finishes to pick from or type over), a note on what the
   exports carry, and other tools' data, read only, each value cut at 80 characters. OK applies every changed field as one
   `document.metadata.set` (one undo step); Cancel, or OK with nothing changed, makes no step. A refusal stays in the
   error row with the dialog open, until a field changes. Not here: upstream's saved-model compression and Also save as
-  rows (not ported), its "not text" caption (every NuoCAD property is text: each step was checked when it landed), and
+  rows (not ported), its one-line License field (NuoCAD's takes a whole licence text with its line breaks), its "not text" caption (every NuoCAD property is text: each step was checked when it landed), and
   its note names STEP and IGES where NuoCAD's names 3MF and STL.
 - **3MF metadata** (`file.save_mesh` with `format: 3mf`): Title from the project, Designer from the author, Description
   and LicenseTerms, after Application, as upstream's `write_3mf`; an empty property is not written, and other
