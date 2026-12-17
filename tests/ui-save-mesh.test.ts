@@ -14,7 +14,7 @@ import { saveDesign, setFileIO, type FileAccept } from "../src/ui/file.js";
 import { DEFAULT_PREFS, prefs, restorePrefs } from "../src/ui/prefs.js";
 import { useStore } from "../src/ui/store.js";
 import { evidenceOf, EVIDENCE_INDEX } from "../src/project/evidence.js";
-import { readProject } from "../src/project/container.js";
+import { newProject, readProject } from "../src/project/container.js";
 import { sha256Bytes } from "../src/ops/sha256.js";
 import { binaryStlBytes } from "../src/ops/stl.js";
 import { connected, mutated } from "./ui-support.js";
@@ -181,6 +181,33 @@ describe("Save as mesh", () => {
     expect(record.params).toEqual({ ascii: true, bodies: ["Block", "Pin"] });
     expect(record.files[0]).toMatchObject({ name: "Bracket.zip", sha256: sha256Bytes(saved[0]!.bytes) });
     expect(record.files[0]!.members!.map((x) => [x.name, x.sha256])).toEqual([["Block.stl", sha256Bytes(entries["Block.stl"]!)], ["Pin.stl", sha256Bytes(entries["Pin.stl"]!)]]);
+  });
+
+  // Value: protects=cancelling the picker keeps nothing (no record, no remembered choices; the dialog stays), and a save
+  // whose record cannot be kept (an evidence index from a newer NuoCAD) still writes the file and says, as an error, that
+  // no record was added, leaving the index as it was; fails_when=a cancelled save records evidence or changes the
+  // preferences, or a refused record throws, hides the refusal, or rewrites the newer index; why_new=the tests above
+  // only save with a picker that answers and a project that takes records; seam=a FileIO stand-in; no_claim=the
+  // browser's picker and its AbortError (browserIO's own mapping to null).
+  it("keeps nothing when the picker is cancelled, and saves but says so when no record can be kept", async () => {
+    await blockAndPin();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "fine", chord: "0.01", ascii: false, units: "in", perBody: false };
+    const m = await made(d, ["Block"]);
+    setFileIO({ pick: async () => null, save: async () => null, confirm: () => true });
+    expect(await saveMeshExport(d, m)).toBeNull();
+    expect(prefs()).toMatchObject({ save_mesh_quality: DEFAULT_PREFS.save_mesh_quality, save_mesh_units: DEFAULT_PREFS.save_mesh_units });
+    expect(evidenceOf(useStore.getState().doc.project).records).toEqual([]);
+
+    const newer = new TextEncoder().encode('{"kind":"evidence","schema":2}\n');
+    const project = { ...newProject(""), files: new Map([[EVIDENCE_INDEX, newer]]) };
+    useStore.getState().setDoc({ ...useStore.getState().doc, project });
+    const { saved } = disk();
+    const r = await saveMeshExport(d, m);
+    expect(saved.map((f) => f.name)).toEqual(["Block.stl"]);
+    expect(r).toEqual({ error: true, text: `Saved Block.stl: 12 triangles, 684 B, 1 unit = 1 in; ${EVIDENCE_INDEX} is schema 2, newer than this app's 1: read it with a newer NuoCAD; no record of this export was added` });
+    expect(useStore.getState().doc.project!.files.get(EVIDENCE_INDEX)).toBe(newer);
+    // The choices are still remembered: the file was written.
+    expect(prefs()).toMatchObject({ save_mesh_quality: "fine", save_mesh_units: "in" });
   });
 
   // Value: protects=the dialog says why it cannot save: no bodies picked, or the export gate while a step does not build

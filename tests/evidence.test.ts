@@ -54,6 +54,11 @@ describe("evidence records", () => {
   // and one from a newer app is never written over; fails_when=a bad line throws, is dropped from the file on the next
   // record, or a newer schema is rewritten as schema 1; why_new=the reader takes files from anywhere; seam=none;
   // no_claim=none beyond protects.
+  // Value (added rows): protects=an index whose last line lost its line feed gets the next record on a line of its own;
+  // an index without its header line is read as none and never written; past MAX_EVIDENCE lines no record is added;
+  // fails_when=a record is glued onto the line before (both become unreadable), a header-less index is appended to as
+  // schema 1, or the bound is dropped or off by one; why_new=the rows above cover only a well-formed or newer header;
+  // seam=none; no_claim=none beyond protects.
   it("skips lines it cannot read, keeps them, and never writes an index it does not know", () => {
     const damaged = { ...newProject("log"), files: new Map([[EVIDENCE_INDEX, enc('{"kind":"evidence","schema":1}\nnot json\n{"id":"x2","rev":-1}\n')]]) };
     expect(evidenceOf(damaged)).toEqual({ records: [], warnings: [`${EVIDENCE_INDEX} line 2 is not JSON; skipped`, `${EVIDENCE_INDEX} line 3: its rev is not a revision; skipped`] });
@@ -66,5 +71,20 @@ describe("evidence records", () => {
     expect(refused.ok).toBe(false);
     expect(!refused.ok && refused.what).toContain("no record of this export was added");
     expect(MAX_EVIDENCE).toBeGreaterThan(1000);
+    // A last line without its line feed: the next record starts a line of its own, and both read.
+    const first = added(newProject("log"), 2, enc("a")).project;
+    const cut = { ...first, files: new Map([[EVIDENCE_INDEX, enc(indexText(first).trimEnd())]]) };
+    const joined = added(cut, 4, enc("b"));
+    expect(joined.record.id).toBe("x2");
+    expect(evidenceOf(joined.project)).toEqual({ records: [evidenceOf(first).records[0], joined.record], warnings: [] });
+    // No header line: read as no records, with a warning, and never appended to.
+    const headless = { ...newProject("log"), files: new Map([[EVIDENCE_INDEX, enc('{"id":"x1","rev":1}\n')]]) };
+    expect(evidenceOf(headless)).toEqual({ records: [], warnings: [`${EVIDENCE_INDEX}: line 1 is not its header`] });
+    expect(addEvidence(headless, { rev: 1, at: "t", command: "c", params: {}, files: [evidenceFile("f", enc("f"))] })).toEqual({ ok: false, what: `${EVIDENCE_INDEX}: line 1 is not its header; no record of this export was added` });
+    // The bound: a record is added up to MAX_EVIDENCE lines, then refused.
+    const lines = (n: number) => ({ ...newProject("log"), files: new Map([[EVIDENCE_INDEX, enc(`{"kind":"evidence","schema":1}\n${"x\n".repeat(n)}`)]]) });
+    expect(added(lines(MAX_EVIDENCE - 1), 1, enc("f")).record.id).toBe(`x${MAX_EVIDENCE}`);
+    const full = addEvidence(lines(MAX_EVIDENCE), { rev: 1, at: "t", command: "c", params: {}, files: [evidenceFile("f", enc("f"))] });
+    expect(full).toEqual({ ok: false, what: `the design holds ${MAX_EVIDENCE} export records, as many as it keeps; no record of this export was added` });
   });
 });

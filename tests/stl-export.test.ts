@@ -8,7 +8,7 @@
 import { unzipSync } from "fflate";
 import { drawRectangle, type Sketch } from "replicad";
 import { describe, expect, it } from "vitest";
-import type { Body, GeometryKernel } from "../src/kernel/types.js";
+import { KernelFailure, type Body, type GeometryKernel } from "../src/kernel/types.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { chordFor, type SavedMesh } from "../src/ops/commands/file.save_mesh.js";
 import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, toBase64 } from "../src/ops/stl.js";
@@ -286,6 +286,43 @@ describe("file.save_mesh", () => {
     expect(refused(ops.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toContain("; 3MF export takes closed solids only");
   });
 
+  // Value: protects=an export never hands back a file with no triangles (an 84-byte STL, an empty solid, a 3MF of empty
+  // objects): when every facet collapses at 32-bit precision it is refused, in each of the three writers, with a way out;
+  // and any other kernel refusal to mesh a body names the body, while an error that is no kernel refusal is not turned
+  // into one; fails_when=a `!triangles` guard is dropped, or the catch swallows every throw as KernelFailed;
+  // why_new=the existing kernel stand-in reaches only the not-closed refusal; seam=a kernel whose print tessellation is
+  // degenerate or throws (no real body meshes to zero facets); no_claim=which real bodies collapse at f32 (none found).
+  it("refuses an export that writes no triangles, and names the body the kernel cannot mesh", () => {
+    let print: (b: Body, t?: number) => ReturnType<GeometryKernel["tessellate"]> = () => ({ purpose: "print", positions: new Float32Array([5, 5, 5, 5, 5, 5, 5, 5, 5]), indices: new Uint32Array([0, 1, 2]), faces: [] }) as never;
+    const stand: GeometryKernel = {
+      ...kernelReads(kernel),
+      extrude: (...a) => kernel.extrude(...a),
+      fillet: (...a) => kernel.fillet(...a),
+      measure: (b) => kernel.measure(b),
+      topology: (b) => kernel.topology(b),
+      tessellate: ((b: Body, p: "display" | "print", t?: number) => (p === "print" ? print(b, t) : kernel.tessellate(b, p, t))) as GeometryKernel["tessellate"],
+    };
+    const ops = new PilotCadOps(stand, solver);
+    box(ops);
+    for (const params of [{}, { ascii: true }]) {
+      const r = refused(ops.file.saveMesh(params), "KernelFailed");
+      expect(r.what).toBe("file.save_mesh: STL export produced no triangles at 32-bit float precision");
+      expect(r.fix).toBe("export larger bodies, or in a smaller unit");
+    }
+    expect(refused(ops.file.saveMesh({ format: "3mf" }), "KernelFailed").what).toBe("file.save_mesh: 3MF export produced no triangles at 32-bit float precision");
+    print = () => {
+      throw new KernelFailure("tessellate", "the shape has no faces", "Box");
+    };
+    const failed = refused(ops.file.saveMesh(), "KernelFailed");
+    expect(failed.what).toBe("file.save_mesh: Box: the shape has no faces");
+    expect(failed.fix).toBe("leave Box out of `bodies`, or change it so it meshes");
+    expect(failed.context).toMatchObject({ cause: "tessellate: the shape has no faces" });
+    print = () => {
+      throw new TypeError("not a kernel refusal");
+    };
+    expect(() => ops.file.saveMesh()).toThrow("not a kernel refusal");
+  });
+
   // Value: protects=a 3MF as upstream writes one: the three package parts, one object per body named after it with ids
   // from 2, one build item each, shared vertices (a box: 8 and 12 triangles), outward winding, the same bytes for the
   // same design; NuoCAD's unit in `<model unit>` with the coordinates scaled, and the name as Title; fails_when=a part is
@@ -328,6 +365,10 @@ describe("STL writers", () => {
   // is the number written; a coordinate prints as the shortest decimal that reads back as its f32, in `{:e}` form;
   // fails_when=the count includes dropped facets or ASCII prints 64-bit noise; why_new=the writers; seam=none;
   // no_claim=none beyond protects.
+  // Value (base64 rows): protects=file.save_mesh's `data` for a file past 3 MB (about 60,000 binary facets), which
+  // toBase64 encodes in flushed pieces, is the standard base64 of the bytes; fails_when=a flush drops, repeats or splits
+  // bytes off a 3-byte boundary; why_new=the 70,000-byte row never reaches the 0x300000 flush; seam=none;
+  // no_claim=none beyond protects (Node's Buffer is the oracle).
   it("drops facets that collapse at f32, counts what it writes, and prints f32 shortest", () => {
     const positions = [0, 0, 0, 1, 0, 0, 0, 1, 0, 1e-9, 0, 0];
     const mesh = { positions, indices: [0, 1, 2, 0, 3, 2] }; // the second collapses: 1e-9 and 0 differ, yet not …
@@ -341,6 +382,11 @@ describe("STL writers", () => {
     expect(stlHeader("x".repeat(100), "mm").length).toBe(80);
     const all = new Uint8Array(70_000).map((_, i) => i * 7);
     expect(fromBase64(toBase64(all))).toEqual(all);
+    // Past the 0x300000-character flush, twice, ending off a 3-byte boundary.
+    const big = new Uint8Array(2 * 0x300000 + 70_001).map((_, i) => (i * 31 + (i >> 9)) & 0xff);
+    const text = toBase64(big);
+    expect(text).toBe(Buffer.from(big).toString("base64"));
+    expect(Buffer.from(fromBase64(text)).equals(Buffer.from(big))).toBe(true);
   });
 });
 
