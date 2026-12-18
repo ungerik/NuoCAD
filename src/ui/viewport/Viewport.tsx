@@ -142,6 +142,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "measure" ? ["face", "edge", "body"]
     : s.dialog?.kind === "intersect" ? (s.dialog.bodies ? ["body"] : ["edge", "face"])
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
+    : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
@@ -693,6 +694,21 @@ export function Viewport() {
         const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
         if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say("Extrude: this face or corner has no stable reference yet (its step does not name it by a role)", true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+        return;
+      }
+      if (dlg?.kind === "hole") {
+        const input = pickInput();
+        const p = input ? pickAt(x, y, input) : null;
+        if (dlg.pickTo) {
+          const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
+          if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say("Hole: this face or corner has no stable reference yet (its step does not name it by a role)", true);
+          if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
+          return;
+        }
+        if (dlg.placement === "point" && p?.sel.kind === "face") {
+          const pos: [number, number, number] = [Number(p.point.x.toFixed(3)), Number(p.point.y.toFixed(3)), Number(p.point.z.toFixed(3))];
+          s.patchDialog({ position: pos, positionLabel: `${p.sel.body} (${pos.join(", ")})` });
+        }
         return;
       }
       if ((dlg?.kind === "emboss" || dlg?.kind === "engrave") && dlg.pickFace) {

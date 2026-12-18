@@ -1200,9 +1200,11 @@ export class ReplicadKernel implements GeometryKernel {
             const d = sub(p, axisAt), a = dot(d, axisDir), r = Math.hypot(...add(d, axisDir, -a));
             return [axis.origin[0] + along[0] * a + perp[0] * r, axis.origin[1] + along[1] * a + perp[1] * r];
           };
+          const revolved = section.segments.filter((s) => segmentSamples(s).some((q) => Math.abs(sideOf(q)) > tol));
+          const candidates = revolved.length ? revolved : section.segments;
           raw = faces.map((f, index) => {
             const cap = caps.find(([, c]) => (c as OcShape).IsSame(f.wrapped));
-            const role = cap ? cap[0] : `side:${nearestSegment(section.segments, back(tuple(f.pointOnSurface(0.5, 0.5)))).curveId}`;
+            const role = cap ? cap[0] : `side:${nearestSegment(candidates, back(insidePoint(f) ?? tuple(f.pointOnSurface(0.5, 0.5)))).curveId}`;
             return { index, role, center: tuple(f.center), normal: tuple(f.normalAt()) };
           });
           for (const [, c] of caps) (c as OcShape).delete?.();

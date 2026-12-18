@@ -4517,11 +4517,11 @@
       "id": "solid.hole",
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:365",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#solid.hole",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: simple, drilled, counterbore and countersink holes; ISO 273 clearance (30 sizes M1.6–M64 incl. 48d0772cae) with ISO 4762/7380-1/10642 screw heads; cosmetic tapped holes (ISO metric, UNC/UNF, G/Rp, tabulated tap drills, thread recorded not modelled); sketch-point placement, To Object, from_position, cylindrical entry; Hole dialog and toolbar entry; modeled:true, far, bridge, references, measure_from, ease_out refused; b01cd9515700: K4 port reconciled at pin; verified against oracle cases 18-hole-features, 57-hole-pattern-sketch-points and 55-tapped-hole-cosmetic, tests/hole.test.ts, tests/ui-hole.test.ts and recorded session holes"
     },
     {
       "id": "solid.living_hinge",
@@ -6057,11 +6057,11 @@
       "id": "Hole",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.hole",
+      "status": "reconciled",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: revolved hole cutting tool through GeometryKernel.boolean(\"cut\") with bore/floor/tip/cbore/cbore:floor/csink/csink:wall and point:<id>: face roles; cosmetic ThreadInfo tracked on ReplayState and across body renames; b01cd9515700: K4 feature kind reconciled at pin; single boolean path and stable face roles verified"
     },
     {
       "id": "Import",
@@ -6624,6 +6624,16 @@
       "notes": "analytic values copied as data; passes to 1e-9; 26 faces as upstream; e9b1a077: unchanged; 22aa00d00726: recipe and expected.json unchanged"
     },
     {
+      "id": "tests/oracle/18-hole-features",
+      "kind": "fixture",
+      "source": "tests/oracle/18-hole-features/expected.json",
+      "target": "tests/oracle.test.ts#18-hole-features",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: analytic values and recipe copied as data; counterbore, countersink and 118 deg blind drilled hole; passes to upstream tolerances"
+    },
+    {
       "id": "tests/oracle/19-l-bracket-constrained",
       "kind": "fixture",
       "source": "tests/oracle/19-l-bracket-constrained/expected.json",
@@ -6672,6 +6682,16 @@
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
       "notes": "578451de9388: analytic values copied as data with the recipe (tests/oracle/27-sketch-trapezoid); built by the recipe translator (tests/oracle/translate.ts) through ops.execute; midpoint, perpendicular, parallel, symmetric circles, a construction axis and a point-to-line distance; passes to 1e-6, dof 0"
+    },
+    {
+      "id": "tests/oracle/57-hole-pattern-sketch-points",
+      "kind": "fixture",
+      "source": "tests/oracle/57-hole-pattern-sketch-points/expected.json",
+      "target": "tests/oracle.test.ts#57-hole-pattern-sketch-points",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: analytic values and recipe copied as data; 6-point sketch-placed through-all counterbore pattern; passes to upstream tolerances"
     },
     {
       "id": "tests/oracle/64-sketch-tangent-arc-chain",

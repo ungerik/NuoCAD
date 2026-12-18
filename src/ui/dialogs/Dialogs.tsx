@@ -17,6 +17,7 @@ import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
+import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { chooseSketchGrid } from "../sketch/grid";
@@ -142,7 +143,7 @@ export function dialogKeyAction(key: string, target: Element | null, dialog: Ele
   return null;
 }
 
-function Chip({ text, filled, active, onClear, onActivate, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; onActivate?: () => void; title: string }) {
+export function Chip({ text, filled, active, onClear, onActivate, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; onActivate?: () => void; title: string }) {
   return (
     <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title} onClick={onActivate}>
       <span>↖ {text}</span>
@@ -869,6 +870,7 @@ export function DialogDock() {
     case "combine": return <CombineDialog key={gen} d={d} />;
     case "emboss": return <EmbossDialog key={gen} d={d} />;
     case "engrave": return <EngraveDialog key={gen} d={d} />;
+    case "hole": return <HoleDialog key={gen} d={d} />;
     case "measure": return <MeasureDialog key={gen} d={d} />;
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;
