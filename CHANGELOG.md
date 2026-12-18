@@ -40,7 +40,7 @@ intended contacts, `pairs_below_threshold` and the Interference dialog. The plan
     the calling thread (`threads` 0, `tessellate_ms` 0); upstream prunes by display meshes and runs pairs in parallel.
   - An overlap's intent comes from the design: a Combine on the path that takes both bodies (`keep_tools`) makes it
     "intended: combined by <step>". A reason in `exclude_pairs` (`[a, b, reason]`) is not kept for later calls, as
-    upstream keeps it for the session: `param_warnings` says so, and a contact requirement will keep it in the log.
+    upstream keeps it for the session: `param_warnings` says so, and an intended contact (`assembly.intended_contact.add`) keeps it in the log.
   - Every body sits at the root (`a_part` and `b_part` are `{component: "", path: [], path_ids: []}`); `skip_within`,
     `envelopes` and `ignore_thread_engagement` are taken and change nothing; an `exclude_pairs` side names a body.
 - **Requirements** (NuoCAD's own; `src/ops/requirements.ts`, `src/ops/requirement-params.ts`,

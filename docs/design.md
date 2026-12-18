@@ -1524,7 +1524,7 @@ one status, never silently stale:
 | `pass` | Evaluated and holds; shows the margin and the closest faces as `{step, role}` |
 | `fail` | Evaluated and does not hold; an overlap always fails a clearance |
 | `conflict` | An operand's maker is gone, or a face role no longer resolves (orphan) |
-| `suspect` | A face operand resolved but moved beyond tolerance (binding diff) |
+| `suspect` | A face operand resolved but moved beyond tolerance (binding diff). *Not built yet (2026-12-18): a face that moved is measured where it is* |
 | `unknown` | The step that builds an operand failed or was skipped, or the kernel cannot measure; never `pass` |
 | `inert` | No check; shown as inert, never as passing |
 

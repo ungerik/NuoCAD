@@ -147,8 +147,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P1 — Clearance, interference and requirements checked on replay (the plan)
 
 - **What:** `docs/plans/2026-12-16-clearance-requirements.md`. Port `inspect.clearance` and `inspect.interference`
-  (R1, R2), add a directional gap (`inspect.gap`, R1b), then `requirement` log entries with a typed clearance,
-  no-overlap or contact check, evaluated on every replay with a status (pass, fail, conflict, suspect, unknown, inert)
+  (R1, R2), add a directional gap (`inspect.gap`, R1b), then `requirement` log entries with a typed clearance or
+  no-overlap check (contacts became upstream's intended contacts), evaluated on every replay with a status (pass,
+  fail, conflict, unknown, inert; `suspect` is not built yet)
   (R3), a guard against weakening a limit without a reason (R4), notices and an export warning the user confirms (R5),
   and the UI (R6).
 - **Why:** design.md's binding diff is blind to cross-step interference and leaves it to assertions; this makes those
