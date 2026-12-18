@@ -1928,7 +1928,8 @@ export class PilotCadOps implements CadOps {
   }
 
   /** The step results on the path, without the copies getState makes: for a reader in the same process that changes
-   *  nothing (the runtime's pick references). */
+   *  nothing (the runtime's pick references). These are the replay state's own objects, memo topology included: a caller
+   *  that edits what it read corrupts the memo, so one that must edit calls getState. */
   get stepResults(): readonly StepResult[] {
     return this.state.steps;
   }

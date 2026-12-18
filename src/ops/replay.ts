@@ -331,7 +331,7 @@ export class Replayer {
     };
     for (const step of folded.steps) {
       if (folded.retracted.has(step.stepId)) {
-        results.set(step.stepId, { stepId: step.stepId, command: step.command, status: "retracted", memoHit: false });
+        results.set(step.stepId, stepRetracted(step).result);
         continue;
       }
       if (waits(step)) waiting.push(step);
@@ -508,7 +508,7 @@ export class Replayer {
     // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
     if (isMetadataCommand(step.command)) {
       const error = applyMetadataStep(step.command, p, ctx.metadata);
-      return { result: error === null ? { ...base, status: "ok", memoHit: false } : { ...base, status: "failed", error, memoHit: false } };
+      return error === null ? { result: { ...base, status: "ok", memoHit: false } } : stepFailed(base, error);
     }
     // A canvas step changes the canvases (canvasops.ts) and builds no geometry: nothing waits for it, and it reads nothing
     // a memo keys. A canvas it names that is gone (deleted, undone, retracted) fails it, as a refusal would have.
@@ -529,7 +529,7 @@ export class Replayer {
         face = { frame: faceFrame(geometry.plane.origin, geometry.plane.normal), at, ref: located.ref };
       }
       const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face);
-      return { result: "error" in r ? { ...base, status: "failed", error: r.error, memoHit: false } : { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
+      return "error" in r ? stepFailed(base, r.error) : { result: { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
     }
     switch (step.command) {
       case "sketch.edit": {
@@ -1067,7 +1067,7 @@ export class Replayer {
       const before = this.reads.faceSurfaces(part.body);
       const was = this.reads.facesAt(part.body, at).map((k) => before[k]).find((s) => s?.kind === "cylinder");
       if (was?.kind === "cylinder") {
-          const offAxis = (p: Vec3) => {
+        const offAxis = (p: Vec3) => {
           const w: Vec3 = [p[0] - was.origin[0], p[1] - was.origin[1], p[2] - was.origin[2]];
           const h = dot(w, was.axis);
           return Math.hypot(w[0] - was.axis[0] * h, w[1] - was.axis[1] * h, w[2] - was.axis[2] * h);
@@ -1186,8 +1186,8 @@ export class Replayer {
           e instanceof LinkConflict && named
             ? { ...base, status: "conflict", conflict: { conflictKey: conflictKey(step.stepId, named), ownerStep: step.stepId, ref: { ...named }, phrase: step.intent, reason: "orphan", candidates: e.candidates }, error: e.message, memoHit: false }
             : e instanceof LinkSkipped
-              ? { ...base, status: "skipped", error: e.message, memoHit: false }
-              : { ...base, status: "failed", error: `${describe(e)} (the Break Link that would free it did not)`, memoHit: false };
+              ? stepSkipped(base, e.message).result
+              : stepFailed(base, `${describe(e)} (the Break Link that would free it did not)`).result;
         const freeing = detached.get(refs.length - 1);
         if (freeing) {
           // Kept as recorded; should a Break Link it relies on fail, the step is `without` after all.

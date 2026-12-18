@@ -9,7 +9,8 @@
 // again once the step landed; a click at every point the call places, in model coordinates on the sketch's plane; and a
 // click at every face, edge or body it picks in the model (picksOf), where a person would point at it.
 
-import type { DisplayTessellation, Frame } from "../kernel/types.js";
+import { toWorld } from "../geom/frame.js";
+import type { DisplayTessellation } from "../kernel/types.js";
 import type { SketchView } from "../ops/cadops.js";
 import { logIdOf, serializeTrack, TRACK_SCHEMA, type TrackHeader } from "../project/track-file.js";
 import { extrudeDirection, extrudeExtentFields } from "../ui/dialogs/calls.js";
@@ -58,7 +59,7 @@ export function demoTrack(steps: readonly DemoStep[], log: string): string {
       events.push({ ...at, kind: "dialog", dialog });
       dialogOpen = true;
     }
-    if (s.call.op === "sketch.edit" && s.sketch) for (const p of clicksOf(s.call.command, s.call.params as Record<string, unknown>, s.sketch)) events.push({ ...at, kind: "click", at: onFrame(s.sketch.frame, p) });
+    if (s.call.op === "sketch.edit" && s.sketch) for (const p of clicksOf(s.call.command, s.call.params as Record<string, unknown>, s.sketch)) events.push({ ...at, kind: "click", at: toWorld(s.sketch.frame, p) });
     for (const p of s.picks ?? []) events.push({ ...at, kind: "click", at: p });
   }
   const to = id.revision;
@@ -247,7 +248,7 @@ export function picksOf(call: OpCall, before: Snapshot, meshes: ReadonlyMap<stri
       const sketch = sketchOf(before, p["sketch"]);
       for (const pick of Array.isArray(p["profiles"]) ? p["profiles"] : []) {
         const pt = o2(pick)["point"];
-        if (sketch && isXY(pt)) out.push(onFrame(sketch.frame, [pt[0], pt[1]]));
+        if (sketch && isXY(pt)) out.push(v3(toWorld(sketch.frame, [pt[0], pt[1]])));
       }
       for (const t of Array.isArray(p["targets"]) ? p["targets"] : []) out.push(named(t));
       break;
@@ -360,8 +361,3 @@ export function clicksOf(command: string, params: Record<string, unknown>, sketc
 }
 
 const isXY = (v: unknown): v is [number, number] => Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x));
-
-/** A sketch point in model coordinates. */
-function onFrame(f: Frame, [x, y]: [number, number]): [number, number, number] {
-  return [0, 1, 2].map((i) => f.origin[i]! + x * f.xDir[i]! + y * f.yDir[i]!) as [number, number, number];
-}

@@ -775,7 +775,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P3 — Simplifications the review advised
 
-- **What:** Fold the duplicate point-in-polygon helpers (`profiles.ts` `inside`, `geom.ts` `insidePolygon`) into one; use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; move the Extrude and Fillet dialogs' remaining shared plumbing (the preview request and dialog-error effect, the apply body) next to `useApply`.
+- **What:** Fold `profiles.ts`'s private point-in-polygon `inside` into `src/geom/polygon.ts` `insidePolygon` (the other copies use it since the 2026-12-18 simplification pass); use `pixelSize` where `SketchOverlay.mmPerPx` repeats it; drop `Icon.tsx`'s unused `accent` and `title` props; replace the store's `fitRequest` counter (one caller, the nav bar's Fit) with a direct `fitView()` call; let `SnapInput` take curves only (its `lines` form is used by one test); drop the sketch overlay's theme subscription, which only forces re-renders; move the Extrude and Fillet dialogs' remaining shared plumbing (the preview request and dialog-error effect, the apply body) next to `useApply`.
 - **Why:** Each is dead or duplicated code a later port would trip over.
 - **Pros:** Less code; one place per rule.
 - **Cons:** Touches many UI files for no behaviour change.
