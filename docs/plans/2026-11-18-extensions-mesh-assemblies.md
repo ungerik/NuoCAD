@@ -177,6 +177,18 @@ The design is "Part libraries".
     or assembly.** This says what decision 10's context-menu entries do. The design is "UI the SDK
     offers", "Context-menu entries".
 
+Decided 2026-12-18, each an answer to a point under "Open" below, which keeps the reasons:
+
+35. **A library entry gets into a design as steps its insertion owns,** not as a linked design.
+36. **Screws are one kind, with the head form a value of the record.** A socket head, a button
+    head and a countersunk screw of one thread and length are three records of the kind, so a
+    change of head form is a swap (decision 27) and the hole follows it. Upstream has one family
+    per head form; its `parts.*` commands are answered from the one kind (L4).
+37. **A mechanism's motion is checked by the sketch sweep read** (L6), within the limits its
+    open point names, until `joint.*` is ported.
+38. **A user's own library is kept in the app's storage,** as an unsigned library every design
+    of that user can insert from, exported as an ordinary library zip.
+
 ## Open, with a recommendation each
 
 - **Whose app shell a Studio user sees.** *Studio's shell with NuoCAD's viewport and tools
@@ -239,7 +251,8 @@ The design is "Part libraries".
 The points below came with part libraries (2026-12-01). "Part libraries" is written to their
 recommendations.
 
-- **How a library entry gets into a design:** as steps the insertion owns, or as a linked design
+- **How a library entry gets into a design** *(decided 2026-12-18: owned steps, decision 35)*:
+  as steps the insertion owns, or as a linked design
   with parameter values (A3). Recommended: owned steps. A linked design is replayed with its
   values and written to nothing ("Assemblies"), so an extension step inside it (a mount generated
   by an extension's code) could follow a changed slot only by running its builder when the file
@@ -288,7 +301,8 @@ recommendations.
     and its ISO 273 clearance table gained sizes (`48d0772cae`). K4 starts from both.
   - The parts gallery of upstream's UI (`crates/ui-egui/src/parts_gallery.rs`) is the template
     for the library browser of L1.
-- **How a mechanism's motion is checked** while joints stay out of this plan. A stock retract
+- **How a mechanism's motion is checked** *(decided 2026-12-18: the read is built, decision 37)*
+  while joints stay out of this plan. A stock retract
   needs none: its entry gives a down and an up pose. Proposed for generic mechanisms: the mechanism
   as a constrained 2D sketch, solved at a series of angles with the sketch solver. Recommended:
   build it, as a read that drives one dimension of a sketch through a range and
@@ -308,7 +322,8 @@ recommendations.
   once `material.assign` is ported.
   The design property `material` (2026-12-17, `document.metadata.set`) is free text for the
   whole design and names no table row, so it is not read for this.
-- **Where a user's own library is kept.** Recommended: in the app's storage, as an unsigned user
+- **Where a user's own library is kept.** *(Decided 2026-12-18 as recommended, decision 38.)*
+  Recommended: in the app's storage, as an unsigned user
   library that every design of that user can insert from, exported as an ordinary library zip. A
   script stays inside its project file ("Scripts"); a library entry is meant for several designs.
 - **Whether a library adds interface types of its own** (the row of holes on a servo arm).
@@ -325,7 +340,7 @@ recommendations.
 | `file.insert_mesh`, `file.save_mesh`, `mesh.convert` | mesh bodies from .3mf, .stl, .obj, .ply, .glb and .gltf; export; a closed mesh rebuilt as a solid | M3 and M4. Upstream defaults the unit to mm and keeps "the millimetre mesh and not the unit"; decision 14 departs from both |
 | `solid.loft`, `solid.mirror`, `sketch.spline.fit_point`, `sketch.spline.control_point` | loft through 2 to 50 sketch sections with optional rails; mirror; splines through 2 to 500 points | K1, K2 and S1. Upstream's loft has no choice between a ruled and a smooth skin, which Studio uses |
 | `parameters.*`, `expr.evaluate` | named parameters with units and expressions in step values | P1 |
-| `parts.library`, `parts.insert`, `parts.resize`, `parts.seats` | 21 built-in families of screws, nuts, washers, pins and bearings with their dimension tables; a part seated on a hole with a rigid joint; a size change that keeps it seated | the content and the commands of the fastener library (L4). Upstream has no library a third party fills, no interfaces and no kinds beyond these families |
+| `parts.library`, `parts.insert`, `parts.resize`, `parts.seats` | 21 built-in families of screws, nuts, washers, pins and bearings with their dimension tables; a part seated on a hole with a rigid joint; a size change that keeps it seated | the content and the commands of the fastener library (L4), the screw families as one kind (decision 36). Upstream has no library a third party fills, no interfaces and no kinds beyond these families |
 | `solid.hole`, `solid.thread` | a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole drilled with the tap maker's tabulated drill | K4. The steps mating features are made of (L2) |
 | `assembly.bom`, `component.metadata`, `component.metadata.set` | a bill of materials grouped by part number, with purchased parts and mass; part number, description and revision on a component | L5 |
 | `component.relink` | another source design for a linked component, keeping identities and placements | the nearest thing to a swap. It keeps the component's origin in place, not a chosen interface |
@@ -917,9 +932,9 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
 | **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |
 | **L3** | Entries made from designs: NuoCAD's builder for a kind whose body is a design with parameters; assembly entries with slots, inner parts as owned steps of their own libraries, interfaces passed outward, poses, the libraries an entry uses, a slot whose library is missing; `partlib.save_entry` and the user's library | L2 | L |
-| **L4** | NuoCAD's general libraries, fasteners first: upstream's families and tables as records, `parts.library`, `parts.insert`, `parts.resize` and `parts.seats` answered from them, and `partlib.fasten`, the choice of fasteners for a mated interface | L2 | M |
+| **L4** | NuoCAD's general libraries, fasteners first: upstream's families and tables as records, the screw families as records of one kind with the head form a value (decision 36), `parts.library`, `parts.insert`, `parts.resize` and `parts.seats` answered from them, and `partlib.fasten`, the choice of fasteners for a mated interface | L2 | M |
 | **L5** | The bill of materials: `assembly.bom`, `component.metadata` and `component.metadata.set`, with a record's part number and description as its component's metadata | L1 | S |
-| **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (only if "how a mechanism's motion is checked" is answered that way) | nothing | S |
+| **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (decision 37) | nothing | S |
 
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.
