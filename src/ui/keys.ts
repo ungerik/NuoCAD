@@ -1,7 +1,7 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
-// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
-// nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
+// dialog, else clears the selection, and with "Double Esc finishes the sketch" on (off by default) a second Esc within
+// ESCAPE_TWICE_MS finishes the open sketch (a blank one, nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
 // Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
@@ -145,7 +145,8 @@ export function installKeys(): () => void {
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
         // pending points): this press puts it down, and the next quick one finishes (toolbar.rs shortcuts).
-        // Preferences › Sketch › "Double Esc finishes the sketch" off: Esc never leaves it (toolbar.rs, upstream 6f5894683).
+        // Preferences › Sketch › "Double Esc finishes the sketch" off (the default since upstream f44cc19ede): Esc never
+        // leaves it (toolbar.rs, upstream 6f5894683).
         if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && prefs().escape_twice_finishes_sketch && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
         if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled

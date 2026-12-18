@@ -96,6 +96,28 @@ describe("where preferences are kept", () => {
     expect([prefs().angle_decimals, prefs().length_decimals]).toEqual([3, 4]);
   });
 
+  // Value: protects=upstream f44cc19ede (prefs.rs escape_twice_migrated): double Esc no longer finishes a sketch by
+  // default, a `true` stored before that is read as off once (it was saved under the old default), and turned on again
+  // it stays across a reload; a stored `false` stays; fails_when=the default is still on, an old `true` keeps finishing
+  // sketches, or a `true` chosen after the change is turned off again on the next read; why_new=solidcraft port at
+  // b01cd951; seam=configurePrefsStorage, setPref, the stored text.
+  it("reads double Esc as off by default, and an old stored on as off once", () => {
+    expect(DEFAULT_PREFS.escape_twice_finishes_sketch).toBe(false);
+    const s = memoryStorage({ [STORAGE_KEY]: JSON.stringify({ preferences: { escape_twice_finishes_sketch: true, angle_decimals: 3 } }) });
+    configurePrefsStorage({ storage: s });
+    expect([prefs().escape_twice_finishes_sketch, prefs().angle_decimals]).toEqual([false, 3]);
+    setPref("angle_decimals", 4); // the next write drops the old value: it follows the default now
+    expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences).toEqual({ angle_decimals: 4 });
+    setPref("escape_twice_finishes_sketch", true);
+    expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences).toEqual({ angle_decimals: 4, escape_twice_finishes_sketch: true, escape_twice_migrated: true });
+    configurePrefsStorage({ storage: memoryStorage({ [STORAGE_KEY]: s.data.get(STORAGE_KEY)! }) });
+    expect(prefs().escape_twice_finishes_sketch).toBe(true); // chosen since: it stays on
+    configurePrefsStorage({ storage: memoryStorage({ [STORAGE_KEY]: JSON.stringify({ preferences: { escape_twice_finishes_sketch: false } }) }) });
+    expect(prefs().escape_twice_finishes_sketch).toBe(false);
+    configurePrefsStorage({ storage: memoryStorage({ [STORAGE_KEY]: JSON.stringify({ preferences: { escape_twice_finishes_sketch: true } }) }), defaults: { escape_twice_finishes_sketch: true } });
+    expect(prefs().escape_twice_finishes_sketch).toBe(true); // a host's default is the default in force
+  });
+
   it("takes up another tab's settings, and a host's storage, key and defaults", () => {
     const s = memoryStorage();
     configurePrefsStorage({ storage: s, key: "host:nuocad", defaults: { theme: "light", length_decimals: 99 as never } });
@@ -203,30 +225,30 @@ describe("the Preferences window", () => {
     openPreferences("Sketch");
     expect(PAGES[usePrefsWindow.getState().page]!.id).toBe("Sketch");
     expect(applyPending()).toBe(false);
-    setPref("escape_twice_finishes_sketch", false);
-    expect(prefs().escape_twice_finishes_sketch).toBe(false); // at once, before OK
+    setPref("escape_twice_finishes_sketch", true);
+    expect(prefs().escape_twice_finishes_sketch).toBe(true); // at once, before OK
     expect(applyPending()).toBe(true);
     pressPrefsButton("cancel");
-    expect(prefs().escape_twice_finishes_sketch).toBe(true);
+    expect(prefs().escape_twice_finishes_sketch).toBe(false);
     expect(usePrefsWindow.getState().open).toBe(false);
 
     openPreferences("Sketch");
-    setPref("escape_twice_finishes_sketch", false);
+    setPref("escape_twice_finishes_sketch", true);
     pressPrefsButton("apply");
     expect(applyPending()).toBe(false);
     setPref("sketch_cursor_coordinates", false);
     pressPrefsButton("cancel"); // back to the Apply, not to the opening
-    expect([prefs().escape_twice_finishes_sketch, prefs().sketch_cursor_coordinates]).toEqual([false, true]);
+    expect([prefs().escape_twice_finishes_sketch, prefs().sketch_cursor_coordinates]).toEqual([true, true]);
 
     setPref("angle_decimals", 3);
     openPreferences("Sketch");
     setPref("dimension_text_scale", 2);
     pressPrefsButton("defaults");
-    expect(prefs().escape_twice_finishes_sketch).toBe(true);
+    expect(prefs().escape_twice_finishes_sketch).toBe(false);
     expect(prefs().dimension_text_scale).toBe(1);
     expect(prefs().angle_decimals).toBe(3); // the Design page's
     pressPrefsButton("ok");
-    expect(prefs().escape_twice_finishes_sketch).toBe(true);
+    expect(prefs().escape_twice_finishes_sketch).toBe(false);
   });
 
   // Value: protects=the Shortcuts page's Voice notes button (which replaced the gear menu's Voice Notes… entry): it
@@ -672,12 +694,12 @@ describe("what the pre-landing review found", () => {
     const s = memoryStorage();
     configurePrefsStorage({ storage: s });
     openPreferences("Sketch");
-    setPref("escape_twice_finishes_sketch", false); // changed here, in the window
+    setPref("escape_twice_finishes_sketch", true); // changed here, in the window
     const mine = JSON.parse(s.data.get(STORAGE_KEY)!);
     s.other(STORAGE_KEY, JSON.stringify({ ...mine, preferences: { ...mine.preferences, angle_decimals: 5 } })); // another tab
     expect(prefs().angle_decimals).toBe(5);
     pressPrefsButton("cancel");
-    expect(prefs().escape_twice_finishes_sketch).toBe(true); // this window's change goes
+    expect(prefs().escape_twice_finishes_sketch).toBe(false); // this window's change goes
     expect(prefs().angle_decimals).toBe(5); // the other tab's stays
     expect(JSON.parse(s.data.get(STORAGE_KEY)!).preferences).toEqual({ angle_decimals: 5 });
   });

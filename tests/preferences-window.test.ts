@@ -98,12 +98,12 @@ describe("Preferences in the mounted app", () => {
     await until(() => document.querySelector(".prefs-head h2")?.textContent === "Sketch");
     const label = [...document.querySelectorAll(".pcheck")].find((l) => l.textContent === "Double Esc finishes the sketch")!;
     (label.querySelector("input") as HTMLInputElement).click();
-    expect(prefsModule.prefs().escape_twice_finishes_sketch).toBe(false);
-    expect(JSON.parse(s.data.get("nuocad.prefs")!).preferences.escape_twice_finishes_sketch).toBe(false);
+    expect(prefsModule.prefs().escape_twice_finishes_sketch).toBe(true);
+    expect(JSON.parse(s.data.get("nuocad.prefs")!).preferences.escape_twice_finishes_sketch).toBe(true);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await until(() => document.querySelector(".prefs") === null);
     expect(document.querySelector(".prefs")).toBeNull();
-    expect(prefsModule.prefs().escape_twice_finishes_sketch).toBe(true);
+    expect(prefsModule.prefs().escape_twice_finishes_sketch).toBe(false);
     // Cancelled, it follows the default again rather than storing it (only the user's choices are kept).
     expect(JSON.parse(s.data.get("nuocad.prefs")!).preferences.escape_twice_finishes_sketch).toBeUndefined();
     (document.querySelector('.rbtn[title="Preferences (Ctrl+,)"]') as HTMLButtonElement).click();

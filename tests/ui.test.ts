@@ -7,10 +7,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { OWN_COMMANDS } from "../src/ops/own-commands.js";
+import { setPref } from "../src/ui/prefs.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
@@ -2005,6 +2006,11 @@ describe("app state and sketch tools", () => {
     for (let i = 0; i < 40 && (useStore.getState().busy || i < 4); i++) await new Promise((r) => setTimeout(r, 2));
   };
   const sketching = () => useStore.getState().snapshot!.state.activeSketch !== null;
+  /** Turns "Double Esc finishes the sketch" on for one test (off by default since upstream f44cc19ede). */
+  const doubleEscFinishes = () => {
+    setPref("escape_twice_finishes_sketch", true);
+    onTestFinished(() => setPref("escape_twice_finishes_sketch", false));
+  };
 
   // Value: protects=upstream #3950 (ported at e94900933daf): a second Esc within 0.4 s finishes the open sketch, keeping
   // it, also when the first press put a tool down; presses further apart, another key between them, or a pair outside a
@@ -2015,6 +2021,7 @@ describe("app state and sketch tools", () => {
   it("finishes a sketch on a quick double Esc and takes a blank one away", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "a line");
     key("Escape", 1000), key("Escape", 1600); // apart
@@ -2776,6 +2783,7 @@ describe("app state and sketch tools", () => {
   it("finishes, not discards, a sketch whose first entity is still landing on a quick double Esc", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
     void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "its first line");
     expect(useStore.getState().busy).toBe(true);
@@ -2794,6 +2802,7 @@ describe("app state and sketch tools", () => {
   it("takes a blank sketch away on a quick double Esc when its queued first edit is refused", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
     void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [0, 0]] } }, "a zero-length line, refused");
     key("Escape", 1000), key("Escape", 1100);
@@ -2813,6 +2822,7 @@ describe("app state and sketch tools", () => {
   it("finishes a sketch once on two quick Esc pairs, and takes away one whose entities were deleted", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
     const errors = () => useStore.getState().messages.filter((m) => m.error).length;
     const before = errors();
@@ -2846,6 +2856,7 @@ describe("app state and sketch tools", () => {
   it("takes a blank sketch away whatever builds on it, and keeps Enter out of an open sketch", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     const sk = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     const disc = await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a disc");
     const fin = await mutated({ op: "sketch.finish", params: {} }, "done");

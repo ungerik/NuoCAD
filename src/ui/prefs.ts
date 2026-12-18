@@ -149,7 +149,8 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   ribbon_click_ends_tool: { default: true, page: "Sketch", check: bool },
   sketch_cursor_coordinates: { default: true, page: "Sketch", check: bool },
   sketch_open_look_at: { default: true, page: "Sketch", check: bool },
-  escape_twice_finishes_sketch: { default: true, page: "Sketch", check: bool },
+  // Off since upstream f44cc19ede (2026-12-13): Esc only cancels the tool, dialog or selection; Finish Sketch ends it.
+  escape_twice_finishes_sketch: { default: false, page: "Sketch", check: bool },
   sketch_exit_view: { default: "keep", page: "Sketch", check: oneOf("previous", "keep", "unless_rotated") },
   hide_constraint_glyphs_zoomed_out: { default: true, page: "Sketch", check: bool },
   dimension_text_scale: { default: 1, page: "Sketch", check: numberIn(DIMENSION_TEXT_SCALE.min, DIMENSION_TEXT_SCALE.max) },
@@ -198,6 +199,11 @@ export interface Stored {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Stored beside a chosen `escape_twice_finishes_sketch` once it was read with double Esc off by default (prefs.rs
+ *  `escape_twice_migrated`, upstream f44cc19ede). A stored `true` without it was saved under the old default: it is read
+ *  once as not chosen, so it follows the new default (off), and turned on again it stays. */
+const ESCAPE_TWICE_MIGRATED = "escape_twice_migrated";
+
 /** Reads stored preferences leniently (prefs.rs lenient): each field missing or of the wrong shape takes its default
  *  (`defaults`: the table's, or those a host gave). */
 export function parseStored(text: string | null, defaults: Prefs = DEFAULT_PREFS): Stored {
@@ -210,10 +216,12 @@ export function parseStored(text: string | null, defaults: Prefs = DEFAULT_PREFS
   const top = isObject(v) ? v : {};
   const p = isObject(top["preferences"]) ? top["preferences"] : {};
   const chosen = new Set(KEYS.filter((k) => (FIELDS[k].check as Check<unknown>)(p[k])));
+  const unmigrated = p["escape_twice_finishes_sketch"] === true && p[ESCAPE_TWICE_MIGRATED] !== true;
+  if (unmigrated) chosen.delete("escape_twice_finishes_sketch");
   const prefs = Object.fromEntries(KEYS.map((k) => [k, chosen.has(k) ? p[k] : defaults[k]])) as unknown as Prefs;
   const known = (k: string) => Object.hasOwn(FIELDS, k);
-  const kept = Object.fromEntries(Object.entries(p).filter(([k]) => known(k) && !chosen.has(k as keyof Prefs)));
-  const unknownPrefs = Object.fromEntries(Object.entries(p).filter(([k]) => !known(k)));
+  const kept = Object.fromEntries(Object.entries(p).filter(([k]) => known(k) && !chosen.has(k as keyof Prefs) && !(unmigrated && k === "escape_twice_finishes_sketch")));
+  const unknownPrefs = Object.fromEntries(Object.entries(p).filter(([k]) => !known(k) && k !== ESCAPE_TWICE_MIGRATED));
   const rest = Object.fromEntries(Object.entries(top).filter(([k]) => k !== "preferences"));
   return { prefs, chosen, kept, unknownPrefs, rest };
 }
@@ -222,7 +230,8 @@ export function parseStored(text: string | null, defaults: Prefs = DEFAULT_PREFS
  *  ones as they were read. */
 export function storedText(s: Stored): string {
   const kept = Object.fromEntries(Object.entries(s.kept).filter(([k]) => !s.chosen.has(k as keyof Prefs)));
-  return JSON.stringify({ ...s.rest, preferences: { ...kept, ...Object.fromEntries(KEYS.filter((k) => s.chosen.has(k)).map((k) => [k, s.prefs[k]])), ...s.unknownPrefs } });
+  const migrated = s.chosen.has("escape_twice_finishes_sketch") ? { [ESCAPE_TWICE_MIGRATED]: true } : {};
+  return JSON.stringify({ ...s.rest, preferences: { ...kept, ...Object.fromEntries(KEYS.filter((k) => s.chosen.has(k)).map((k) => [k, s.prefs[k]])), ...migrated, ...s.unknownPrefs } });
 }
 
 export const usePrefs = create<Stored>()(() => ({ prefs: DEFAULT_PREFS, chosen: new Set(), kept: {}, unknownPrefs: {}, rest: {} }));
