@@ -1598,3 +1598,109 @@ describe("an offset leaves out a short line its neighbours run over (offset_leav
     expect(view(ops).curves).toHaveLength(5);
   });
 });
+
+// Value: protects=upstream #32863 (4ebc50896c, 5224cf3bf0): a driving dimension of an offset's own geometry (a copy
+// side's length) moves the offset's sources, the copy staying one offset inside them, through an amend, undo and redo,
+// a reference dimension turned driving, and the dimension deleted; a dimension that reads other geometry too (a free point
+// to a copy side) moves that geometry and leaves the source as drawn; fails_when=solvedOffsets reads no dimension (the
+// copy is held and the dimension refused as over-constraining) or reads every dimension on a copy (the point's dimension
+// moves the rectangle); why_new=NuoCAD refused this dimension at b01cd951; seam=PilotCadOps sketch.dimension, amend,
+// toggle_driven, delete; no_claim=two arcs meeting tangent (those copies stay held, see solvedOffset).
+describe("a driving dimension on an offset's copy moves its source (an_offset_side_takes_a_driving_dimension_and_its_source_follows)", () => {
+  const len = (v: SketchView, id: string): number => {
+    const c = curveOf(v, id);
+    if (c.type !== "line") throw new Error(`${id} is no line`);
+    return dist(at(v, c.start), at(v, c.end));
+  };
+  /** Upstream's start: a 65 × 94 rectangle about the origin offset 4 inside, its 94 deleted, one freedom left. */
+  function start(): PilotCadOps {
+    const ops = open();
+    must(ops.sketch.rectangleCenter({ center: [0, 0], corner: [32.5, 47] }, meta(ops, "a rectangle")));
+    must(ops.sketch.dimension({ entities: ["l1"], value: 65 }, meta(ops, "65 wide")));
+    const height = must(ops.sketch.dimension({ entities: ["l2"], value: 94 }, meta(ops, "94 high")));
+    const o = must(ops.sketch.offset({ curves: ["l1", "l2", "l3", "l4"], distance: 4, side: [0, 0] }, meta(ops, "4 inside")));
+    expect(o.created!.curves).toEqual(["l7", "l8", "l9", "l10"]);
+    expect(view(ops).report.dof).toBe(0);
+    must(ops.sketch.delete({ entities: [height.created!.dimensions[0]!] }, meta(ops, "the height free")));
+    expect(view(ops).report.dof).toBe(1);
+    return ops;
+  }
+  const follows = (ops: PilotCadOps, inner: number) => {
+    const v = view(ops);
+    expect(len(v, "l8")).toBeCloseTo(inner, 9);
+    expect(len(v, "l2")).toBeCloseTo(inner + 8, 9);
+    expect(len(v, "l1")).toBeCloseTo(65, 9);
+    expect(len(v, "l7")).toBeCloseTo(57, 9);
+    expect(Math.abs(v.offsets![0]!.distance)).toBeCloseTo(4, 12);
+  };
+
+  it("takes a driving dimension on a copy side, the rectangle following to 88 high", () => {
+    const ops = start();
+    const d = must(ops.sketch.dimension({ entities: ["l8"], value: 80 }, meta(ops, "the inner side 80")));
+    expect(view(ops).report.dof).toBe(0);
+    follows(ops, 80);
+    must(ops.amend(d.feature!, { value: 70 }, meta(ops, "70 instead")));
+    follows(ops, 70);
+    must(ops.undo(meta(ops, "back to 80")));
+    follows(ops, 80);
+    must(ops.redo(meta(ops, "70 again")));
+    follows(ops, 70);
+    // A second height is one too many.
+    const r = ops.sketch.dimension({ entities: ["l2"], value: 90 }, meta(ops, "a second height"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.what).toContain("over-constrain");
+    // Without the dimension the height is free again and the offset is held as before.
+    must(ops.sketch.delete({ entities: [d.created!.dimensions[0]!] }, meta(ops, "the dimension away")));
+    expect(view(ops).report.dof).toBe(1);
+    follows(ops, 70);
+  });
+
+  it("turns a reference dimension on a copy side driving at the 86 it measures", () => {
+    const ops = start();
+    const r = must(ops.sketch.dimension({ entities: ["l8"], driven: true }, meta(ops, "a reference")));
+    const id = r.created!.dimensions[0]!;
+    expect((view(ops).constraints.find((c) => c.id === id)!.kind as { value: number }).value).toBeCloseTo(86, 9);
+    must(ops.sketch.toggleDriven({ constraint: id, driven: false }, meta(ops, "driving")));
+    expect(view(ops).report.dof).toBe(0);
+    follows(ops, 86);
+  });
+
+  // a_point_dimensioned_to_an_offset_side_moves_and_the_source_keeps_its_size (5224cf3bf0)
+  for (const side of ["l7", "l9"]) {
+    it(`moves a free point dimensioned 40 from the copy's side ${side}, and the rectangle keeps its size`, () => {
+      const ops = open();
+      must(ops.sketch.rectangleCenter({ center: [0, 0], corner: [32.5, 47] }, meta(ops, "a rectangle")));
+      must(ops.sketch.dimension({ entities: ["l1"], value: 65 }, meta(ops, "65 wide")));
+      must(ops.sketch.offset({ curves: ["l1", "l2", "l3", "l4"], distance: 4, side: [0, 0] }, meta(ops, "4 inside")));
+      const p = must(ops.sketch.point({ point: [0, 80] }, meta(ops, "a point"))).created!.points[0]!;
+      const before = at(view(ops), p);
+      must(ops.sketch.dimension({ entities: [p, side], value: 40 }, meta(ops, "40 from the side")));
+      const v = view(ops);
+      expect(len(v, "l2")).toBeCloseTo(94, 9);
+      expect(len(v, "l8")).toBeCloseTo(86, 9);
+      expect(len(v, "l1")).toBeCloseTo(65, 9);
+      expect(len(v, "l7")).toBeCloseTo(57, 9);
+      expect(dist(at(v, p), before)).toBeGreaterThan(1);
+    });
+  }
+
+  it("moves an open chain of a line and an arc by a dimension on the line's copy, the copy tangent at the arc", () => {
+    const ops = open();
+    // A line and a quarter arc tangent at (20, 0), the line's start fixed.
+    must(ops.sketch.line({ points: [[0, 0], [20, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.arcTangent({ start: "l1.end", end: [30, 10] }, meta(ops, "an arc on")));
+    const arc = view(ops).curves.find((c) => c.type === "arc")!;
+    must(ops.sketch.dimension({ entities: [arc.id], type: "radius", value: 10 }, meta(ops, "radius 10")));
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 2, side: [10, 5] }, meta(ops, "2 to the inside")));
+    const [lineCopy, arcCopy] = o.created!.curves;
+    expect(curveOf(view(ops), arcCopy!).type).toBe("arc");
+    must(ops.sketch.dimension({ entities: [lineCopy!], value: 25 }, meta(ops, "the copy 25 long")));
+    const v = view(ops);
+    expect(len(v, lineCopy!)).toBeCloseTo(25, 7);
+    expect(len(v, "l1")).toBeCloseTo(25, 7);
+    // The copy still runs on into its arc's copy, 2 inside the arc about the same centre.
+    const a = curveOf(v, arc.id) as { center: string; start: string }, b = curveOf(v, arcCopy!) as { center: string; start: string };
+    expectClose(at(v, b.center), at(v, a.center), 1e-7);
+    expect(dist(at(v, b.start), at(v, b.center))).toBeCloseTo(8, 7);
+  });
+});

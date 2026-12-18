@@ -17,7 +17,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
 import { intersections, paramOn, type AnalyticShape } from "./shape.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, isDimension, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -91,6 +91,122 @@ export interface OffsetSolveTerms {
   /** Circles an offset made, whose radius the solve holds (upstream offset_circle_follows_source, #9264): the refresh
    *  sets it from the source after the solve. */
   readonly heldRadii: readonly string[];
+  /** The offsets whose copies the solve reads as unknowns, kept one offset of their sources (solvedOffsets). */
+  readonly solved: readonly SolvedOffset[];
+  /** Their copies' points, which the solve leaves free though the offset marks them fixed. */
+  readonly freed: ReadonlySet<string>;
+}
+
+/** How a piece of a solved offset meets the piece before it (upstream Join): its start is its own (an open chain's start),
+ *  or it starts where the piece before ends, their sources meeting at a corner or tangent. */
+export type SolvedJoin = "open" | "corner" | "smooth";
+
+/** One piece of a solved offset (upstream DrivenPiece): the source and its copy, the source's ends and the copy's ends the
+ *  way the chain runs. */
+export interface SolvedPiece {
+  readonly kind: "line" | "arc";
+  readonly source: string;
+  readonly output: string;
+  readonly forward: boolean;
+  readonly from: string;
+  readonly to: string;
+  readonly start: string;
+  readonly end: string;
+  readonly join: SolvedJoin;
+  /** Its end is its own, not the next piece's start. */
+  readonly openEnd: boolean;
+}
+
+/** An offset of lines and arcs whose copy a driving dimension of its own geometry reads (upstream DrivenOffset with
+ *  `held`, 4ebc50896c and 5224cf3bf0, #32863): its copies are unknowns of the solve, held one offset of their sources at
+ *  `distance` (signed as OffsetChain.distance), so the dimension moves the sources with them. */
+export interface SolvedOffset {
+  readonly distance: number;
+  readonly pieces: readonly SolvedPiece[];
+}
+
+/**
+ * Offset `o` as a solve reads it (upstream driven_offset): null unless each source is a line or an arc with its copy of
+ * the same kind. Joins are found where a piece starts on the point the piece before ends, smooth where their sources run
+ * on tangent. NuoCAD holds an offset arc's ends on its circle (its own centre, upstream #6569), so two arcs meeting
+ * tangent would be held there twice: such an offset is not read (null), its copies held as before.
+ */
+function solvedOffset(m: SketchModel, o: OffsetChain): SolvedOffset | null {
+  if (o.roles || o.sources.length !== o.outputs.length || !o.sources.length) return null;
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const pos = new Map(m.points.map((p) => [p.id, p.pos]));
+  const pieces: { -readonly [K in keyof SolvedPiece]: SolvedPiece[K] }[] = [];
+  for (const [i, s] of o.sources.entries()) {
+    const src = byId.get(s.curve), out = byId.get(o.outputs[i]!);
+    if (!src || !out) return null;
+    const order = (a: string, b: string): [string, string] => (s.forward ? [a, b] : [b, a]);
+    if (src.type === "line" && out.type === "line") {
+      const [from, to] = order(src.start, src.end);
+      pieces.push({ kind: "line", source: src.id, output: out.id, forward: s.forward, from, to, start: out.start, end: out.end, join: "open", openEnd: true });
+    } else if (src.type === "arc" && out.type === "arc") {
+      const [from, to] = order(src.start, src.end), [start, end] = order(out.start, out.end);
+      pieces.push({ kind: "arc", source: src.id, output: out.id, forward: s.forward, from, to, start, end, join: "open", openEnd: true });
+    } else return null;
+  }
+  // The source's direction at its start or end, the way the chain runs.
+  const tangent = (p: SolvedPiece, end: boolean): Vec2 | null => {
+    const a = pos.get(p.from), b = pos.get(p.to);
+    if (!a || !b) return null;
+    if (p.kind === "line") return unit(sub(b, a));
+    const c = byId.get(p.source) as Extract<SketchCurve, { type: "arc" }>, ctr = pos.get(c.center);
+    const r = ctr && unit(sub(end ? b : a, ctr));
+    if (!r) return null;
+    const t = perp(r);
+    return p.forward ? t : scale(t, -1);
+  };
+  const n = pieces.length;
+  for (let i = 0; i < n; i++) {
+    const h = i > 0 ? i - 1 : o.closed ? n - 1 : null;
+    if (h === null || h === i) continue;
+    const before = pieces[h]!, piece = pieces[i]!;
+    if (before.end !== piece.start) continue;
+    const u = tangent(before, true), v = tangent(piece, false);
+    const smooth = u !== null && v !== null && dot(u, v) > 0 && Math.abs(cross(u, v)) < 1e-6;
+    if (smooth && before.kind === "arc" && piece.kind === "arc") return null;
+    piece.join = smooth ? "smooth" : "corner";
+    before.openEnd = false;
+  }
+  return { distance: o.distance, pieces };
+}
+
+/**
+ * The offsets the solve reads (upstream driven_offsets for offset_is_dimensioned, 4ebc50896c and 5224cf3bf0, #32863):
+ * those of lines and arcs with a driving dimension of their own geometry, one that reads a copy and reads nothing but
+ * copies and sources of that offset (a side's length, the gap between two sides). Their copies are then unknowns kept one
+ * offset of their sources, so the dimension moves the sources with them; held in place, as an offset's copies otherwise
+ * are, they could only refuse it. A dimension that reads other geometry too (a free point to a side) moves that geometry
+ * and leaves the sources as drawn. NuoCAD has no driven offset distance (its dimension always drives), so the distance is
+ * always the one held.
+ */
+function solvedOffsets(m: SketchModel): SolvedOffset[] {
+  if (!m.offsets?.length || !m.constraints.length) return [];
+  const dims = m.constraints.filter((c) => !c.driven && isDimension(c.kind) && c.kind.kind !== "offset_distance");
+  if (!dims.length) return [];
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const out: SolvedOffset[] = [];
+  for (const o of m.offsets) {
+    if (o.roles) continue;
+    const outputs = new Set(o.outputs), own = new Set([...o.outputs, ...o.sources.map((s) => s.curve)]);
+    // The curves among `ids` with point `p` as an end (a line's or an arc's).
+    const endOf = (ids: ReadonlySet<string>, p: string) => [...ids].some((id) => {
+      const c = byId.get(id);
+      return (c?.type === "line" || c?.type === "arc") && (c.start === p || c.end === p);
+    });
+    const reads = (c: SketchConstraint) => {
+      const r = constraintRefs(c.kind);
+      const on = r.curves.some((x) => outputs.has(x)) || r.points.some((p) => endOf(outputs, p));
+      return on && r.curves.every((x) => own.has(x)) && r.points.every((p) => endOf(own, p));
+    };
+    if (!dims.some(reads)) continue;
+    const solved = solvedOffset(m, o);
+    if (solved) out.push(solved);
+  }
+  return out;
 }
 
 export function offsetSolveTerms(m: SketchModel): OffsetSolveTerms {
@@ -107,9 +223,14 @@ export function offsetSolveTerms(m: SketchModel): OffsetSolveTerms {
     const k = c.kind;
     if (k.kind === "offset_distance" || (k.kind === "parallel" && pairs.has(`${k.a}\u0000${k.b}`))) ignored.add(c.id);
   }
-  if (!m.offsets?.length) return { ignored, heldRadii: [] };
+  if (!m.offsets?.length) return { ignored, heldRadii: [], solved: [], freed: new Set() };
   const circles = new Set(m.curves.flatMap((c) => (c.type === "circle" ? [c.id] : [])));
-  return { ignored, heldRadii: m.offsets.flatMap((o) => o.outputs).filter((id) => circles.has(id)) };
+  const solved = solvedOffsets(m);
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const freed = new Set(solved.flatMap((o) => o.pieces.flatMap((p) => ownPoints(byId.get(p.output)))));
+  // A point another (held) offset still holds stays fixed.
+  for (const o of m.offsets) if (!solved.some((x) => x.pieces[0]?.output === o.outputs[0])) for (const id of o.outputs) for (const p of ownPoints(byId.get(id))) freed.delete(p);
+  return { ignored, heldRadii: m.offsets.flatMap((o) => o.outputs).filter((id) => circles.has(id)), solved, freed };
 }
 
 /** The points of the copies (an offset arc's own centre included): the refresh moves them after every solve, whatever
