@@ -24,7 +24,7 @@ import { isLinkCommand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs }
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
-import { edgeDimension } from "../sketch/edgeDimension.js";
+import { edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
@@ -1260,7 +1260,10 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         return { created: created(), strict: true };
       }
       if (want === c.driven) return { created: created(), strict: false };
-      const kind = want ? c.kind : { ...c.kind, value: typed === undefined ? measureDimension(m, c.kind) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };
+      // A point that crossed the edge of a circle while its dimension only measured stays where it is once the dimension
+      // drives (upstream settle_point_side, 3cf72dd8a1).
+      const settled = want ? c.kind : settlePointSide(m, c.kind);
+      const kind = want ? c.kind : { ...settled, value: typed === undefined ? measureDimension(m, settled) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };
       m.constraints[i] = { ...c, kind, driven: want };
       return want ? { created: created(), strict: false } : { created: created(), strict: true, constraint: id };
     }
@@ -2308,7 +2311,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   // (#26202).
   const far = farCircles(m, p, ents);
   const taken = { farTaken: false };
-  const edge = edgeDimension(m, e0, e1, ty, far, taken);
+  const edge = edgeDimension(m, e0, e1, ty, { far, taken, ...(textAt ? { textAt } : {}) });
   if (edge) k = edge;
   else if (ty === "arc_length") throw new RangeError("arc_length needs an arc, alone or with one of its end points");
   else if (!e1 && "curve" in e0) {
@@ -2374,7 +2377,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else {
     throw new RangeError("cannot dimension that combination of entities");
   }
-  if (far.size && !taken.farTaken) throw new RangeError("`far` takes a circle or arc measured from a line or from another circle or arc");
+  if (far.size && !taken.farTaken) throw new RangeError("`far` takes a circle or arc measured from a point, a line or another circle or arc");
   if (reading !== undefined && k.kind !== "angle") throw new RangeError("reading applies to an angle between two lines");
   const angle = k.kind === "angle" || k.kind === "line_angle";
   let value = k.value;
@@ -2475,7 +2478,9 @@ function dimensionType(p: Record<string, unknown>): string {
   if (UNPORTED_DIMENSION_TYPES.includes(ty)) throw new RangeError(`dimension type ${ty} is not ported`);
   const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation").toLowerCase();
   if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
-  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty === "arclength" ? "arc_length" : ty;
+  // `aligned`, as orientation or as type, is the distance between them wherever the text is (c7ffca3d2a, #26398).
+  if ((ty === "distance" || ty === "auto") && o === "aligned") return "distance";
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" || ty === "aligned" ? "distance" : ty === "arclength" ? "arc_length" : ty;
 }
 
 /** Whether `c` is the linked line of an origin axis ({axis}) or a sketch axis (`x` / `y`). */

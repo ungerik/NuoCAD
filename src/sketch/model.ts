@@ -127,14 +127,17 @@ export type ConstraintKind =
    *  that faces away from the line, |distance| + radius (#26202). */
   | { readonly kind: "line_circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly inside?: boolean; readonly far?: boolean }
   /** Upstream PointCircleDistance (#4064): from `point` to the edge of circle or arc `curve` along the radius through it,
-   *  outside or, `inside`, how far within the edge it lies. */
-  | { readonly kind: "point_circle_distance"; readonly point: string; readonly curve: string; readonly value: number; readonly inside?: boolean }
+   *  outside or, `inside`, how far within the edge it lies; with `far`, to the edge across the centre, distance + radius
+   *  (#26202). Along `axis` x or y, the centre and the point are their offset along it apart and the edge is the circle's
+   *  extreme point on that side (3680647ea1). */
+  | { readonly kind: "point_circle_distance"; readonly point: string; readonly curve: string; readonly value: number; readonly inside?: boolean; readonly far?: boolean; readonly axis?: LinearAxis }
   /** Upstream CircleCircleDistance (#4064): between the edges of circles or arcs `a` and `b` along their centres' line:
    *  the gap while they are apart, how far they overlap while `crossing`, the narrowest gap while one is `nested` in the
    *  other; or to the edge of either that faces away from the other (#26202, upstream TwoCircles): both far edges
    *  (`overall`, distance + ra + rb), the far edge of `a` (`far_a`, distance + ra − rb) or of `b` (`far_b`,
-   *  distance − ra + rb). Arcs are measured to their whole circles. */
-  | { readonly kind: "circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly circles?: TwoCircles }
+   *  distance − ra + rb). Along `axis` x or y, the centres are their offset along it apart and the edges are the circles'
+   *  extreme points along it (082ddf5740). Arcs are measured to their whole circles. */
+  | { readonly kind: "circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly circles?: TwoCircles; readonly axis?: LinearAxis }
   /** Upstream ArcLength: the length of arc `curve` along it. */
   | { readonly kind: "arc_length"; readonly curve: string; readonly value: number }
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
@@ -151,6 +154,53 @@ export type ConstraintKind =
   /** The gap between the radii of two circles or arcs (upstream CircleCircleDistance, nested, of concentric curves): what
    *  holds an offset's arc or circle at its distance once the offset is released (offset.ts releaseOffsets). */
   | { readonly kind: "radius_gap"; readonly a: string; readonly b: string; readonly value: number };
+
+/** The axis a distance to a circle's edge measures along (upstream LinearAxis; absent: aligned, along the line through
+ *  the centres or from the centre to the point). */
+export type LinearAxis = "horizontal" | "vertical";
+
+/** The unit direction of `axis`; undefined for aligned. */
+export const axisDir = (axis: LinearAxis | undefined): Vec2 | undefined => (axis === "horizontal" ? [1, 0] : axis === "vertical" ? [0, 1] : undefined);
+
+/**
+ * Upstream cad_geom apart_along: how far apart `a` and `b` are, and the unit direction from `a` towards `b` it is measured
+ * in. Along the unit direction `dir` when one is given: the size of their offset along it, in `dir` or its reverse,
+ * whichever faces `b` (`dir` where they are level along it). Without: the distance between them, along the line from `a`
+ * to `b` (+x where they coincide).
+ */
+export function apartAlong(a: Vec2, b: Vec2, dir?: Vec2): [number, Vec2] {
+  if (dir) {
+    const off = (b[0] - a[0]) * dir[0] + (b[1] - a[1]) * dir[1];
+    return [Math.abs(off), off < 0 ? [-dir[0], -dir[1]] : dir];
+  }
+  const d = Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
+  return [d, d > 0 && Number.isFinite(d) ? [(b[0] - a[0]) / d, (b[1] - a[1]) / d] : [1, 0]];
+}
+
+/** Upstream cad_geom circle_edge_gap_slopes: how a distance from a point to a circle's edge changes with how far the point
+ *  lies from the centre and with the radius, +1 or −1 each: to the far edge with both; outside, to the near edge, with the
+ *  first; within the near edge (`inside`) with the radius. */
+export function circleEdgeGapSlopes(inside: boolean, far: boolean): [1 | -1, 1 | -1] {
+  return far ? [1, 1] : inside ? [-1, 1] : [1, -1];
+}
+
+/** Upstream cad_geom circle_edge_gap: the distance to the edge of a circle of radius `radius` from a point `apart` from its
+ *  centre, as `inside` and `far` say. */
+export function circleEdgeGap(apart: number, radius: number, inside: boolean, far: boolean): number {
+  const [byApart, byRadius] = circleEdgeGapSlopes(inside, far);
+  return byApart * apart + byRadius * radius;
+}
+
+/** Upstream TwoCircles::of: how circles of radii `ra` and `rb` with centres `l` apart lie (absent: apart; touching counts
+ *  as apart, or as nested when one touches the other from inside). */
+export function circlesOf(l: number, ra: number, rb: number): "crossing" | "nested" | undefined {
+  return l >= ra + rb ? undefined : l <= Math.abs(ra - rb) ? "nested" : "crossing";
+}
+
+/** Upstream TwoCircles::picked: the near edges as the circles lie, or the far edge of each one `farA` / `farB` names. */
+export function circlesPicked(l: number, ra: number, rb: number, farA: boolean, farB: boolean): TwoCircles | undefined {
+  return farA && farB ? "overall" : farA ? "far_a" : farB ? "far_b" : circlesOf(l, ra, rb);
+}
 
 /** Which edges a distance between two circles or arcs measures (upstream TwoCircles; absent: apart, the near edges). */
 export type TwoCircles = "crossing" | "nested" | "overall" | "far_a" | "far_b";
@@ -966,11 +1016,11 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
       return k.far ? off + r : k.inside ? r - off : off - r;
     }
     case "point_circle_distance": {
-      const c = curveById(m, k.curve), d = dist(at(k.point), centerOf(m, c)), r = radiusOf(m, c);
-      return k.inside ? r - d : d - r;
+      const c = curveById(m, k.curve), d = apartAlong(centerOf(m, c), at(k.point), axisDir(k.axis))[0];
+      return circleEdgeGap(d, radiusOf(m, c), k.inside === true, k.far === true);
     }
     case "circle_distance": {
-      const a = curveById(m, k.a), b = curveById(m, k.b), l = dist(centerOf(m, a), centerOf(m, b));
+      const a = curveById(m, k.a), b = curveById(m, k.b), l = apartAlong(centerOf(m, a), centerOf(m, b), axisDir(k.axis))[0];
       return circlesMeasured(k.circles, l, radiusOf(m, a), radiusOf(m, b));
     }
     case "arc_length": {

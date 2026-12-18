@@ -1,5 +1,5 @@
 {
-  "description": "sketch.dimension's far (upstream #26202 and its follow-ups, ported at b01cd951): two circles dimensioned across their far edges (the overall extent) and driven, then amended; a reference from one far edge; a line to a circle's far edge driving the circle away; a slot's caps both far, its overall length driven; an amend that drops far back to the near gap; far naming a circle outside the entities, and a line, refused; undo, redo.",
+  "description": "sketch.dimension's far (upstream #26202 and its follow-ups, ported at b01cd951): two circles dimensioned across their far edges (the overall extent) and driven, then amended; a reference from one far edge; a line to a circle's far edge driving the circle away; a slot's caps both far, its overall length driven; an amend that drops far back to the near gap; far naming a circle outside the entities, and a line, refused; undo, redo. Then along x or y (082ddf5740, 3680647ea1, 3cf72dd8a1): a point 30 along x from a circle's far edge, amended to 20; a reference along y chosen by the text; two circles' near edges 10 apart along x; a reference whose point moved inside the circle made driving where it is.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Far edges" } } },
     { "intent": "a circle of radius 5", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 10], "radius": 5 } } },
@@ -23,6 +23,21 @@
     { "intent": "far naming the rail is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$10.created.curves.0", "$12.created.curves.0"], "far": ["$10.created.curves.0"] } } },
     { "intent": "undo the near gap", "call": { "op": "undo" } },
     { "intent": "redo it", "call": { "op": "redo" } },
+    { "intent": "a circle of radius 5 held at (60, 15)", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [60, 15], "radius": 5 } } },
+    { "intent": "hold its centre", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "c4.center" } } },
+    { "intent": "its diameter 10", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$22.created.curves.0"], "type": "diameter", "value": 10 } } },
+    { "intent": "a free point beside it", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [72, 24] } } },
+    { "intent": "the point 30 along x from the circle's far edge: at x = 85", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$25.created.points.0", "$22.created.curves.0"], "far": ["$22.created.curves.0"], "type": "horizontal", "value": 30 } } },
+    { "intent": "amended to 20: at x = 75", "call": { "op": "amend", "stepId": "$26", "params": { "value": 20 } } },
+    { "intent": "a reference from the point to the near edge along y, as the text past them says", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$25.created.points.0", "$22.created.curves.0"], "text_at": [90, 20], "driven": true } } },
+    { "intent": "a circle of radius 3 above", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [80, 40], "radius": 3 } } },
+    { "intent": "its diameter 6", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$29.created.curves.0"], "type": "diameter", "value": 6 } } },
+    { "intent": "the two circles' near edges 10 apart along x", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$22.created.curves.0", "$29.created.curves.0"], "type": "horizontal", "value": 10 } } },
+    { "intent": "a point level with the circle's centre, outside it", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [70, 15] } } },
+    { "intent": "kept level", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "points": ["c4.center", "$32.created.points.0"], "mode": "horizontal" } } },
+    { "intent": "a reference from it to the edge, 5", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$32.created.points.0", "$22.created.curves.0"], "driven": true } } },
+    { "intent": "the point moved inside the circle", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$32.created.points.0"], "translate": [-8, 0] } } },
+    { "intent": "the reference made driving holds it there, 3 within the edge", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$34.created.dimensions.0", "driven": false } } },
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

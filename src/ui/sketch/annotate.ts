@@ -10,6 +10,7 @@ import { asModel, curvePolyline, pointAt, type P2, type Projector } from "./geom
 import { patternGlyphs } from "./patterns";
 import { angleText, lengthNumber, prefs, type Prefs } from "../prefs";
 import { offsetDimensionPoints } from "../../sketch/offset";
+import { edgeFrame } from "../../sketch/edgeDimension";
 
 type S = { x: number; y: number };
 
@@ -283,8 +284,8 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
   };
   const along = (o: P2, u: P2, t: number): P2 => [o[0] + u[0] * t, o[1] + u[1] * t];
   if (k.kind === "point_circle_distance") {
-    const q = pointAt(sk, k.point), c = round(k.curve);
-    return q && c ? [q, along(c.c, toward(c.c, q), c.r)] : null;
+    const f = edgeFrame(m, k);
+    return f ? [f.p1, f.p0] : null;
   }
   if (k.kind === "line_circle_distance") {
     const l = sk.curves.find((x) => x.id === k.a), c = round(k.b);
@@ -296,15 +297,9 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
     // With `far`, the edge that faces away from the line (upstream dim_frame, #26202).
     return [foot, along(c.c, toward(c.c, foot), k.far ? -c.r : c.r)];
   }
-  const ca = round(k.a), cb = round(k.b);
-  if (!ca || !cb) return null;
-  if (k.circles === "nested") {
-    const [big, small] = ca.r >= cb.r ? [ca, cb] : [cb, ca], u = toward(big.c, small.c);
-    return [along(big.c, u, big.r), along(small.c, u, small.r)];
-  }
-  // A far edge is the edge point that faces away from the other circle (#26202).
-  const u = toward(ca.c, cb.c), farA = k.circles === "overall" || k.circles === "far_a", farB = k.circles === "overall" || k.circles === "far_b";
-  return [along(ca.c, u, farA ? -ca.r : ca.r), along(cb.c, u, farB ? cb.r : -cb.r)];
+  // Between the edge points that face each other, a far edge the one facing away (upstream dim_frame, #26202).
+  const f = edgeFrame(m, k);
+  return f ? [f.p0, f.p1] : null;
 }
 
 /** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */
@@ -430,6 +425,16 @@ function layoutDimension(sk: SketchView, m: ReturnType<typeof asModel>, c: Sketc
         const ends = edgeEnds(sk, k);
         if (!ends) return null;
         const [a, b] = ends;
+        // Along x or y: between the circles' extreme points along it, drawn as a horizontal or vertical distance
+        // (082ddf5740, 3680647ea1).
+        if (k.kind !== "line_circle_distance" && k.axis) {
+          const h = k.axis === "horizontal";
+          at ??= h ? [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + linearOff([0, 1])] : [Math.max(a[0], b[0]) + linearOff([1, 0]), (a[1] + b[1]) / 2];
+          away = h ? [0, at[1] >= Math.max(a[1], b[1]) ? 1 : -1] : [at[0] >= Math.max(a[0], b[0]) ? 1 : -1, 0];
+          const ea: P2 = h ? [a[0], at[1]] : [at[0], a[1]], eb: P2 = h ? [b[0], at[1]] : [at[0], b[1]];
+          seg(a, ea), seg(b, eb), seg(ea, eb), arrow(ea, eb), arrow(eb, ea);
+          break;
+        }
         const d: P2 = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(d[0], d[1]);
         const u: P2 = l > 1e-12 ? [d[0] / l, d[1] / l] : [1, 0], n: P2 = [-u[1], u[0]];
         at ??= [(a[0] + b[0]) / 2 + n[0] * off, (a[1] + b[1]) / 2 + n[1] * off];

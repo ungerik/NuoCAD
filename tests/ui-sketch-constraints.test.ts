@@ -335,3 +335,127 @@ describe("clicks on the far side of circles in the Dimension tool (#26202)", () 
     expect(k.value).toBeCloseTo(28, 6);
   });
 });
+
+describe("the Dimension tool to a circle's edge along x or y (082ddf5740, e0e562c8c2, 3680647ea1)", () => {
+  type Setup = OpCall[];
+  const circle = (center: [number, number], radius: number): OpCall => ({ op: "sketch.edit", command: "sketch.circle.center", params: { center, radius } });
+  const point = (at: [number, number]): OpCall => ({ op: "sketch.edit", command: "sketch.point", params: { point: at } });
+
+  /** Clicks `picks` with the camera on `centre`, types `typed` when given, moves the text to `text` and commits: the
+   *  dimension added, and the one the preview drew before the commit. */
+  async function placed(setup: Setup, centre: [number, number], picks: [number, number][], text: [number, number], typed?: string) {
+    const rt = await connected();
+    camera.set({ ...DEFAULT_CAMERA, distance: 60, target: [centre[0], centre[1], 0] });
+    syncCamera(camera.get());
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    for (const s of setup) await mutated(s, "the setup");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const before = sk.constraints.length;
+    for (const p of picks) {
+      const q = at(p);
+      await toolClick(q.x, q.y, false);
+    }
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim, JSON.stringify(picks)).toBeTruthy();
+    if (typed !== undefined) setDimensionText(typed);
+    const q = at(text);
+    toolMove(q.x, q.y, { ctrl: false, alt: false, shift: false });
+    await useStore.getState().settled();
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 2));
+    const preview = useTool.getState().dim?.draft?.constraint.kind;
+    await commitDimension();
+    await useStore.getState().settled();
+    endTool();
+    const added = rt.ops.sketches().at(-1)!.constraints.slice(before);
+    expect(added, JSON.stringify({ picks, text })).toHaveLength(1);
+    return { kind: added[0]!.kind as { kind: string; value: number; circles?: string; far?: boolean; axis?: string }, preview: preview as { kind: string; axis?: string } | undefined, driven: added[0]!.driven === true, rt };
+  }
+
+  // Value: protects=moving the text of a dimension between circles chooses aligned, horizontal or vertical, far clicks
+  // along x giving the overall extent, as upstream's moving_the_text_of_a_dimension_between_circles_picks_horizontal_
+  // vertical_or_aligned; fails_when=the text move does not re-derive for circles, or the axis rule differs;
+  // why_new=082ddf5740; seam=edgeChoice and orientation() in tools.ts.
+  it("picks horizontal, vertical or aligned as the text moves between circles", async () => {
+    const circles = [circle([0, 0], 5), circle([20, 12], 3)];
+    const l = Math.hypot(20, 12), u: [number, number] = [20 / l, 12 / l];
+    const near: [number, number][] = [[u[0] * 5, u[1] * 5], [20 - u[0] * 3, 12 - u[1] * 3]];
+    const far: [number, number][] = [[-u[0] * 5, -u[1] * 5], [20 + u[0] * 3, 12 + u[1] * 3]];
+    for (const [picks, text, axis, circlesAre, want] of [
+      [near, [4, 16], undefined, undefined, l - 8],
+      [near, [22, 20], "horizontal", undefined, 12],
+      [near, [30, 14], "vertical", undefined, 4],
+      [far, [26, 22], "horizontal", "overall", 28],
+    ] as const) {
+      const { kind } = await placed(circles, [10, 6], picks as [number, number][], text as [number, number]);
+      expect(kind.kind, `${text}`).toBe("circle_distance");
+      expect([kind.axis, kind.circles], `${text}`).toEqual([axis, circlesAre]);
+      expect(kind.value, `${text}`).toBeCloseTo(want, 5);
+    }
+  });
+
+  // Value: protects=from a point, the clicked edge of a circle along the axis the text picks, the preview the same as what
+  // Enter adds, in either pick order, as upstream's a_point_dimensions_to_the_clicked_edge_of_a_circle_along_the_axis_
+  // the_text_picks; fails_when=the click is judged by the aligned half along an axis, or the orientation the tool sends
+  // disagrees with the text; why_new=3680647ea1; seam=edgeChoice's point arm.
+  it("from a point, measures to the clicked edge along the axis the text picks", async () => {
+    const l = Math.hypot(20, 12), u: [number, number] = [20 / l, 12 / l];
+    const near: [number, number] = [20 - 5 * u[0], 12 - 5 * u[1]], far: [number, number] = [20 + 5 * u[0], 12 + 5 * u[1]];
+    const slanted: [number, number] = [20, 12], above: [number, number] = [3, 20];
+    for (const [centre, click, text, axis, want] of [
+      [slanted, near, [4, 14], undefined, l - 5],
+      [slanted, far, [4, 14], undefined, l + 5],
+      [slanted, near, [24, 24], "horizontal", 15],
+      [slanted, far, [28, 25], "horizontal", 25],
+      [slanted, near, [34, 14], "vertical", 7],
+      [slanted, far, [-8, 1], "vertical", 17],
+      [above, [8, 20], [4, 30], "horizontal", 8],
+      [above, [-2, 20], [4, 30], "horizontal", 2],
+    ] as const) {
+      for (const circleFirst of [false, true]) {
+        const clicks: [number, number][] = circleFirst ? [click as [number, number], [0, 0]] : [[0, 0], click as [number, number]];
+        const { kind, preview } = await placed([point([0, 0]), circle(centre as [number, number], 5)], [10, 10], clicks, text as [number, number]);
+        const label = `${click} ${text} ${circleFirst}`;
+        expect(kind.kind, label).toBe("point_circle_distance");
+        expect(kind.axis, label).toBe(axis);
+        expect(kind.value, label).toBeCloseTo(want, 5);
+        expect(preview?.axis, label).toBe(axis);
+      }
+    }
+  });
+
+  // Value: protects=a point held on a circle dimensions from its far edge and drives the radius (the near edge, already
+  // determined, does not make it a reference), as upstream's a_point_on_a_circle_dimensions_to_its_far_edge_and_drives_
+  // the_radius; fails_when=the far click is a reference, or 14 does not make the radius 7; why_new=3cf72dd8a1;
+  // seam=the tool's far choice before its first dry run.
+  it("from a point on a circle, drives the radius from the far edge", async () => {
+    const setup: Setup = [circle([20, 12], 5), point([15, 12])];
+    const on: OpCall = { op: "sketch.edit", command: "sketch.constraint.coincident", params: { a: "p1", b: "c1" } };
+    const { kind, driven, rt } = await placed([...setup, on], [10, 10], [[15, 12], [25, 12]], [20, 25], "14");
+    expect(driven).toBe(false);
+    expect(kind).toMatchObject({ kind: "point_circle_distance", far: true });
+    expect(kind.value).toBeCloseTo(14, 6);
+    const v = rt.ops.sketches().at(-1)!, c = v.curves.find((x) => x.id === "c1") as { radius?: number; center: string };
+    const centre = v.points.find((q) => q.id === c.center)!.pos, p = v.points.find((q) => q.id === "p1")!.pos;
+    expect(Math.hypot(p[0] - centre[0], p[1] - centre[1])).toBeCloseTo(7, 6);
+  });
+
+  // Value: protects=a typed value stays as the text then picks the axis and the clicked edge, as upstream's
+  // a_typed_value_keeps_the_clicked_edge_of_a_circle_when_the_text_moves; fails_when=the typed call drops `orientation`
+  // or `far`; why_new=3680647ea1; seam=typedDimensionCall and commitDimension with the choice.
+  it("keeps the clicked edge when a typed value's text moves", async () => {
+    const { kind } = await placed([point([0, 0]), circle([3, 20], 5)], [10, 10], [[0, 0], [8, 20]], [4, 30], "30");
+    expect(kind).toMatchObject({ kind: "point_circle_distance", far: true, axis: "horizontal" });
+    expect(kind.value).toBeCloseTo(30, 6);
+  });
+
+  // Value: protects=along x a click picks a circle's edge by its side of the centre, as upstream's
+  // along_x_a_click_right_of_a_circles_centre_picks_its_rightmost_point; fails_when=the aligned half decides (both near,
+  // overlapping along x: the dimension stays aligned); why_new=e0e562c8c2; seam=edgeChoice's circles arm.
+  it("along x, a click right of a circle's centre picks its rightmost point", async () => {
+    const { kind } = await placed([circle([0, 0], 5), circle([4, 20], 3)], [4, 14], [[5, 0], [7, 20]], [6, 32]);
+    expect(kind).toMatchObject({ kind: "circle_distance", circles: "far_b", axis: "horizontal" });
+    expect(kind.value).toBeCloseTo(2, 5);
+  });
+});

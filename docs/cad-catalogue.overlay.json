@@ -9342,13 +9342,14 @@
               "distance_x",
               "distance_y",
               "offset",
+              "aligned",
               "length",
               "radius",
               "diameter",
               "angle",
               "arc_length"
             ],
-            "description": "what to measure; default auto, inferred from the entities (and text_at). distance_x and distance_y are horizontal and vertical, offset is distance. A point, line or circle with a circle or arc measures to its edge whatever the type, as upstream; sweep, overall_length, major and minor are not ported"
+            "description": "what to measure; default auto, inferred from the entities (and text_at). distance_x and distance_y are horizontal and vertical, offset and aligned are distance. A point, line or circle with a circle or arc measures to its edge, a point or a circle along x or y with horizontal or vertical (and with auto as text_at says), as upstream; sweep, overall_length, major and minor are not ported"
           },
           "orientation": {
             "enum": [
@@ -9356,7 +9357,7 @@
               "vertical",
               "aligned"
             ],
-            "description": "with type auto or distance: horizontal or vertical measures along that axis, as type does; aligned (and any other type) leaves the type as it is"
+            "description": "with type auto or distance: horizontal or vertical measures along that axis, as type does; aligned measures the distance between them wherever text_at is; with any other type it is ignored"
           },
           "value": {
             "type": "number",
@@ -9401,7 +9402,7 @@
               "maxLength": 200
             },
             "maxItems": 2,
-            "description": "ids from entities of circles or arcs to measure to their far edge, the side that faces away from the other entity (upstream #26202): from a line, the distance to the far edge; between two circles, the far edge of each one named (both: the overall extent, centre distance plus both radii); a slot's two caps both named: its overall length. Default: none, the near edges"
+            "description": "ids from entities of circles or arcs to measure to their far edge, the side that faces away from the other entity (upstream #26202): from a point, the distance to the edge across the centre; from a line, the distance to the far edge; between two circles, the far edge of each one named (both: the overall extent, centre distance plus both radii); a slot's two caps both named: its overall length. Along x or y (type or orientation horizontal or vertical, or text_at past the two with auto), the circles' extreme points along it. Default: none, the near edges"
           },
           "sketch": {
             "type": "string",

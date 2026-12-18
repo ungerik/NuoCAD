@@ -167,6 +167,11 @@ function turnAxisConstraints(m: SketchModel, pts: ReadonlySet<string>, curves: R
       while (v <= -Math.PI) v += 2 * Math.PI;
       return [{ ...k, kind: { ...k.kind, value: v } }];
     }
+    // A distance to a circle's edge along x or y turns with the geometry too (3680647ea1).
+    if ((k.kind.kind === "point_circle_distance" || k.kind.kind === "circle_distance") && k.kind.axis) {
+      if (!exact) return [];
+      return odd ? [{ ...k, kind: { ...k.kind, axis: k.kind.axis === "horizontal" ? "vertical" : "horizontal" } }] : [k];
+    }
     const to = swap[k.kind.kind];
     if (!to) return [k];
     if (!exact) return [];

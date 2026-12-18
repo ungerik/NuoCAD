@@ -163,10 +163,10 @@ describe("sketch.dimension far (#26202)", () => {
     expect(refused(ops.sketch.dimension({ entities: ["c1", "c2"], far: ["c3"] }, meta(ops, "a stray")), "BadParams").what).toContain("not one of the `entities`");
     expect(refused(ops.sketch.dimension({ entities: ["c1", "c2"], far: "c1" as unknown as string[] }, meta(ops, "a string")), "BadParams").what).toContain("/far must be the ids of circles or arcs among `entities`");
     expect(ops.getState().revision).toBe(rev);
+    // An arc and its own end point give the arc's length, which has no far edge.
     ops = open();
-    circle(ops, [20, 15], 5, true);
-    const pt = must(ops.sketch.point({ point: [32, 15] }, meta(ops, "a point"))).created!.points[0]!;
-    expect(refused(ops.sketch.dimension({ entities: [pt, "c1"], far: ["c1"] }, meta(ops, "from a point")), "BadParams").what).toContain("`far` takes a circle or arc");
+    must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10] }, meta(ops, "a quarter arc")));
+    expect(refused(ops.sketch.dimension({ entities: ["a1.start", "a1"], far: ["a1"] }, meta(ops, "its length")), "BadParams").what).toContain("`far` takes a circle or arc measured from a point, a line or another circle or arc");
     // A line has no far edge, even beside a circle that does.
     ops = lineAndCircle(15);
     expect(refused(ops.sketch.dimension({ entities: ["l1", "c1"], far: ["l1", "c1"] }, meta(ops, "a line")), "BadParams").what).toContain("`far` names `l1`, which is not a circle or arc");
@@ -218,5 +218,213 @@ describe("the far half of a circle (#26202, cad_geom sketch.rs)", () => {
     expect(circlesMeasured("far_a", 2, 1, 10)).toBeCloseTo(7, 9);
     expect(circlesMeasured("far_b", 12, 10, 1)).toBeCloseTo(3, 9);
     expect(circlesMeasured("far_b", 2, 10, 1)).toBeCloseTo(7, 9);
+  });
+});
+
+/** Upstream two_circles_off_level: radius 5 fixed at (10, 10) (`c1`), radius 3 at (30, 22) (`c2`), its centre held 12
+ *  above the first one's. */
+function twoCirclesOffLevel(): PilotCadOps {
+  const ops = open();
+  circle(ops, [10, 10], 5, true);
+  circle(ops, [30, 22], 3, false);
+  must(ops.sketch.dimension({ entities: ["c1.center", "c2.center"], type: "vertical", value: 12 }, meta(ops, "12 above")));
+  return ops;
+}
+
+/** Upstream circle_and_free_point: radius 5 fixed at (20, 15) (`c1`) and a free point at `at`, its id returned. */
+function circleAndFreePoint(at: [number, number]): { ops: PilotCadOps; pt: string } {
+  const ops = open();
+  circle(ops, [20, 15], 5, true);
+  return { ops, pt: must(ops.sketch.point({ point: at }, meta(ops, "a point"))).created!.points[0]! };
+}
+
+/** What a driven dimension with `params` reads, and what it placed. */
+function measured(ops: PilotCadOps, params: Record<string, unknown>): DimensionKind {
+  return placed(ops, must(ops.sketch.dimension({ ...params, driven: true } as never, meta(ops, "a reference"))));
+}
+
+describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8c2, 3680647ea1, 3cf72dd8a1)", () => {
+  // Value: protects=the text of a dimension between circles chooses aligned, horizontal or vertical as for two points,
+  // and a horizontal one drives along x only; fails_when=the text is ignored, the axis rule is the older one (text at
+  // (40, 40) stays aligned), or the drive moves c2 off its height; why_new=the axis is new; seam=circlesAxis, linearAxis
+  // and the planegcs separation along x (planegcs-edges.ts).
+  it("chooses aligned, horizontal or vertical by the text (the_text_of_a_dimension_between_circles_chooses_aligned_horizontal_or_vertical)", () => {
+    const aligned = Math.hypot(20, 12) - 8;
+    for (const [at, axis, want] of [[[14, 26], undefined, aligned], [[40, 40], "horizontal", 12], [[50, 20], "vertical", 4], [[0, -2], "horizontal", 12]] as const) {
+      const k = measured(twoCirclesOffLevel(), { entities: ["c1", "c2"], text_at: at });
+      expect(k.value, `${at}`).toBeCloseTo(want, 5);
+      expect((k as { axis?: string }).axis, `${at}`).toBe(axis);
+    }
+    // Driving along x, a gap of 10 moves the second circle along x only.
+    const ops = twoCirclesOffLevel();
+    const r = must(ops.sketch.dimension({ entities: ["c1", "c2"], text_at: [40, 40] }, meta(ops, "along x")));
+    must(ops.amend(r.feature, { value: 10 }, meta(ops, "10")));
+    near(ops, "c2.center", [28, 22], 1e-6);
+  });
+
+  // Value: protects=type and orientation pick the axis wherever the text is, aligned forcing the distance between the
+  // centres; far edges along x; fails_when=orientation aligned follows the text (c7ffca3d2a) or far ignores the axis;
+  // why_new=as above; seam=dimensionType and edgeDimension.
+  it("takes horizontal or vertical by type (a_dimension_between_circles_takes_horizontal_or_vertical_by_type)", () => {
+    const ops = twoCirclesOffLevel();
+    for (const [p, axis, want] of [
+      [{ type: "horizontal" }, "horizontal", 12],
+      [{ type: "distance_y", text_at: [40, 40] }, "vertical", 4],
+      [{ orientation: "horizontal", text_at: [50, 20] }, "horizontal", 12],
+      [{ orientation: "aligned", text_at: [40, 40] }, undefined, Math.hypot(20, 12) - 8],
+    ] as const) {
+      const k = measured(ops, { ...p, entities: ["c1", "c2"] });
+      expect(k.value, JSON.stringify(p)).toBeCloseTo(want, 5);
+      expect((k as { axis?: string }).axis, JSON.stringify(p)).toBe(axis);
+    }
+    const k = measured(ops, { entities: ["c1", "c2"], far: ["c1", "c2"], text_at: [40, 40] });
+    expect(k).toMatchObject({ kind: "circle_distance", circles: "overall", axis: "horizontal" });
+    expect(k.value).toBeCloseTo(28, 7);
+  });
+
+  // Value: protects=a horizontal dimension between circles drives along x and undoes in one step; fails_when=the
+  // separation is aligned, or undo leaves the centre moved; why_new=as above; seam=edgeSumPrims along an axis.
+  it("drives along x and undoes (a_horizontal_dimension_between_circles_saves_reopens_and_undoes)", () => {
+    const ops = twoCirclesOffLevel();
+    const before = view(ops).constraints.length;
+    must(ops.sketch.dimension({ entities: ["c1", "c2"], type: "horizontal", value: 10 }, meta(ops, "10 along x")));
+    near(ops, "c2.center", [28, 22], 1e-6);
+    must(ops.undo(meta(ops, "undo")));
+    expect(view(ops).constraints.length).toBe(before);
+    near(ops, "c2.center", [30, 22]);
+  });
+
+  // Value: protects=a slot's caps along x measure their centres, both far edges along y the overall reach; fails_when=
+  // the caps rule is aligned only; why_new=as above; seam=edgeDimension's caps.
+  it("measures a slot's caps along x or y (a_slots_caps_dimension_along_x_or_y)", () => {
+    const ops = open();
+    const curves = must(ops.sketch.slotCenterPoint({ center: [0, 0], end: [16, 12], width: 10 }, meta(ops, "a slot"))).created!.curves;
+    const [right, left] = [curves[1]!, curves[3]!];
+    const x = measured(ops, { entities: [right, left], type: "horizontal" });
+    expect(x.kind).toBe("distance_x");
+    expect(x.value).toBeCloseTo(32, 7);
+    const y = measured(ops, { entities: [right, left], far: [right, left], type: "vertical" });
+    expect(y).toMatchObject({ kind: "circle_distance", circles: "overall", axis: "vertical" });
+    expect(y.value).toBeCloseTo(34, 7);
+  });
+
+  // Value: protects=a far edge inside the other circle's reach along the axis is refused by type and stays aligned by
+  // the text; fails_when=it measures a negative or meaningless gap; why_new=e0e562c8c2; seam=edgeDimension.
+  it("keeps a far edge inside the other's reach along an axis aligned (a_far_edge_inside_the_other_circles_reach_along_an_axis_stays_aligned)", () => {
+    const ops = open();
+    circle(ops, [10, 10], 10, true);
+    circle(ops, [12, 40], 1, false);
+    expect(refused(ops.sketch.dimension({ entities: ["c1", "c2"], far: ["c2"], type: "horizontal", driven: true }, meta(ops, "along x")), "BadParams").what).toContain("along the dimension");
+    const k = measured(ops, { entities: ["c1", "c2"], far: ["c2"], text_at: [13, 60] });
+    expect(k.value).toBeCloseTo(Math.hypot(2, 30) - 10 + 1, 5);
+    expect((k as { axis?: string }).axis).toBeUndefined();
+  });
+
+  // Value: protects=near edges that would cross along the axis keep the aligned gap by the text, and an explicit
+  // horizontal measures the overlap; fails_when=the text turns the gap into an overlap; why_new=e0e562c8c2.
+  it("keeps near edges that overlap along an axis aligned unless asked (near_edges_that_overlap_along_an_axis_stay_aligned_unless_asked)", () => {
+    const ops = open();
+    circle(ops, [0, 0], 5, true);
+    circle(ops, [4, 20], 3, false);
+    const k = measured(ops, { entities: ["c1", "c2"], text_at: [6, 32] });
+    expect(k.value).toBeCloseTo(Math.hypot(4, 20) - 8, 5);
+    expect(k).not.toHaveProperty("axis");
+    expect(k).not.toHaveProperty("circles");
+    const h = measured(ops, { entities: ["c1", "c2"], type: "horizontal" });
+    expect(h).toMatchObject({ circles: "crossing", axis: "horizontal" });
+    expect(h.value).toBeCloseTo(4, 5);
+  });
+
+  // Value: protects=a point measures to either edge, aligned or along x or y by type or text, in either pick order;
+  // fails_when=far from a point is refused, or an axis is ignored; why_new=3680647ea1; seam=edgeDimension's point arm.
+  it("measures a point to either edge, aligned or along an axis (a_point_dimensions_to_either_edge_of_a_circle_aligned_or_along_an_axis)", () => {
+    const { ops, pt } = circleAndFreePoint([32, 24]);
+    for (const [p, far, axis, want] of [
+      [{}, false, undefined, 10],
+      [{ far: ["c1"] }, true, undefined, 20],
+      [{ type: "horizontal" }, false, "horizontal", 7],
+      [{ type: "horizontal", far: ["c1"] }, true, "horizontal", 17],
+      [{ orientation: "vertical" }, false, "vertical", 4],
+      [{ type: "distance_y", far: ["c1"] }, true, "vertical", 14],
+      [{ text_at: [20, 30] }, false, undefined, 10],
+      [{ text_at: [36, 40] }, false, "horizontal", 7],
+      [{ text_at: [50, 24], far: ["c1"] }, true, "vertical", 14],
+      [{ text_at: [36, 40], orientation: "aligned" }, false, undefined, 10],
+    ] as const) {
+      for (const entities of [[pt, "c1"], ["c1", pt]]) {
+        const k = measured(ops, { ...p, entities }) as { value: number; far?: boolean; axis?: string };
+        expect(k.value, `${JSON.stringify(p)} ${entities}`).toBeCloseTo(want, 5);
+        expect([k.far ?? false, k.axis], `${JSON.stringify(p)} ${entities}`).toEqual([far, axis]);
+      }
+    }
+  });
+
+  // Value: protects=a horizontal distance to a far edge drives the point along x only, follows an amend and undoes;
+  // fails_when=the sum is wrong (the point lands elsewhere) or moves off its height; why_new=3680647ea1;
+  // seam=edgeSumPrims for a point (planegcs-edges.ts).
+  it("drives a horizontal distance to a far edge (a_horizontal_distance_to_a_circles_far_edge_drives_saves_reopens_and_undoes)", () => {
+    const { ops, pt } = circleAndFreePoint([32, 24]);
+    const before = view(ops).constraints.length;
+    const r = must(ops.sketch.dimension({ entities: [pt, "c1"], far: ["c1"], type: "horizontal", value: 30 }, meta(ops, "30 from the far edge")));
+    near(ops, pt, [45, 24], 1e-6);
+    must(ops.amend(r.feature, { value: 20 }, meta(ops, "20")));
+    near(ops, pt, [35, 24], 1e-6);
+    must(ops.undo(meta(ops, "undo the amend")));
+    must(ops.undo(meta(ops, "undo the dimension")));
+    expect(view(ops).constraints.length).toBe(before);
+    near(ops, pt, [32, 24]);
+  });
+
+  // Value: protects=a point over the circle along x reads its extreme points, a point inside reads the far edge across
+  // the centre, an arc its whole circle; why_new=3680647ea1; seam=edgeDimension's point arm.
+  it("measures a point over or inside a circle to the edge named (a_point_over_or_inside_a_circle_dimensions_to_the_edge_named)", () => {
+    const { ops, pt } = circleAndFreePoint([23, 40]);
+    for (const place of [{ type: "horizontal" }, { text_at: [22, 60] }]) {
+      for (const [far, want] of [[[], 2], [["c1"], 8]] as const) {
+        expect(measured(ops, { ...place, entities: [pt, "c1"], far }).value, `${JSON.stringify(place)} ${far}`).toBeCloseTo(want, 5);
+      }
+    }
+    const inside = circleAndFreePoint([22, 15]);
+    expect(measured(inside.ops, { entities: [inside.pt, "c1"], far: ["c1"] }).value).toBeCloseTo(7, 5);
+    const arc = open();
+    must(arc.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10] }, meta(arc, "a quarter arc")));
+    const q = must(arc.sketch.point({ point: [20, 30] }, meta(arc, "a point"))).created!.points[0]!;
+    expect(measured(arc, { entities: [q, "a1"], far: ["a1"], type: "horizontal" }).value).toBeCloseTo(30, 5);
+  });
+
+  // Value: protects=a reference whose point crossed the edge holds the point where it is once it drives; fails_when=
+  // toggle_driven keeps the stale outside side and pushes the point back out to 7 from the centre (or fails to solve);
+  // why_new=3cf72dd8a1; seam=settlePointSide in toggle_driven.
+  it("drives a reference whose point crossed the edge where it is (a_reference_distance_whose_point_crossed_the_edge_drives_it_where_it_is)", () => {
+    const { ops, pt } = circleAndFreePoint([32, 15]);
+    must(ops.sketch.constraintHorizontalVertical({ points: ["c1.center", pt], mode: "horizontal" }, meta(ops, "level")));
+    const r = must(ops.sketch.dimension({ entities: [pt, "c1"], driven: true }, meta(ops, "a reference")));
+    const id = r.created!.dimensions.at(-1)!;
+    must(ops.sketch.move({ entities: [pt], translate: [-9, 0] }, meta(ops, "move it inside")));
+    near(ops, pt, [23, 15], 1e-6);
+    must(ops.sketch.toggleDriven({ constraint: id, driven: false }, meta(ops, "drive it")));
+    near(ops, pt, [23, 15], 1e-6);
+    const k = view(ops).constraints.find((c) => c.id === id)!.kind as { value: number; inside?: boolean };
+    expect(k.inside).toBe(true);
+    expect(k.value).toBeCloseTo(2, 6);
+  });
+
+  // Value: protects=a horizontal dimension to a circle turns with a rotation: vertical at a quarter turn, horizontal at a
+  // half, gone otherwise, and nothing moves from where the turn puts it; fails_when=the axis stays and the solve pulls
+  // the turned geometry back; why_new=3680647ea1; seam=transform.ts turnAxisConstraints.
+  it("turns with a rotation (move_rotation_turns_horizontal_dimensions_to_circles)", () => {
+    for (const [angle, turned] of [[90, "vertical"], [180, "horizontal"], [30, null]] as const) {
+      const ops = open();
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle")));
+      must(ops.sketch.circleCenter({ center: [20, 12], radius: 3 }, meta(ops, "another")));
+      const pt = must(ops.sketch.point({ point: [30, 8] }, meta(ops, "a point"))).created!.points[0]!;
+      must(ops.sketch.dimension({ entities: ["c1", "c2"], type: "horizontal" }, meta(ops, "between the circles")));
+      must(ops.sketch.dimension({ entities: [pt, "c1"], far: ["c1"], type: "horizontal" }, meta(ops, "from the point")));
+      must(ops.sketch.move({ entities: ["c1", "c2", pt], angle, center: [0, 0] }, meta(ops, `turn ${angle}`)));
+      const [s, c] = [Math.sin((angle * Math.PI) / 180), Math.cos((angle * Math.PI) / 180)];
+      for (const [id, x, y] of [["c1.center", 0, 0], ["c2.center", 20, 12], [pt, 30, 8]] as const) near(ops, id, [x * c - y * s, x * s + y * c], 1e-6);
+      const axes = view(ops).constraints.flatMap((k) => (k.kind.kind === "circle_distance" || (k.kind.kind === "point_circle_distance" && k.kind.far) ? [k.kind.axis] : []));
+      expect(axes, `${angle}`).toEqual(turned ? [turned, turned] : []);
+    }
   });
 });
