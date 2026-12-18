@@ -249,6 +249,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** CC S for the tools themselves, once the exposure question is settled. **Priority:** P2. **Depends on:**
   the owner's choice between promoted tools and the generic `read`.
 
+## P2 — 3D sketches (the plan)
+
+- **What:** `docs/plans/2026-12-18-3d-sketches.md`. 3D sketch curves (upstream's wires: 3D points, lines, arcs and
+  splines on the ordinary sketch, with a 3D Sketch flag) and the 3D half of sketch Move/Copy: the Z arrow, the X/Y/Z
+  rings and `sketch.move` `spatial` and `z` (owner, 2026-12-18). Steps W1 (wires exist) and W2 (the 3D moves) answer
+  the request; W3 to W9 add 3D drawing by hand, the 3D solver, 3D constraints with planes and model edges, modify
+  tools, Include 3D Geometry, 3D DXF import and sweeps and pipes along 3D curves; step P ports Pierce.
+- **Why:** The b01cd951 port left the 3D manipulator out because NuoCAD sketches are planar; upstream's sweeps, pipes
+  and lofts take 3D sketch curves as paths and rails.
+- **Cons:** A second solver (upstream's wire LM, ported) runs after planegcs in every sketch with 3D curves.
+- **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** the
+  plan's owner questions Q1 (when sweep and pipe come), Q2 (whether 3D curves follow a moved sketch plane) and Q3
+  (Pierce in or out).
+
 ## P1 — Feature demos (the construction-replay plan's next part)
 
 - **What:** "Feature demos" in `docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5). One scripted demo per feature group in `demos/` (sketch drawing, constraints, sketch modify, offset and patterns, curves, reference geometry, solid features, booleans, history), recorded from a calls file with a caption per step and a generated session track (pointer, tool, dialog card); Help › Demos… plays one over the construction replay with the viewport free to orbit; **Take over**, at the end or mid-replay, opens it as an unsaved design whose undo walks back through the demo. Every demo also runs through the recorded-session checks of `tests/sessions.test.ts`.
@@ -645,7 +659,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
     Fillet tool does not send its click as `at`.
   - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
-    and `rotation` and 3D sketch curves), `sketch_move_classic`, expressions in the fields, Tab between fields,
+    and `rotation` and 3D sketch curves; planned as steps W1 and W2 of `docs/plans/2026-12-18-3d-sketches.md`), `sketch_move_classic`, expressions in the fields, Tab between fields,
     arrows giving way head-on, the anchor snapping to points and non-line curves.
   - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
     question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
