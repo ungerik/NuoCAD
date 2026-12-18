@@ -13062,10 +13062,26 @@
                 "circles": {
                   "enum": [
                     "crossing",
-                    "nested"
+                    "nested",
+                    "overall",
+                    "far_a",
+                    "far_b"
                   ],
                   "x-kind": "one-of",
-                  "description": "how two circles a distance measures lie: crossing (the overlap) or nested (one inside the other)"
+                  "description": "which edges a distance between two circles measures: crossing (the overlap) or nested (one inside the other) between near edges, overall (both far edges), far_a or far_b (the far edge of a or of b)"
+                },
+                "far": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a distance from a point or a line measured to the circle's far edge"
+                },
+                "axis": {
+                  "enum": [
+                    "horizontal",
+                    "vertical"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "a distance to a circle's edge measured along x (horizontal) or y (vertical) rather than aligned"
                 },
                 "at": {
                   "type": "array",

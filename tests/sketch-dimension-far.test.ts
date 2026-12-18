@@ -8,6 +8,8 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { farHalfFromCircle, farHalfFromLine } from "../src/sketch/edgeDimension.js";
 import { circlesMeasured, type DimensionKind } from "../src/sketch/model.js";
 import { sameJson } from "../src/ops/links.js";
+import { constraintRowSchema } from "../src/ops/rows.js";
+import { validate } from "../src/ops/schema.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -536,5 +538,27 @@ describe("sketch.dimension far names a body's round edge as entities does (03376
     expect(c.driven).toBe(true);
     expect(c.kind).toMatchObject({ kind: "point_circle_distance", far: true });
     expect(c.kind.kind === "point_circle_distance" && c.kind.value).toBeCloseTo(30, 6);
+  });
+});
+
+describe("sketch.inspect rows of edge dimensions", () => {
+  // Value: protects=the published row schema describes what a far or along-axis dimension's row carries (`circles`
+  // overall, far_a or far_b, `far`, `axis`), so an agent reading the catalogue learns them and a row matches it;
+  // fails_when=the schema still lists only crossing and nested, or has no `far` or `axis`; seam=rows.ts
+  // constraintRowSchema.
+  it("match the published row schema", () => {
+    const ops = twoCircles(5, 30, 3);
+    must(ops.sketch.dimension({ entities: ["c1", "c2"], far: ["c1", "c2"], driven: true }, meta(ops, "overall")));
+    must(ops.sketch.dimension({ entities: ["c1", "c2"], far: ["c2"], driven: true }, meta(ops, "far b")));
+    must(ops.sketch.point({ point: [10, 30], connect: false }, meta(ops, "a point")));
+    must(ops.sketch.dimension({ entities: ["p1", "c2"], type: "horizontal", far: ["c2"], driven: true }, meta(ops, "along x")));
+    const rows = must(ops.sketch.inspect({})).constraints as unknown as Record<string, unknown>[];
+    const edge = rows.filter((r) => r["far"] !== undefined || r["axis"] !== undefined || r["circles"] !== undefined);
+    expect(edge.map((r) => [r["type"], r["circles"], r["far"], r["axis"]])).toEqual([
+      ["circle_distance", "overall", undefined, undefined],
+      ["circle_distance", "far_b", undefined, undefined],
+      ["point_circle_distance", undefined, true, "horizontal"],
+    ]);
+    for (const r of rows) expect(validate("sketch.inspect", constraintRowSchema, r), JSON.stringify(r)).toBeNull();
   });
 });
