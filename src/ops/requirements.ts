@@ -19,6 +19,7 @@
 // - No `suspect` yet: a face that moved is measured where it is.
 
 import { KernelFailure, type Vec3 } from "../kernel/types.js";
+import type { ErrorBase } from "./errors.js";
 import type { Folded, FoldedStep, RequirementCheck } from "../log/document.js";
 import { GAP_CONTACT_MM, measureGap, measurePair, type Along, type GapReads, type PairSide } from "./clearance.js";
 import type { ReplayState } from "./replay.js";
@@ -138,6 +139,74 @@ export interface RequirementVerdict {
   readonly b_side: PairSide | null;
   /** A face or body that is gone: the roles its step exposes now. */
   readonly candidates?: readonly string[];
+}
+
+/** A requirement as get_state lists it and an export's evidence record keeps it: what the verdict covers (the limits as
+ *  folded, the measured kind) and what it found. */
+export interface RequirementRow {
+  readonly step: string;
+  readonly command: string;
+  readonly prose: string;
+  readonly status: RequirementStatus;
+  readonly why: string | null;
+  readonly a: string | null;
+  readonly b: string | null;
+  readonly min_mm: number | null;
+  readonly max_mm: number | null;
+  readonly allowances_mm: number;
+  readonly measured: "shortest_3d" | "along" | null;
+  readonly nominal_mm: number | null;
+  readonly worst_mm: number | null;
+  readonly margin_mm: number | null;
+}
+
+export function requirementRow(v: RequirementVerdict): RequirementRow {
+  return { step: v.step, command: v.command, prose: v.prose, status: v.status, why: v.why, a: v.a?.body ?? null, b: v.b?.body ?? null, min_mm: v.min_mm, max_mm: v.max_mm, allowances_mm: v.allowances_mm, measured: v.measured, nominal_mm: v.nominal_mm, worst_mm: v.worst_mm, margin_mm: v.margin_mm };
+}
+
+/** Whether a status is one an export warns about. */
+export const isUnmet = (status: RequirementStatus): status is "fail" | "conflict" | "unknown" => status === "fail" || status === "conflict" || status === "unknown";
+
+/** How many requirements stand in each status. */
+export function requirementCounts(list: readonly RequirementVerdict[]): Record<RequirementStatus, number> {
+  const counts: Record<RequirementStatus, number> = { pass: 0, fail: 0, conflict: 0, unknown: 0, inert: 0 };
+  for (const v of list) counts[v.status]++;
+  return counts;
+}
+
+/** A requirement an export warns about: one that fails, conflicts or is unknown. */
+export interface UnmetRequirement {
+  readonly step: string;
+  readonly prose: string;
+  readonly status: "fail" | "conflict" | "unknown";
+  readonly why: string;
+  readonly margin_mm: number | null;
+}
+
+/** The requirements an export warns about (the plan's Q3, revised 2026-12-18): pass and inert never warn. */
+export function unmetRequirements(list: readonly RequirementVerdict[]): UnmetRequirement[] {
+  return list.filter((v): v is RequirementVerdict & { status: UnmetRequirement["status"] } => v.status === "fail" || v.status === "conflict" || v.status === "unknown").map((v) => ({ step: v.step, prose: v.prose, status: v.status, why: v.why ?? "", margin_mm: v.margin_mm }));
+}
+
+/**
+ * The export warning (the plan's Q3, revised 2026-12-18: warn and ask, never refuse for good): with a requirement that
+ * fails, conflicts or is unknown and no `proceed: true`, nothing is written and the answer lists them, so the caller can
+ * ask its user and repeat the call with `proceed: true`. Null when the export may go ahead. `exportGateError` (dxfops.ts)
+ * still refuses while a step does not build, before this.
+ */
+export function requirementsGate(id: string, list: readonly RequirementVerdict[], proceed: boolean): ErrorBase | null {
+  const unmet = unmetRequirements(list);
+  if (!unmet.length || proceed) return null;
+  const n = unmet.length;
+  const shown = unmet.slice(0, 10).map((u) => `${u.step} ${u.status} (${u.prose}: ${u.why})`).join("; ") + (n > 10 ? `; and ${n - 10} more` : "");
+  return {
+    code: "Disabled",
+    what: `${id} is not available: requirements_not_met: ${n === 1 ? "1 requirement is" : `${n} requirements are`} not met: ${shown}`,
+    fix: "ask the user whether to export anyway; if so, repeat the same call with proceed: true (the export's record then names the requirements it went out with unmet)",
+    recovery: "nothing was written; fix the design, or repeat with proceed: true once the user agrees",
+    sideEffects: "none",
+    context: { id, reason: "requirements_not_met", requirements: unmet, satisfiedBy: "proceed: true" },
+  };
 }
 
 /** The limits a pass is allowed to miss by (design.md §Units). */

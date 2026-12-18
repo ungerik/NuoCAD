@@ -156,7 +156,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Cons:** A new log entry kind; evaluation adds kernel distance queries to replay (memoised per operand).
 - **Effort:** R1 to R5 CC M each, R6 CC L. **Priority:** P1. **Depends on:** nothing for R1; components and
   occurrences for the occurrence extension.
-- **Done (2026-12-18):** R0 (the plan, design.md), R1 (`inspect.clearance`), R1b (`inspect.gap`), R2 (`inspect.interference`), R3 (the `requirement` entry, its evaluation, `requirement.*`), R4 (the weakening guard; `assembly.intended_contact.*`).
+- **Done (2026-12-18):** R0 (the plan, design.md), R1 (`inspect.clearance`), R1b (`inspect.gap`), R2 (`inspect.interference`), R3 (the `requirement` entry, its evaluation, `requirement.*`), R4 (the weakening guard; `assembly.intended_contact.*`), R5 (notices, `changed`, `warnings`, the `get_state` summary, the export warning with `proceed`).
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

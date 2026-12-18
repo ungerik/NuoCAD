@@ -63,13 +63,16 @@ import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
 import { CONTACT_PARAMS, isContactCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
-import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, loosens, nameOfMaker, type ContactInfo, type RequirementVerdict } from "./requirements.js";
+import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
+
+/** sketch.export_dxf's result: the DXF, and with `proceed` the requirements it went out with unmet. */
+export type DxfExportResult = DxfExport & { readonly requirements_unmet?: readonly UnmetRequirement[] };
 
 export interface Meta {
   readonly intent: string;
@@ -206,6 +209,12 @@ export interface State {
   /** The design properties (metadata.ts): the metadata object as the steps on the path leave it, keys sorted. Absent while
    *  the design has none, so a state without them reads as before. document.metadata reads them too. */
   readonly metadata?: Metadata;
+  /** How many requirements stand in each status (requirements.ts; requirement.list lists them). Absent while the design
+   *  has none. */
+  readonly requirements?: { readonly pass: number; readonly fail: number; readonly conflict: number; readonly unknown: number; readonly inert: number };
+  /** Each requirement in brief (requirements.ts RequirementRow), in the order made; absent while the design has none.
+   *  The app's Requirements panel and export warning read it. */
+  readonly requirement_rows?: readonly RequirementRow[];
 }
 
 /** A body as the UI runtime draws it: the opaque kernel body and the roles of the step that built it. */
@@ -535,7 +544,7 @@ export interface CadOps {
     drawingBounds(params: DrawingBoundsParams): Result<DrawingBounds>;
     finish(params: { sketch?: string }, meta: Meta): Result<OpResult>;
     /** sketch.export_dxf, a read (dxfops.ts): the sketch as DXF text, no log entry. */
-    exportDxf(params: ExportDxfParams): Result<DxfExport>;
+    exportDxf(params: ExportDxfParams): Result<DxfExportResult>;
     cancel(params: Record<string, never>, meta: Meta): Result<OpResult>;
     edit(params: { sketch: string }, meta: Meta): Result<OpResult>;
     /** Upstream sketch.inspect, a read: the sketch's solve, its degrees of freedom and redundancy, and per curve and point
@@ -925,7 +934,7 @@ export class PilotCadOps implements CadOps {
     insertSvg: this.insertDrawing("sketch.insert_svg"),
     insertDxf: this.insertDrawing("sketch.insert_dxf"),
     drawingBounds: (params: DrawingBoundsParams): Result<DrawingBounds> => this.read("sketch.drawing_bounds", params) as Result<DrawingBounds>,
-    exportDxf: (params: ExportDxfParams): Result<DxfExport> => this.read("sketch.export_dxf", params) as Result<DxfExport>,
+    exportDxf: (params: ExportDxfParams): Result<DxfExportResult> => this.read("sketch.export_dxf", params) as Result<DxfExportResult>,
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
     solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
@@ -1905,7 +1914,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** sketch.export_dxf with the checks it had before the registry (its definition sets ownChecks). */
-  private exportDxfRead(params: ExportDxfParams | undefined): Result<DxfExport> {
+  private exportDxfRead(params: ExportDxfParams | undefined): Result<DxfExportResult> {
     // Absent params are {} (the typed exportDxf() takes none); anything else that is not an object is refused.
     if (params != null && (typeof params !== "object" || Array.isArray(params))) return fail(badParams("sketch.export_dxf", "/", "an object of named parameters", params));
     const opts = exportDxfOptions((params ?? {}) as Record<string, unknown>);
@@ -1914,10 +1923,14 @@ export class PilotCadOps implements CadOps {
     const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
     const gate = exportGateError(this.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })));
     if (gate) return fail(gate);
+    const unmet = requirementsGate("sketch.export_dxf", this.state.requirements, (params as { proceed?: unknown } | undefined)?.proceed === true);
+    if (unmet) return fail(unmet);
     const id = params?.sketch == null ? this.state.openSketch : this.sketchByKey(params.sketch);
     const view = id ? this.sketches().find((k) => k.stepId === id) : undefined;
     if (!view) return fail(badParams("sketch.export_dxf", "/sketch", params?.sketch == null ? "a sketch's step id or name (no sketch is open)" : "a sketch on the path: its sketch.create step id or its name", params?.sketch));
-    return exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
+    const r = exportDxf({ points: view.points.map((q) => ({ ...q, pos: [q.pos[0], q.pos[1]] })), curves: [...view.curves], constraints: [...view.constraints], counters: {} }, opts.value);
+    const went = unmetRequirements(this.state.requirements);
+    return r.ok && went.length ? ok({ ...r.value, requirements_unmet: went }) : r;
   }
 
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -2174,6 +2187,7 @@ export class PilotCadOps implements CadOps {
       activeSketch: this.state.openSketch,
       canvases: this.canvases(),
       ...(Object.keys(this.state.metadata).length ? { metadata: structuredClone(this.state.metadata) } : {}),
+      ...(this.state.requirements.length ? { requirements: requirementCounts(this.state.requirements), requirement_rows: this.state.requirements.map(requirementRow) } : {}),
     };
   }
 
@@ -3792,6 +3806,8 @@ export class PilotCadOps implements CadOps {
       if (s.status === "failed") warnings.push(`step ${s.stepId} (${s.command}) is unbuildable: ${s.error}`);
       if (s.status === "skipped") warnings.push(`step ${s.stepId} (${s.command}) is skipped: ${s.error}`);
     }
+    // Every requirement not met (requirements.ts): fail, conflict and unknown; pass and inert are not problems.
+    for (const v of state.requirements) if (v.status === "fail" || v.status === "conflict" || v.status === "unknown") warnings.push(`requirement ${v.step} ${v.status === "fail" ? "fails" : v.status === "conflict" ? "conflicts" : "is unknown"}: ${brief(v.why ?? "")} (${brief(v.prose)})`);
     // The entry has landed: a change report that throws must not turn it into a failure the operationId then refuses to
     // retry. Its warning goes first, so the cut below never drops it.
     let report: { changed?: Changed; notices?: Notice[] } = {};

@@ -4,6 +4,7 @@
 
 import { defineCommand } from "../registry.js";
 import { requirementListParams } from "../requirement-params.js";
+import { requirementCounts } from "../requirements.js";
 import { array, integer, object, type Schema } from "../schema.js";
 
 /** A requirement as requirements.ts reports it (RequirementVerdict): an object of its fields. */
@@ -28,9 +29,8 @@ export const requirementList = defineCommand({
   supported: ["history (each loosening, its reason and the status it had then)"],
   rejected: [],
   read: (p, doc) => {
-    const counts = { pass: 0, fail: 0, conflict: 0, unknown: 0, inert: 0 };
+    const counts = requirementCounts(doc.state.requirements);
     const requirements = doc.state.requirements.map((v) => {
-      counts[v.status]++;
       const step = doc.folded.requirements?.find((s) => s.stepId === v.step);
       const weakened = Array.isArray(step?.decided?.["weakened"]) ? structuredClone(step.decided["weakened"]) : [];
       return { ...(structuredClone(v) as unknown as Record<string, unknown>), ...(p.history ? { weakened } : {}) };

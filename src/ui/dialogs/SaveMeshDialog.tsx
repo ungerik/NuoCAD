@@ -5,6 +5,7 @@
 // refuse (a chord out of range, no body to save) says why in the error row, and Save waits.
 
 import { useEffect, useState } from "react";
+import { isUnmet } from "../../ops/requirements";
 import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, unitHint, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
@@ -55,8 +56,10 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
     </option>
   );
   const size = current?.file.bytes.length;
+  // Requirements not met (the plan's Q3): listed here, and Save becomes Save anyway; the person decides.
+  const unmet = (current?.requirements ?? []).filter((r) => isUnmet(r.status));
   return (
-    <Frame title="SAVE AS MESH" okLabel="Save" ok={{ enabled: current !== null, current: true, run: () => void save() }}>
+    <Frame title="SAVE AS MESH" okLabel={unmet.length ? "Save anyway" : "Save"} ok={{ enabled: current !== null, current: true, run: () => void save() }}>
       <span className="lbl">Bodies</span>
       <select value={d.bodies} title="which bodies go into the file" onChange={(e) => s.patchDialog({ bodies: e.target.value as MeshBodies })}>
         {option("selected", "Selected")}
@@ -108,6 +111,14 @@ export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
         {running && !current ? "Meshing…" : current ? `${current.triangles.toLocaleString("en")} triangles · ${sizeText(size!)}${current.parts.length > 1 ? ` (${current.parts.length} files)` : ""}` : ""}
       </span>
       <span className="hint full">{`${unitHint(d)} Curved faces are also split at least every 17°.`}</span>
+      {unmet.length > 0 && (
+        <span className="hint full warn" role="alert">
+          {`${unmet.length === 1 ? "A requirement is" : `${unmet.length} requirements are`} not met: ${unmet
+            .slice(0, 4)
+            .map((r) => `${r.prose} (${r.status}${r.why ? `: ${r.why}` : ""})`)
+            .join("; ")}${unmet.length > 4 ? `; and ${unmet.length - 4} more` : ""}. The export record will name them.`}
+        </span>
+      )}
     </Frame>
   );
 }

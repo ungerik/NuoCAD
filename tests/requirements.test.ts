@@ -138,6 +138,58 @@ describe("requirements", () => {
   });
 });
 
+describe("requirements, surfaced", () => {
+  // Value: protects=an edit that breaks a requirement says so in its own result: a requirement_failed notice naming the
+  // requirement, its move in `changed.requirements`, a line in `warnings`, and the counts and rows in get_state; an undo
+  // reports the move back; fails_when=a requirement fails silently and only requirement.list shows it; why_new=R5 of the
+  // plan (surfacing); seam=noticesOf, requirementChanges, the warnings builder, getState; no_claim=the notice's wording
+  // beyond the code.
+  it("reports a requirement that fails in the edit's notices, changed, warnings and the state", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    expect(r.changed?.requirements).toEqual([{ step: r.feature, after: "pass" }]);
+    expect(r.notices?.map((n) => n.code) ?? []).not.toContain("requirement_failed");
+    const broke = must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    expect(broke.notices).toContainEqual(expect.objectContaining({ code: "requirement_failed", entities: [r.feature] }));
+    expect(broke.changed?.requirements).toEqual([{ step: r.feature, before: "pass", after: "fail" }]);
+    expect(broke.warnings.join("\n")).toMatch(new RegExp(`requirement ${r.feature} fails: .*${PROSE}`));
+    const s = ops.getState();
+    expect(s.requirements).toEqual({ pass: 0, fail: 1, conflict: 0, unknown: 0, inert: 0 });
+    expect(s.requirement_rows).toMatchObject([{ step: r.feature, status: "fail" }]);
+    const back = must(ops.edit.undo(meta(ops, "undo")));
+    expect(back.changed?.requirements).toEqual([{ step: r.feature, before: "fail", after: "pass" }]);
+    expect(back.warnings.join("\n")).not.toMatch(/requirement/);
+  });
+
+  // Value: protects=the export warning (Q3, revised 2026-12-18: warn and ask, never refuse): with a requirement not met,
+  // file.save_mesh and sketch.export_dxf write nothing and answer requirements_not_met with the list, and with
+  // proceed: true they export and name the unmet requirements in the result; a passing or inert requirement never warns;
+  // a step that does not build is still refused first, proceed or not; fails_when=an export goes out silently with a
+  // failing requirement, or proceed also overrides the unbuildable-step gate; why_new=R5 of the plan; seam=requirementsGate
+  // beside exportGateError; no_claim=the UI's confirm (tests/ui*.test.ts).
+  it("holds an export back while a requirement is not met, until proceed: true", () => {
+    const { ops, a, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    must(ops.requirement.rationale({ prose: "keep the walls printable" }, meta(ops, "why")));
+    expect(must(ops.file.saveMesh({ bodies: ["A"] })).requirements_unmet).toBeUndefined();
+    expect(must(ops.sketch.exportDxf({ sketch: a.sketch.feature })).requirements_unmet).toBeUndefined();
+    must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B closer")));
+    for (const e of [refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled"), refused(ops.sketch.exportDxf({ sketch: a.sketch.feature }), "Disabled")]) {
+      expect(e.what).toMatch(/requirements_not_met/);
+      expect(e.context).toMatchObject({ reason: "requirements_not_met", satisfiedBy: "proceed: true", requirements: [{ step: r.feature, prose: PROSE, status: "fail", margin_mm: expect.any(Number) }] });
+    }
+    const mesh = must(ops.file.saveMesh({ bodies: ["A"], proceed: true }));
+    expect(mesh.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
+    const dxf = must(ops.sketch.exportDxf({ sketch: a.sketch.feature, proceed: true }));
+    expect(dxf.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
+    refused(ops.sketch.exportDxf({ sketch: a.sketch.feature, proceed: "yes" } as never), "BadParams");
+    // A step that does not build: refused before the requirements, proceed or not.
+    must(ops.solid.fillet({ edges: { all: a.extrude.feature }, radius: 50 }, meta(ops, "a radius that cannot fit")));
+    const gate = refused(ops.file.saveMesh({ bodies: ["A"], proceed: true }), "Disabled");
+    expect(gate.what).toMatch(/steps do not build/);
+  });
+});
+
 describe("assembly.intended_contact", () => {
   // Value: protects=upstream's intended contacts: a saved pair is "intended: declared (reason)" in interference and listed
   // apart in clearance with the sides to remove it by; a pair saved again takes the new reason (`replaced`); the sides

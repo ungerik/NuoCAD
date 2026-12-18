@@ -3593,6 +3593,19 @@
             ],
             "x-kind": "nullable"
           },
+          "proceed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export writes nothing and lists them (requirements_not_met)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
           "name": {
             "anyOf": [
               {
@@ -3694,6 +3707,59 @@
               "x-kind": "object"
             },
             "x-kind": "array"
+          },
+          "requirements_unmet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the requirement's step id"
+                },
+                "prose": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "status": {
+                  "enum": [
+                    "fail",
+                    "conflict",
+                    "unknown"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "margin_mm": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the worst gap is above the minimum (negative: short); null when not measured"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "step",
+                "prose",
+                "status",
+                "why",
+                "margin_mm"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with proceed: the requirements the file went out with unmet"
           },
           "warnings": {
             "type": "array",
@@ -12213,7 +12279,8 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "sketch, units, layer, layers, join"
+        "sketch, units, layer, layers, join",
+        "proceed (NuoCAD's: the export warning for requirements not met)"
       ],
       "rejectedModes": [
         "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)",
@@ -12268,6 +12335,19 @@
             "const": null,
             "x-kind": "literal",
             "description": "refused unless null: NuoCAD's core writes no files; the DXF text is returned, and the app saves it"
+          },
+          "proceed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export returns nothing and lists them (requirements_not_met)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           }
         },
         "x-kind": "object"
@@ -12285,6 +12365,59 @@
             "type": "integer",
             "x-kind": "integer",
             "description": "how many entities the file holds"
+          },
+          "requirements_unmet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the requirement's step id"
+                },
+                "prose": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "status": {
+                  "enum": [
+                    "fail",
+                    "conflict",
+                    "unknown"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "margin_mm": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the worst gap is above the minimum (negative: short); null when not measured"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "step",
+                "prose",
+                "status",
+                "why",
+                "margin_mm"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with proceed: the requirements the file went out with unmet"
           }
         },
         "required": [

@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { SaveMeshDialog } from "../src/ui/dialogs/SaveMeshDialog.js";
+import { exportSketchDxf } from "../src/ui/dxfExport.js";
 import { meshBodies, newSaveMeshDialog, runMeshExport, saveMeshExport, saveMeshParams, unitHint, type MeshExport, type SaveMeshState } from "../src/ui/meshExport.js";
 import { newDesign, saveDesign, setFileIO, type FileAccept } from "../src/ui/file.js";
 import { DEFAULT_PREFS, prefs, restorePrefs } from "../src/ui/prefs.js";
@@ -306,5 +307,52 @@ describe("Save as mesh", () => {
     await useStore.getState().mutate({ op: "amend", stepId: fi.feature, params: { radius: 50 } }, "a radius that cannot fit");
     const r = await runMeshExport(d, ["Pin"], "Bracket");
     expect("error" in r && r.error).toMatch(new RegExp(`^file\\.save_mesh is not available: export is refused while steps do not build: solid\\.fillet ${fi.feature}`));
+  });
+});
+
+describe("exports with requirements not met", () => {
+  /** Block and Pin with a 15 mm clearance requirement between them, which the 8 mm gap fails. */
+  async function failing(): Promise<string> {
+    await blockAndPin();
+    const r = await mutated({ op: "execute", id: "requirement.clearance", params: { prose: "the pin clears the block", a: "Block", b: "Pin", min_mm: 15 } }, "a requirement");
+    expect(useStore.getState().snapshot!.state.requirement_rows).toMatchObject([{ step: r.feature, status: "fail" }]);
+    return r.feature;
+  }
+
+  // Value: protects=the plan's Q3 (warn and ask, never refuse) in the app: Save as mesh exports with the requirement
+  // listed (the dialog's Save anyway), and the evidence record keeps the requirements at that revision and names those
+  // that went out unmet; fails_when=the core's export warning blocks the dialog, or the record drops the requirements;
+  // why_new=R5 of docs/plans/2026-12-16-clearance-requirements.md; seam=a FileIO stand-in; no_claim=the dialog's render.
+  it("saves a mesh anyway and records the requirements it went out with", async () => {
+    const req = await failing();
+    const { saved } = disk();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    const m = await made(d, ["Block"]);
+    expect(m.requirements).toMatchObject([{ step: req, status: "fail", prose: "the pin clears the block" }]);
+    expect((await saveMeshExport(d, m))?.error).toBe(false);
+    expect(saved).toHaveLength(1);
+    const record = evidenceOf(useStore.getState().doc.project).records.at(-1)!;
+    expect(record).toMatchObject({ command: "file.save_mesh", params: { proceed: true }, requirements: [{ step: req, status: "fail" }], requirements_unmet: [req] });
+  });
+
+  // Value: protects=Export DXF asks before writing while a requirement is not met: No writes nothing and says why, Yes
+  // exports and records the requirement as unmet; fails_when=the export goes out unasked, or No still writes;
+  // why_new=as above; seam=a FileIO stand-in whose confirm answers; no_claim=the wording of the question beyond its list.
+  it("asks before a DXF export, and writes nothing when the answer is no", async () => {
+    const req = await failing();
+    const asked: string[] = [];
+    let answer = false;
+    const saved: string[] = [];
+    setFileIO({ pick: async () => null, save: async (name) => (saved.push(name), { name, handle: null }), confirm: (text) => (asked.push(text), answer) });
+    const sketch = useStore.getState().snapshot!.steps.find((s) => s.command === "sketch.create")!.stepId;
+    await exportSketchDxf(sketch, "Plate");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/^Export DXF: a requirement is not met:\n• the pin clears the block: fail/);
+    expect(saved).toEqual([]);
+    expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringMatching(/not exported, requirements are not met/) });
+    answer = true;
+    await exportSketchDxf(sketch, "Plate");
+    expect(saved).toEqual(["Plate.dxf"]);
+    expect(evidenceOf(useStore.getState().doc.project).records.at(-1)).toMatchObject({ command: "sketch.export_dxf", params: { proceed: true }, requirements_unmet: [req] });
   });
 });

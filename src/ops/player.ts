@@ -75,6 +75,8 @@ export interface Fingerprint {
   }[];
   readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number }[];
   readonly conflicts: readonly string[];
+  /** How many requirements stand in each status, while the design has any. */
+  readonly requirements?: Readonly<Record<string, number>>;
   /** The canvases (reference images), when the design has any: what each shows and where its corners are (bottom-left,
    *  bottom-right, top-right, top-left, x y z each, in mm). Absent without canvases, so a golden file of a design without
    *  them reads as before. They build no geometry, so nothing else in the fingerprint follows from them. */
@@ -103,6 +105,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
+    ...(s.requirements ? { requirements: s.requirements } : {}),
   };
 }
 
@@ -142,6 +145,7 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   }
   exact("sketches", want.sketches, got.sketches);
   exact("design properties", want.metadata ?? {}, got.metadata ?? {});
+  exact("requirements", want.requirements ?? {}, got.requirements ?? {});
   const shown = (f: Fingerprint) => (f.canvases ?? []).map(({ corners: _c, ...rest }) => (void _c, rest));
   exact("canvases", shown(want), shown(got));
   for (const w of want.canvases ?? []) {

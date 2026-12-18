@@ -189,6 +189,7 @@ input, select, textarea { font: inherit; }
 .chip .x { margin-left: auto; opacity: 0.8; cursor: default; }
 .dialog .error { color: var(--error); font-size: 12.5px; white-space: normal; max-width: 280px; }
 .dialog .hint { color: var(--text_dim); font-size: 12.5px; white-space: normal; max-width: 280px; }
+.dialog .hint.warn { color: var(--error); }
 .dialog .footer { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
 .dialog .footer .info { width: 14px; height: 14px; border-radius: 7px; border: 1px solid var(--text_dim); color: var(--text_dim); font-size: 10px; display: flex; align-items: center; justify-content: center; }
 .dialog .footer .spacer { flex: 1; }

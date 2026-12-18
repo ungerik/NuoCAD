@@ -54,6 +54,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   `requirement.list` with `history` shows each loosening, its reason and the status the requirement had ("weakened while
   failing"). Retracting a requirement that is not met needs the reason too (`retract`'s new `weaken`, kept in the
   retract entry; the MCP retract tool takes it).
+- **Requirements are reported where an edit lands**: notices `requirement_failed`, `requirement_unknown` and
+  `requirement_conflict` name each requirement that moved into that status; `changed.requirements` lists the moves;
+  `warnings` has a line for every requirement not met; `get_state` carries the counts (`requirements`) and a row per
+  requirement (`requirement_rows`).
+- **Export warning**: while a requirement fails, conflicts or is unknown, `file.save_mesh` and `sketch.export_dxf`
+  write nothing and answer `requirements_not_met` (a `Disabled` error listing them); with the new `proceed: true` they
+  export and name them in `requirements_unmet`. A step that does not build is still refused first, `proceed` or not.
+  The app asks before Export DXF and turns Save as mesh's OK into "Save anyway" with the list; the export's evidence
+  record keeps the requirements at that revision and `requirements_unmet`.
 - **`assembly.intended_contact.add`, `.remove`, `.list`** (upstream `crates/engine/src/cmd/intended_contacts.rs` and
   `crates/engine/src/schema/intended_contacts.rs`, #32248, at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, past the
   ledger pin; `src/ops/requirements.ts`, `src/ops/commands/assembly.intended_contact.list.ts`): pairs of bodies saved as

@@ -2,7 +2,8 @@
 
 **Status:** decided 2026-12-16 (Q3 revised 2026-12-18); approved 2026-12-18. R0 (this plan, design.md), R1
 (`inspect.clearance`), R1b (`inspect.gap`), R2 (`inspect.interference`), R3 (the `requirement` entry, its evaluation and
-commands) and R4 (the weakening guard; upstream's intended contacts) built 2026-12-18; R5 and R6 not started. Upstream reference: the ledger pin `0d753a90`.
+commands), R4 (the weakening guard; upstream's intended contacts) and R5 (surfacing, the export warning) built
+2026-12-18; R6 (the UI) not started. Upstream reference: the ledger pin `0d753a90`.
 
 The owner asked for two linked pieces of work:
 
@@ -192,6 +193,8 @@ design property step refuses every amend (#50); requirements go through the same
   requirement that is not passing.
 - **Reads**: `requirement.list` (prose, source, check, status, margin, closest faces, covers, history); `get_state`
   carries `requirements: {pass, fail, unknown, conflict, inert}`.
+  *(Built 2026-12-18: `get_state` also carries `requirement_rows`, one flat row per requirement, for the app; the
+  recorded sessions' fingerprint compares the counts.)*
 - **UI**: a Requirements panel with status chips (a row highlights the two closest faces, shows the gap and the
   overlay); "Make requirement" on each clearance or interference row; a Clearance dialog in SOLID › INSPECT beside
   Measure; a failing count in the status bar that stays until it passes, never a toast. The interference UI also has a
@@ -206,7 +209,11 @@ user and repeat with `proceed: true`. The app shows the same list in a confirm d
 `proceed: true` the file is written, the result keeps the list as warnings, and the evidence record holds each
 requirement at that revision (id, status, limits, nominal and worst gap, margin, measured kind) and
 `requirements_unmet: [ids]`. `pass` and `inert` never warn. `file.save` is never checked: commit broken, ship
-knowingly.
+knowingly. *(Built 2026-12-18: the refusal is a `Disabled` error whose context has `reason: "requirements_not_met"`,
+the `requirements` and `satisfiedBy: "proceed: true"`; with `proceed` the result names them in `requirements_unmet`
+rather than in `warnings`, which a read result does not have. In the app, Export DXF asks with the browser's confirm
+and Save as mesh lists them in its dialog, whose OK reads "Save anyway"; the evidence record keeps `get_state`'s rows
+and the ids of those unmet.)*
 
 ### Design properties (#50)
 

@@ -4,7 +4,7 @@
 // behaviour re-implemented from reading). A light module (schemas only), so the UI's command list and describe_command
 // can read them without the kernel.
 
-import { array, bodyRef, flag, nullable, number, object, oneOf, optional, text, tuple, union, type Infer, type Schema } from "./schema.js";
+import { array, bodyRef, flag, nullable, number, object, oneOf, optional, string, text, tuple, union, type Infer, type Schema } from "./schema.js";
 
 /** A face by the step whose topology names it and its role there: survives renames and rebuilds. */
 export const faceRef = object({ step: text(200, "the step whose topology names the face (get_state lists them)"), role: text(200, "the face's role in that step's topology") });
@@ -92,6 +92,15 @@ export const contactAddParams = object({
 export const contactRemoveParams = object({
   a: text(200, "one side as saved: a body's name now, or the name it was saved with when the body is gone"),
   b: text(200, "the other side"),
+});
+
+/** A requirement an export went out with unmet (requirements.ts UnmetRequirement). */
+export const unmetRow = object({
+  step: string("the requirement's step id"),
+  prose: string(),
+  status: oneOf(["fail", "conflict", "unknown"]),
+  why: string(),
+  margin_mm: nullable(number("how far the worst gap is above the minimum (negative: short); null when not measured")),
 });
 
 export const requirementListParams = object({ history: optional(nullable(flag("each requirement's amends that loosened it, with their reasons"))) });

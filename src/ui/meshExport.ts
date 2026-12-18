@@ -16,6 +16,7 @@ import { recordExport, saveExport, type FileAccept } from "./file";
 import { prefs, setPrefs, type Prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 import { errorText } from "../util/error";
+import { isUnmet, type RequirementRow } from "../ops/requirements";
 
 /** The time a per-body zip gives its members: 1980-01-01 in local time, made when the zip is, as fflate writes the
  *  zip's DOS time from local fields; so the same export gives the same bytes in every time zone (as write3mf's). */
@@ -128,6 +129,9 @@ export interface MeshExport {
   readonly params: Readonly<Record<string, unknown>>;
   readonly revision: number;
   readonly triangles: number;
+  /** The design's requirements when it was made (src/ops/requirements.ts): its evidence record keeps them, and those not
+   *  met are what the dialog warns about before Save. */
+  readonly requirements: readonly RequirementRow[];
 }
 
 /** A name a file system takes: the characters Windows and macOS refuse become `_`. */
@@ -153,7 +157,8 @@ export async function runMeshExport(d: SaveMeshState, bodies: readonly string[],
   let revision: number | undefined;
   for (const group of groups) {
     const name = group.length === 1 ? group[0]! : design;
-    const r = await s.read("file.save_mesh", { ...params, bodies: group, name });
+    // The dialog itself asks about requirements not met (Save anyway), so the core's export warning is answered here.
+    const r = await s.read("file.save_mesh", { ...params, bodies: group, name, proceed: true });
     if (!r.ok) return { error: r.error.what.replace(/^file\.save_mesh: /, "") };
     if (revision !== undefined && r.revision !== revision) return { error: "the design changed while it was being saved; save again" };
     revision = r.revision;
@@ -164,7 +169,8 @@ export async function runMeshExport(d: SaveMeshState, bodies: readonly string[],
   const triangles = parts.reduce((n, p) => n + p.result.triangles, 0);
   // The params the export ran with; a zip's parts each ran with one of the bodies, named after it.
   const all = { ...params, bodies: [...bodies], ...(groups.length === 1 ? { name: groups[0]!.length === 1 ? groups[0]![0]! : design } : {}) };
-  if (parts.length === 1) return { key, file: { name: parts[0]!.name, bytes: parts[0]!.bytes, type: TYPES[d.format] }, parts, params: all, revision: revision ?? 0, triangles };
+  const requirements = s.snapshot?.state.requirement_rows ?? [];
+  if (parts.length === 1) return { key, file: { name: parts[0]!.name, bytes: parts[0]!.bytes, type: TYPES[d.format] }, parts, params: all, revision: revision ?? 0, triangles, requirements };
   // One file per body; two bodies whose names make one file name are told apart by a number.
   const entries: Record<string, Uint8Array> = {};
   const named: MeshFile[] = parts.map((p) => {
@@ -173,7 +179,7 @@ export async function runMeshExport(d: SaveMeshState, bodies: readonly string[],
     entries[n] = p.bytes;
     return { ...p, name: n };
   });
-  return { key, file: { name: `${fileStem(design)}.zip`, bytes: zipSync(entries, { mtime: zipTime() }), type: ZIPS[d.format] }, parts: named, params: all, revision: revision ?? 0, triangles };
+  return { key, file: { name: `${fileStem(design)}.zip`, bytes: zipSync(entries, { mtime: zipTime() }), type: ZIPS[d.format] }, parts: named, params: all, revision: revision ?? 0, triangles, requirements };
 }
 
 /** What the dialog says about the unit: a 3MF names it; an STL does not, and slicers read an STL as millimetres. */
@@ -214,7 +220,8 @@ export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promis
     save_mesh_per_body: d.perBody,
   });
   const members: EvidenceFile[] | undefined = made.parts.length > 1 ? made.parts.map((p) => evidenceFile(p.name, p.bytes)) : undefined;
-  const rec = recordExport("file.save_mesh", made.params, made.revision, saved.design, [evidenceFile(written, made.file.bytes, members)]);
+  const unmet = made.requirements.some((r) => isUnmet(r.status));
+  const rec = recordExport("file.save_mesh", { ...made.params, ...(unmet ? { proceed: true } : {}) }, made.revision, saved.design, [evidenceFile(written, made.file.bytes, members)], made.requirements);
   // What the 3MF writer changed in a metadata text or a name (file.save_mesh warnings), once each and at most
   // SHOWN_WARNINGS of them, so a design of many bodies cannot push the status past what the status chip shows.
   const warned = [...new Set(made.parts.flatMap((p) => p.result.warnings))];
