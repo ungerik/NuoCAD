@@ -647,18 +647,39 @@ export class ReplicadKernel implements GeometryKernel {
         made.push(compound, ...all);
         return (compound as unknown as { wrapped: unknown }).wrapped;
       };
-      const d = new o.BRepExtrema_DistShapeShape(pick(a, aFaces, "first", shift), pick(b, bFaces, "second"));
-      try {
-        if (!d.IsDone() || d.NbSolution() < 1) throw new KernelFailure("distance", "the kernel could not measure the distance between the bodies", summary);
-        const p1 = d.PointOnShape1(1), p2 = d.PointOnShape2(1);
+      const one = (x: unknown, y: unknown, whole: boolean): BodyDistance => {
+        const d = new o.BRepExtrema_DistShapeShape(x, y);
         try {
-          const inner = !aFaces && !bFaces && d.InnerSolution();
-          return { distance: inner ? 0 : d.Value(), from: [p1.X(), p1.Y(), p1.Z()], to: [p2.X(), p2.Y(), p2.Z()], inner };
+          if (!d.IsDone() || d.NbSolution() < 1) throw new KernelFailure("distance", "the kernel could not measure the distance between the bodies", summary);
+          const p1 = d.PointOnShape1(1), p2 = d.PointOnShape2(1);
+          try {
+            const inner = whole && d.InnerSolution();
+            return { distance: inner ? 0 : d.Value(), from: [p1.X(), p1.Y(), p1.Z()], to: [p2.X(), p2.Y(), p2.Z()], inner };
+          } finally {
+            p1.delete(), p2.delete();
+          }
         } finally {
-          p1.delete(), p2.delete();
+          d.delete();
         }
+      };
+      const x = pick(a, aFaces, "first", shift), y = pick(b, bFaces, "second");
+      if (aFaces || bFaces) return one(x, y, false);
+      // OCCT tells one solid inside another (InnerSolution) only between two solids: a body a disjoint join left as a
+      // compound of solids would read the gap to its nearest wall instead. So solid by solid, the nearest pair counting.
+      const xs = explore(x as Occ, "TopAbs_SOLID"), ys = explore(y as Occ, "TopAbs_SOLID");
+      try {
+        if (xs.length <= 1 && ys.length <= 1) return one(x, y, true);
+        let best: BodyDistance | undefined;
+        for (const sx of xs.length ? xs : [x]) {
+          for (const sy of ys.length ? ys : [y]) {
+            const r = one(sx, sy, true);
+            if (!best || r.distance < best.distance) best = r;
+            if (best.inner) return best;
+          }
+        }
+        return best!;
       } finally {
-        d.delete();
+        freeAll(xs), freeAll(ys);
       }
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
@@ -2134,7 +2155,7 @@ type OccMember =
   | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
   | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
-  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SHAPE";
+  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -2151,8 +2172,8 @@ function listItems(l: Occ): Occ[] {
   return out;
 }
 
-/** The sub-shapes of `shape` of one type (TopAbs_FACE, TopAbs_EDGE, TopAbs_SHELL), in explorer order, repeats kept. */
-function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL"): Occ[] {
+/** The sub-shapes of `shape` of one type (TopAbs_FACE, TopAbs_EDGE, TopAbs_SHELL, TopAbs_SOLID), in explorer order, repeats kept. */
+function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID"): Occ[] {
   const o = occ();
   const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum[type], o.TopAbs_ShapeEnum.TopAbs_SHAPE);
   const out: Occ[] = [];

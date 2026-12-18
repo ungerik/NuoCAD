@@ -411,3 +411,23 @@ describe("requirements, at the edges", () => {
     expect(statusOf(fresh, r.feature).status).toBe("pass");
   });
 });
+
+describe("requirements, after review", () => {
+  // Value: protects=a body inside another is an overlap however the outer body was built; fails_when=the outer body is a
+  // compound of solids after a disjoint join, and the kernel reads the gap to its nearest wall instead of containment;
+  // why_new=found by the outside review of the branch (C1); seam=kernel.distance, solid by solid.
+  it("sees a body inside another after a disjoint join made the outer one a compound", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [0, 0], p1: [40, 30], distance: 40, extent: "symmetric", name: "A" });
+    box(ops, { p0: [10, 10], p1: [15, 15], distance: 10, name: "B" });
+    box(ops, { p0: [200, 0], p1: [210, 10], distance: 10, name: "C" });
+    const apart = verdict(must(ops.requirement.noOverlap({ prose: "B stays out of A", a: "A", b: "B" }, meta(ops, "no overlap"))));
+    const clear = clearanceReq(ops, { min_mm: 1 });
+    expect(apart.status).toBe("fail");
+    expect(verdict(clear).status).toBe("fail");
+    must(ops.solid.combine({ target: "A", tools: ["C"], operation: "join" }, meta(ops, "join C into A")));
+    expect(statusOf(ops, apart.step)).toMatchObject({ status: "fail" });
+    expectClose(statusOf(ops, apart.step).overlap_mm3!, 5 * 5 * 10);
+    expect(statusOf(ops, clear.feature).status).toBe("fail");
+  });
+});
