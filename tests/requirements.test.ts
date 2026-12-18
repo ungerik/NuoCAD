@@ -436,6 +436,31 @@ describe("requirements, after review", () => {
   });
 });
 
+describe("requirements on a tube, after review", () => {
+  // Value: protects=a tube's bore is a face a requirement can name, and its outer wall another, though both have their
+  // centre on the axis: the gap is measured from the face named; fails_when=faces are told apart by centre alone, so the
+  // bore matches two faces and the requirement is refused (or binds the wall); why_new=outside and native review of the
+  // branch (C2, N1); seam=Replayer.faceIndexOn, facesNamedAt (sameFace); no_claim=faces that share centre and normal.
+  it("measures from a tube's bore, not its outer wall", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const disc = (radii: number[], name: string) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, `${name}'s sketch`)));
+      for (const radius of radii) must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "a circle")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.solid.extrude({ distance: 20, name }, meta(ops, name)));
+    };
+    const tube = disc([10, 6], "Tube");
+    disc([4], "Pin");
+    const roles = ops.getState().steps.find((s) => s.stepId === tube.feature)!.topology!.faces.map((f) => f.role);
+    expect(roles).toEqual(expect.arrayContaining(["side:c1", "side:c2"]));
+    const bore = verdict(must(ops.requirement.clearance({ prose: "the pin clears the bore", a: "Tube", b: "Pin", a_faces: [{ step: tube.feature, role: "side:c2" }], min_mm: 1 }, meta(ops, "bore"))));
+    expect(bore.status).toBe("pass");
+    expectClose(bore.nominal_mm!, 2);
+    const wall = verdict(must(ops.requirement.clearance({ prose: "the pin clears the wall", a: "Tube", b: "Pin", a_faces: [{ step: tube.feature, role: "side:c1" }], min_mm: 1 }, meta(ops, "wall"))));
+    expectClose(wall.nominal_mm!, 6);
+  });
+});
+
 describe("requirements and contacts, amends after review", () => {
   // Value: protects=each side of a requirement is judged gone by its own maker: a side whose step does not build is only
   // missing for now, and moving it needs a reason even while the other side's body was consumed (a conflict);

@@ -2331,9 +2331,8 @@ export class Replayer {
     const info = topology.faces.find((f) => f.role === ref.role);
     const candidates = topology.faces.map((f) => f.role);
     if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
-    const near = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= 1e-6;
     const faces = this.kernel.topology(b.body).faces;
-    const same = faces.filter((f) => near(f.center, info.center));
+    const same = faces.filter((f) => sameFace(f, info));
     if (same.length === 1) return { index: same[0]!.index };
     const at = this.reads.facesAt(b.body, info.center);
     if (at.length === 1) return { index: at[0]! };
@@ -2381,8 +2380,8 @@ export class Replayer {
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
     const faces = this.kernel.topology(b.body).faces;
     return this.reads.facesAt(b.body, at).flatMap((index) => {
-      const c = faces[index]?.center;
-      const named = c && topology?.faces.find((f) => Math.hypot(f.center[0] - c[0], f.center[1] - c[1], f.center[2] - c[2]) <= 1e-6);
+      const face = faces[index];
+      const named = face && topology?.faces.find((f) => sameFace(f, face));
       return named ? [{ step: b.step, role: named.role }] : [];
     });
   }
@@ -2882,4 +2881,14 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
   let min: [number, number] = [Infinity, Infinity], max: [number, number] = [-Infinity, -Infinity];
   for (const { at } of pathSamples(pieces)) min = [Math.min(min[0], at[0]), Math.min(min[1], at[1])], max = [Math.max(max[0], at[0]), Math.max(max[1], at[1])];
   return { min, max };
+}
+
+/** Whether two faces are the same face of a body as a step's topology names it: at the same centre, with the same normal
+ *  vector the kernel reads there. The centre alone is not enough: a tube's bore and its outer wall share theirs, on the
+ *  axis. Their normals there can point the same way, but the kernel's are not unit vectors on a curved face (a cylinder's
+ *  is as long as its radius), so the two still differ. */
+function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { readonly center: Vec3; readonly normal: Vec3 }): boolean {
+  const c = Math.hypot(f.center[0] - g.center[0], f.center[1] - g.center[1], f.center[2] - g.center[2]);
+  const n = Math.hypot(f.normal[0] - g.normal[0], f.normal[1] - g.normal[1], f.normal[2] - g.normal[2]);
+  return c <= 1e-6 && n <= 1e-6 * Math.max(1, Math.hypot(f.normal[0], f.normal[1], f.normal[2]));
 }
