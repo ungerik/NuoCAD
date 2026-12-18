@@ -70,19 +70,20 @@ describe("the overlay's paramsSchema", () => {
   // written from reading; seam=none; no_claim=calls no session or case makes (the hostile seeds add some).
   // The calls files name earlier results by placeholder (`"$5.created.curves"`), so each is recorded first
   // (recordCalls, as tests/sessions.test.ts does) and the params are read from the log's op entries, as they landed.
-  it("takes every call the recorded sessions make", () => {
-    const dir = path.join(ROOT, "tests/sessions");
-    const misfits = fs.readdirSync(dir).filter((f) => f.endsWith(".calls.json")).flatMap((f) => {
-      const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as CallsFile);
-      if (!r.ok) return [`${f}: does not record: ${r.what}`];
-      return r.log.split("\n").filter(Boolean).flatMap((line) => {
-        const e = (JSON.parse(line) as { entry?: { kind: string; command?: string; params?: unknown } }).entry;
-        if (e?.kind !== "op" || !e.command) return [];
-        // canvas.to_sketch's step records the sketch it made beside the keys a call sends (cadops.ts loadedParamsError).
-        const { sketch: _made, ...sent } = (e.params ?? {}) as Record<string, unknown>;
-        const bad = misfit(e.command, e.command === "canvas.to_sketch" ? sent : (e.params ?? {}));
-        return bad ? [`${f}: ${bad}`] : [];
-      });
+  // One test per session: replaying all of them in one test ran past the 60 s timeout under the full suite's load.
+  const sessions = path.join(ROOT, "tests/sessions");
+  const callsFiles = fs.readdirSync(sessions).filter((f) => f.endsWith(".calls.json"));
+  it("finds the recorded sessions", () => expect(callsFiles.length).toBeGreaterThan(30));
+  it.each(callsFiles)("takes every call the recorded session %s makes", (f) => {
+    const r = recordCalls(kernel, solver, JSON.parse(fs.readFileSync(path.join(sessions, f), "utf8")) as CallsFile);
+    if (!r.ok) throw new Error(`${f}: does not record: ${r.what}`);
+    const misfits = r.log.split("\n").filter(Boolean).flatMap((line) => {
+      const e = (JSON.parse(line) as { entry?: { kind: string; command?: string; params?: unknown } }).entry;
+      if (e?.kind !== "op" || !e.command) return [];
+      // canvas.to_sketch's step records the sketch it made beside the keys a call sends (cadops.ts loadedParamsError).
+      const { sketch: _made, ...sent } = (e.params ?? {}) as Record<string, unknown>;
+      const bad = misfit(e.command, e.command === "canvas.to_sketch" ? sent : (e.params ?? {}));
+      return bad ? [bad] : [];
     });
     expect(misfits).toEqual([]);
   });
