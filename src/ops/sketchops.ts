@@ -20,7 +20,7 @@ import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopi
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
+import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
@@ -2451,7 +2451,9 @@ export const FAR_FORM = "`far` must list the ids of circles or arcs among `entit
 function farCircles(m: SketchModel, p: Record<string, unknown>, ents: readonly unknown[]): Set<string> {
   const f = p["far"];
   if (f === undefined || f === null) return new Set();
-  if (!Array.isArray(f) || !f.every((x) => typeof x === "string")) throw new RangeError(FAR_FORM);
+  if (!Array.isArray(f) || !f.every((x) => typeof x === "string" || isModelOperand(x))) throw new RangeError(FAR_FORM);
+  // A model edge none of the entities names (one they name is by now the curve it projects to, links.ts farAsEntities).
+  if (f.some(isModelOperand)) throw new RangeError("`far` names an object, which is not one of the `entities`");
   const stray = f.find((id) => !ents.includes(id));
   if (stray !== undefined) throw new RangeError(`\`far\` names \`${stray}\`, which is not one of the \`entities\``);
   const notRound = f.find((id) => !m.curves.some((c) => c.id === id && (c.type === "circle" || c.type === "arc")));

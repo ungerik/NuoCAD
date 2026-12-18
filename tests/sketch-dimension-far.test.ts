@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { farHalfFromCircle, farHalfFromLine } from "../src/sketch/edgeDimension.js";
 import { circlesMeasured, type DimensionKind } from "../src/sketch/model.js";
+import { sameJson } from "../src/ops/links.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
 function open(): PilotCadOps {
@@ -426,5 +427,74 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
       const axes = view(ops).constraints.flatMap((k) => (k.kind.kind === "circle_distance" || (k.kind.kind === "point_circle_distance" && k.kind.far) ? [k.kind.axis] : []));
       expect(axes, `${angle}`).toEqual(turned ? [turned, turned] : []);
     }
+  });
+});
+
+describe("sketch.dimension far names a body's round edge as entities does (03376f9a2a, c48b7e39b7)", () => {
+  /** The projected curves of the open sketch: one per model edge projected. */
+  const linked = (ops: PilotCadOps) => view(ops).curves.filter((c) => (c as { link?: string }).link !== undefined);
+
+  /** Upstream's setup: a circle of radius 5 about (20, 15) extruded 10, and a sketch on XY with a free point at the
+   *  origin's place (0, 0); the rim, the extrusion's top edge, named by its step and role as NuoCAD names model edges. */
+  function rimAndPoint() {
+    const ops = open();
+    must(ops.sketch.circleCenter({ center: [20, 15], radius: 5 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const extrude = must(ops.solid.extrude({ distance: 10 }, meta(ops, "a disc")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const pt = must(ops.sketch.point({ point: [0, 0], connect: false }, meta(ops, "a point"))).created!.points[0]!;
+    return { ops, pt, rim: { edge: { step: extrude.feature, role: "side:c1|top" } }, bottom: { edge: { step: extrude.feature, role: "side:c1|bottom" } } };
+  }
+
+  // Value: protects=a model edge in `far` names the entity it is in `entities` (by its place there), in either order and
+  // aligned or along x, projected once; fails_when=far with an object is refused as malformed, maps to the wrong entity,
+  // or projects the edge twice; why_new=03376f9a2a; seam=links.ts farAsEntities in projectOperands and namedOperands.
+  it("measures to the rim's far edge (far_names_a_bodys_round_edge_as_entities_does)", () => {
+    const { ops, pt, rim, bottom } = rimAndPoint();
+    const before = view(ops).constraints.length;
+    // 25 from the point to the centre: 20 to the near edge, 30 to the far one, 25 to its rightmost point.
+    for (const [far, type, want] of [[[], "auto", 20], [[rim], "auto", 30], [[rim], "horizontal", 25]] as const) {
+      for (const entities of [[pt, rim], [rim, pt]]) {
+        const r = must(ops.sketch.dimension({ entities, far: [...far], type } as never, meta(ops, "to the rim")));
+        expect(placed(ops, r).value, `${JSON.stringify(far)} ${type}`).toBeCloseTo(want, 6);
+        expect(linked(ops), `${JSON.stringify(far)} ${type}`).toHaveLength(1);
+        must(ops.undo(meta(ops, "undo")));
+        expect(view(ops).constraints.length).toBe(before);
+        expect(linked(ops)).toHaveLength(0);
+      }
+    }
+    expect(refused(ops.sketch.dimension({ entities: [pt, rim], far: [bottom] }, meta(ops, "another edge")), "BadParams").what).toContain("`far` names an object, which is not one of the `entities`");
+    expect(refused(ops.sketch.dimension({ entities: [pt, "x"], far: [rim] }, meta(ops, "no edge in entities")), "BadParams").what).toContain("`far` names an object, which is not one of the `entities`");
+    expect(view(ops).constraints.length).toBe(before);
+  });
+
+  // Value: protects=the step records `far` as it records the entity, and an amend of the body moves the rim and the far
+  // edge with it on replay; fails_when=the recorded far keeps a form the entity no longer has, or replay drops it;
+  // why_new=as above; seam=cadops namedOperands, replay.
+  it("records far as the entity and follows an amend of the body", () => {
+    const { ops, pt, rim } = rimAndPoint();
+    const r = must(ops.sketch.dimension({ entities: [pt, rim], far: [rim], value: 40 }, meta(ops, "40 from the far edge")));
+    const step = ops.entries().map(({ entry }) => entry as { params?: Record<string, unknown> }).find((e) => sameJson(e.params?.["far"], [rim]));
+    expect(step?.params?.["entities"]).toEqual([pt, rim]);
+    // The point lies 40 − 5 = 35 from the centre.
+    const v = view(ops), c = v.points.find((q) => q.id === pt)!.pos;
+    expect(Math.hypot(c[0] - 20, c[1] - 15)).toBeCloseTo(35, 6);
+    must(ops.amend(r.feature, { value: 30 }, meta(ops, "30")));
+    const after = view(ops).points.find((q) => q.id === pt)!.pos;
+    expect(Math.hypot(after[0] - 20, after[1] - 15)).toBeCloseTo(25, 6);
+  });
+
+  // Value: protects=a reference asked for with if_redundant keeps a far model edge (c48b7e39b7); fails_when=the driven
+  // retry drops `far` and measures the near edge (20); why_new=c48b7e39b7; seam=replay's if_redundant retry, which
+  // projects the operands again.
+  it("keeps the far edge when if_redundant makes it a reference", () => {
+    const { ops, pt, rim } = rimAndPoint();
+    must(ops.sketch.constraintCoincident({ a: pt, b: "origin" }, meta(ops, "at the origin")));
+    const r = must(ops.sketch.dimension({ entities: [pt, rim], far: [rim], if_redundant: "driven" }, meta(ops, "the far edge")));
+    const id = r.created!.dimensions.at(-1)!;
+    const c = view(ops).constraints.find((k) => k.id === id)!;
+    expect(c.driven).toBe(true);
+    expect(c.kind).toMatchObject({ kind: "point_circle_distance", far: true });
+    expect(c.kind.kind === "point_circle_distance" && c.kind.value).toBeCloseTo(30, 6);
   });
 });

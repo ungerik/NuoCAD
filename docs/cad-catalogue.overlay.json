@@ -9397,12 +9397,19 @@
           "far": {
             "type": "array",
             "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "$ref": "#/$defs/model_operand"
+                }
+              ]
             },
             "maxItems": 2,
-            "description": "ids from entities of circles or arcs to measure to their far edge, the side that faces away from the other entity (upstream #26202): from a point, the distance to the edge across the centre; from a line, the distance to the far edge; between two circles, the far edge of each one named (both: the overall extent, centre distance plus both radii); a slot's two caps both named: its overall length. Along x or y (type or orientation horizontal or vertical, or text_at past the two with auto), the circles' extreme points along it. Default: none, the near edges"
+            "description": "circles or arcs among entities, each written as entities writes it (an id, or a model edge such as {edge: {step, role}}), to measure to their far edge, the side that faces away from the other entity (upstream #26202): from a point, the distance to the edge across the centre; from a line, the distance to the far edge; between two circles, the far edge of each one named (both: the overall extent, centre distance plus both radii); a slot's two caps both named: its overall length. Along x or y (type or orientation horizontal or vertical, or text_at past the two with auto), the circles' extreme points along it. Default: none, the near edges"
           },
           "sketch": {
             "type": "string",

@@ -325,6 +325,9 @@ export function startTool(cmd: string): void {
 export function endTool(): void {
   dropTypedPreview();
   session++;
+  // Where the Dimension tool's picks were clicked goes with them, so a later dimension of the same curves does not take
+  // its side from here (upstream c48b7e39b7).
+  pickedAt.clear();
   dropTrimDryRun();
   useStore.getState().setTool(null);
   useTool.setState(initial);
@@ -335,6 +338,7 @@ export function endTool(): void {
 export function resetToolPending(): void {
   dropTypedPreview();
   session++;
+  pickedAt.clear();
   dropTrimDryRun();
   useTool.setState({ pts: [], picks: [], dim: null, boxes: [], history: [], stage: -1, focus: null, pressAt: null, hoverHit: null, hoverMid: null, midSnap: null, trimPath: null, trimRemoved: [], back: [] });
 }

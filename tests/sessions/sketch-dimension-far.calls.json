@@ -1,5 +1,5 @@
 {
-  "description": "sketch.dimension's far (upstream #26202 and its follow-ups, ported at b01cd951): two circles dimensioned across their far edges (the overall extent) and driven, then amended; a reference from one far edge; a line to a circle's far edge driving the circle away; a slot's caps both far, its overall length driven; an amend that drops far back to the near gap; far naming a circle outside the entities, and a line, refused; undo, redo. Then along x or y (082ddf5740, 3680647ea1, 3cf72dd8a1): a point 30 along x from a circle's far edge, amended to 20; a reference along y chosen by the text; two circles' near edges 10 apart along x; a reference whose point moved inside the circle made driving where it is.",
+  "description": "sketch.dimension's far (upstream #26202 and its follow-ups, ported at b01cd951): two circles dimensioned across their far edges (the overall extent) and driven, then amended; a reference from one far edge; a line to a circle's far edge driving the circle away; a slot's caps both far, its overall length driven; an amend that drops far back to the near gap; far naming a circle outside the entities, and a line, refused; undo, redo. Then along x or y (082ddf5740, 3680647ea1, 3cf72dd8a1): a point 30 along x from a circle's far edge, amended to 20; a reference along y chosen by the text; two circles' near edges 10 apart along x; a reference whose point moved inside the circle made driving where it is. Then far naming a body's round edge as entities does (03376f9a2a): a disc extruded, a point 40 from the far side of its top rim, amended to 30; far naming the bottom rim refused; the disc amended thicker, the rim and the dimension following.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Far edges" } } },
     { "intent": "a circle of radius 5", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 10], "radius": 5 } } },
@@ -38,6 +38,17 @@
     { "intent": "a reference from it to the edge, 5", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$32.created.points.0", "$22.created.curves.0"], "driven": true } } },
     { "intent": "the point moved inside the circle", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$32.created.points.0"], "translate": [-8, 0] } } },
     { "intent": "the reference made driving holds it there, 3 within the edge", "call": { "op": "sketch.edit", "command": "sketch.toggle_driven", "params": { "constraint": "$34.created.dimensions.0", "driven": false } } },
-    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a sketch for a disc", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Disc" } } },
+    { "intent": "a circle of radius 5", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, -60], "radius": 5 } } },
+    { "intent": "done with the disc", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the disc, 10 thick", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Disc" } } },
+    { "intent": "a sketch beside it", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Far rim" } } },
+    { "intent": "a free point", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [0, -60], "connect": false } } },
+    { "intent": "the point 40 from the far side of the disc's top rim, as entities names it: 35 from its centre", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$43.created.points.0", { "edge": { "step": "$41", "role": "side:c1|top" } }], "far": [{ "edge": { "step": "$41", "role": "side:c1|top" } }], "value": 40 } } },
+    { "intent": "amended to 30", "call": { "op": "amend", "stepId": "$44", "params": { "value": 30 } } },
+    { "intent": "far naming the bottom rim, which is not among the entities, is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$43.created.points.0", { "edge": { "step": "$41", "role": "side:c1|top" } }], "far": [{ "edge": { "step": "$41", "role": "side:c1|bottom" } }] } } },
+    { "intent": "the disc 4 thicker: the rim and the far edge follow", "call": { "op": "amend", "stepId": "$41", "params": { "distance": 14 } } },
+    { "intent": "done with the rim", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

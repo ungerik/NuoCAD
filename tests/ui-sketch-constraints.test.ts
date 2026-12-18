@@ -7,7 +7,7 @@ import { CadRuntime } from "../src/runtime/runtime.js";
 import { disabledReason, start } from "../src/ui/actions.js";
 import { AGENT_ONLY, IMPLEMENTED, searchCommands } from "../src/ui/commands.js";
 import { reportRows } from "../src/ui/dialogs/reportRows.js";
-import { activeSketch, commitDimension, endTool, preselectionCall, projector, setDimensionText, startTool, symmetryOperands, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
+import { activeSketch, commitDimension, endTool, farPicks, preselectionCall, projector, setDimensionText, startTool, symmetryOperands, toolClick, toolEscape, toolMove, useTool } from "../src/ui/sketch/tools.js";
 import { camera, DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
 import { syncCamera, view } from "../src/ui/viewport/view.js";
 import { useStore } from "../src/ui/store.js";
@@ -324,6 +324,26 @@ describe("clicks on the far side of circles in the Dimension tool (#26202)", () 
     const line = await dimensioned(lineCircle, [10, 0], [[0, -10], [10, 10]]);
     expect(line).toMatchObject({ kind: "line_circle_distance", far: true });
     expect(line.value).toBeCloseTo(20, 6);
+  });
+
+  // Value: protects=Escape and ending the tool forget where its picks were clicked, as upstream's c48b7e39b7 (dim_view.rs
+  // forget_picks), so a later dimension of the same curves (a preselection) does not take its side from here;
+  // fails_when=pickedAt outlives the tool; why_new=c48b7e39b7; seam=endTool and resetToolPending.
+  it("forgets where its picks were clicked when it is cancelled", async () => {
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    for (const s of circles) await mutated(s, "a circle");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const q = projector(sk)([-5, 0])!;
+    await toolClick(q.x, q.y, false);
+    expect(farPicks(activeSketch()!, ["c1", "c2"])).toEqual(["c1"]);
+    toolEscape();
+    expect(farPicks(activeSketch()!, ["c1", "c2"])).toEqual([]);
+    await toolClick(q.x, q.y, false);
+    expect(farPicks(activeSketch()!, ["c1", "c2"])).toEqual(["c1"]);
+    endTool();
+    expect(farPicks(activeSketch()!, ["c1", "c2"])).toEqual([]);
   });
 
   // Value: protects=a click that only places the text keeps the edges the picks chose, as upstream's
