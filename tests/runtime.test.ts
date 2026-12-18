@@ -239,6 +239,62 @@ describe("CadRuntime", () => {
     expect(onPolyline([5, 5, 0], lines, 0, 4, 1e-4)).toBe(false);
     expect(onPolyline([10, 5, 0], lines, 0, 2, 1e-4)).toBe(false);
   });
+
+  // Value: protects=a body's pick references name the LAST extrude/combine that built it (a join on the plate names the
+  // plate's edges by the join step), as views() looked them up before the 2026-12-18 one-map rewrite; fails_when=the
+  // builtBy map keeps the first builder (refs name the plate's own extrude, which a fillet on the joined body then
+  // misreads); why_new=runtime tests cover single-step bodies only; seam=none; no_claim=a combine or emboss as the last
+  // builder (same map entry, not exercised here).
+  it("names a joined body's edges by the join, the last step that built it", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const plateStep = plate(rt).bodies[0]!.step;
+    mutate(rt, { op: "sketch.create", params: { plane: { face: { step: plateStep, role: "top" } } } }, "on the top");
+    mutate(rt, { op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 15], radius: 5 } }, "a boss");
+    mutate(rt, { op: "sketch.finish", params: {} }, "done");
+    const joined = mutate(rt, { op: "solid.extrude", params: { distance: 5, operation: "join" } }, "the boss");
+    if (!joined.ok) throw new Error(joined.error.what);
+    expect(joined.snapshot.bodies).toHaveLength(1);
+    const body = joined.snapshot.bodies[0]!;
+    expect(body.step).not.toBe(plateStep);
+    const named = body.edges.filter((e) => e.ref);
+    // The plate's 12 edges stay whole (the boss sits inside its top face), and the boss adds its own.
+    expect(named.length).toBeGreaterThanOrEqual(12);
+    expect(named.every((e) => e.ref!.step === body.step)).toBe(true);
+    // The join names the plate's edges after the plate (upstream F<feature>:<role>), so they are still there to fillet.
+    expect(named.some((e) => e.ref!.role!.startsWith(`${plateStep}:`))).toBe(true);
+  });
+
+  // Value: protects=a cut across two bodies names each body's edges by the cut step, not only the primary body's;
+  // fails_when=views() maps only bodyName (the second body keeps its own extrude's refs, or none); why_new=no runtime
+  // test changed two bodies in one step; seam=none; no_claim=that each body is read from its own part (StepResult.bodies):
+  // the step's own topology is the union of the parts, so reading it for both bodies names the same refs and stays
+  // green; which body is primary (asserted for both alike).
+  it("names each body a cut changed by the cut, from that body's part", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const body = (name: string, call: OpCall) => {
+      mutate(rt, { op: "sketch.create", params: { plane: "XY" } }, `${name}'s sketch`);
+      mutate(rt, call, `${name}'s profile`);
+      mutate(rt, { op: "sketch.finish", params: {} }, "done");
+    };
+    body("A", { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 40] } });
+    expect(mutate(rt, { op: "solid.extrude", params: { distance: 20, name: "A" } }, "the box").ok).toBe(true);
+    body("B", { op: "sketch.edit", command: "sketch.circle.center", params: { center: [80, 20], radius: 12 } });
+    expect(mutate(rt, { op: "solid.extrude", params: { distance: 40, name: "B" } }, "the cylinder apart").ok).toBe(true);
+    // A slab under both: z 0..5 over x 20..100, so each body loses its bottom and both stay.
+    body("cut", { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [20, -10], p1: [100, 50] } });
+    const cut = mutate(rt, { op: "solid.extrude", params: { distance: 5, operation: "cut" } }, "notch both");
+    if (!cut.ok) throw new Error(cut.error.what);
+    const cutStep = rt.ops.getState().steps.at(-1)!;
+    expect(cutStep.bodies?.map((x) => x.name).sort()).toEqual(["A", "B"]);
+    for (const name of ["A", "B"]) {
+      const b = cut.snapshot.bodies.find((x) => x.name === name)!;
+      expect(b.step).toBe(cutStep.stepId);
+      const part = new Set(cutStep.bodies!.find((x) => x.name === name)!.topology.edges.map((e) => e.role));
+      const named = b.edges.filter((e) => e.ref);
+      expect(named.length).toBeGreaterThan(0);
+      expect(named.every((e) => e.ref!.step === cutStep.stepId && part.has(e.ref!.role!))).toBe(true);
+    }
+  });
 });
 
 describe("the runtime's read request", () => {
