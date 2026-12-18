@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
+import { KernelFailure } from "../src/kernel/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. C overlaps A by 5 × 30 × 20 (x 35..50). B touches C's far side (x 50..60). Far is
@@ -92,5 +93,33 @@ describe("inspect.interference", () => {
     expect(spent.pairs_not_checked).toBe(2);
     expect(spent.count).toBe(0);
     expect(spent.unchecked[0]!.reason).toBe("not checked: the time budget of 1e-9 s ran out (budget_s)");
+  });
+});
+
+describe("inspect.interference, after review", () => {
+  // Value: protects=a Combine that did not build is no intent: the overlap it was to join stays unintended; fails_when=
+  // every Combine in the log marks its bodies' overlap intended, built or not; why_new=outside review of the branch (C11);
+  // seam=intentOf; no_claim=why the Combine failed (a stubbed kernel here).
+  it("does not mark an overlap intended by a Combine that failed", () => {
+    const { ops } = design();
+    must(ops.solid.combine({ target: "A", tools: ["C"], keep_tools: true }, meta(ops, "join C, keeping it")));
+    // The same log replayed on a kernel whose join fails: the Combine is in the log but builds nothing.
+    const failing = new Proxy(kernel, {
+      get(target, key) {
+        if (key === "boolean") {
+          return (op: Parameters<typeof kernel.boolean>[0], ...rest: unknown[]) => {
+            if (op !== "intersect") throw new KernelFailure("boolean", "the join failed", "A and C");
+            return (kernel.boolean as (...a: unknown[]) => unknown).call(target, op, ...rest);
+          };
+        }
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const fresh = PilotCadOps.fromEntries(failing, solver, ops.entries().map((e) => e.entry));
+    expect(fresh.getState().steps.find((s) => s.command === "solid.combine")!.status).not.toBe("ok");
+    const r = interference(fresh, { bodies: ["A", "C"] });
+    expect(r.count).toBe(1);
+    expect(r.interferences[0]!.intent).toBe("unintended");
   });
 });

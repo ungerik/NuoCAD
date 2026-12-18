@@ -247,7 +247,8 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
   const nearLeft = apart(nearList, (n) => ({ distance_mm: n.distance_mm }));
 
   // Each subject's nearest others: pairs already measured as they came out, the rest measured now.
-  const nearest: Record<string, { body: string; distance_mm: number }[]> = {};
+  // By a Map: a body may be named __proto__, which an object literal's assignment would take as its prototype.
+  const nearestRows = new Map<string, { body: string; distance_mm: number }[]>();
   if (nearestCount > 0) {
     for (const i of subjects) {
       const rows: { body: string; distance_mm: number }[] = [];
@@ -260,6 +261,8 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
           const [x, y] = i < j ? [i, j] : [j, i];
           const r = measurePair(doc.replayer, bodyOf(x), bodyOf(y), minVolume, tolerance);
           if (r.unchecked) {
+            // A pair measured only for the nearest list is still a pair not checked: listed, as the others are.
+            uncheckedList.push({ a: name(x), b: name(y), reason: r.unchecked, ...(r.distance ? { distance_mm: r.distance.distance } : {}) });
             failed.add(key);
             continue;
           }
@@ -269,10 +272,11 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
         rows.push({ body: name(j), distance_mm: d });
       }
       rows.sort((x, y) => x.distance_mm - y.distance_mm || index.get(x.body)! - index.get(y.body)!);
-      nearest[name(i)] = rows.slice(0, nearestCount);
+      nearestRows.set(name(i), rows.slice(0, nearestCount));
     }
   }
 
+  const nearest = Object.fromEntries(nearestRows);
   const alone = !pairSet && against === null && subjects.length === 1 && p.bodies != null;
   const ms = performance.now() - started;
   return ok({

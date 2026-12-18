@@ -6,9 +6,9 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
-import { directionalGap, GAP_STEPS, measureGap, type GapReads } from "../src/ops/clearance.js";
+import { directionalGap, GAP_STEPS, GAP_TRAVEL_MM, measureGap, type GapReads } from "../src/ops/clearance.js";
 import type { ReplayState } from "../src/ops/replay.js";
-import type { Body, Vec3 } from "../src/kernel/types.js";
+import { KernelFailure, type Body, type BodyDistance, type Vec3 } from "../src/kernel/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. B: 18 wide, 2 mm past A in x (x 42..60). C: overlaps A by 5 × 30 × 20 (x 35..50,
@@ -296,5 +296,109 @@ describe("inspect.gap", () => {
     // The threshold: 1e-9 × (the box diagonal, 17.3 mm)³ ≈ 5.2e-6 mm³.
     expect(measureGap(state, reads(1e-10), { name: "A" }, { name: "B" })).toMatchObject({ overlap_mm3: null, nominal_mm: 0 });
     expect(measureGap(state, reads(0.5), { name: "A" }, { name: "B" })).toMatchObject({ overlap_mm3: 0.5, nominal_mm: null });
+  });
+});
+
+/** The real kernel with its distance replaced: what a kernel that cannot measure, or measures nonsense, answers. */
+function kernelWithDistance(distance: (...args: Parameters<typeof kernel.distance>) => BodyDistance): typeof kernel {
+  return new Proxy(kernel, {
+    get(target, key) {
+      if (key === "distance") return distance;
+      const v = Reflect.get(target, key) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+/** Reads for measureGap around one distance answer (and a directional gap), two 10 mm cubes apart. */
+function stubReads(distance: () => BodyDistance, gapAlong: GapReads["gapAlong"] = () => ({ unknown: "not used" })): { reads: GapReads; state: ReplayState } {
+  const box10 = { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 };
+  const reads: GapReads = {
+    distanceBetween: distance,
+    overlapOf: () => null,
+    measure: () => ({ closed: true, volume_mm3: 1000, area_mm2: 600, center_of_mass: [5, 5, 5], bbox: box10, faces: 6, edges: 12 }),
+    facesNamedAt: () => [],
+    gapAlong,
+    faceIndexOn: () => ({ error: "not used", candidates: [] }),
+    faceNormal: () => null,
+  };
+  const body = {} as Body;
+  const state = { bodies: new Map([["A", { body, step: "a", maker: "a" }], ["B", { body, step: "b", maker: "b" }]]) } as unknown as ReplayState;
+  return { reads, state };
+}
+
+describe("clearance, after review", () => {
+  // Value: protects=a contact found a hair apart across faces met at a shallow angle is not a gap of the distance walked:
+  // a still travels the hair over the cosine, which is added, or the gap is unknown past GAP_TRAVEL_MM; fails_when=the
+  // walk stops at a separation below GAP_CONTACT_MM and reports the travel so far, short by up to d / cos (a max_mm would
+  // pass a gap that is over it); why_new=outside review of the branch (C7); seam=directionalGap; no_claim=curved faces,
+  // where d / cos is an estimate.
+  it("adds the travel a shallow contact still needs, or is unknown when it is too much", () => {
+    // b is the half-space n·x >= c ahead of a point a at the origin that moves along +x; n is nearly normal to x.
+    const plane = (cos: number, c: number) => (shift: Vec3): BodyDistance => {
+      const n: Vec3 = [cos, Math.sqrt(1 - cos * cos), 0];
+      const d = c - (n[0] * shift[0] + n[1] * shift[1] + n[2] * shift[2]);
+      return { distance: Math.max(d, 0), from: shift, to: [shift[0] + n[0] * d, shift[1] + n[1] * d, shift[2]], inner: false };
+    };
+    const boxes = { a: { min: [0, 0, 0] as Vec3, max: [1, 1, 1] as Vec3 }, b: { min: [0, 0, 0] as Vec3, max: [100, 100, 1] as Vec3 } };
+    // 5e-7 apart at a cosine of 1e-4: a travels 5e-3 mm to touch, 50 times the tolerance.
+    expect(directionalGap(plane(1e-4, 5e-7), boxes, [1, 0, 0])).toEqual({ unknown: expect.stringMatching(new RegExp(`not known to ${GAP_TRAVEL_MM} mm`)) });
+    // At a cosine of 0.5 the rest (1e-6) is within it, and added: the gap is the travel to the plane, c / cos.
+    const r = directionalGap(plane(0.5, 5e-7), boxes, [1, 0, 0]);
+    expect("gap" in r && r.gap).toBeCloseTo(1e-6, 12);
+  });
+
+  // Value: protects=a distance the kernel gives as NaN is no measurement: the gap is unknown, never a pass;
+  // fails_when=NaN slips through comparisons (every `<` is false) and reads as a gap that meets every limit;
+  // why_new=outside review of the branch (C8); seam=measurePair, measureGap; no_claim=which kernel inputs give NaN.
+  it("is unknown when the kernel gives a distance that is not a number", () => {
+    const { reads, state } = stubReads(() => ({ distance: NaN, from: [10, 5, 5], to: [12, 5, 5], inner: false }));
+    expect(measureGap(state, reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, unknown: "the kernel gave no finite distance" });
+    const ops = new PilotCadOps(kernelWithDistance(() => ({ distance: NaN, from: [0, 0, 0], to: [0, 0, 0], inner: false })), solver);
+    box(ops, { name: "A" });
+    box(ops, { p0: [35, 0], p1: [60, 30], name: "B" });
+    const req = must(ops.requirement.clearance({ prose: "A clears B", a: "A", b: "B", min_mm: 1 }, meta(ops, "a clearance requirement"))).requirement!;
+    expect(req.status).toBe("unknown");
+    // B overlaps A, so the pair is a candidate: not checked, rather than cleared on a NaN.
+    const crossed = must(ops.read("inspect.interference", {})) as { count: number; pairs_not_checked: number; unchecked: { reason: string }[] };
+    expect(crossed).toMatchObject({ count: 0, pairs_not_checked: 1 });
+    expect(crossed.unchecked[0]!.reason).toMatch(/no finite distance/);
+  });
+
+  // Value: protects=inspect.gap answers unknown, as a requirement does, when the kernel fails inside the directional walk;
+  // fails_when=the KernelFailure escapes measureGap and the read answers Internal; why_new=native review of the branch
+  // (N4); seam=measureGap around gapAlong; no_claim=the failure's wording.
+  it("is unknown when the directional walk fails in the kernel", () => {
+    const { reads, state } = stubReads(() => ({ distance: 2, from: [10, 5, 5], to: [12, 5, 5], inner: false }), () => {
+      throw new KernelFailure("distance", "no solution", "two bodies");
+    });
+    expect(measureGap(state, reads, { name: "A" }, { name: "B" }, "x")).toMatchObject({ nominal_mm: null, shortest_mm: 2, unknown: expect.stringMatching(/could not be measured: no solution/) });
+  });
+
+  // Value: protects=a pair measured only for the nearest list that the kernel cannot measure is listed as not checked,
+  // and the count says the check is incomplete; fails_when=the pair is dropped silently and unchecked_count reads 0;
+  // why_new=outside review of the branch (C12); seam=inspect.clearance's nearest pass; no_claim=the reason's wording.
+  it("lists a pair the nearest pass could not measure as not checked", () => {
+    const ops = new PilotCadOps(kernelWithDistance(() => {
+      throw new KernelFailure("distance", "no solution", "two bodies");
+    }), solver);
+    box(ops, { name: "A" });
+    box(ops, { p0: [200, 0], p1: [210, 10], name: "Far" });
+    const r = clearance(ops, { nearest: 1 });
+    expect(r.pairs_checked).toBe(0);
+    expect(r.unchecked).toEqual([{ a: "A", b: "Far", reason: "the distance could not be measured: no solution" }]);
+    expect(r.unchecked_count).toBe(1);
+  });
+
+  // Value: protects=a body may be named __proto__ and still gets its nearest list; fails_when=the list is assigned on an
+  // object literal, which takes it as the prototype and drops it from the answer; why_new=outside review of the branch
+  // (C13); seam=inspect.clearance's nearest; no_claim=other names.
+  it("keeps the nearest list of a body named __proto__", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "__proto__" });
+    box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
+    const r = clearance(ops, { nearest: 1 });
+    expect(Object.keys(r.nearest).sort()).toEqual(["B", "__proto__"]);
+    expectClose(r.nearest["__proto__"]![0]!.distance_mm, 2);
   });
 });

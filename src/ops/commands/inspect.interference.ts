@@ -106,11 +106,13 @@ const round = (ms: number) => Math.round(ms * 1000) / 1000;
  *  A Combine on the path that takes both (as its target and a tool, or two tools) joins, cuts or keeps that overlap.
  *  `declared` gives the reason a pair of makers is saved with as an intended contact (assembly.intended_contact.add),
  *  which counts first, as upstream's. */
-export function intentOf(doc: Pick<ReadContext, "folded">, a: string, b: string, declared?: (a: string, b: string) => string | null): string {
+export function intentOf(doc: Pick<ReadContext, "folded" | "state">, a: string, b: string, declared?: (a: string, b: string) => string | null): string {
   const reason = declared?.(a, b) ?? null;
   if (reason !== null) return `intended: declared (${reason})`;
+  // Only a Combine that built: one that failed left both bodies as they were, so their overlap is not its doing.
+  const built = new Set(doc.state.steps.filter((x) => x.status === "ok").map((x) => x.stepId));
   for (const s of doc.folded.steps) {
-    if (s.command !== "solid.combine" || doc.folded.retracted.has(s.stepId)) continue;
+    if (s.command !== "solid.combine" || doc.folded.retracted.has(s.stepId) || !built.has(s.stepId)) continue;
     const d = s.decided as { target?: unknown; tools?: unknown } | undefined;
     const makers = [d?.target, ...(Array.isArray(d?.tools) ? d.tools : [])].filter((m): m is string => typeof m === "string");
     if (makers.includes(a) && makers.includes(b)) return `intended: combined by ${s.stepId}`;
@@ -173,6 +175,7 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
     let distance: number | undefined;
     try {
       const d = doc.replayer.distanceBetween(A, B);
+      if (!Number.isFinite(d.distance)) throw new KernelFailure("distance", "the kernel gave no finite distance", `${a} and ${b}`);
       touching = d.inner || d.distance <= 1e-6;
       distance = d.inner ? 0 : d.distance;
     } catch (e) {

@@ -26,6 +26,14 @@ export interface PairOutcome {
   readonly unchecked: string | null;
 }
 
+/** Why a pair whose distance the kernel gave as NaN or infinite is not checked. */
+const NOT_FINITE = "the kernel gave no finite distance";
+
+/** Whether a measured distance and its points are numbers a verdict can rest on. */
+function finiteDistance(d: BodyDistance): boolean {
+  return Number.isFinite(d.distance) && [...d.from, ...d.to].every(Number.isFinite);
+}
+
 /** A distance below `tolerance` is contact: 0 (upstream). */
 function clamped(d: BodyDistance, tolerance: number): BodyDistance {
   return d.distance < tolerance ? { ...d, distance: 0 } : d;
@@ -44,16 +52,19 @@ export function measurePair(rp: PairReads, a: Body, b: Body, minVolume: number, 
     if (e instanceof KernelFailure) return { overlap: null, distance: null, unchecked: `the distance could not be measured: ${e.detail}` };
     throw e;
   }
+  // A distance the kernel could not settle (NaN, infinite) is no measurement: it would pass every limit.
+  if (!finiteDistance(d)) return { overlap: null, distance: null, unchecked: NOT_FINITE };
   const touching = d.inner || d.distance <= Math.max(tolerance, MIN_LENGTH_MM);
   if (!touching) return { overlap: null, distance: clamped(d, tolerance), unchecked: null };
-  if (!rp.measure(a).closed || !rp.measure(b).closed) return { overlap: null, distance: d.inner ? null : clamped(d, tolerance), unchecked: OPEN_BODY_NOT_CHECKED };
   let shared: SharedVolume | null;
   try {
+    if (!rp.measure(a).closed || !rp.measure(b).closed) return { overlap: null, distance: d.inner ? null : clamped(d, tolerance), unchecked: OPEN_BODY_NOT_CHECKED };
     shared = rp.overlapOf(a, b);
   } catch (e) {
     if (e instanceof KernelFailure) return { overlap: null, distance: d.inner ? null : clamped(d, tolerance), unchecked: `the overlap could not be worked out: ${e.detail}` };
     throw e;
   }
+  if (shared && !Number.isFinite(shared.volume_mm3)) return { overlap: null, distance: d.inner ? null : clamped(d, tolerance), unchecked: "the kernel gave no finite volume for the overlap" };
   if (shared && shared.volume_mm3 >= minVolume && shared.volume_mm3 > 0) return { overlap: shared, distance: null, unchecked: null };
   if (shared && shared.volume_mm3 > 0) return { overlap: shared, distance: { distance: 0, from: shared.center, to: shared.center, inner: false }, unchecked: null };
   return { overlap: null, distance: clamped(d, tolerance), unchecked: null };
@@ -139,11 +150,32 @@ export function directionalGap(
   let t = 0;
   for (let k = 0; k < GAP_STEPS; k++) {
     const d = distance([dir[0] * t, dir[1] * t, dir[2] * t]);
-    if (d.inner || d.distance <= GAP_CONTACT_MM) return { gap: t, from: [d.from[0] - dir[0] * t, d.from[1] - dir[1] * t, d.from[2] - dir[2] * t], to: d.to };
+    if (!finiteDistance(d)) return { unknown: NOT_FINITE };
+    if (d.inner || d.distance <= GAP_CONTACT_MM) {
+      // Contact bounds the separation, not the travel: a hair d apart across faces met at a shallow angle, a still moves
+      // about d / cos to touch. That rest is added, or the gap is unknown when it is more than the travel tolerance.
+      const rest = d.inner || d.distance === 0 ? 0 : restOfTravel(d, dir);
+      if (rest === null) return { unknown: `a meets b at too shallow an angle along the direction: the gap is not known to ${GAP_TRAVEL_MM} mm` };
+      return { gap: t + rest, from: [d.from[0] - dir[0] * t, d.from[1] - dir[1] * t, d.from[2] - dir[2] * t], to: d.to };
+    }
     t += d.distance;
     if (t > reach + GAP_CONTACT_MM) return notAhead;
   }
   return { unknown: `the gap along the direction did not settle within ${GAP_STEPS} steps (a slides past b at a very small distance)` };
+}
+
+/** The most the directional gap may be off by: a contact whose remaining travel is more is unknown. */
+export const GAP_TRAVEL_MM = 1e-4;
+
+/** How much further `a` travels along `dir` to close a contact `d` apart (its separation over the cosine between the
+ *  direction and the separation, exact for flat faces); null when that is more than GAP_TRAVEL_MM. */
+function restOfTravel(d: BodyDistance, dir: Vec3): number | null {
+  const n: Vec3 = [d.to[0] - d.from[0], d.to[1] - d.from[1], d.to[2] - d.from[2]];
+  const len = Math.hypot(n[0], n[1], n[2]);
+  if (!(len > 0)) return 0;
+  const cos = (n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2]) / len;
+  const rest = cos > 0 ? d.distance / cos : Infinity;
+  return rest <= GAP_TRAVEL_MM ? rest : null;
 }
 
 /** Whether the shadows of two boxes on the plane normal to the unit vector `dir` meet (each shadow taken as the 2D box
@@ -225,7 +257,13 @@ export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: G
   if (aFaces && !Array.isArray(aFaces)) return { ...out, lost: aFaces };
   if (bFaces && !Array.isArray(bFaces)) return { ...out, lost: bFaces };
   // The whole bodies overlap: no gap, whichever faces were named. A sliver below sliverVolume is contact (a gap of 0).
-  const pair = measurePair(rp, A, B, sliverVolume(rp, A, B), GAP_CONTACT_MM);
+  let pair: PairOutcome;
+  try {
+    pair = measurePair(rp, A, B, sliverVolume(rp, A, B), GAP_CONTACT_MM);
+  } catch (e) {
+    if (e instanceof KernelFailure) return { ...out, unknown: `the bodies could not be measured: ${e.detail}` };
+    throw e;
+  }
   if (pair.unchecked) return { ...out, unknown: pair.unchecked };
   if (pair.overlap && pair.distance === null) return { ...out, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0 };
   let shortest: BodyDistance;
@@ -235,6 +273,7 @@ export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: G
     if (e instanceof KernelFailure) return { ...out, unknown: `the distance could not be measured: ${e.detail}` };
     throw e;
   }
+  if (!finiteDistance(shortest)) return { ...out, unknown: NOT_FINITE };
   const shortestMm = shortest.distance < GAP_CONTACT_MM ? 0 : shortest.distance;
   const sides = (from: Vec3, to: Vec3) => ({ from, to, a_side: sideOf(state, rp, a.name, from), b_side: sideOf(state, rp, b.name, to) });
   if (along === undefined) return { ...out, nominal_mm: shortestMm, shortest_mm: shortestMm, ...sides(shortest.from, shortest.to) };
@@ -247,11 +286,22 @@ export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: G
       const r = rp.faceIndexOn(state, a.name, ref) as { error: string; candidates: readonly string[] };
       return { ...out, shortest_mm: shortestMm, lost: { side: "along", ref: { step: ref.step, role: ref.role }, error: r.error, candidates: r.candidates } };
     }
-    dir = rp.faceNormal(state.bodies.get(on.n)!.body, (on.r as { index: number }).index);
+    try {
+      dir = rp.faceNormal(state.bodies.get(on.n)!.body, (on.r as { index: number }).index);
+    } catch (e) {
+      if (e instanceof KernelFailure) return { ...out, shortest_mm: shortestMm, unknown: `the direction could not be read: ${e.detail}` };
+      throw e;
+    }
     if (!dir) return { ...out, shortest_mm: shortestMm, unknown: `face ${ref.role} of step ${ref.step} is curved: a direction is the normal of a flat face` };
   } else dir = unitOf(along);
   if (!dir) return { ...out, shortest_mm: shortestMm, unknown: "the direction is a zero vector" };
-  const gap = rp.gapAlong(A, B, dir, aFaces, bFaces);
+  let gap: DirectionalGap;
+  try {
+    gap = rp.gapAlong(A, B, dir, aFaces, bFaces);
+  } catch (e) {
+    if (e instanceof KernelFailure) return { ...out, along: dir, shortest_mm: shortestMm, unknown: `the gap along the direction could not be measured: ${e.detail}` };
+    throw e;
+  }
   if ("unknown" in gap) return { ...out, along: dir, shortest_mm: shortestMm, unknown: gap.unknown };
   return { ...out, along: dir, nominal_mm: gap.gap, shortest_mm: shortestMm, ...sides(gap.from, gap.to) };
 }
