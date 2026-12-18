@@ -19,6 +19,8 @@ export interface ReadContext {
   readonly folded: Folded;
   readonly revision: number;
   readonly head: number;
+  /** The active component (session state; "root" for the design, or a component's stepId). */
+  readonly activeComponent: string;
   readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
@@ -46,6 +48,10 @@ export interface CommandDef<P = unknown, R = unknown> {
   /** An extension step (effects `mutating`): turns the step's values into ordinary NuoCAD steps
    *  (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "The builder"). Pure: the same values give the same list. */
   readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
+  /** Whether an extension step (mutating) builds in a component of its own (`"own"`) or in the active component
+   *  (`"active"`, default). Reads and external commands take none (extensions plan, "Whether an extension step gets a
+   *  component of its own"). */
+  readonly component?: "own" | "active";
   /** The extension that registered this command (absent for NuoCAD's own). */
   readonly extension?: { readonly id: string; readonly version: string };
   /** NuoCAD's own command (no upstream solidcraft id, so not in the generated catalogue overlay). */
@@ -94,6 +100,10 @@ export function extensionError(ext: ExtensionDef): string | null {
     if (def.params?.kind !== "object" || !def.result) return `${def.id}: params is an object schema and result a schema (defineCommand with the schema builder)`;
     if (def.ownChecks) return `${def.id}: ownChecks is NuoCAD's own`;
     if (def.own) return `${def.id}: own is NuoCAD's own`;
+    if (def.component !== undefined) {
+      if (def.effects !== "mutating") return `${def.id}: only a step (mutating) takes a component; reads and external commands take none`;
+      if (def.component !== "own" && def.component !== "active") return `${def.id}: component ${JSON.stringify(def.component)} must be "own" or "active"`;
+    }
     switch (def.effects) {
       case "mutating":
         if (typeof def.build !== "function" || def.read) return `${def.id}: a step (mutating) has a build function and no read`;
@@ -133,12 +143,18 @@ export function sketchesOnPath(doc: Pick<ReadContext, "state" | "folded">): { id
 }
 
 /** A sketch by its step id or its name (case matched exactly, as sketch.edit takes it), or null; absent means the open
- *  sketch. The one rule for a sketch reference: the typed mutations (PilotCadOps.sketchByKey) resolve through it too. */
-export function sketchOf(doc: Pick<ReadContext, "state" | "folded">, key: string | undefined | null): string | null {
+ *  sketch. When two components hold sketches of the same name, the active component's wins. The one rule for a sketch
+ *  reference: the typed mutations (PilotCadOps.sketchByKey) resolve through it too. */
+export function sketchOf(doc: Pick<ReadContext, "state" | "folded"> & { readonly activeComponent?: string }, key: string | undefined | null): string | null {
   if (key == null) return doc.state.openSketch;
   if (doc.state.sketches.has(key)) return key;
   const named = sketchesOnPath(doc).filter((s) => s.name === key);
-  return named.length === 1 ? named[0]!.id : null;
+  if (named.length === 1) return named[0]!.id;
+  if (named.length > 1 && doc.activeComponent !== undefined) {
+    const local = named.filter((s) => (doc.state.sketches.get(s.id)?.component ?? "root") === doc.activeComponent);
+    if (local.length === 1) return local[0]!.id;
+  }
+  return null;
 }
 
 /**

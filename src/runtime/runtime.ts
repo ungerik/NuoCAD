@@ -353,7 +353,7 @@ export class CadRuntime {
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
       const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, topology, commit);
-      return { name: b.name, step: b.step, meshId: id, faces, edges, vertices };
+      return { name: b.name, step: b.step, meshId: id, faces, edges, vertices, ...(b.component !== undefined ? { component: b.component } : {}) };
     });
     if (commit) session.held = ids;
     return { bodies, meshes };

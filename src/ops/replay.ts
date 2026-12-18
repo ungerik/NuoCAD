@@ -33,7 +33,7 @@ import { SolverRestarting, type Determination, type Freedoms, type SketchSolver,
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
-import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
+import { conflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
@@ -50,7 +50,8 @@ import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
-import { toWorld } from "../geom/frame.js";
+import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
+import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -118,6 +119,13 @@ export interface StepResult {
   readonly followed?: readonly string[];
   /** Tapped solid.hole: cosmetic threads recorded by this step. Absent when not tapped. */
   readonly threads?: readonly ThreadInfo[];
+  /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
+  readonly componentResult?:
+    | { readonly kind: "create"; readonly component: string; readonly name: string; readonly parent: string }
+    | { readonly kind: "rename"; readonly component: string; readonly name: string }
+    | { readonly kind: "delete"; readonly deleted: readonly string[]; readonly features: readonly string[] }
+    | { readonly kind: "move_features"; readonly moved: readonly string[]; readonly component: string; readonly bodies: readonly string[] }
+    | { readonly kind: "move_bodies"; readonly bodies: readonly string[]; readonly component: string };
   readonly memoHit: boolean;
 }
 
@@ -138,9 +146,17 @@ export interface EvidenceMesh {
 
 export interface ReplayState {
   readonly steps: readonly StepResult[];
-  /** Each body by name: its shape, the step that last built it, and its maker (the step that made it a body: its identity,
-   *  which a rename of the body does not change). */
-  readonly bodies: ReadonlyMap<string, { readonly body: Body; readonly step: string; readonly maker: string }>;
+  /** Each body by name: its shape, the step that last built it, its maker (the step that made it a body: its identity,
+   *  which a rename of the body does not change), and its owning component (`"root"` or a component's stepId). */
+  readonly bodies: ReadonlyMap<string, { readonly body: Body; readonly step: string; readonly maker: string; readonly component: string; readonly transferred?: boolean }>;
+  /** Created (non-root) components on the path, in creation order, by their `component.create` stepId. */
+  readonly components: ReadonlyMap<string, Readonly<ComponentState>>;
+  /** Name of the root component (the design itself; default "Untitled", changed by `component.rename` on root). */
+  readonly rootName: string;
+  /** Effective component of each step after any `component.move_features` (`"root"` or a component's stepId). */
+  readonly stepComponent: ReadonlyMap<string, string>;
+  /** Steps removed by `component.delete`. */
+  readonly deletedSteps: ReadonlySet<string>;
   /** Per step that built a body, the maker of the body it built (a join's, the target's). */
   readonly makerOf: ReadonlyMap<string, string>;
   /** Per maker whose body a step removed (a boolean consumed it), that step. */
@@ -173,6 +189,8 @@ export interface ReplayState {
 export interface SketchState {
   readonly stepId: string;
   readonly frame: Frame;
+  /** Owning component (`"root"` or a component's stepId); updated by `component.move_features`. */
+  component: string;
   model: SketchModel;
   /** sketch.finish ran on it: no more geometry goes in. */
   closed: boolean;
@@ -224,7 +242,11 @@ interface Ctx {
    *  steps leave with them, as with a sketch.create retracted by an entry (noSketch). */
   sketchesOff: Set<string>;
   openSketch: SketchState | null;
-  bodies: Map<string, { body: Body; step: string; maker: string }>;
+  bodies: Map<string, { body: Body; step: string; maker: string; component: string; transferred?: boolean }>;
+  components: Map<string, ComponentState>;
+  rootName: string;
+  stepComponent: Map<string, string>;
+  deletedSteps: Set<string>;
   /** ReplayState.makerOf. */
   makerOf: Map<string, string>;
   /** Per maker step, the name its body has on this pass (its extrude's `name` as amended). */
@@ -330,7 +352,7 @@ export class Replayer {
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -399,7 +421,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
     // Requirements are evaluated against the end of the path, after every step (requirements.ts).
     const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
     return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
@@ -408,9 +430,11 @@ export class Replayer {
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
   private producersOf(step: FoldedStep, folded: Folded): string[] {
     const p = step.params;
+    const compDep = step.component && step.component !== ROOT_COMPONENT ? [step.component] : [];
+    const withComp = (deps: string[]) => (compDep.length ? [...compDep, ...deps] : deps);
     // A constraint or dimension on model geometry reads it as a projection does.
-    if (isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, p))) return [...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.linkProducers(step, folded)];
-    if (editsSketch(step.command)) return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
+    if (isLinkCommand(step.command) || (isSketchEdit(step.command) && stepRefs(step.command, p))) return withComp([...(typeof p["sketch"] === "string" ? [p["sketch"]] : []), ...this.linkProducers(step, folded)]);
+    if (editsSketch(step.command)) return withComp(typeof p["sketch"] === "string" ? [p["sketch"]] : []);
     if (step.command === "sketch.create" || step.command === "sketch.edit") {
       // A session waits, as a whole, for what its projections read: a sketch's steps run in their order and only one sketch
       // is open at a time, so the step that opens it waits rather than the projection alone. A sketch on a face waits for
@@ -422,16 +446,45 @@ export class Replayer {
         const res = folded.resolutions.get(conflictKey(step.stepId, face));
         out.push(res && "rebind" in res ? res.rebind.step : face.step);
       }
-      return out;
+      return withComp(out);
     }
     switch (step.command) {
+      case "component.create": {
+        const parent = typeof p["parent"] === "string" && p["parent"] !== ROOT_COMPONENT ? [p["parent"]] : [];
+        return withComp(parent);
+      }
+      case "component.rename": {
+        const c = typeof p["component"] === "string" && p["component"] !== ROOT_COMPONENT ? [p["component"]] : [];
+        return withComp(c);
+      }
+      case "component.delete": {
+        // Deletion runs at its exact log position after all steps before it.
+        const before: string[] = [];
+        for (const s of folded.steps) {
+          if (s === step) break;
+          before.push(s.stepId);
+        }
+        return before;
+      }
+      case "component.move_bodies": {
+        const c = typeof p["component"] === "string" && p["component"] !== ROOT_COMPONENT ? [p["component"]] : [];
+        return [...c, ...bodyStepsBefore(step, folded)];
+      }
+      case "component.move_features": {
+        const before: string[] = [];
+        for (const s of folded.steps) {
+          if (s === step) break;
+          before.push(s.stepId);
+        }
+        return before;
+      }
       case "sketch.finish":
-        return typeof p["sketch"] === "string" ? [p["sketch"]] : [];
+        return withComp(typeof p["sketch"] === "string" ? [p["sketch"]] : []);
       case "solid.extrude": {
         // The sketch and its last finish on the path: a sketch finished again after its finish was retracted, or after
         // Edit Sketch opened it again, must close before the extrude reads it, so the extrude builds from the sketch as
         // the last edit left it (a session Cancel Sketch took back does not count).
-        if (typeof p["sketch"] !== "string") return [];
+        if (typeof p["sketch"] !== "string") return compDep;
         const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
         const own = finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
         // To Object reads its face's or corner's step (after its resolution: a rebind may name a later one).
@@ -440,20 +493,20 @@ export class Replayer {
         const res = ref ? folded.resolutions.get(conflictKey(step.stepId, ref)) : undefined;
         if (ref) own.push(res && "rebind" in res ? res.rebind.step : ref.step);
         // A join, cut or intersect reads the bodies as they stand at its place in the log, and so does Through All.
-        return (p["operation"] === undefined || p["operation"] === "new") && !throughAll(p) && p["through_all2"] !== true ? own : [...own, ...bodyStepsBefore(step, folded)];
+        return withComp((p["operation"] === undefined || p["operation"] === "new") && !throughAll(p) && p["through_all2"] !== true ? own : [...own, ...bodyStepsBefore(step, folded)]);
       }
       case "solid.combine":
-        return bodyStepsBefore(step, folded);
+        return withComp(bodyStepsBefore(step, folded));
       case "solid.emboss":
       case "solid.engrave": {
         // The sketch and its last finish, the bodies as they stand at its place in the log, and the face's step (after its
         // resolution: a rebind may name a later one).
-        if (typeof p["sketch"] !== "string") return bodyStepsBefore(step, folded);
+        if (typeof p["sketch"] !== "string") return withComp(bodyStepsBefore(step, folded));
         const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
         const face = parseFaceRef(p["face"]);
         const res = face ? folded.resolutions.get(conflictKey(step.stepId, face)) : undefined;
         const faceStep = face ? [res && "rebind" in res ? res.rebind.step : face.step] : [];
-        return [p["sketch"], ...(finish ? [finish.stepId] : []), ...bodyStepsBefore(step, folded), ...faceStep];
+        return withComp([p["sketch"], ...(finish ? [finish.stepId] : []), ...bodyStepsBefore(step, folded), ...faceStep]);
       }
       case "solid.hole": {
         const own: string[] = [];
@@ -472,9 +525,9 @@ export class Replayer {
       case "canvas.insert": {
         // A canvas on a face waits for the face's step (after its resolution: a rebind may name a later one).
         const face = parseFacePlane(p["plane"]);
-        if (!face) return [];
+        if (!face) return compDep;
         const res = folded.resolutions.get(conflictKey(step.stepId, face));
-        return [res && "rebind" in res ? res.rebind.step : face.step];
+        return withComp([res && "rebind" in res ? res.rebind.step : face.step]);
       }
       case "canvas.edit":
       case "canvas.frame_sketch":
@@ -482,12 +535,12 @@ export class Replayer {
       case "canvas.straighten":
       case "canvas.delete":
         // The canvas's insert (recorded by its step id): a step of a canvas whose insert waits for its face waits too.
-        return typeof p["canvas"] === "string" ? [p["canvas"]] : [];
+        return withComp(typeof p["canvas"] === "string" ? [p["canvas"]] : []);
       case "surface.extrude": {
         // As solid.extrude: the sketch and its last finish on the path.
-        if (typeof p["sketch"] !== "string") return [];
+        if (typeof p["sketch"] !== "string") return compDep;
         const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === p["sketch"] && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
-        return finish ? [p["sketch"], finish.stepId] : [p["sketch"]];
+        return withComp(finish ? [p["sketch"], finish.stepId] : [p["sketch"]]);
       }
       case "surface.thicken": {
         // The step that made the body it thickens, as the thicken recorded it, or for an entry that records none the
@@ -495,15 +548,15 @@ export class Replayer {
         const bound = thickenBinding(step) ?? thickenMaker(step, folded);
         const own = bound === null ? [] : [bound];
         // A join, cut or intersect reads the bodies as they stand at its place in the log, as an extrude's does.
-        return p["operation"] === undefined || p["operation"] === "new" ? own : [...own, ...bodyStepsBefore(step, folded)];
+        return withComp(p["operation"] === undefined || p["operation"] === "new" ? own : [...own, ...bodyStepsBefore(step, folded)]);
       }
       case "solid.fillet":
-        return (parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
+        return withComp((parseFilletEdges(p["edges"])?.refs ?? []).map((ref) => {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
           return res && "rebind" in res ? res.rebind.step : ref.step;
-        });
+        }));
       default:
-        return [];
+        return compDep;
     }
   }
 
@@ -547,9 +600,169 @@ export class Replayer {
     return out;
   }
 
+  /** Runs a logged component tree step (`component.create`, `.rename`, `.delete`, `.move_features`, `.move_bodies`). */
+  private runComponentStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    switch (step.command) {
+      case "component.create": {
+        const parent = typeof p["parent"] === "string" ? p["parent"] : (step.component ?? ROOT_COMPONENT);
+        if (parent !== ROOT_COMPONENT && !ctx.components.has(parent)) {
+          if (folded.retracted.has(parent) || ctx.deletedSteps.has(parent)) {
+            ctx.onPath.delete(step.stepId);
+            return stepRetracted(base);
+          }
+          return ctx.onPath.has(parent)
+            ? stepSkipped(base, `parent component ${parent} did not build`)
+            : stepFailed(base, `no parent component ${parent}`);
+        }
+        if (ctx.components.size >= MAX_COMPONENTS) return stepFailed(base, "too many components");
+        if (componentDepth(ctx.components, parent) >= MAX_COMPONENT_DEPTH) return stepFailed(base, "new component exceeds occurrence depth limit");
+        const raw = typeof p["name"] === "string" ? p["name"].trim() : "";
+        const name = raw ? raw : freshComponentName(ctx.components);
+        const frame = composeFrame(componentFrame(ctx.components, parent), IDENTITY_FRAME);
+        ctx.components.set(step.stepId, { id: step.stepId, name, parent, frame });
+        ctx.stepComponent.set(step.stepId, parent);
+        return { result: { ...base, status: "ok", componentResult: { kind: "create", component: step.stepId, name, parent }, memoHit: false } };
+      }
+      case "component.rename": {
+        const comp = typeof p["component"] === "string" ? p["component"] : (step.component ?? ROOT_COMPONENT);
+        const parsed = parseComponentName(p["name"]);
+        if ("error" in parsed) return stepFailed(base, parsed.error);
+        if (comp === ROOT_COMPONENT) {
+          ctx.rootName = parsed.name;
+        } else {
+          const c = ctx.components.get(comp);
+          if (!c) return stepFailed(base, `no component ${comp}`);
+          c.name = parsed.name;
+        }
+        return { result: { ...base, status: "ok", componentResult: { kind: "rename", component: comp, name: parsed.name }, memoHit: false } };
+      }
+      case "component.delete": {
+        const target = typeof p["component"] === "string" ? p["component"] : "";
+        if (target === ROOT_COMPONENT) return stepFailed(base, "the design itself can't be deleted");
+        if (!ctx.components.has(target)) return stepFailed(base, `no component ${target}`);
+        const gone = componentsWithin(ctx.components, target);
+        const deletedComps = [...ctx.components.keys()].filter((id) => gone.has(id));
+        for (const id of deletedComps) ctx.components.delete(id);
+        const atOrder = ctx.order.get(step.stepId) ?? Infinity;
+        for (const [name, b] of [...ctx.bodies]) {
+          if (!gone.has(b.component)) continue;
+          ctx.bodies.delete(name);
+          const history = ctx.bodyHistory.get(name) ?? [];
+          const after = history.reduce((m, h) => Math.max(m, h.order), -Infinity);
+          history.push({ order: Math.max(atOrder, after), body: null, step: step.stepId, maker: b.maker, component: b.component });
+          ctx.bodyHistory.set(name, history);
+          ctx.consumed.set(name, step.stepId);
+        }
+        let closedOpen = false;
+        for (const [sid, sk] of [...ctx.sketches]) {
+          if (!gone.has(sk.component)) continue;
+          ctx.sketches.delete(sid);
+          if (ctx.openSketch?.stepId === sid) closedOpen = true;
+        }
+        for (const [cid, cv] of [...ctx.canvases]) {
+          if (gone.has(cv.component ?? ROOT_COMPONENT)) ctx.canvases.delete(cid);
+        }
+        const deletedFeatures: string[] = [];
+        for (const s of folded.steps) {
+          if (s === step) break;
+          if (folded.retracted.has(s.stepId) || ctx.deletedSteps.has(s.stepId)) continue;
+          const sc = ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
+          if (gone.has(s.stepId)) {
+            ctx.deletedSteps.add(s.stepId);
+          } else if (gone.has(sc)) {
+            ctx.deletedSteps.add(s.stepId);
+            if (FEATURE_COMMANDS.has(s.command)) deletedFeatures.push(s.stepId);
+          }
+        }
+        return {
+          result: { ...base, status: "ok", componentResult: { kind: "delete", deleted: deletedComps, features: deletedFeatures }, memoHit: false },
+          ...(closedOpen ? { openSketch: null } : {}),
+        };
+      }
+      case "component.move_bodies": {
+        const dest = typeof p["component"] === "string" ? p["component"] : (step.component ?? ROOT_COMPONENT);
+        if (dest !== ROOT_COMPONENT && !ctx.components.has(dest)) return stepFailed(base, `no component ${dest}`);
+        const names = Array.isArray(p["bodies"]) ? (p["bodies"] as unknown[]) : [];
+        const makers = Array.isArray(step.decided?.["bodies"]) ? (step.decided["bodies"] as unknown[]) : [];
+        if (!names.length) return stepFailed(base, "bodies must list bodies");
+        const resolved: { name: string; entry: { body: Body; step: string; maker: string; component: string; transferred?: boolean } }[] = [];
+        for (let i = 0; i < names.length; i++) {
+          const maker = typeof makers[i] === "string" ? (makers[i] as string) : undefined;
+          const byMaker = maker !== undefined ? ctx.makers.get(maker) : undefined;
+          const name = byMaker ?? (typeof names[i] === "string" ? (names[i] as string) : undefined);
+          const b = name !== undefined ? ctx.bodies.get(name) : undefined;
+          if (!name || !b) return stepFailed(base, `no body \`${String(names[i])}\``);
+          resolved.push({ name, entry: b });
+        }
+        const atOrder = ctx.order.get(step.stepId) ?? Infinity;
+        for (const { name, entry } of resolved) {
+          ctx.bodies.set(name, { ...entry, component: dest, transferred: true });
+          const history = ctx.bodyHistory.get(name) ?? [];
+          const after = history.reduce((m, h) => Math.max(m, h.order), -Infinity);
+          history.push({ order: Math.max(atOrder, after), body: entry.body, step: entry.step, maker: entry.maker, component: dest });
+          ctx.bodyHistory.set(name, history);
+        }
+        return { result: { ...base, status: "ok", componentResult: { kind: "move_bodies", bodies: resolved.map((r) => r.name), component: dest }, memoHit: false } };
+      }
+      case "component.move_features": {
+        const dest = typeof p["component"] === "string" ? p["component"] : (step.component ?? ROOT_COMPONENT);
+        if (dest !== ROOT_COMPONENT && !ctx.components.has(dest)) return stepFailed(base, `no component ${dest}`);
+        const features = Array.isArray(p["features"]) ? (p["features"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+        if (!features.length) return stepFailed(base, "features must list features");
+        const featureSet = new Set(features);
+        const movedNames: string[] = [];
+        for (const fid of features) {
+          const target = folded.steps.find((s) => s.stepId === fid && !folded.retracted.has(s.stepId) && !ctx.deletedSteps.has(s.stepId));
+          if (!target) return stepFailed(base, `no feature ${fid}`);
+          ctx.stepComponent.set(fid, dest);
+          const sk = ctx.sketches.get(fid);
+          if (sk) {
+            sk.component = dest;
+            for (const s of folded.steps) {
+              if (s.params["sketch"] === fid && (editsSketch(s.command) || s.command === "sketch.finish" || s.command === "sketch.edit")) {
+                ctx.stepComponent.set(s.stepId, dest);
+              }
+            }
+          }
+          movedNames.push(featureNameOf(folded, fid, ctx.deletedSteps));
+        }
+        const movedBodies: string[] = [];
+        const atOrder = ctx.order.get(step.stepId) ?? Infinity;
+        for (const [name, b] of [...ctx.bodies]) {
+          if (!featureSet.has(b.maker)) continue;
+          ctx.bodies.set(name, { ...b, component: dest });
+          const history = ctx.bodyHistory.get(name) ?? [];
+          const after = history.reduce((m, h) => Math.max(m, h.order), -Infinity);
+          history.push({ order: Math.max(atOrder, after), body: b.body, step: b.step, maker: b.maker, component: dest });
+          ctx.bodyHistory.set(name, history);
+          movedBodies.push(name);
+        }
+        return { result: { ...base, status: "ok", componentResult: { kind: "move_features", moved: movedNames, component: dest, bodies: movedBodies }, memoHit: false } };
+      }
+      default:
+        return stepFailed(base, `unknown component command ${step.command}`);
+    }
+  }
+
   private runStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
+    // Every step belongs to one component (left out for root). If that component was retracted, deleted or did not
+    // build, steps inside it leave with it (as a sketch's steps leave with a retracted sketch.create).
+    const ownComp = step.component ?? ROOT_COMPONENT;
+    if (step.command !== "component.create" && ownComp !== ROOT_COMPONENT && !ctx.components.has(ownComp)) {
+      if (folded.retracted.has(ownComp) || ctx.deletedSteps.has(ownComp)) {
+        ctx.onPath.delete(step.stepId);
+        return stepRetracted(base);
+      }
+      return ctx.onPath.has(ownComp)
+        ? stepSkipped(base, `component ${ownComp} did not build`)
+        : stepFailed(base, `component ${ownComp} is not on the path`);
+    }
+    ctx.stepComponent.set(step.stepId, ownComp);
+    if (isLoggedComponentCommand(step.command)) return this.runComponentStep(step, folded, ctx);
     /** A sketch op whose sketch is missing: skipped when the sketch.create is on the path but did not build. A step of
      *  the sketch itself (an edit, its finish) whose sketch.create was retracted (Delete, Cancel Sketch) is gone with it,
      *  as upstream's sketch is one feature, and comes back with it on Undo; an extrude of it fails. A sketch.create a
@@ -606,7 +819,7 @@ export class Replayer {
         if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a canvas goes on a flat face or a plane`);
         face = { frame: faceFrame(geometry.plane.origin, geometry.plane.normal), at, ref: located.ref };
       }
-      const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face);
+      const r = runCanvasStep(step.command, step.stepId, p, step.decided, ctx.canvases, face, ownComp === ROOT_COMPONENT ? undefined : ownComp);
       return "error" in r ? stepFailed(base, r.error) : { result: { ...base, status: "ok", ...(r.turned !== undefined ? { turned: r.turned } : {}), memoHit: false } };
     }
     switch (step.command) {
@@ -626,7 +839,7 @@ export class Replayer {
         if ("result" in placed) return placed;
         const frame = placed.frame;
         // A sketch on a face is where the face is now: its hash follows the face.
-        const s: SketchState = { stepId: step.stepId, frame, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash(placed.onFace || p["flip"] !== undefined ? [step.stepId, p, frame] : [step.stepId, p]) };
+        const s: SketchState = { stepId: step.stepId, frame, component: ownComp, model: emptySketch(), closed: false, finished: false, report: { status: "ok", dof: 0, redundant: [], conflicting: [], solver: "none" }, hash: hash(placed.onFace || p["flip"] !== undefined ? [step.stepId, p, frame] : [step.stepId, p]) };
         ctx.sketches.set(step.stepId, s);
         ctx.stepHash.set(step.stepId, s.hash);
         return { result: { ...base, status: "ok", memoHit: false }, openSketch: s };
@@ -1200,7 +1413,10 @@ export class Replayer {
       const { info, geometry } = located;
       if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a sketch goes on a flat face or a plane`);
       frame = faceFrame(geometry.plane.origin, geometry.plane.normal);
-    } else frame = resolveFrame(p["plane"]);
+    } else {
+      const local = resolveFrame(p["plane"]);
+      frame = local ? composeFrame(componentFrame(ctx.components, step.component ?? ROOT_COMPONENT), local) : null;
+    }
     if (!frame) return stepFailed(base, `unknown plane ${JSON.stringify(p["plane"])}`);
     // Upstream flip_param, as paramsError refuses it: a face already faces outward, so a log or amend carrying a flip on
     // one is refused rather than built into the material.
@@ -1478,16 +1694,19 @@ export class Replayer {
    *  (StepPart). The memo entry is keyed on the bodies' makers, not their names (`names`, as the step meets them, which its
    *  outcome carries): a rename of a body renames the outcome a hit reuses and rebuilds nothing. */
   private buildBodies(step: FoldedStep, ctx: Ctx, key: string, names: readonly string[], build: () => Outcome): { result: StepResult } {
+    const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const settle = (outcome: Outcome): { topology?: Topology; bodies?: StepResult["bodies"] } => {
       for (const c of outcome.changes) {
+        const prev = ctx.bodies.get(c.name);
+        const comp = prev?.component ?? stepComp;
         const history = ctx.bodyHistory.get(c.name) ?? [];
         // A body stands no earlier in the log than the one it was built on: a fillet rebound onto a later extrude is built
         // right after that extrude, so a step between them reads the fillet's body, not the extrude's sharp one.
         const after = history.reduce((m, h) => Math.max(m, h.order), -Infinity);
-        history.push({ order: Math.max(ctx.order.get(step.stepId) ?? Infinity, after), body: c.body, step: step.stepId, maker: c.maker });
+        history.push({ order: Math.max(ctx.order.get(step.stepId) ?? Infinity, after), body: c.body, step: step.stepId, maker: c.maker, component: comp });
         ctx.bodyHistory.set(c.name, history);
         if (c.body) {
-          ctx.bodies.set(c.name, { body: c.body, step: step.stepId, maker: c.maker });
+          ctx.bodies.set(c.name, { body: c.body, step: step.stepId, maker: c.maker, component: comp, ...(prev?.transferred ? { transferred: true } : {}) });
           if (c.topology) ctx.topologyOf.set(c.body, c.topology);
           ctx.makers.set(c.maker, c.name);
           ctx.consumed.delete(c.name);
@@ -1618,12 +1837,13 @@ export class Replayer {
       const to = face ? this.toBody(step, folded, ctx) : null;
       if (face) return { targets: to && to.maker !== face.maker ? [face, to] : [face], named: true };
     }
-    // Every body as it stands at the step's place, in the order their makers come in the log (a join that meets none
-    // joins the first, upstream's document order).
+    // Every body in the step's component as it stands at the step's place, in the order their makers come in the log (a
+    // join that meets none joins the first, upstream's document order). Bodies in other components are out of scope.
+    const stepComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const all: ResolvedBody[] = [];
     for (const name of ctx.bodyHistory.keys()) {
       const e = bodyEntryAt(ctx, name, step.stepId);
-      if (e?.body) all.push({ name, body: e.body, step: e.step, maker: e.maker });
+      if (e?.body && e.component === stepComp) all.push({ name, body: e.body, step: e.step, maker: e.maker });
     }
     all.sort((a, b) => (ctx.order.get(a.maker) ?? Infinity) - (ctx.order.get(b.maker) ?? Infinity) || (a.maker < b.maker ? -1 : a.maker > b.maker ? 1 : 0));
     return { targets: all, named: false };
@@ -3170,6 +3390,7 @@ interface BodyAt {
   readonly body: Body | null;
   readonly step: string;
   readonly maker: string;
+  readonly component: string;
 }
 
 /** Body `name` as it stood just before step `at` in the log: the last shape a step before it built (Ctx.bodyHistory). */
@@ -3265,7 +3486,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
   const out: string[] = [];
   for (const s of folded.steps) {
     if (s === step) break;
-    if (BODY_MAKERS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") out.push(s.stepId);
+    if (BODY_MAKERS.has(s.command) || s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") out.push(s.stepId);
   }
   return out;
 }
@@ -3381,6 +3602,38 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
   return picked;
+}
+
+/** Top-level feature commands (those that appear as items in the timeline, browser Features/Sketches folders, and
+ *  `component.list` / `component.move_features`). */
+export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
+  "sketch.create": "Sketch",
+  "solid.extrude": "Extrude",
+  "solid.fillet": "Fillet",
+  "solid.combine": "Combine",
+  "solid.emboss": "Emboss",
+  "solid.engrave": "Engrave",
+  "surface.extrude": "SurfaceExtrude",
+  "surface.thicken": "Thicken",
+};
+export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE_KIND_NAMES));
+
+/** A feature's display name (upstream `feature.name`): a sketch's explicit `name` if given, else `<Kind><n>` numbered
+ *  among live steps of that kind on the path. */
+export function featureNameOf(folded: Folded, stepId: string, deleted?: ReadonlySet<string>): string {
+  const counts = new Map<string, number>();
+  for (const s of folded.steps) {
+    if (folded.retracted.has(s.stepId) || deleted?.has(s.stepId)) continue;
+    const kind = FEATURE_KIND_NAMES[s.command];
+    if (!kind) continue;
+    const n = (counts.get(kind) ?? 0) + 1;
+    counts.set(kind, n);
+    if (s.stepId === stepId) {
+      if (s.command === "sketch.create" && typeof s.params["name"] === "string") return s.params["name"];
+      return `${kind}${n}`;
+    }
+  }
+  return stepId;
 }
 
 /** A sketch's name as the timeline shows it: the one its sketch.create step was given, else Sketch<n> by its place among
