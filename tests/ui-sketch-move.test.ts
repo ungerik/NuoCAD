@@ -93,6 +93,31 @@ describe("the Move/Copy dialog", () => {
     expect(withAnchor({ c: [1, 1], t: [2, 3], a: 0 }, [10, 10]).t).toEqual([2, 3]);
   });
 
+  // Value: protects=a Center point picked after an Angle is typed: the point becomes the pivot `sketch.move` gets and
+  // the distances change so that nothing staged moves; fails_when=the staged geometry jumps when the Center is
+  // picked (the move was the one for withAnchor's pivot, not the picked point); seam=sketchMove.ts pickIntoMove,
+  // aboutPivot.
+  it("keeps the staged geometry when a Center is picked after a turn", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    const sk = activeSketch()!;
+    const d: SketchMoveDialogState = { ...newMoveDialog(["l1", "l2", "l3", "l4"]), x: "1 mm", y: "2 mm", angle: "90 deg" };
+    const before = poseOf(d, sk) as Pose;
+    const corner = pointAt([20, 10]);
+    const change = pickIntoMove({ ...d, input: 1 }, sk, { kind: "skpoint", id: corner });
+    if (typeof change === "string") throw new Error(change);
+    const next = { ...d, ...change };
+    expect(next.center).toEqual({ point: corner });
+    const after = poseOf(next, sk) as Pose;
+    expect(after.c).toEqual([20, 10]);
+    for (const q of sk.points.map((x) => x.pos)) {
+      const [a, b] = [placed(before, q), placed(after, q)];
+      expect(b[0]).toBeCloseTo(a[0], 9);
+      expect(b[1]).toBeCloseTo(a[1], 9);
+    }
+    expect(moveCall(next, sk)).toMatchObject({ params: { angle: 90, center: corner } });
+  });
+
   // Value: protects=what a handle's drag writes (canvas.rs sketch_move_drag): the value at the press plus the drag
   // snapped to the step, the other distance's text kept, an untouched distance's text kept as typed, a free drag at
   // every digit the field shows, the turn on 5° steps written to a hundredth, and the ring's unwrapping the short way

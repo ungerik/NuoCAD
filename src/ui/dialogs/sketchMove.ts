@@ -96,6 +96,13 @@ export function withAnchor(p: Pose, target: Vec2): Pose {
   return { c, t: [target[0] - c[0], target[1] - c[1]], a: p.a };
 }
 
+/** The same placement turned about `c` instead: the move becomes what keeps every staged point where it was, so a
+ *  Center picked after a turn moves nothing (the pivot is the picked point, as `sketch.move` gets it). */
+export function aboutPivot(p: Pose, c: Vec2): Pose {
+  const at = placed(p, c);
+  return { c, t: [at[0] - c[0], at[1] - c[1]], a: p.a };
+}
+
 /** A field's value: empty reads as none (sketch_move_ui.rs vector), else the number it says, or null. */
 function read(text: string, parse: (t: string) => number | null): number | null {
   return text.trim() === "" ? 0 : parse(text);
@@ -202,7 +209,7 @@ export function pickIntoMove(d: SketchMoveDialogState, sk: SketchView, hit: { ki
     const at = pos(sk, hit.id);
     const p = poseOf(d, sk);
     if (!at || typeof p === "string") return { center: { point: hit.id } };
-    return { center: { point: hit.id }, ...poseFields(withAnchor(p, at)) };
+    return { center: { point: hit.id }, ...poseFields(aboutPivot(p, at)) };
   }
   const key = d.input === 2 ? "from" : "to";
   const value = d[key] === hit.id ? null : hit.id;
