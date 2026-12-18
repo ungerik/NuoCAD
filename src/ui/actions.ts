@@ -281,7 +281,8 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "sketch.move": {
-      // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities.
+      // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities, and as a pick dialog
+      // (dialogs.rs wants_picks) it keeps the selection for its Cancel.
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
       s.openDialog(newMoveDialog(entities), true);
       return;

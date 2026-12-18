@@ -296,4 +296,21 @@ describe("Cancel of a pick dialog", () => {
     s().cancelDialog();
     expect(s().selection).toEqual([{ kind: "skcurve", id: circle }]);
   });
+
+  // Value: protects=Move/Copy is a pick dialog too (upstream dialogs.rs wants_picks: Mod::Move has inputs, so
+  // take_preselection runs for it): Cancel puts back the curves it took; fails_when=Move clears the selection itself and
+  // opens without keeping it, so Cancel loses the picks; why_new=pre-landing review of the b01cd951 port; seam=actions
+  // start, store cancelDialog.
+  it("restores the sketch curves Move/Copy took", async () => {
+    await connected();
+    const s = () => useStore.getState();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a circle");
+    const circle = s().snapshot!.sketches.at(-1)!.curves[0]!.id;
+    s().select({ kind: "skcurve", id: circle });
+    await start("sketch.move");
+    expect([dialog("sketchMove").entities, s().selection]).toEqual([[circle], []]);
+    s().cancelDialog();
+    expect(s().selection).toEqual([{ kind: "skcurve", id: circle }]);
+  });
 });

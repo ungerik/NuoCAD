@@ -17,6 +17,19 @@ function twelveParts(): PilotCadOps {
 }
 
 describe("inspect.measure count_only and paging", () => {
+  // Value: protects=a count_only only known at run time is typed as either reply, so a script must check for bodies
+  // before reading them; fails_when=the general overload types bodies as always there again and `r.bodies.map` compiles
+  // and throws (tsc over tests fails on the unused @ts-expect-error); why_new=pre-landing review of the b01cd951 port;
+  // seam=none; no_claim=spec/cad-api.ts's InspectOps (the same overloads, checked by tsc over spec/ only).
+  it("types a count_only known only at run time as either reply", () => {
+    const ops = twelveParts();
+    const countOnly: boolean = ops.getState().steps.length > 0;
+    const r = must(ops.inspect.measure({ count_only: countOnly }));
+    // @ts-expect-error bodies is absent when count_only was true
+    expect(r.bodies).toBeUndefined();
+    expect(r).toEqual({ body_count: 12 });
+  });
+
   // Value: protects=count_only answers {body_count} alone, limit/offset measure one page with body_count the number
   // matching, offset and truncated, and the plain reply carries body_count with no paging keys (upstream 711a833fe1);
   // fails_when=the page is cut wrong, body_count counts the page, or offset/truncated leak into the plain reply;
