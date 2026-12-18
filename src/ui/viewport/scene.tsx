@@ -14,6 +14,7 @@ import { back, camera, dot as dotV, eye, fovOf, gridStep, halfHeight, originSize
 import { cssColor, disposeLine, disposeMaterial, lineMaterial, lineSegments, segmentsWith } from "./lines";
 import { candidatesOf, silhouetteSegments } from "./silhouette";
 import { styleDraws, type VisualStyle } from "./viewSettings";
+import type { BodyTint } from "./previewLook";
 import { bodyMaterial, lifted, srgb } from "./materials";
 import { curvePolyline } from "../sketch/geom";
 import { conflictHeld } from "../sketch/annotate";
@@ -242,7 +243,7 @@ function faceGeometry(mesh: DisplayTessellation, k: number): THREE.BufferGeometr
   return g;
 }
 
-export type BodyTint = "normal" | "preview_new" | "preview_add";
+export type { BodyTint } from "./previewLook";
 
 /**
  * One body in a visual style (viewport.rs body_scene), plus face and edge highlights for hover and selection:
@@ -251,7 +252,7 @@ export type BodyTint = "normal" | "preview_new" | "preview_add";
  * from its faces); or shaded with edges, and the edges behind the model 1 px in `text` at 35% (Shaded with hidden
  * edges).
  */
-export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
+export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: { view: BodyView; mesh: DisplayTessellation; tint: BodyTint; added?: readonly number[] | undefined; hover: Sel | null; selection: readonly Sel[]; style?: VisualStyle }) {
   const t = useTokens();
   const draws = styleDraws(style);
   const bodySelected = selection.some((s) => s.kind === "body" && s.body === view.name);
@@ -300,6 +301,8 @@ export function Body({ view, mesh, tint, hover, selection, style = 0 }: { view: 
       {/* After the face highlights (renderOrder 1), which hide nothing behind them from it either. */}
       {hiddenEdges && <primitive object={hiddenEdges} renderOrder={1.5} />}
       {!draws.faces && <Silhouettes mesh={mesh} color={t.text} />}
+      {/* The faces a previewed feature adds to the body it changes, shaded in the added colour (preview.rs tint_new). */}
+      {draws.faces && added && added.length > 0 && <FacesTint mesh={mesh} faces={added} color={t.preview_add} />}
       {faceSel.map((k) => (
         <FaceHighlight key={`fs${k}`} mesh={mesh} index={k} color={srgb(FIXED.sel_face)} lit={false} />
       ))}
@@ -364,6 +367,26 @@ function Silhouettes({ mesh, color }: { mesh: DisplayTessellation; color: string
     drawn.current.line = l;
   });
   return <group ref={group} />;
+}
+
+/** Faces of a body drawn over it in one colour, shaded (a preview's added material). */
+function FacesTint({ mesh, faces, color }: { mesh: DisplayTessellation; faces: readonly number[]; color: string }) {
+  const geometry = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(mesh.positions, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(mesh.normals, 3));
+    const parts = faces.flatMap((k) => (mesh.faces[k] ? [mesh.indices.subarray(mesh.faces[k]!.start, mesh.faces[k]!.start + mesh.faces[k]!.count)] : []));
+    const idx = new Uint32Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) idx.set(p, at), (at += p.length);
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    return g;
+  }, [mesh, faces]);
+  // Pulled toward the eye as a face highlight is, so it wins over the body's own faces; under the highlights (order 0.5).
+  const material = useMemo(() => trackShaded(bodyMaterial({ base: srgb(color), lit: true, offset: -1 })), [color]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useEffect(() => () => untrack(material), [material]);
+  return <mesh geometry={geometry} material={material} renderOrder={0.5} />;
 }
 
 function FaceHighlight({ mesh, index, color, lit }: { mesh: DisplayTessellation; index: number; color: THREE.Vector3; lit: boolean }) {

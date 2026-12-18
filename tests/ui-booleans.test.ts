@@ -12,6 +12,7 @@ import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
+import { previewLooks } from "../src/ui/viewport/previewLook.js";
 import { connected, mutated } from "./ui-support.js";
 
 /** Two overlapping boxes, A and B, as the UI's calls build them. */
@@ -134,6 +135,53 @@ describe("the Extrude dialog's Operation and Target Bodies", () => {
     const first = useStore.getState().snapshot!.steps.find((s) => s.command === "solid.extrude")!.stepId;
     await editFeature(first);
     expect(Object.keys((extrudeCall(dialog("extrude")) as Extract<OpCall, { op: "amend" }>).params).sort()).toEqual(["direction", "distance", "extent", "profiles"]);
+  });
+});
+
+describe("the Join preview", () => {
+  // Value: protects=upstream 0bec5dbbc6: an extrude's Join preview draws its target in its own colour with only the faces
+  // the extrude adds tinted (preview.rs tint_new), and Target Bodies are lit only while that input is being picked; a
+  // Combine's target is still drawn whole in the added colour; fails_when=the joined body is painted whole, its own faces
+  // are tinted, nothing is tinted, or the target stays lit while profiles are picked; why_new=solidcraft port at
+  // b01cd951; seam=the store's preview over an in-process runtime, previewLooks, bodyPicks pickedBodies.
+  it("tints only the added faces and lights the targets only while they are picked", async () => {
+    const { a: boxA, b: boxB } = await twoBoxes();
+    await mutated({ op: "sketch.create", params: { plane: { face: { step: boxA, role: "top" } } } }, "on A's top");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [2, 2], p1: [6, 6] } }, "a boss");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("solid.extrude");
+    useStore.getState().patchDialog({ operation: "join", targets: ["A"], distance: "5 mm" });
+    expect(pickedBodies(dialog("extrude"))).toEqual([]); // the profiles are being picked: the target is not lit
+    useStore.getState().patchDialog({ pickTargets: true });
+    expect(pickedBodies(dialog("extrude"))).toEqual([{ kind: "body", body: "A" }]);
+    useStore.getState().patchDialog({ pickTargets: false });
+
+    const call = extrudeCall(dialog("extrude")) as OpCall;
+    useStore.getState().requestPreview(call);
+    for (let i = 0; i < 200 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const preview = useStore.getState().preview!.snapshot;
+    const looks = previewLooks(useStore.getState().snapshot!.bodies, { bodies: preview.bodies, feature: preview.result.feature });
+    const a = looks.find((l) => l.view.name === "A")!;
+    expect(a.tint).toBe("normal");
+    // The boss's four walls and its top; A's own faces (its top now has a hole the boss fills) keep the body's colour.
+    expect(a.added!.map((k) => a.view.faces[k]!.ref?.role)).toEqual(["side:l1", "side:l2", "side:l3", "side:l4", "top"].map((r) => `${boxA}:${preview.result.feature}:${r}`));
+    expect(a.view.faces.length).toBe(11);
+    expect(looks.find((l) => l.view.name === "B")).toMatchObject({ tint: "normal" });
+    expect(looks.find((l) => l.view.name === "B")!.added).toBeUndefined(); // unchanged: the same mesh
+    // A Combine's target stays drawn whole in the added colour.
+    expect(previewLooks(useStore.getState().snapshot!.bodies, { bodies: preview.bodies, feature: preview.result.feature }, true).find((l) => l.view.name === "A")!.tint).toBe("preview_add");
+    useStore.getState().openDialog(null);
+
+    // A fillet's rounds are what it adds: B's other faces keep its colour.
+    useStore.getState().openDialog({ kind: "fillet", edges: [], radius: "1 mm" });
+    useStore.getState().requestPreview({ op: "solid.fillet", params: { edges: { all: boxB }, radius: 1 } });
+    for (let i = 0; i < 200 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const rounded = useStore.getState().preview!.snapshot;
+    const b = previewLooks(useStore.getState().snapshot!.bodies, { bodies: rounded.bodies, feature: rounded.result.feature }).find((l) => l.view.name === "B")!;
+    expect(b.tint).toBe("normal");
+    expect([b.added!.length, b.view.faces.length]).toEqual([20, 26]); // a round per edge and a patch per corner; the 6 sides stay
+    expect(b.added!.every((k) => b.view.faces[k]!.ref!.role!.startsWith(`${rounded.result.feature}:blend(`))).toBe(true);
+    useStore.getState().openDialog(null);
   });
 });
 

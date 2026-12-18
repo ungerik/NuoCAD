@@ -61,7 +61,8 @@ import { setLineResolution } from "./lines";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
+import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type SketchLit } from "./scene";
+import { previewLooks, type BodyLook } from "./previewLook";
 import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
@@ -474,15 +475,12 @@ export function Viewport() {
   }, [status]);
 
   // What is drawn: the preview's bodies while a dialog previews, else the committed ones.
-  const bodies: { view: BodyView; tint: BodyTint }[] = useMemo(() => {
-    const committed = snap?.bodies ?? [];
-    if (!preview) return committed.map((v) => ({ view: v, tint: "normal" as const }));
-    const byName = new Map(committed.map((b) => [b.name, b]));
-    return preview.snapshot.bodies.map((v) => {
-      const old = byName.get(v.name);
-      return { view: v, tint: !old ? ("preview_new" as const) : old.meshId !== v.meshId ? ("preview_add" as const) : ("normal" as const) };
-    });
-  }, [snap, preview]);
+  // A changed body keeps its own colour, the faces the previewed feature adds tinted (previewLook.ts, upstream 0bec5dbbc6).
+  const combinePreview = dialog?.kind === "combine";
+  const bodies: BodyLook[] = useMemo(
+    () => previewLooks(snap?.bodies ?? [], preview && { bodies: preview.snapshot.bodies, feature: preview.snapshot.result.feature }, combinePreview),
+    [snap, preview, combinePreview],
+  );
   const meshOf = (id: string) => preview?.meshes.get(id) ?? meshes.get(id);
   // The hover names a committed body's item (pickInput): lit on the drawn body that is that body, else over the preview
   // from the committed mesh, so the face or edge lit is the one a click picks (hover.ts).
@@ -908,9 +906,9 @@ export function Viewport() {
         {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
         {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
         <CanvasImages />
-        {bodies.map(({ view: b, tint }) => {
+        {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
         })}
         {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
           ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
