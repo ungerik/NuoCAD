@@ -1401,13 +1401,17 @@ async function rederive(at: P2): Promise<void> {
   const choice = sk ? edgeChoice(sk, d.entities, at) : { far: [] };
   const r = await useStore.getState().dryRun({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], text_at: [at[0], at[1]], ...choiceParams(choice) } });
   const now = useTool.getState().dim;
-  if (!r || mine !== session || !now || now.entities.join() !== d.entities.join() || r.kind !== "preview" || !r.ok) return;
-  const d2 = draftOf(r.preview);
-  if (!d2 || d2.driven) return;
-  // A typed value stays and is previewed as the new kind, the one Enter will place at this text position; the draft
-  // drawn follows it. An angle and a length do not trade places by moving the text.
+  if (mine !== session || !now || now.entities.join() !== d.entities.join()) return;
+  // The edges and axis follow the text even where the value does not: Enter sends them with the moved text_at.
   const { far: _far, orientation: _orientation, ...rest } = now;
   const chosen = { ...rest, ...choiceOf(choice) };
+  const d2 = r && r.kind === "preview" && r.ok ? draftOf(r.preview) : null;
+  if (!d2 || d2.driven) {
+    useTool.setState({ dim: chosen });
+    return;
+  }
+  // A typed value stays and is previewed as the new kind, the one Enter will place at this text position; the draft
+  // drawn follows it. An angle and a length do not trade places by moving the text.
   if (now.typed) {
     if (d2.angle !== now.angle) return;
     const dim = { ...chosen, sided: d2.sided, draft: d2.draft };

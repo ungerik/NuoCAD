@@ -470,6 +470,38 @@ describe("the Dimension tool to a circle's edge along x or y (082ddf5740, e0e562
     expect(kind.value).toBeCloseTo(30, 6);
   });
 
+  // Value: protects=the edges and axis follow the text where the sketch already determines the dimension, so Enter
+  // sends what the text position asks; fails_when=a text move whose dry run does not give a value to drive keeps the
+  // edges and axis of the text's earlier place (rederive returning before it stores them); seam=rederive in tools.ts.
+  it("follows the text with the axis where the sketch determines the dimension", async () => {
+    // The circle's x and radius are held, its y is free: aligned is free to drive, along x it is already determined.
+    await connected();
+    camera.set({ ...DEFAULT_CAMERA, distance: 60, target: [10, 10, 0] });
+    syncCamera(camera.get());
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    for (const s of [
+      point([0, 0]),
+      circle([20, 12], 5),
+      { op: "sketch.edit", command: "sketch.dimension", params: { entities: ["p1", "c1.center"], type: "horizontal", value: 20 } },
+      { op: "sketch.edit", command: "sketch.dimension", params: { entities: ["c1"], type: "diameter", value: 10 } },
+    ] as OpCall[]) await mutated(s, "the setup");
+    startTool("sketch.dimension");
+    const at = (p: [number, number]) => projector(activeSketch()!)(p)!;
+    const l = Math.hypot(20, 12);
+    // The far edge clicked: aligned while the text has not moved.
+    for (const p of [[0, 0], [20 + (5 * 20) / l, 12 + (5 * 12) / l]] as [number, number][]) await toolClick(at(p).x, at(p).y, false);
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim).toMatchObject({ far: ["c1"], orientation: "aligned" });
+    const q = at([28, 25]);
+    toolMove(q.x, q.y, { ctrl: false, alt: false, shift: false });
+    await useStore.getState().settled();
+    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 2));
+    // Along x the far edge is already determined (the dry run refuses to drive it); Enter still sends the axis the
+    // text asks for, not the aligned one of the text's first place.
+    expect(useTool.getState().dim).toMatchObject({ far: ["c1"], orientation: "horizontal" });
+    endTool();
+  });
+
   // Value: protects=along x a click picks a circle's edge by its side of the centre, as upstream's
   // along_x_a_click_right_of_a_circles_centre_picks_its_rightmost_point; fails_when=the aligned half decides (both near,
   // overlapping along x: the dimension stays aligned); why_new=e0e562c8c2; seam=edgeChoice's circles arm.
