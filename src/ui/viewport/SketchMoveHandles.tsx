@@ -7,6 +7,9 @@
 // dragged is drawn in the accent colour. Each drag writes the dialog's fields from their values at the press, snapped
 // to a round step of the view (snap_step) and the turn to 5°, unless Alt or Ctrl/Cmd is held; the live preview follows
 // and nothing is built before OK. The value box beside the triad holds the field of the arrow or ring last dragged.
+// With Move Anchor on (sketch_move_ui.rs, 7e99baf300) the ring and the box go, and a drag moves the handles alone: an
+// arrow along its axis on a tenth of the sketch grid (Snap on, no modifier), the square or the ball onto a line under
+// the pointer (its ends and middle first) or across the plane; the staged geometry stays where it is.
 //
 // Not ported: the Z arrow and the X and Y rings (they move geometry out of the sketch plane: 3D sketches); the head-on
 // arrow (an arrow seen end-on drawn up and to the left: in the plane the arrows are end-on only with the sketch seen
@@ -17,7 +20,8 @@
 import { useMemo, useState } from "react";
 import type { SketchView } from "../../ops/cadops";
 import { clearOfDialog, snapStep } from "../dialogs/extrudeArrow";
-import { BOX_FIELDS, dragStart, poseAt, poseOf, RING, SQUARE, STEM_FROM, translateDrag, TRIAD_LEN_PX, turnBetween, turnDrag, type DragStart, type SketchMoveDialogState } from "../dialogs/sketchMove";
+import { anchorDragTarget, BOX_FIELDS, dragStart, placeAnchor, poseAt, poseOf, RING, SQUARE, STEM_FROM, translateDrag, TRIAD_LEN_PX, turnBetween, turnDrag, type DragStart, type SketchMoveDialogState } from "../dialogs/sketchMove";
+import { anchorStepNow, anchorUnder } from "../sketch/moveDialog";
 import { activeSketch, toSketch } from "../sketch/tools";
 import { useStore } from "../store";
 import { FIXED } from "../theme";
@@ -30,10 +34,10 @@ type Vec2 = readonly [number, number];
 type Handle = "x" | "y" | "plane" | "ball" | "ring";
 
 const TIPS: Readonly<Record<Handle, string>> = {
-  x: "Drag to move along the sketch's x. Hold Alt or Ctrl to move freely.",
-  y: "Drag to move along the sketch's y. Hold Alt or Ctrl to move freely.",
-  plane: "Drag to move in the sketch. Hold Alt or Ctrl to move freely.",
-  ball: "Drag to move in the sketch. Hold Alt or Ctrl to move freely.",
+  x: "Drag to move along the sketch's x (with Move Anchor, the handles alone). Hold Alt or Ctrl to move freely.",
+  y: "Drag to move along the sketch's y (with Move Anchor, the handles alone). Hold Alt or Ctrl to move freely.",
+  plane: "Drag to move in the sketch (with Move Anchor, the handles alone, onto a line under the pointer). Hold Alt or Ctrl to move freely.",
+  ball: "Drag to move in the sketch (with Move Anchor, the handles alone, onto a line under the pointer). Hold Alt or Ctrl to move freely.",
   ring: "Drag to turn in 5° steps. Hold Alt or Ctrl to turn freely.",
 };
 
@@ -100,7 +104,12 @@ export function SketchMoveHandles() {
   const move = (which: readonly [boolean, boolean]) => (st: Press | null, p: P, free: boolean) => {
     const q = st && toSketch(sk, p.x, p.y);
     if (!st || !q) return;
-    patch(translateDrag(st.start, which, [q[0] - st.grab[0], q[1] - st.grab[1]], snapStep(halfHeight(camera.get())), free));
+    const delta: Vec2 = [q[0] - st.grab[0], q[1] - st.grab[1]];
+    if (!dialog.anchor) return patch(translateDrag(st.start, which, delta, snapStep(halfHeight(camera.get())), free));
+    // Move Anchor: the handles alone, onto a line under the pointer when the square or the ball drags.
+    const onLine = which[0] && which[1] ? anchorUnder(sk, p.x, p.y, free, false) : null;
+    const next = placeAnchor(dialog, sk, anchorDragTarget(st.at, which, delta, anchorStepNow(free), free, onLine));
+    if (next) s.patchDialog(next as never);
   };
   const turn = (st: Press | null, p: P, free: boolean) => {
     const q = st && toSketch(sk, p.x, p.y);
@@ -134,9 +143,9 @@ export function SketchMoveHandles() {
   return (
     <>
       <svg className="sketch-move-handles" style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-        <Grab className="move-grip" title={TIPS.ring} press={press} drag={turn} onDragging={dragging("ring")} look={(hot) => <polyline points={pts(ring)} fill="none" stroke={color("ring", FIXED.axis_z, hot)} strokeWidth={hot || working === "ring" ? 3 : 1.8} />}>
+        {!dialog.anchor && <Grab className="move-grip" title={TIPS.ring} press={press} drag={turn} onDragging={dragging("ring")} look={(hot) => <polyline points={pts(ring)} fill="none" stroke={color("ring", FIXED.axis_z, hot)} strokeWidth={hot || working === "ring" ? 3 : 1.8} />}>
           <polyline points={pts(ring)} fill="none" stroke="transparent" strokeWidth={10} pointerEvents="stroke" />
-        </Grab>
+        </Grab>}
         <Grab
           className="move-grip"
           title={TIPS.plane}
@@ -156,7 +165,7 @@ export function SketchMoveHandles() {
           <circle cx={ball.x} cy={ball.y} r={9} fill="transparent" pointerEvents="all" />
         </Grab>
       </svg>
-      <div ref={vb.box} className="canvas-value" style={{ left: box.left, top: box.top }} {...ownEvents}>
+      <div ref={vb.box} className="canvas-value" style={{ left: box.left, top: box.top, ...(dialog.anchor ? { display: "none" } : {}) }} {...ownEvents}>
         <span className="lbl">{field.label}</span>
         <input ref={vb.input} type="text" aria-label={`${field.label} (canvas)`} value={dialog[field.key]} title="drag an arrow or the ring to set it" onChange={(e) => s.patchDialog({ [field.key]: e.target.value } as never)} />
       </div>

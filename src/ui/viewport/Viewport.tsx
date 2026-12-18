@@ -730,7 +730,7 @@ export function Viewport() {
       // A pattern dialog takes clicks in the sketch into its active input.
       if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y, { midpoints: false }));
       // So does Move/Copy (sketch/moveDialog.ts).
-      if (sk && dlg?.kind === "sketchMove") return sketchMoveClick(sk, x, y);
+      if (sk && dlg?.kind === "sketchMove") return sketchMoveClick(sk, x, y, e.altKey || e.ctrlKey || e.metaKey);
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
         const hit = sketchSelAt(sk, x, y, { midpoints: false });

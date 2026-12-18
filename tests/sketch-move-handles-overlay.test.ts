@@ -7,7 +7,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { start } from "../src/ui/actions.js";
-import { poseAt, poseOf, RING, TRIAD_LEN_PX, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
+import { placed, poseAt, poseOf, RING, TRIAD_LEN_PX, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
 import { activeSketch } from "../src/ui/sketch/tools.js";
 import { useStore } from "../src/ui/store.js";
 import { mmPerPx, SketchMoveHandles, world } from "../src/ui/viewport/SketchMoveHandles.js";
@@ -113,6 +113,39 @@ describe("sketch move handles overlay", () => {
     expect(host.querySelector(".canvas-value .lbl")!.textContent).toBe("Angle");
     drag(ring!.querySelector("polyline")!, onRing(0), [onRing(10), onRing(12.34)], true);
     expect(parseFloat(dialog().angle)).toBeCloseTo(-180 + 12.34, 1);
+  });
+
+  // Value: protects=Move Anchor's handles (sketch_move_ui.rs triad and drag in anchor mode, 7e99baf300): no ring and no
+  // value box, an arrow moving the handles alone along its axis on a tenth of the grid, the square taking them onto a
+  // line under the pointer, its end first, and the staged geometry staying put; fails_when=an arrow moves the entities
+  // with the anchor on, the ring still turns, or the square ignores the line; seam=SketchMoveHandles.tsx,
+  // sketchMove.ts placeAnchor, anchorDragTarget; no_claim=a real browser's hit testing.
+  it("moves the anchor alone with Move Anchor on", async () => {
+    const { host, reached } = await overlay();
+    act(() => useStore.getState().patchDialog({ x: "2 mm", angle: "30 deg" }));
+    const before = poseOf(dialog(), activeSketch()!) as Exclude<ReturnType<typeof poseOf>, string>;
+    act(() => useStore.getState().patchDialog({ anchor: true }));
+    expect(grips(host)).toHaveLength(4); // square, x, y, ball: no ring
+    expect(host.querySelector<HTMLElement>(".canvas-value")!.style.display).toBe("none");
+    const { at, l } = triad();
+    const [, x] = grips(host);
+    drag(x!.querySelector("line")!, screen(at, 0.75 * l, 0), [screen(at, 0.75 * l + 4.04, 0)]);
+    const moved = triad().at;
+    expect(moved[0]).toBeCloseTo(at[0] + 4, 9);
+    expect(moved[1]).toBeCloseTo(at[1], 9);
+    const after = poseOf(dialog(), activeSketch()!) as typeof before;
+    for (const q of [[0, 0], [20, 10]] as const) {
+      expect(placed(after, q)[0]).toBeCloseTo(placed(before, q)[0], 9);
+      expect(placed(after, q)[1]).toBeCloseTo(placed(before, q)[1], 9);
+    }
+    // The square dragged onto the rectangle's right side near its staged lower end: the handles go to that end.
+    const [square] = grips(host);
+    const end = placed(after, [20, 0]);
+    const target = project(world(activeSketch()!, end));
+    drag(square!.querySelector("polygon")!, screen(moved, 0.35 * l, 0.35 * l), [{ x: target.x + 3, y: target.y - 2 }]);
+    expect(triad().at[0]).toBeCloseTo(end[0], 9);
+    expect(triad().at[1]).toBeCloseTo(end[1], 9);
+    expect(reached).toEqual([]);
   });
 
   // Value: protects=a press on a handle that does not move changing nothing, however the fields are typed;

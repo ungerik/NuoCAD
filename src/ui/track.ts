@@ -327,7 +327,8 @@ function dialogShapeOk(d: unknown): boolean {
         && ["from", "to"].every((k) => d[k] === null || str(d[k]))
         && [0, 1, 2, 3].includes(d["input"] as number)
         && ["x", "y", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
-        && typeof d["copy"] === "boolean"
+        && typeof d["copy"] === "boolean" && typeof d["anchor"] === "boolean"
+        && (d["anchorText"] === null || (list(d["anchorText"]) && (d["anchorText"] as unknown[]).length === 2 && (d["anchorText"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
         && [0, 1, 2].includes(d["field"] as number);
     }
     case "offset":

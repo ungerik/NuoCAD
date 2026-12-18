@@ -10,7 +10,7 @@ import type { OpResult, SketchView } from "../src/ops/cadops.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import type { CallsFile, RecordedCall } from "../src/runtime/record.js";
 import { start } from "../src/ui/actions.js";
-import { dragStart, exactLength, moveCall, newMoveDialog, pickIntoMove, placed, poseOf, translateDrag, turnBetween, turnDrag, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
+import { anchorDragTarget, anchorOnGrid, anchorOnLine, anchorStep, dragStart, exactLength, moveCall, newMoveDialog, pickIntoMove, placeAnchor, placed, poseOf, shownLines, translateDrag, turnBetween, turnDrag, typeAnchor, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
 import { sketchMoveClick } from "../src/ui/sketch/moveDialog.js";
 import { activeSketch } from "../src/ui/sketch/tools.js";
 import { useStore } from "../src/ui/store.js";
@@ -110,6 +110,64 @@ describe("the Move/Copy dialog", () => {
     expect(turnBetween(-3, 3)).toBeCloseTo(6 - 2 * Math.PI, 12);
   });
 
+  // Value: protects=upstream 7e99baf300's snapping pivot (sketch_move_ui.rs anchor_on_line, anchor_on_grid, grid_step):
+  // a press within 10 px of a line takes the nearest line, an end or its middle within 10 px first, else the point
+  // rounded along it to the step and kept on it; free of Snap the point as it lies; off the lines the grid; the step a
+  // tenth of the sketch grid, none with Snap off or a modifier; fails_when=the anchor snaps to the farther line, past a
+  // line's end, or to the grid with Snap off; seam=sketchMove.ts; no_claim=lines drawn edge-on.
+  it("snaps the anchor to lines and the grid", () => {
+    const screen = (q: readonly [number, number]) => ({ x: q[0] * 10, y: -q[1] * 10 }); // 10 px per mm, y up
+    const lines: [readonly [number, number], readonly [number, number]][] = [[[0, 0], [20, 0]], [[0, 3], [20, 3]]];
+    const px = (q: readonly [number, number]) => screen(q);
+    expect(anchorOnLine(lines, px([0.5, 0.4]), [0.5, 0.4], screen, 0.1)).toEqual([0, 0]); // the end, 6.4 px off
+    expect(anchorOnLine(lines, px([10.3, 0.2]), [10.3, 0.2], screen, 0.1)).toEqual([10, 0]); // the middle
+    const along = anchorOnLine(lines, px([6.34, 0.2]), [6.34, 0.2], screen, 0.25)!;
+    expect(along[0]).toBeCloseTo(6.25, 12);
+    expect(along[1]).toBe(0);
+    expect(anchorOnLine(lines, px([6.34, 2.2]), [6.34, 2.2], screen, 0.25)![1]).toBe(3); // the nearer line
+    expect(anchorOnLine(lines, px([6.34, 0.2]), [6.34, 0.2], screen, 0)).toEqual([6.34, 0]);
+    expect(anchorOnLine(lines, px([25, 0]), [25, 0], screen, 0.1)).toBeNull(); // past the end by 50 px
+    expect(anchorOnLine(lines, px([6, 1.5]), [6, 1.5], screen, 0.1)).toBeNull(); // 15 px from both
+    expect(anchorOnGrid([1.26, -0.74], 0.5)).toEqual([1.5, -0.5]);
+    expect(anchorOnGrid([1.26, -0.74], 0)).toEqual([1.26, -0.74]);
+    expect(anchorStep(2, true, false)).toBe(0.2);
+    expect(anchorStep(2, false, false)).toBe(0);
+    expect(anchorStep(2, true, true)).toBe(0);
+    expect(anchorDragTarget([1, 1], [true, false], [2.37, 5], 0.5, false, [9, 9])).toEqual([3.5, 1]);
+    expect(anchorDragTarget([1, 1], [true, true], [2.37, 5], 0.5, false, [9, 9])).toEqual([9, 9]);
+    expect(anchorDragTarget([1, 1], [true, true], [2.37, 5], 0.5, false, null)).toEqual([3.5, 6]);
+  });
+
+  // Value: protects=the anchor placed and typed (sketch_move_ui.rs save_anchor, rows): the staged geometry stays where
+  // it was whatever the turn, the typed text is kept while it does not read, and the lines it snaps to are those the
+  // preview shows (a moved line where the move takes it, a copy beside its original); fails_when=placing the anchor
+  // moves the preview, a half-typed value is replaced, or the anchor snaps to where a moved line was;
+  // seam=sketchMove.ts placeAnchor, typeAnchor, shownLines.
+  it("places the anchor without moving what is staged", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    const sk = activeSketch()!;
+    const d: SketchMoveDialogState = { ...newMoveDialog(["l1"]), x: "3 mm", y: "-2 mm", angle: "30 deg", anchor: true };
+    const before = poseOf(d, sk) as Pose;
+    const next = { ...d, ...placeAnchor(d, sk, [-4, 7]) };
+    const after = poseOf(next, sk) as Pose;
+    expect(next.center).toEqual({ at: after.c });
+    expect(after.c[0] + after.t[0]).toBeCloseTo(-4, 9);
+    for (const q of [[0, 0], [20, 0]] as const) {
+      expect(placed(after, q)[0]).toBeCloseTo(placed(before, q)[0], 9);
+      expect(placed(after, q)[1]).toBeCloseTo(placed(before, q)[1], 9);
+    }
+    expect(typeAnchor(d, sk, ["-4", "7."])).toMatchObject({ anchorText: ["-4", "7."], center: { at: expect.any(Array) } });
+    expect(typeAnchor(d, sk, ["-4", "seven"])).toEqual({ anchorText: ["-4", "seven"] });
+    // The bottom line moved by (5, 0): the left side's lower end goes with it, its upper end stays.
+    const moved = { ...newMoveDialog(["l1"]), x: "5" };
+    const lines = shownLines(moved, sk, poseOf(moved, sk) as Pose);
+    expect(lines).toHaveLength(4);
+    expect(lines).toContainEqual([[5, 0], [25, 0]]);
+    expect(lines).toContainEqual([[0, 10], [5, 0]]);
+    expect(shownLines({ ...moved, copy: true }, sk, poseOf(moved, sk) as Pose)).toHaveLength(5);
+  });
+
   // Value: protects=clicks into the active input (dialogs.rs selection inputs): Entities toggling a curve, Center, From
   // and To taking points only, From going on to To, and From and To filling X and Y Distance with their difference
   // (refresh_move, point_to_point); fails_when=a curve is taken as Center, From does not move on, or the distances are
@@ -195,7 +253,19 @@ describe("the Move/Copy dialog", () => {
     useStore.getState().patchDialog(turnDrag(dragStart(dialog())!, (16 * Math.PI) / 180, false));
     expect(dialog()).toMatchObject({ angle: "15 deg", field: 2 });
     await ok(5);
-    for (const i of [6, 7]) await play(i);
+
+    // Move Anchor (sketch_move_ui.rs, 7e99baf300): a click near the copy's corner puts the handles on it, the staged
+    // circle staying where it is; turned off, the turn goes about the new place.
+    useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
+    await start("sketch.move");
+    useStore.getState().patchDialog({ anchor: true });
+    const near = screenOf([30, -10]);
+    sketchMoveClick(activeSketch()!, near.x - 4, near.y + 3);
+    expect(dialog()).toMatchObject({ center: { at: [30, -10] }, x: "0 mm", y: "0 mm", entities: ["c1"] });
+    useStore.getState().patchDialog({ anchor: false, angle: "90 deg" });
+    await ok(6);
+    expect(posOf(activeSketch()!, "c1.center").map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([10, -20]);
+    for (const i of [7, 8]) await play(i);
     expect(results.length).toBe(SESSION.calls.length);
   });
 });

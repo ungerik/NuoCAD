@@ -9,15 +9,19 @@
 // entities by Angle about the centre, then moves them by X and Y Distance.
 //
 // The pose (upstream sketch_move_ui.rs Pose, 7e99baf300, taken into the sketch plane): a pivot `c`, the move `t` and the
-// turn `a`. Upstream's 3D form pivots on the middle of the box round the entities' points until a Center is picked
+// turn `a`. The handles stand at c + t, where the move takes the pivot (the turn leaves it where it is). Upstream's 3D
+// form pivots on the middle of the box round the entities' points until a Center is picked or the anchor is moved
 // (default_center), and NuoCAD's does too; upstream's plane form turns about the sketch origin when no Center is picked,
-// which its handles do not show. A Center picked keeps the staged geometry where it is (Pose::with_anchor): with no
-// turn the pivot changes nothing.
+// which its handles do not show. Move Anchor (7e99baf300's snapping pivot) puts the handles elsewhere without moving
+// the staged geometry (Pose::with_anchor): a click on a line puts them on it, at an end or the middle within 10 px, else
+// rounded along it to a tenth of the sketch grid; a click elsewhere puts them on the grid; the arrows drag them along
+// x or y, the square and the ball onto a line or across the plane; Anchor X and Anchor Y take them to a typed place.
+// Turned off, the arrows and the ring move and turn about the new pivot. A Center picked moves the pivot the same way.
 //
 // Not ported: the 3D manipulator (`spatial`: moves about world X, Y and Z, which make 3D curves of the geometry; NuoCAD
 // has no 3D sketches, overlay rejectedModes) and expressions in the fields. From and To write the distances once, when
 // the second of them is picked: upstream writes them on every frame while both are picked, so a typed distance does
-// not hold; NuoCAD's does.
+// not hold; NuoCAD's does. The anchor snaps to the sketch's lines as upstream's does, not to its other curves.
 
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
@@ -26,6 +30,7 @@ import { formatLength, parseAngle, parseLength } from "../sketch/snap";
 import { formatDragLength } from "./extrudeArrow";
 
 type Vec2 = readonly [number, number];
+type Px = { readonly x: number; readonly y: number };
 
 export interface SketchMoveDialogState {
   readonly kind: "sketchMove";
@@ -44,6 +49,10 @@ export interface SketchMoveDialogState {
   readonly angle: string;
   /** Create Copy: the moved copies are added and the entities stay. */
   readonly copy: boolean;
+  /** Move Anchor: clicks and drags place the pivot without moving the staged geometry (sketch_move_ui.rs anchor_mode). */
+  readonly anchor: boolean;
+  /** Anchor X and Anchor Y as typed, while they differ from where the pivot is; null shows where it is. */
+  readonly anchorText: readonly [string, string] | null;
   /** The value the canvas box beside the handles holds: 0 X Distance, 1 Y Distance, 2 Angle (dialogs_move.rs
    *  value_field: the field of the arrow or ring last dragged). */
   readonly field: 0 | 1 | 2;
@@ -52,7 +61,7 @@ export interface SketchMoveDialogState {
 /** The dialog as Move opens it (sketch_modify_ui.rs start): the selection becomes its entities; with some, a click
  *  fills Center next. */
 export function newMoveDialog(entities: readonly string[]): SketchMoveDialogState {
-  return { kind: "sketchMove", entities: [...entities], center: null, from: null, to: null, input: entities.length ? 1 : 0, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, field: 0 };
+  return { kind: "sketchMove", entities: [...entities], center: null, from: null, to: null, input: entities.length ? 1 : 0, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, anchor: false, anchorText: null, field: 0 };
 }
 
 /** The pivot, the move and the turn (degrees) the dialog stages (sketch_move_ui.rs Pose). */
@@ -156,10 +165,27 @@ export function exactLength(mm: number): string {
   return `${Number(mm.toFixed(9)) + 0} mm`;
 }
 
-/** The fields for a new pivot `c` and move `t` (the turn unchanged). */
-function poseFields(p: Pose): Pick<SketchMoveDialogState, "x" | "y"> {
-  return { x: exactLength(p.t[0]), y: exactLength(p.t[1]) };
+/** The fields for a new pivot `c` and move `t` (the turn unchanged): the anchor's typed text goes. */
+function poseFields(p: Pose): Pick<SketchMoveDialogState, "x" | "y" | "anchorText"> {
+  return { x: exactLength(p.t[0]), y: exactLength(p.t[1]), anchorText: null };
 }
+
+/** The handles to `target` without moving the staged geometry (sketch_move_ui.rs save_anchor). */
+export function placeAnchor(d: SketchMoveDialogState, sk: SketchView, target: Vec2): Partial<SketchMoveDialogState> | null {
+  const p = poseOf(d, sk);
+  if (typeof p === "string") return null;
+  const next = withAnchor(p, target);
+  return { center: { at: next.c }, ...poseFields(next) };
+}
+
+/** Anchor X and Anchor Y typed (sketch_move_ui.rs rows, the anchor fields): the text is kept as typed, and once both read
+ *  the handles go there. */
+export function typeAnchor(d: SketchMoveDialogState, sk: SketchView, text: readonly [string, string]): Partial<SketchMoveDialogState> {
+  const x = parseLength(text[0]), y = parseLength(text[1]);
+  const placedThere = x !== null && y !== null ? placeAnchor(d, sk, [x, y]) : null;
+  return { ...(placedThere ?? {}), anchorText: [text[0], text[1]] };
+}
+
 
 /** A click in the open sketch, into the dialog's active input (dialogs.rs selection inputs): an entity toggles in or
  *  out; Center, From and To take a point, a second click on the same point clearing it. A string says why the click
@@ -258,3 +284,86 @@ export function turnBetween(last: number, now: number): number {
 
 /** The canvas box's label and the field it writes. */
 export const BOX_FIELDS: readonly { readonly label: string; readonly key: "x" | "y" | "angle" }[] = [{ label: "X Distance", key: "x" }, { label: "Y Distance", key: "y" }, { label: "Angle", key: "angle" }];
+
+// ---- the anchor's snaps (sketch_move_ui.rs anchor_on_line, anchor_on_grid, grid_step) -------------------------------
+
+/** How far from a line a press still takes it, and from an end or the middle, px (anchor_on_line's 10 px). */
+export const LINE_REACH_PX = 10;
+
+/** The anchor's step (sketch_move_ui.rs grid_step): a tenth of the sketch grid's minor spacing while Snap is on and
+ *  no modifier frees the drag, else none. */
+export function anchorStep(minorGrid: number, snapOn: boolean, free: boolean): number {
+  return snapOn && !free ? minorGrid / 10 : 0;
+}
+
+/** The sketch's lines as the preview shows them (anchor_on_line): a line whose points move is drawn where the move takes
+ *  them; with Create Copy the originals stay and the copies of the picked lines are drawn moved as well. */
+export function shownLines(d: SketchMoveDialogState, sk: SketchView, p: Pose): [Vec2, Vec2][] {
+  const moving = entityPoints(sk, d.entities);
+  const picked = new Set(d.entities);
+  const out: [Vec2, Vec2][] = [];
+  for (const c of sk.curves) {
+    if (c.type !== "line") continue;
+    const a = pos(sk, c.start), b = pos(sk, c.end);
+    if (!a || !b) continue;
+    if (d.copy) {
+      out.push([a, b]);
+      if (picked.has(c.id)) out.push([placed(p, a), placed(p, b)]);
+    } else out.push([moving.has(c.start) ? placed(p, a) : a, moving.has(c.end) ? placed(p, b) : b]);
+  }
+  return out;
+}
+
+/** Distance on screen from `q` to the segment a–b. */
+function segDist(q: Px, a: Px, b: Px): number {
+  const abx = b.x - a.x, aby = b.y - a.y;
+  const t = Math.min(1, Math.max(0, ((q.x - a.x) * abx + (q.y - a.y) * aby) / Math.max(abx * abx + aby * aby, 1e-12)));
+  return Math.hypot(a.x + abx * t - q.x, a.y + aby * t - q.y);
+}
+
+/**
+ * Where a press at `px` puts the anchor on a line the sketch shows (sketch_move_ui.rs anchor_on_line): the nearest line
+ * within LINE_REACH_PX; on it, an end or the middle within that reach, else the point nearest the pointer rounded along
+ * the line to `step` from its start (as it lies, with no step). `on` is the pointer on the sketch plane, `screen`
+ * where a sketch point is drawn. Null with no line there.
+ */
+export function anchorOnLine(lines: readonly (readonly [Vec2, Vec2])[], px: Px, on: Vec2, screen: (q: Vec2) => Px | null, step: number): Vec2 | null {
+  let best: { d: number; a: Vec2; b: Vec2 } | null = null;
+  for (const [a, b] of lines) {
+    const sa = screen(a), sb = screen(b);
+    if (!sa || !sb) continue;
+    const d = segDist(px, sa, sb);
+    if (d <= LINE_REACH_PX && (!best || d < best.d)) best = { d, a, b };
+  }
+  if (!best) return null;
+  const { a, b } = best;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len <= 0) return a;
+  const u: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const along = Math.min(len, Math.max(0, (on[0] - a[0]) * u[0] + (on[1] - a[1]) * u[1]));
+  if (step <= 0) return [a[0] + u[0] * along, a[1] + u[1] * along];
+  let near: { d: number; q: Vec2 } | null = null;
+  for (const q of [a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Vec2]) {
+    const s = screen(q);
+    const d = s ? Math.hypot(s.x - px.x, s.y - px.y) : Infinity;
+    if (d < LINE_REACH_PX && (!near || d < near.d)) near = { d, q };
+  }
+  if (near) return near.q;
+  const r = Math.min(len, Math.max(0, Math.round(along / step) * step));
+  return [a[0] + u[0] * r, a[1] + u[1] * r];
+}
+
+/** The anchor on the sketch plane where no line is near (anchor_on_grid): rounded to `step` in sketch x and y. */
+export function anchorOnGrid(on: Vec2, step: number): Vec2 {
+  return step > 0 ? [Math.round(on[0] / step) * step + 0, Math.round(on[1] / step) * step + 0] : on;
+}
+
+/**
+ * Where a drag of the handles puts the anchor (sketch_move_ui.rs drag, Change::Translate in anchor mode): an arrow moves
+ * it along its axis from where it was at the press, by the drag snapped to `step` unless `free`; the square and the ball
+ * put it on a line under the pointer (`onLine`, anchor_on_line) or else move it by the drag in the plane.
+ */
+export function anchorDragTarget(from: Vec2, axes: readonly [boolean, boolean], delta: Vec2, step: number, free: boolean, onLine: Vec2 | null): Vec2 {
+  if (axes[0] && axes[1] && onLine) return onLine;
+  return [from[0] + (axes[0] ? snapTo(delta[0], step, free) : 0), from[1] + (axes[1] ? snapTo(delta[1], step, free) : 0)];
+}

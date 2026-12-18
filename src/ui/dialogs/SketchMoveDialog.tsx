@@ -1,14 +1,15 @@
 // MOVE/COPY SKETCH ENTITIES, ported from ui-egui sketch_modify_ui.rs (rows and commands of Mod::Move) and the
 // selection inputs of dialogs.rs at solidcraft b01cd951: Entities, Center, From and To (a click on an input makes it
-// the one viewport clicks fill), X Distance, Y Distance, Angle and Create Copy, a live preview of the call, and OK. The
-// rules are in sketchMove.ts.
+// the one viewport clicks fill), X Distance, Y Distance, Angle and Create Copy, a live preview of the call, and OK; and
+// from sketch_move_ui.rs rows (7e99baf300) Move Anchor with Anchor X and Anchor Y. The rules are in sketchMove.ts.
 
 import { useEffect } from "react";
 import { activeSketch } from "../sketch/tools";
 import { useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
 import { Input } from "./PatternDialog";
-import { moveCall, type SketchMoveDialogState } from "./sketchMove";
+import { formatLength } from "../sketch/snap";
+import { moveCall, pivot, poseAt, poseOf, typeAnchor, type SketchMoveDialogState } from "./sketchMove";
 
 export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
   const s = useStore.getState();
@@ -63,6 +64,43 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
       {field("Angle", "angle", "degrees the entities turn about the Center, counter-clockwise, before they move")}
       <span className="lbl">Create Copy</span>
       <input type="checkbox" aria-label="Create Copy" checked={d.copy} onChange={(e) => patch({ copy: e.target.checked })} style={{ justifySelf: "start" }} title="add moved copies and leave the entities where they are" />
+      <span className="lbl">Move Anchor</span>
+      <input
+        type="checkbox"
+        aria-label="Move Anchor"
+        checked={d.anchor}
+        onChange={(e) => patch({ anchor: e.target.checked, anchorText: null })}
+        style={{ justifySelf: "start" }}
+        title="click a line or the grid, or drag the handles, to put them elsewhere without moving the entities; turned off, they move and turn the entities about the new place"
+      />
+      {d.anchor && sk && (
+        <>
+          {(["Anchor X", "Anchor Y"] as const).map((label, i) => (
+            <span key={label} style={{ display: "contents" }}>
+              <span className="lbl">{label}</span>
+              <input
+                type="text"
+                aria-label={label}
+                title="where the handles stand in the sketch; typed, they go there and the entities stay"
+                value={d.anchorText?.[i] ?? anchorAt(d, sk)[i]}
+                onChange={(e) => {
+                  const text: [string, string] = [d.anchorText?.[0] ?? anchorAt(d, sk)[0], d.anchorText?.[1] ?? anchorAt(d, sk)[1]];
+                  text[i] = e.target.value;
+                  patch(typeAnchor(d, sk, text));
+                }}
+                onFocus={(e) => e.target.select()}
+              />
+            </span>
+          ))}
+        </>
+      )}
     </Frame>
   );
+}
+
+/** Anchor X and Anchor Y where the handles stand (the pivot alone while the fields do not read). */
+function anchorAt(d: SketchMoveDialogState, sk: NonNullable<ReturnType<typeof activeSketch>>): [string, string] {
+  const p = poseOf(d, sk);
+  const at = typeof p === "string" ? pivot(d, sk) : poseAt(p);
+  return at ? [formatLength(at[0]), formatLength(at[1])] : ["", ""];
 }
