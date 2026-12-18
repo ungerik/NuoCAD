@@ -183,3 +183,39 @@ describe("Interference dialog", () => {
     expect(useStore.getState().snapshot!.state.requirement_rows ?? []).toEqual([]);
   });
 });
+
+describe("Interference dialog, after review", () => {
+  // Value: protects=a pair is acted on only from a result for the fields as they are: after Clearance or Bodies change,
+  // Mark intended and Make requirement are off and the dialog says to compute again; computing turns them on;
+  // fails_when=the buttons act on a pair from a result for other fields; why_new=outside review of the branch (C14);
+  // seam=InterferenceDialog's current; no_claim=a change of the design (it computes again by itself).
+  it("turns the pair's actions off when the fields change, until it computes again", async () => {
+    await three();
+    await start("inspect.interference");
+    useStore.getState().patchDialog({ clearance: "3", prose: "the pin clears the plate", reason: "a press fit" });
+    const Mounted = () => createElement(InterferenceDialog, { d: useStore((x) => x.dialog) as InterferenceState });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(Mounted)));
+    const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+    const computed = async () => {
+      await act(async () => (button("Compute") ?? button("Compute again"))!.click());
+      for (let k = 0; k < 100 && !button("Make requirement"); k++) await act(() => new Promise((r) => setTimeout(r, 10)));
+    };
+    try {
+      await computed();
+      expect(button("Make requirement")!.disabled).toBe(false);
+      expect(button("Mark intended")!.disabled).toBe(false);
+      act(() => useStore.getState().patchDialog({ clearance: "5" }));
+      expect(button("Make requirement")!.disabled).toBe(true);
+      expect(button("Mark intended")!.disabled).toBe(true);
+      expect(host.textContent).toContain("Compute again to act on a pair");
+      await computed();
+      expect(button("Make requirement")!.disabled).toBe(false);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+});

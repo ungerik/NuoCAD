@@ -32,6 +32,9 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
     if (shown && shown.revision !== revision) void compute();
   }, [revision]);
   const stale = shown !== null && shown.of !== asked;
+  // A pair is acted on only from a result for the design and the fields as they are: after a change the list may name a
+  // pair that is no longer there or no longer apart, until it is computed again.
+  const current = shown !== null && !stale && shown.revision === revision;
   const r = shown?.result ?? null;
   const groups = r ? interferenceGroups(r) : [];
   const pairs = r ? listedPairs(r) : [];
@@ -76,6 +79,7 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
               Copy CSV
             </button>
           )}
+          {pair && !current && <span className="hint full">The fields changed since: Compute again to act on a pair</span>}
           {pair && (
             <>
               <span className="lbl">Pair</span>
@@ -91,7 +95,7 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
                   <span className="lbl">Why it is meant</span>
                   <span title={pair.intended.reason}>{pair.intended.reason}</span>
                   {pair.intended.saved ? (
-                    <button className="btn full" disabled={busy} onClick={() => void act(() => markPair(d, pair))}>Unmark</button>
+                    <button className="btn full" disabled={busy || !current} onClick={() => void act(() => markPair(d, pair))}>Unmark</button>
                   ) : (
                     <span className="hint full">Declared intended for this session only; not saved in the design</span>
                   )}
@@ -100,14 +104,14 @@ export function InterferenceDialog({ d }: { d: InterferenceState }) {
                 <>
                   <span className="lbl">Why it is meant</span>
                   <input value={d.reason} placeholder="soldered to its pad" aria-label="Why it is meant" onChange={(e) => s.patchDialog({ reason: e.target.value })} />
-                  <button className="btn full" disabled={busy || !d.reason.trim()} onClick={() => void act(() => markPair(d, pair))}>Mark intended</button>
+                  <button className="btn full" disabled={busy || !current || !d.reason.trim()} onClick={() => void act(() => markPair(d, pair))}>Mark intended</button>
                 </>
               )}
               <span className="lbl">Minimum gap</span>
               <input value={d.minimum} placeholder={d.clearance || "0"} aria-label="Minimum gap" title="the gap (mm) the pair must keep: every later change is checked against it" onChange={(e) => s.patchDialog({ minimum: e.target.value })} />
               <span className="lbl">Requirement</span>
               <input value={d.prose} placeholder="the lid clears the chip" aria-label="Requirement" title="what the gap is for, in a sentence: the requirement's prose" onChange={(e) => s.patchDialog({ prose: e.target.value })} />
-              <button className="btn full" disabled={busy || !d.prose.trim()} onClick={() => void act(() => makeRequirement(d, pair))}>Make requirement</button>
+              <button className="btn full" disabled={busy || !current || !d.prose.trim()} onClick={() => void act(() => makeRequirement(d, pair))}>Make requirement</button>
             </>
           )}
         </>
