@@ -461,6 +461,30 @@ describe("requirements on a tube, after review", () => {
   });
 });
 
+describe("requirements, cost per edit, after review", () => {
+  // Value: protects=a requirement naming faces reads its bodies' topology once, not again on every later edit that leaves
+  // the bodies as they were (requirements are evaluated after every replay); fails_when=faceIndexOn asks the kernel for
+  // the whole topology each time; why_new=native review of the branch (N3); seam=Replayer.topologyOf; no_claim=time.
+  it("reads a body's topology once across edits that leave it alone", () => {
+    let calls = 0;
+    const counting = new Proxy(kernel, {
+      get(target, key) {
+        const v = Reflect.get(target, key) as unknown;
+        if (key === "topology") return (...a: unknown[]) => (calls++, (v as (...x: unknown[]) => unknown).apply(target, a));
+        return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const ops = new PilotCadOps(counting, solver);
+    const a = box(ops, { name: "A" });
+    box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
+    must(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", a_faces: [{ step: a.extrude.feature, role: "side:l2" }], min_mm: 1 }, meta(ops, "faces")));
+    const before = calls;
+    for (let k = 0; k < 5; k++) must(ops.execute("document.metadata.set", { values: { project: `P${k}` } }, meta(ops, "a property")));
+    expect(calls - before).toBeLessThanOrEqual(1);
+    expect(statusOf(ops, listed(ops).requirements[0]!.step).status).toBe("pass");
+  });
+});
+
 describe("requirements and contacts, amends after review", () => {
   // Value: protects=each side of a requirement is judged gone by its own maker: a side whose step does not build is only
   // missing for now, and moving it needs a reason even while the other side's body was consumed (a conflict);

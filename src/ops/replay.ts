@@ -260,6 +260,9 @@ export class Replayer {
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
+  /** A body's faces as the kernel names them now, read once per body (a requirement's faces are looked up on every
+   *  replay). */
+  private readonly topologies = new WeakMap<Body, Topology>();
   /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
   private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
@@ -300,6 +303,7 @@ export class Replayer {
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
       faceSurfaces: cached("surfaces", kernel.faceSurfaces.bind(kernel)),
+      facesAt: cached("at", kernel.facesAt.bind(kernel)),
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
@@ -2331,7 +2335,7 @@ export class Replayer {
     const info = topology.faces.find((f) => f.role === ref.role);
     const candidates = topology.faces.map((f) => f.role);
     if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
-    const faces = this.kernel.topology(b.body).faces;
+    const faces = this.topologyOf(b.body).faces;
     const same = faces.filter((f) => sameFace(f, info));
     if (same.length === 1) return { index: same[0]!.index };
     const at = this.reads.facesAt(b.body, info.center);
@@ -2378,12 +2382,22 @@ export class Replayer {
     if (!b) return [];
     const s = state.steps.find((x) => x.stepId === b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
-    const faces = this.kernel.topology(b.body).faces;
+    const faces = this.topologyOf(b.body).faces;
     return this.reads.facesAt(b.body, at).flatMap((index) => {
       const face = faces[index];
       const named = face && topology?.faces.find((f) => sameFace(f, face));
       return named ? [{ step: b.step, role: named.role }] : [];
     });
+  }
+
+  /** The kernel's topology of a body, cached: bodies are immutable once built. */
+  private topologyOf(body: Body): Topology {
+    let t = this.topologies.get(body);
+    if (!t) {
+      t = this.kernel.topology(body);
+      this.topologies.set(body, t);
+    }
+    return t;
   }
 
   measure(body: Body): Measures {
