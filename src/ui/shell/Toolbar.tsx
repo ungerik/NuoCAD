@@ -55,7 +55,7 @@ export function endRunningCommand(id: string, by: "button" | "key"): boolean {
   }
   if (activeCommand() !== id) return false;
   if (s.tool === id) endTool();
-  else if (!s.busy) s.openDialog(null);
+  else if (!s.busy) s.cancelDialog();
   return true;
 }
 

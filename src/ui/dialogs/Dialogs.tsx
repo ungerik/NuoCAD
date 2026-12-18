@@ -82,7 +82,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
   const titleId = useId();
   useDialogFocus(ref);
   // Cancel waits too: closing while an applied edit is in flight would say it was cancelled, and it lands anyway.
-  const cancel = () => void (useStore.getState().busy || (win ? win.cancel() : useStore.getState().openDialog(null)));
+  const cancel = () => void (useStore.getState().busy || (win ? win.cancel() : useStore.getState().cancelDialog()));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (win && !ref.current?.contains(e.target as Node)) return;

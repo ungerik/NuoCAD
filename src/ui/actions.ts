@@ -228,8 +228,7 @@ export async function start(id: string): Promise<void> {
     case "solid.fillet": {
       if (sketching) await finishSketch();
       const edges = preselectedEdges();
-      s.select(null);
-      s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      s.openDialog({ kind: "fillet", edges, radius: "2 mm" }, true);
       return;
     }
     case "solid.emboss": {
@@ -269,17 +268,15 @@ export async function start(id: string): Promise<void> {
       if (sketching) await finishSketch();
       // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
-      s.select(null);
       const [target = null, ...tools] = picked;
-      s.openDialog({ kind: "combine", target, tools, operation: "join", keepTools: false, active: target ? "tools" : "target" });
+      s.openDialog({ kind: "combine", target, tools, operation: "join", keepTools: false, active: target ? "tools" : "target" }, true);
       return;
     }
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular": {
       // What is selected becomes the pattern's entities (dialogs.rs:1-3); clicks in the sketch then fill its inputs.
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
-      s.select(null);
-      s.openDialog(newPatternDialog(id, entities));
+      s.openDialog(newPatternDialog(id, entities), true);
       return;
     }
     case "sketch.move": {
@@ -292,14 +289,12 @@ export async function start(id: string): Promise<void> {
     case "sketch.offset": {
       // The curves selected become its input (the dialog pattern); more are picked in the viewport.
       const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
-      s.select(null);
-      s.openDialog({ kind: "offset", curves, mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true });
+      s.openDialog({ kind: "offset", curves, mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true }, true);
       return;
     }
     case "inspect.measure": {
       const items = s.selection.slice(-2);
-      s.select(null);
-      s.openDialog({ kind: "measure", items });
+      s.openDialog({ kind: "measure", items }, true);
       return;
     }
     case "sketch.intersect": {
@@ -309,8 +304,7 @@ export async function start(id: string): Promise<void> {
         const found = modelRef(x);
         return found && !("refused" in found) ? [{ ref: found.ref, label: found.label }] : [];
       });
-      s.select(null);
-      s.openDialog({ kind: "intersect", items, bodies, projectionLink: true });
+      s.openDialog({ kind: "intersect", items, bodies, projectionLink: true }, true);
       return;
     }
     case "sketch.redefine": {

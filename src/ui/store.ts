@@ -320,7 +320,12 @@ export interface AppState {
   select(sel: Sel | null, mode?: "replace" | "toggle"): void;
   setHover(sel: Sel | null): void;
   setTool(tool: string | null): void;
-  openDialog(d: Dialog | null): void;
+  /** Opens `d` (closes the dialog: null). `takeSelection`: `d` is a pick dialog whose inputs the selection filled, so the
+   *  selection is cleared and kept for its Cancel (cancelDialog). */
+  openDialog(d: Dialog | null, takeSelection?: boolean): void;
+  /** Cancel of the open dialog: closes it, and puts back the selection it took when it opened, as long as nothing
+   *  changed meanwhile (dialogs.rs restore_preselection, upstream 787e78ab39, aff37b258d, e82b91ef5b). */
+  cancelDialog(): void;
   patchDialog(patch: Partial<Dialog>): void;
   setDialogError(e: string | null): void;
   /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied`, what OK applied, when its OK landed a
@@ -380,6 +385,10 @@ const clients = new WeakMap<Transport, RuntimeClient>();
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
+/** The selection the open pick dialog took when it opened (dialogs.rs Preselection), with the dialog it belongs to and
+ *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
+ *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
+let preselection: { readonly gen: number; readonly items: readonly Sel[]; readonly revision: number | undefined; readonly sketch: string | null } | null = null;
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
 /** Each preview request overtakes the ones before it; closing or clearing the preview (a null call) does too. */
@@ -634,12 +643,27 @@ export const useStore = create<AppState>()((set, get) => {
       set({ tool });
     },
 
-    openDialog(d) {
+    openDialog(d, takeSelection = false) {
       // A replay is view-only: Measure opens, a dialog that would change the design does not.
       if (d && d.kind !== "measure" && get().replay) return get().say(REPLAYING, true);
       previewPending = undefined;
       runPreview(null);
-      set({ dialog: d, dialogGen: get().dialogGen + 1, dialogError: null, tool: d ? null : get().tool, hover: null });
+      const s = get();
+      const gen = s.dialogGen + 1;
+      // While a pick dialog is open, its inputs alone show what the command will use (dialogs.rs take_preselection).
+      const taken = d && takeSelection && s.selection.length > 0;
+      preselection = taken ? { gen, items: s.selection, revision: s.snapshot?.state.revision, sketch: s.snapshot?.state.activeSketch ?? null } : null;
+      set({ dialog: d, dialogGen: gen, dialogError: null, tool: d ? null : s.tool, hover: null, ...(taken ? { selection: [] } : {}) });
+    },
+
+    cancelDialog() {
+      const saved = preselection;
+      const gen = get().dialogGen;
+      get().openDialog(null);
+      const s = get();
+      // A newer selection wins; a step landed, undone or redone meanwhile may number faces and edges anew.
+      if (!saved || saved.gen !== gen || s.selection.length > 0 || s.replay || s.snapshot?.state.revision !== saved.revision || (s.snapshot?.state.activeSketch ?? null) !== saved.sketch) return;
+      set({ selection: saved.items });
     },
 
     patchDialog(patch) {

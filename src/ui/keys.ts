@@ -149,7 +149,7 @@ export function installKeys(): () => void {
         // leaves it (toolbar.rs, upstream 6f5894683).
         if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && prefs().escape_twice_finishes_sketch && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
-        if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
+        if (s.dialog) return void (s.busy || s.cancelDialog()); // an applied edit in flight is not cancelled
         return s.select(null);
       case " ":
         // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks, and not

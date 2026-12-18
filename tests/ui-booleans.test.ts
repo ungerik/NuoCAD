@@ -11,6 +11,7 @@ import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
+import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { connected, mutated } from "./ui-support.js";
 
 /** Two overlapping boxes, A and B, as the UI's calls build them. */
@@ -133,5 +134,78 @@ describe("the Extrude dialog's Operation and Target Bodies", () => {
     const first = useStore.getState().snapshot!.steps.find((s) => s.command === "solid.extrude")!.stepId;
     await editFeature(first);
     expect(Object.keys((extrudeCall(dialog("extrude")) as Extract<OpCall, { op: "amend" }>).params).sort()).toEqual(["direction", "distance", "extent", "profiles"]);
+  });
+});
+
+describe("Cancel of a pick dialog", () => {
+  // Value: protects=upstream 787e78ab39, aff37b258d, e82b91ef5b (dialogs.rs take_preselection, restore_preselection):
+  // a pick dialog takes the selection into its inputs, and Cancel (its button, Esc, its ribbon button again) puts the
+  // picks back only while nothing changed: no newer selection, no step landed, no Undo or Redo (also when Redo returns
+  // to the same design), the same open sketch; OK keeps nothing back; fails_when=Cancel leaves the selection empty,
+  // restores picks over a newer selection or after an Undo, or OK puts the picks back; why_new=solidcraft port at
+  // b01cd951; seam=actions start, store cancelDialog, Toolbar endRunningCommand, an in-process runtime;
+  // no_claim=upstream's construction-window half of e82b91ef5b (NuoCAD has no construction planes).
+  it("restores the picks it took only when nothing changed meanwhile", async () => {
+    await twoBoxes();
+    const s = () => useStore.getState();
+    const a = { kind: "body", body: "A" } as const;
+    s().select(a);
+    await start("solid.combine");
+    expect([dialog("combine").target, s().selection]).toEqual(["A", []]);
+    s().cancelDialog();
+    expect([s().dialog, s().selection]).toEqual([null, [a]]);
+
+    // The ribbon button again cancels too.
+    await start("solid.combine");
+    expect(endRunningCommand("solid.combine", "button")).toBe(true);
+    expect([s().dialog, s().selection]).toEqual([null, [a]]);
+
+    // A newer selection wins.
+    await start("solid.combine");
+    s().select({ kind: "body", body: "B" });
+    s().cancelDialog();
+    expect(s().selection).toEqual([{ kind: "body", body: "B" }]);
+
+    // Undo meanwhile, or Undo and Redo back to the same design: the picks are not put back.
+    s().select(a);
+    await start("solid.combine");
+    await mutated({ op: "undo" }, "undo");
+    s().cancelDialog();
+    expect(s().selection).toEqual([]);
+    await mutated({ op: "redo" }, "redo");
+    s().select(a);
+    await start("solid.combine");
+    await mutated({ op: "undo" }, "undo");
+    await mutated({ op: "redo" }, "redo");
+    s().cancelDialog();
+    expect(s().selection).toEqual([]);
+
+    // OK: the dialog closes with what it took, nothing comes back.
+    s().select(a);
+    await start("solid.combine");
+    pickBody("B");
+    await mutated(combineCall(dialog("combine")) as OpCall, "join");
+    s().openDialog(null);
+    expect(s().selection).toEqual([]);
+    // Opened with nothing selected, Cancel leaves nothing selected.
+    await start("solid.combine");
+    s().cancelDialog();
+    expect(s().selection).toEqual([]);
+  });
+
+  // Value: protects=the sketch pick dialogs (Offset here) keep and restore sketch curves the same way;
+  // fails_when=Offset clears its picks for good on Cancel; why_new=solidcraft port at b01cd951; seam=actions start,
+  // store cancelDialog.
+  it("restores the sketch curves Offset took", async () => {
+    await connected();
+    const s = () => useStore.getState();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a circle");
+    const circle = s().snapshot!.sketches.at(-1)!.curves[0]!.id;
+    s().select({ kind: "skcurve", id: circle });
+    await start("sketch.offset");
+    expect([dialog("offset").curves, s().selection]).toEqual([[circle], []]);
+    s().cancelDialog();
+    expect(s().selection).toEqual([{ kind: "skcurve", id: circle }]);
   });
 });
