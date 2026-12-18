@@ -189,6 +189,9 @@ export function sizeText(bytes: number): string {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 }
 
+/** How many of the writer's warnings the status line shows; the rest are counted. */
+const SHOWN_WARNINGS = 3;
+
 /** Saves an export the dialog made: the picker for its file, then its evidence record and the dialog's choices kept for
  *  next time. Answers the status line's text, or null when the person cancelled. */
 export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promise<{ text: string; error: boolean } | null> {
@@ -211,6 +214,10 @@ export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promis
   });
   const members: EvidenceFile[] | undefined = made.parts.length > 1 ? made.parts.map((p) => evidenceFile(p.name, p.bytes)) : undefined;
   const rec = recordExport("file.save_mesh", made.params, made.revision, saved.design, [evidenceFile(written, made.file.bytes, members)]);
+  // What the 3MF writer changed in a metadata text or a name (file.save_mesh warnings), once each and at most
+  // SHOWN_WARNINGS of them, so a design of many bodies cannot push the status past what the status chip shows.
+  const warned = [...new Set(made.parts.flatMap((p) => p.result.warnings))];
+  const changed = warned.slice(0, SHOWN_WARNINGS).map((w) => `; ${w}`).join("") + (warned.length > SHOWN_WARNINGS ? `; ${warned.length - SHOWN_WARNINGS} more ${warned.length - SHOWN_WARNINGS === 1 ? "text" : "texts"} changed` : "");
   const what = `${written}: ${made.triangles.toLocaleString("en")} triangles, ${sizeText(made.file.bytes.length)}, 1 unit = 1 ${d.units}`;
-  return "error" in rec ? { text: `Saved ${what}; ${rec.error}`, error: true } : { text: `Saved ${what} (export record ${rec.id}, kept with the design when it is saved)`, error: false };
+  return "error" in rec ? { text: `Saved ${what}; ${rec.error}${changed}`, error: true } : { text: `Saved ${what} (export record ${rec.id}, kept with the design when it is saved)${changed}`, error: false };
 }

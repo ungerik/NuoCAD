@@ -4,6 +4,27 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: 3MF text that reads back as written (2026-12-18)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223`, the ledger pin, unchanged; upstream's `esc`
+(`crates/io/src/threemf.rs`) was compared there and is the same at `b01cd9515700fedc2f2bc2051b472dc93859d65e`. A
+deliberate deviation from it, for correctness (ledger note on `file.save_mesh`).
+
+- **Line ends and tabs survive** (`xmlText` in `src/ops/threemf.ts`): a parser reads a raw CR or CRLF in text as LF, and
+  tab, LF and CR in an attribute value as spaces (XML 1.0 §2.11, §3.3.3). The writer now writes CR as `&#13;`, and in an
+  attribute (an object's `name`) tab and LF as `&#9;` and `&#10;` too. Element text (the metadata from the design
+  properties: Title, Designer, Description, LicenseTerms) keeps raw tab and LF, so a multi-line text stays readable in the
+  file and a text without CR is written byte for byte as upstream writes it. Upstream writes all three raw.
+- **Characters a file must not carry** (`cleanText` in the new `src/ops/unicode.ts`, for any writer to reuse): what XML
+  1.0 cannot hold (C0 controls other than tab, LF and CR, lone surrogates, U+FFFE, U+FFFF) or advises against (DEL, the
+  C1 controls, the noncharacters) is written as U+FFFD, so the gap shows; upstream drops C0 controls without a word and
+  writes the rest. Invisible characters are left out, so the text reads as the person saw it: zero-width spaces, the
+  soft hyphen, bidi controls, invisible operators, blank Hangul fillers and tag characters (owner, 2026-12-18). The
+  zero-width joiner and non-joiner and the variation selectors stay, since emoji and Persian and Indic text need them.
+- **`file.save_mesh` says what it changed**: the result gains `warnings` (empty for STL), one line per 3MF text changed
+  (`Title: U+200B left out (invisible)`). Save as mesh adds them to its
+  status line. The export is never refused over a stray character. Recorded in the `design-properties` session.
+
 ## Unreleased: design properties at 0d753a90 (2026-12-17)
 
 **solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged: upstream's roadmap has not
