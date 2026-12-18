@@ -329,6 +329,13 @@ recommendations.
 - **Whether a library adds interface types of its own** (the row of holes on a servo arm).
   Recommended: yes, as named values under `<library id>/<type>`, which any neighbour may read.
   Mating features are generated only for the types NuoCAD defines.
+- **Whether a swap may go to another kind** (owner, 2026-12-18). A swap stays within a kind
+  (decision 27), and screws are one kind for that reason (decision 36). The question returns
+  where a library files what a user sees as interchangeable under two kinds: a hex nut and a lock
+  nut, a plain and a spring washer, the servos of two makers. Recommended: not now. A library
+  makes one kind of each family whose members replace each other, with what differs as a value
+  of the record. If that proves too narrow, a kind names the kinds it may be swapped for, which
+  must declare the same interfaces by name and type; nothing of this is built.
 
 ## What solidcraft has
 
@@ -716,6 +723,11 @@ registry" hold for libraries as they stand; this section says what is added.
   its filter fields are generated from the kind's schema, as dialogs are ("UI the SDK offers").
   A library may bring a selection screen of its own and offer it from the context menu of a placed
   part ("UI the SDK offers", "Context-menu entries"; E7).
+- **A browser opened from a placed part starts from that part** (owner, 2026-12-18): its filters
+  are set to the part's values (for an M6×20 socket head screw: thread M6, length 20, head
+  socket), and the part's record is the one selected. Changing one filter shows the parts that
+  differ in that value alone, and choosing one is a swap. This holds for the generated browser
+  (L1) and for a library's own screen, which is opened with the part's record and values (E7).
 
 #### Interfaces
 
