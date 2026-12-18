@@ -274,6 +274,20 @@ recommendations.
   and `parts.seats` as ported commands answered from that library, so a recipe written for
   upstream runs (L4). The ledger's scope widens by `parts.*` and `assembly.bom`;
   `component.metadata` is in scope already.
+  *(2026-12-18, read in upstream at `b01cd951`, ahead of the ledger's pin; check again when the
+  pin moves.)* Four things to take as they stand there:
+  - `parts.insert` takes no `size` when `at` or `picks` is given: the size is the one the first
+    picked hole was made for. Its `grade` is the material the fastener is made in ("8.8", "A2",
+    "Aluminium"), one of the family's own, saved as a part property. L4 ports this contract, and
+    `grade` is a parameter of the fastener kinds.
+  - `parts.hole_size` is a read that answers the size for a hole: the screw the hole is tapped
+    for, from the tap-drill tables (ISO 2306), else the largest fastener that fits through.
+    `partlib.fasten` uses this rule for a hole that no interface describes, and takes the thread
+    from the interface where one does.
+  - `solid.hole` has a typed contract that refuses unknown keys (`schema/hole.rs`, `057d00a805`),
+    and its ISO 273 clearance table gained sizes (`48d0772cae`). K4 starts from both.
+  - The parts gallery of upstream's UI (`crates/ui-egui/src/parts_gallery.rs`) is the template
+    for the library browser of L1.
 - **How a mechanism's motion is checked** while joints stay out of this plan. A stock retract
   needs none: its entry gives a down and an up pose. Proposed for generic mechanisms: the mechanism
   as a constrained 2D sketch, solved at a series of angles with the sketch solver. Recommended:
