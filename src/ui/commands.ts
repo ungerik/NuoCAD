@@ -125,6 +125,16 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "canvas.to_sketch",
   "edit.undo",
   "edit.redo",
+  "component.create",
+  "component.activate",
+  "component.activate.parent",
+  "component.list",
+  "component.rename",
+  "component.delete",
+  "component.from_bodies",
+  "component.move_features",
+  "component.move_bodies",
+  "component.properties",
 ]);
 
 export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
@@ -134,7 +144,7 @@ export function label(id: string): string {
 }
 
 /** Tabs and panels of the DESIGN workspace (ui-egui workspace.rs:99, toolbar.rs:26). */
-export const SOLID_PANELS = ["CREATE", "MODIFY", "CONFIGURE", "CONSTRUCT", "INSPECT", "INSERT", "SELECT"] as const;
+export const SOLID_PANELS = ["CREATE", "MODIFY", "ASSEMBLE", "CONFIGURE", "CONSTRUCT", "INSPECT", "INSERT", "SELECT"] as const;
 export const SKETCH_PANELS = ["CREATE", "MODIFY", "PATTERN", "CONSTRAINTS", "INSPECT", "INSERT", "SELECT", "FINISH SKETCH"] as const;
 
 /** Promoted buttons per panel (toolbar.rs:38-47, workspace.rs:109-124); explicit lists where upstream names them. */

@@ -54,10 +54,11 @@ export function pendingToolAfterSketch(): string | null {
   return toolAfterSketch;
 }
 
-/** The sketch an extrude takes by default: the last finished sketch no extrude uses yet (dialogs.rs:799-806). */
+/** The sketch an extrude takes by default: the last finished sketch in the active component no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
+  const active = snap.state.activeComponent ?? "root";
   const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"])));
-  const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId);
+  const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? "root") === active);
   return free.at(-1)?.stepId ?? null;
 }
 
@@ -140,6 +141,24 @@ export function disabledReason(id: string): string | null {
       return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
     case "canvas.to_sketch":
       return state.canvases?.length ? null : "there is no canvas yet (Insert Canvas places one)";
+    case "component.create":
+      return sketching ? "finish the open sketch first" : null;
+    case "component.activate":
+      return sketching ? "finish the open sketch first" : state.components?.length ? null : "there is only the root component";
+    case "component.activate.parent":
+      return sketching ? "finish the open sketch first" : state.activeComponent ? null : "the design is already active";
+    case "component.delete":
+      return sketching ? "finish the open sketch first" : state.components?.length ? null : "there are no child components to delete";
+    case "component.from_bodies":
+      return sketching ? "finish the open sketch first" : state.bodies.length ? null : "there is no body yet";
+    case "component.move_bodies":
+      return sketching ? "finish the open sketch first" : state.bodies.length && state.components?.length ? null : "need a body and another component";
+    case "component.move_features":
+      return sketching ? "finish the open sketch first" : state.components?.length ? null : "need another component to move features to";
+    case "component.rename":
+    case "component.list":
+    case "component.properties":
+      return null;
     default:
       return null;
   }
@@ -444,6 +463,54 @@ export async function start(id: string): Promise<void> {
     case "edit.redo":
       await s.mutate({ op: "redo" }, "redo");
       if (chain) rejoinLineChain();
+      return;
+    case "component.create":
+      await s.mutate({ op: "execute", id: "component.create", params: {} }, "create new component");
+      return;
+    case "component.activate.parent":
+      await s.mutate({ op: "execute", id: "component.activate.parent", params: {} }, "activate parent component");
+      return;
+    case "component.activate": {
+      const selComp = s.selection.find((x) => x.kind === "component");
+      const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent ? "root" : state.components?.[0]?.id;
+      if (!target) return s.say("Activate Component: select a component in the browser", true);
+      await s.mutate({ op: "execute", id: "component.activate", params: { component: target } }, "activate component");
+      return;
+    }
+    case "component.delete": {
+      const selComp = s.selection.find((x) => x.kind === "component" && x.id !== "root");
+      const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
+      if (!target || target === "root") return s.say("Delete Component: select a child component first", true);
+      await s.mutate({ op: "execute", id: "component.delete", params: { component: target } }, "delete component");
+      return;
+    }
+    case "component.from_bodies": {
+      const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      const bodies = picked.length ? picked : state.bodies.length === 1 ? [state.bodies[0]!.name] : [];
+      if (!bodies.length) return s.say("Create Components from Bodies: select one or more bodies first", true);
+      await s.mutate({ op: "execute", id: "component.from_bodies", params: { bodies } }, "create components from bodies");
+      return;
+    }
+    case "component.list": {
+      const r = await s.read("component.list", {});
+      if (!r.ok) return s.say(`Component List: ${r.error.what}`, true);
+      const list = (r.value as { components: readonly unknown[] }).components;
+      s.say(`${list.length} component${list.length === 1 ? "" : "s"} in the design`);
+      return;
+    }
+    case "component.properties": {
+      const selComp = s.selection.find((x) => x.kind === "component");
+      const target = selComp && selComp.kind === "component" ? selComp.id : (state.activeComponent ?? "root");
+      const r = await s.read("component.properties", { component: target });
+      if (!r.ok) return s.say(`Component Properties: ${r.error.what}`, true);
+      const v = r.value as { name: string; body_count: number; total: { volume_mm3: number; area_mm2: number } };
+      s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
+      return;
+    }
+    case "component.rename":
+    case "component.move_bodies":
+    case "component.move_features":
+      s.say(`${label(id)}: right-click a component or body in the browser`);
       return;
   }
 }

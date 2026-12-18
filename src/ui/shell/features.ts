@@ -16,6 +16,7 @@ export interface FeatureItem {
   readonly status: StepStatus;
   readonly error?: string;
   readonly intent: string;
+  readonly component?: string;
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
@@ -65,7 +66,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
       }
     }
     const name = (s.command === "sketch.create" ? sketches.get(s.stepId) : undefined) ?? `${kind}${n}`;
-    out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), intent: s.intent });
+    out.push({ step: s.stepId, command: s.command, name, icon: ICON[s.command]!, status: worst, ...(error ? { error } : {}), intent: s.intent, ...(s.component ? { component: s.component } : {}) });
   }
   return out;
 }
