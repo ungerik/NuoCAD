@@ -69,8 +69,8 @@ describe("nuocadTools over a runtime in process", () => {
     expect(conflict.isError).toBe(true);
 
     const listed = await callTool(tools, "list_commands", { filter: ["inspect.*"] }, ctx);
-    expect(listed.structured).toEqual({ commands: expect.arrayContaining([expect.objectContaining({ id: "inspect.measure", effects: "read-only" }), expect.objectContaining({ id: "inspect.clearance", effects: "read-only" })]) });
-    expect((listed.structured as { commands: unknown[] }).commands).toHaveLength(2);
+    expect(listed.structured).toEqual({ commands: expect.arrayContaining([expect.objectContaining({ id: "inspect.measure", effects: "read-only" }), expect.objectContaining({ id: "inspect.clearance", effects: "read-only" }), expect.objectContaining({ id: "inspect.gap", effects: "read-only" })]) });
+    expect((listed.structured as { commands: unknown[] }).commands).toHaveLength(3);
     expect(listed.text).toContain("| id | effects | signature | summary |");
     const described = await callTool(tools, "describe_command", { id: "sketch.solve" }, ctx);
     expect(described.structured).toMatchObject({ id: "sketch.solve", registered: true });

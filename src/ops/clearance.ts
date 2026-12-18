@@ -77,3 +77,145 @@ export interface PairSide {
 export function sideOf(state: ReplayState, rp: Pick<ReadContext["replayer"], "facesNamedAt">, name: string, at: Vec3, faces = true): PairSide {
   return { maker: state.bodies.get(name)!.maker, faces: faces ? rp.facesNamedAt(state, name, at) : [], at };
 }
+
+/** A direction as a requirement or inspect.gap gives it: a world axis, a vector, or a planar face's outward normal. */
+export type Along = "x" | "y" | "z" | "-x" | "-y" | "-z" | readonly [number, number, number] | { readonly normal: { readonly step: string; readonly role: string } };
+
+const AXES: Record<string, Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], "-x": [-1, 0, 0], "-y": [0, -1, 0], "-z": [0, 0, -1] };
+
+/** A world axis or a vector as a unit vector; null for a zero or non-finite vector. */
+export function unitOf(along: Exclude<Along, { normal: unknown }>): Vec3 | null {
+  if (typeof along === "string") return AXES[along] ?? null;
+  const n = Math.hypot(along[0], along[1], along[2]);
+  return Number.isFinite(n) && n > 1e-12 ? [along[0] / n, along[1] / n, along[2] / n] : null;
+}
+
+/** The most steps the directional gap takes before it gives up (unknown): each is one exact distance. */
+export const GAP_STEPS = 1024;
+/** A distance below this is contact, for the directional gap. */
+export const GAP_CONTACT_MM = 1e-6;
+
+/** The directional gap: how far `a` travels along `dir` before it touches `b`, the contact points (on `a` where it stood),
+ *  or why it is not known. */
+export type DirectionalGap =
+  | { readonly gap: number; readonly from: Vec3; readonly to: Vec3 }
+  | { readonly unknown: string };
+
+/**
+ * How far `a` (or its faces `aFaces`) moves along the unit vector `dir` before it touches `b` (or its faces `bFaces`):
+ * conservative advancement on the exact faces. Each step moves `a` by its distance to `b`, which no point of `a` can
+ * cross, so a step never jumps past the first contact; the walk stops when the distance falls below GAP_CONTACT_MM.
+ * Nothing of `b` ahead of `a` along `dir` (the walk passes the far side of `b`'s box without contact) is unknown, never a
+ * gap; so is a walk that has not settled within GAP_STEPS steps (a long slide past `b` at a hair's distance).
+ */
+export function directionalGap(
+  distance: (shift: Vec3) => BodyDistance,
+  boxes: { readonly a: { readonly min: Vec3; readonly max: Vec3 }; readonly b: { readonly min: Vec3; readonly max: Vec3 } },
+  dir: Vec3,
+): DirectionalGap {
+  const along = (box: { readonly min: Vec3; readonly max: Vec3 }) => {
+    const p: number[] = [];
+    for (const x of [box.min[0], box.max[0]]) for (const y of [box.min[1], box.max[1]]) for (const z of [box.min[2], box.max[2]]) p.push(x * dir[0] + y * dir[1] + z * dir[2]);
+    return { lo: Math.min(...p), hi: Math.max(...p) };
+  };
+  // a's back face reaches b's far side after this much travel: past it, a has left b behind.
+  const reach = along(boxes.b).hi - along(boxes.a).lo;
+  const notAhead = { unknown: "nothing of b lies ahead of a along the direction: a moves past it without touching" };
+  if (!(reach > 0)) return notAhead;
+  let t = 0;
+  for (let k = 0; k < GAP_STEPS; k++) {
+    const d = distance([dir[0] * t, dir[1] * t, dir[2] * t]);
+    if (d.inner || d.distance <= GAP_CONTACT_MM) return { gap: t, from: [d.from[0] - dir[0] * t, d.from[1] - dir[1] * t, d.from[2] - dir[2] * t], to: d.to };
+    t += d.distance;
+    if (t > reach + GAP_CONTACT_MM) return notAhead;
+  }
+  return { unknown: `the gap along the direction did not settle within ${GAP_STEPS} steps (a slides past b at a very small distance)` };
+}
+
+/** One side of a gap: a body by name, narrowed to some of its faces by `{step, role}`. */
+export interface GapOperand {
+  readonly name: string;
+  readonly faces?: readonly { readonly step: string; readonly role: string }[];
+}
+
+/** A face a gap names that the design no longer has: which one, why, and the roles its step exposes now. */
+export interface LostFace {
+  readonly side: "a" | "b" | "along";
+  readonly ref: { readonly step: string; readonly role: string };
+  readonly error: string;
+  readonly candidates: readonly string[];
+}
+
+/** What a gap measure came to (inspect.gap, a clearance requirement). `nominal_mm` is the gap: the shortest 3D distance,
+ *  or with a direction how far `a` travels along it before it touches `b`; null when the bodies overlap (`overlap_mm3`),
+ *  when it is not known (`unknown`) or when a face is lost (`lost`). */
+export interface GapMeasure {
+  measured: "shortest_3d" | "along";
+  along: Vec3 | null;
+  nominal_mm: number | null;
+  shortest_mm: number | null;
+  overlap_mm3: number | null;
+  from: Vec3 | null;
+  to: Vec3 | null;
+  a_side: PairSide | null;
+  b_side: PairSide | null;
+  unknown: string | null;
+  lost: LostFace | null;
+}
+
+/** The reads a gap measure takes from the replayer. */
+export type GapReads = Pick<ReadContext["replayer"], "distanceBetween" | "overlapOf" | "measure" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+
+/**
+ * The gap between `a` and `b` in `state` (docs/plans/2026-12-16-clearance-requirements.md, "What is measured"): bodies
+ * that overlap have none (the whole bodies are checked, whatever faces are named); otherwise the shortest 3D distance
+ * between the operands, or with `along` the directional gap, with the shortest distance beside it. Faces named by
+ * `{step, role}` narrow an operand to them.
+ */
+export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: GapOperand, along?: Along): GapMeasure {
+  const out: GapMeasure = { measured: along === undefined ? "shortest_3d" : "along", along: null, nominal_mm: null, shortest_mm: null, overlap_mm3: null, from: null, to: null, a_side: null, b_side: null, unknown: null, lost: null };
+  const A = state.bodies.get(a.name)!.body, B = state.bodies.get(b.name)!.body;
+  const indices = (op: GapOperand, side: "a" | "b"): number[] | undefined | LostFace => {
+    if (!op.faces) return undefined;
+    const got: number[] = [];
+    for (const ref of op.faces) {
+      const r = rp.faceIndexOn(state, op.name, ref);
+      if ("error" in r) return { side, ref: { step: ref.step, role: ref.role }, error: r.error, candidates: r.candidates };
+      if (!got.includes(r.index)) got.push(r.index);
+    }
+    return got;
+  };
+  const aFaces = indices(a, "a"), bFaces = indices(b, "b");
+  if (aFaces && !Array.isArray(aFaces)) return { ...out, lost: aFaces };
+  if (bFaces && !Array.isArray(bFaces)) return { ...out, lost: bFaces };
+  // The whole bodies overlap: no gap, whichever faces were named.
+  const pair = measurePair(rp, A, B, 0, GAP_CONTACT_MM);
+  if (pair.unchecked) return { ...out, unknown: pair.unchecked };
+  if (pair.overlap && pair.overlap.volume_mm3 > 0) return { ...out, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0 };
+  let shortest: BodyDistance;
+  try {
+    shortest = rp.distanceBetween(A, B, aFaces, bFaces);
+  } catch (e) {
+    if (e instanceof KernelFailure) return { ...out, unknown: `the distance could not be measured: ${e.detail}` };
+    throw e;
+  }
+  const shortestMm = shortest.distance < GAP_CONTACT_MM ? 0 : shortest.distance;
+  const sides = (from: Vec3, to: Vec3) => ({ from, to, a_side: sideOf(state, rp, a.name, from), b_side: sideOf(state, rp, b.name, to) });
+  if (along === undefined) return { ...out, nominal_mm: shortestMm, shortest_mm: shortestMm, ...sides(shortest.from, shortest.to) };
+  let dir: Vec3 | null;
+  if (typeof along === "object" && "normal" in along) {
+    const ref = along.normal;
+    // The face may be on either body: its outward normal is the direction.
+    const on = [a.name, b.name].map((n) => ({ n, r: rp.faceIndexOn(state, n, ref) })).find((x) => "index" in x.r);
+    if (!on) {
+      const r = rp.faceIndexOn(state, a.name, ref) as { error: string; candidates: readonly string[] };
+      return { ...out, shortest_mm: shortestMm, lost: { side: "along", ref: { step: ref.step, role: ref.role }, error: r.error, candidates: r.candidates } };
+    }
+    dir = rp.faceNormal(state.bodies.get(on.n)!.body, (on.r as { index: number }).index);
+    if (!dir) return { ...out, shortest_mm: shortestMm, unknown: `face ${ref.role} of step ${ref.step} is curved: a direction is the normal of a flat face` };
+  } else dir = unitOf(along);
+  if (!dir) return { ...out, shortest_mm: shortestMm, unknown: "the direction is a zero vector" };
+  const gap = rp.gapAlong(A, B, dir, aFaces, bFaces);
+  if ("unknown" in gap) return { ...out, along: dir, shortest_mm: shortestMm, unknown: gap.unknown };
+  return { ...out, along: dir, nominal_mm: gap.gap, shortest_mm: shortestMm, ...sides(gap.from, gap.to) };
+}

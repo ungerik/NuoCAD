@@ -271,8 +271,9 @@ export interface GeometryKernel {
   meets(a: Body, b: Body): boolean;
   /** The shortest distance between `a` and `b` on their exact faces and edges (OCCT BRepExtrema_DistShapeShape), or between
    *  only the faces of each listed by index (`aFaces`, `bFaces`: the body's own face order); a list that is absent means
-   *  the whole body. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
-  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance;
+   *  the whole body. `shift` measures `a` moved by that vector (the closest points then lie on the moved `a`), without
+   *  keeping the moved copy. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
+  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance;
   /** A copy of `body` moved by `v` mm. */
   translate(body: Body, v: Vec3): Body;
   /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,

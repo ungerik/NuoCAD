@@ -1,7 +1,7 @@
 # Clearance, interference and requirements that survive replay
 
-**Status:** decided 2026-12-16 (Q3 revised 2026-12-18); approved 2026-12-18. R0 (this plan, design.md) landed; R1 to
-R6 not started. Upstream reference: the ledger pin `0d753a90`.
+**Status:** decided 2026-12-16 (Q3 revised 2026-12-18); approved 2026-12-18. R0 (this plan, design.md), R1
+(`inspect.clearance`) and R1b (`inspect.gap`) built 2026-12-18; R2 to R6 not started. Upstream reference: the ledger pin `0d753a90`.
 
 The owner asked for two linked pieces of work:
 
@@ -133,9 +133,11 @@ typed `check` stands in for design.md's `evaluates: "<expr>"` until `expr.evalua
 - **Shortest 3D gap** (no `along`): the distance between the operand sets on the exact faces; with `faces`, only those.
 - **Directional gap** (`along`): how far `a` can travel along the direction before it touches `b`, the plugin's "axial
   gap above the chip, not the sidewall". Conservative advancement on the B-rep: t₀ = 0, tₖ₊₁ = tₖ + dist(a + tₖ·dir, b),
-  each step safe because no point of `a` moves further than the shortest gap; stop below 1e-6 mm. Bisection on
-  `meets()` takes over when convergence slows (grazing), capped at 64 iterations; the search is bounded by the
-  operands' combined extent along the direction. It reports t*, the contact points and their faces as `{step, role}`,
+  each step safe because no point of `a` moves further than the shortest gap; stop below 1e-6 mm. The search is bounded
+  by the operands' boxes along the direction, and a walk that has not settled within 1024 steps (a long slide past `b`
+  at a hair's distance) is `unknown`. *(Built 2026-12-18: the bisection on `meets()` first planned for grazing cases is
+  left out, because once `a` has passed through `b` a contact test no longer brackets the first contact; the step cap
+  takes its place.)* It reports t*, the contact points and their faces as `{step, role}`,
   with the shortest gap beside it. Nothing of `b` ahead of `a` gives `unknown`, never a pass. Bodies that already
   overlap fail as an overlap. A `normal` on a face that is not planar gives `unknown`; a lost face is a conflict.
 - **Worst-case gap** = nominal − Σ allowances (how far the surfaces may move toward each other: print tolerance per

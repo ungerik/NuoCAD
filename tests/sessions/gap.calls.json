@@ -1,0 +1,20 @@
+{
+  "description": "Directional gap (inspect.gap, NuoCAD's own read): a 10 mm chip under an L-shaped lid whose plate is 3 mm above the chip and whose wall is 1 mm beside it; the shortest gap (the wall), the gap along z and along the chip top's normal (the plate), only the chip's top taking part; nothing ahead along -z; the chip made 2 mm taller by an amend, the gap along z 1 then; a body against itself refused.",
+  "calls": [
+    { "intent": "the chip's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the chip's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [10, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the chip", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Chip" } } },
+    { "intent": "the lid's section, across the chip", "call": { "op": "sketch.create", "params": { "plane": "XZ" } } },
+    { "intent": "the lid's L: a plate above, a wall beside", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[-5, -13], [11, -13], [11, 0], [13, 0], [13, -13], [30, -13], [30, -15], [-5, -15]], "closed": true } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the lid", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Lid" } } },
+    { "intent": "the shortest gap: the wall", "read": "inspect.gap", "params": { "a": "Chip", "b": "Lid" }, "expect": { "measured": "shortest_3d", "overlap_mm3": null, "unknown": null } },
+    { "intent": "the gap above the chip", "read": "inspect.gap", "params": { "a": "Chip", "b": "Lid", "along": "z" }, "expect": { "measured": "along", "gap_mm": 3, "along": [0, 0, 1], "unknown": null } },
+    { "intent": "along the chip top's normal", "read": "inspect.gap", "params": { "a": "Chip", "b": "Lid", "a_faces": [{ "step": "$3", "role": "top" }], "along": { "normal": { "step": "$3", "role": "top" } } }, "expect": { "gap_mm": 3 } },
+    { "intent": "nothing of the lid below the chip", "read": "inspect.gap", "params": { "a": "Chip", "b": "Lid", "along": "-z" }, "expect": { "gap_mm": null } },
+    { "intent": "a taller chip", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 12 } } },
+    { "intent": "1 mm above the chip now", "read": "inspect.gap", "params": { "a": "Chip", "b": "Lid", "along": "z" }, "expect": { "gap_mm": 1 } },
+    { "intent": "a body against itself", "read": "inspect.gap", "params": { "a": "Chip", "b": "Chip" }, "refused": "BadParams" }
+  ]
+}

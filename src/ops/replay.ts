@@ -52,6 +52,7 @@ import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { toWorld } from "../geom/frame.js";
 import { dot } from "../geom/vec3.js";
+import { directionalGap, type DirectionalGap } from "./clearance.js";
 
 /** Who a step result is for. */
 type StepOf = Pick<StepResult, "stepId" | "command">;
@@ -2263,6 +2264,44 @@ export class Replayer {
       const m = this.kernel.measure(r.body);
       return { volume_mm3: m.volume_mm3 ?? 0, area_mm2: m.area_mm2, bbox: m.bbox, center: m.center_of_mass ?? [(m.bbox.min[0] + m.bbox.max[0]) / 2, (m.bbox.min[1] + m.bbox.max[1]) / 2, (m.bbox.min[2] + m.bbox.max[2]) / 2] };
     });
+  }
+
+  /** How far `a` (or its faces) moves along the unit vector `dir` before it touches `b` (or its faces): the directional
+   *  gap (clearance.ts directionalGap), cached per pair of bodies, direction and faces. */
+  gapAlong(a: Body, b: Body, dir: Vec3, aFaces?: readonly number[], bFaces?: readonly number[]): DirectionalGap {
+    const key = `along\u0000${JSON.stringify([dir, aFaces ?? null, bFaces ?? null])}`;
+    return this.pairRead(a, b, key, () => directionalGap((shift) => this.kernel.distance(a, b, aFaces, bFaces, shift), { a: this.measure(a).bbox, b: this.measure(b).bbox }, dir));
+  }
+
+  /**
+   * The face `ref` names (`{step, role}`: a role of that step's topology) as a face of body `name` now, by index in its
+   * face order: the face of the body at the role's place. An error, with the roles the step exposes, when the step did
+   * not build, its topology has no such role, or the body no longer has that face (a later step cut it away or changed
+   * it).
+   */
+  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number } | { readonly error: string; readonly candidates: readonly string[] } {
+    const b = state.bodies.get(name);
+    if (!b) return { error: `${name} is no body`, candidates: [] };
+    const s = state.steps.find((x) => x.stepId === ref.step);
+    if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
+    const topology = s.bodies?.find((x) => x.maker === b.maker)?.topology ?? (s.bodies ? undefined : s.topology);
+    if (!topology) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
+    const info = topology.faces.find((f) => f.role === ref.role);
+    const candidates = topology.faces.map((f) => f.role);
+    if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
+    const near = (p: Vec3, q: Vec3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) <= 1e-6;
+    const faces = this.kernel.topology(b.body).faces;
+    const same = faces.filter((f) => near(f.center, info.center));
+    if (same.length === 1) return { index: same[0]!.index };
+    const at = this.reads.facesAt(b.body, info.center);
+    if (at.length === 1) return { index: at[0]! };
+    return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+  }
+
+  /** The outward normal of flat face `index` of `body`; null for a curved face. */
+  faceNormal(body: Body, index: number): Vec3 | null {
+    const f = this.reads.faceSurfaces(body)[index];
+    return f?.kind === "plane" ? f.normal : null;
   }
 
   /** Whether `pairRead` would answer from its cache (inspect.clearance's pairs_reused). */

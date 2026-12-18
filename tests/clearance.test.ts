@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
-import { box, expectClose, kernel, must, refused, solver } from "./support.js";
+import type { GapResult } from "../src/ops/commands/inspect.gap.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. B: 18 wide, 2 mm past A in x (x 42..60). C: overlaps A by 5 × 30 × 20 (x 35..50,
  *  further along y so it stays clear of B). */
@@ -119,5 +120,67 @@ describe("inspect.clearance", () => {
     expect(() => kernel.distance(a, b, [99])).toThrow(/has no face 99/);
     const moved = kernel.translate(b, [-1, 0, 0]);
     expectClose(kernel.distance(a, moved).distance, 1);
+  });
+});
+
+/** A 10 mm cube (Chip) under an L-shaped lid (Lid): a plate 3 mm above the cube's top (z 13..15) and a wall 1 mm past
+ *  its side (x 11..13, z 0..13), both 10 deep in y. */
+function chipUnderLid() {
+  const ops = new PilotCadOps(kernel, solver);
+  const chip = box(ops, { p1: [10, 10], distance: 10, name: "Chip" }).extrude;
+  must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the lid's section")));
+  // On XZ a sketch's y runs along world -z.
+  const section: [number, number][] = [[-5, 13], [11, 13], [11, 0], [13, 0], [13, 13], [30, 13], [30, 15], [-5, 15]];
+  must(ops.sketch.line({ points: section.map(([x, z]) => [x, -z]), closed: true }, meta(ops, "the lid's L")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  const lid = must(ops.solid.extrude({ distance: 10, name: "Lid" }, meta(ops, "the lid")));
+  return { ops, chip, lid };
+}
+
+const gap = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("inspect.gap", params)) as GapResult;
+
+describe("inspect.gap", () => {
+  // Value: protects=the directional gap (the plugin's "axial gap above the chip, not the sidewall"): along z the chip
+  // travels 3 before it meets the lid's plate while the shortest gap is 1 (the wall), and a tilted direction meets the
+  // wall; fails_when=the directional gap returns the shortest distance, overshoots the plate, or a tilted walk misses the
+  // wall; why_new=no command measured a gap along a direction; seam=clearance.ts directionalGap, Replayer.gapAlong;
+  // no_claim=the closest points' faces at a corner.
+  it("measures the gap along an axis, a vector and a face's normal beside the shortest gap", () => {
+    const { ops, chip } = chipUnderLid();
+    const shortest = gap(ops, { a: "Chip", b: "Lid" });
+    expect(shortest.measured).toBe("shortest_3d");
+    expectClose(shortest.gap_mm!, 1);
+    const up = gap(ops, { a: "Chip", b: "Lid", along: "z" });
+    expect(up).toMatchObject({ measured: "along", along: [0, 0, 1], unknown: null, overlap_mm3: null });
+    expectClose(up.gap_mm!, 3);
+    expectClose(up.shortest_mm!, 1);
+    expectClose(up.from![2], 10);
+    expectClose(up.to![2], 13);
+    expect(up.a_side!.faces.map((f) => f.role)).toContain("top");
+    expectClose(gap(ops, { a: "Chip", b: "Lid", along: [1, 0, 1] }).gap_mm!, Math.SQRT2);
+    expectClose(gap(ops, { a: "Chip", b: "Lid", along: { normal: { step: chip.feature, role: "top" } } }).gap_mm!, 3);
+    expectClose(gap(ops, { a: "Chip", b: "Lid", along: { normal: { step: chip.feature, role: "side:l2" } } }).gap_mm!, 1);
+    // Only the chip's top takes part: still 3 along z, and the shortest from the top's edge to the wall is 1.
+    expectClose(gap(ops, { a: "Chip", b: "Lid", a_faces: [{ step: chip.feature, role: "top" }], along: "z" }).gap_mm!, 3);
+  });
+
+  // Value: protects=a direction with nothing ahead is unknown, never a pass, and bodies that overlap have no gap;
+  // fails_when=a walk away from the lid reports a number, or an overlap reports a gap; why_new=as above;
+  // seam=directionalGap's reach, measureGap's overlap check; no_claim=the wording beyond its gist.
+  it("is unknown with nothing ahead, none when the bodies overlap, and names a lost face", () => {
+    const { ops, chip } = chipUnderLid();
+    const down = gap(ops, { a: "Chip", b: "Lid", along: "-z" });
+    expect(down.gap_mm).toBeNull();
+    expect(down.unknown).toMatch(/nothing of b lies ahead/);
+    expect(gap(ops, { a: "Chip", b: "Lid", along: "-x" }).unknown).toMatch(/nothing of b lies ahead/);
+    expect(gap(ops, { a: "Chip", b: "Lid", along: [0, 0, 0] }).unknown).toMatch(/zero vector/);
+    const lost = gap(ops, { a: "Chip", b: "Lid", a_faces: [{ step: chip.feature, role: "side:l9" }] });
+    expect(lost.lost).toMatchObject({ side: "a", error: expect.stringMatching(/does not exist/) });
+    expect(lost.lost!.candidates).toContain("top");
+    box(ops, { p0: [5, 5], p1: [8, 8], distance: 12, name: "Pin" });
+    const pinned = gap(ops, { a: "Chip", b: "Pin", along: "z" });
+    expect(pinned.gap_mm).toBeNull();
+    expectClose(pinned.overlap_mm3!, 3 * 3 * 10);
+    refused(ops.read("inspect.gap", { a: "Chip", b: "Chip" }), "BadParams");
   });
 });

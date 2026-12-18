@@ -623,15 +623,19 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
+  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance {
     refuseIfTrapped("distance");
     const o = getOC() as unknown as OcBoolean;
-    const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}`;
+    const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}${shift ? `, the first moved by ${JSON.stringify(shift)}` : ""}`;
     const made: unknown[] = [];
     try {
-      // Only the faces asked for, as one compound: the rest of the body takes no part.
-      const pick = (body: Body, faces: readonly number[] | undefined, which: string) => {
-        const shape = (body as ReplicadBody).shape;
+      // Only the faces asked for, as one compound: the rest of the body takes no part. A moved copy keeps the face order.
+      const pick = (body: Body, faces: readonly number[] | undefined, which: string, by?: Vec3) => {
+        let shape = (body as ReplicadBody).shape;
+        if (by) {
+          shape = shape.clone().translate([by[0], by[1], by[2]]) as Shape3D;
+          made.push(shape);
+        }
         if (!faces) return shape.wrapped;
         const all = shape.faces;
         const bad = faces.find((k) => !Number.isInteger(k) || k < 0 || k >= all.length);
@@ -643,7 +647,7 @@ export class ReplicadKernel implements GeometryKernel {
         made.push(compound, ...all);
         return (compound as unknown as { wrapped: unknown }).wrapped;
       };
-      const d = new o.BRepExtrema_DistShapeShape(pick(a, aFaces, "first"), pick(b, bFaces, "second"));
+      const d = new o.BRepExtrema_DistShapeShape(pick(a, aFaces, "first", shift), pick(b, bFaces, "second"));
       try {
         if (!d.IsDone() || d.NbSolution() < 1) throw new KernelFailure("distance", "the kernel could not measure the distance between the bodies", summary);
         const p1 = d.PointOnShape1(1), p2 = d.PointOnShape2(1);

@@ -7,13 +7,14 @@ import { documentMetadata } from "./document.metadata.js";
 import { docOpen, fileSave } from "./file.js";
 import { fileSaveMesh } from "./file.save_mesh.js";
 import { inspectClearance } from "./inspect.clearance.js";
+import { inspectGap } from "./inspect.gap.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata, inspectClearance];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata, inspectClearance, inspectGap];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

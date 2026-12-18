@@ -22,8 +22,15 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   - A name that is no body is UnresolvedReference listing the bodies, at its pointer.
   - Each near pair and overlap has `a_side` and `b_side`: the body's maker step and the faces at the closest point as
     `{step, role}`, so a requirement can name them.
-- **Kernel**: `distance(a, b, aFaces?, bFaces?)` (the closest points too, optionally between chosen faces) and
-  `translate(body, v)`.
+- **`inspect.gap`** (NuoCAD's own read, `src/ops/commands/inspect.gap.ts`): the gap a clearance requirement measures
+  between two bodies, or chosen faces of each by `{step, role}`: the shortest 3D distance, or with `along` (a world
+  axis, a vector, or a flat face's outward normal) how far the first travels along it before it touches the second, by
+  conservative advancement on the exact faces. Nothing of the second ahead of the first, a curved face as a direction or
+  a walk that does not settle within 1024 steps is `unknown`, never a gap; bodies that overlap have none
+  (`overlap_mm3`); a face the design no longer has is `lost`, with the roles its step exposes now.
+- **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
+  first body moved by `shift`) and `translate(body, v)`.
+- **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.
 
 ## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
 
