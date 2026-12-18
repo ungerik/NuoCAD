@@ -12,10 +12,12 @@
 // properties give, as upstream's (src/ops/metadata.ts threemfMetadata: Title, Designer, Description, LicenseTerms). Not
 // written: colours (NuoCAD bodies have none yet), the package thumbnail (upstream renders the design; the
 // core has no renderer), objects with parts (`objects: component`, which waits for components) and face tags
-// (`3mf-tagged`).
+// (`3mf-tagged`). The metadata texts and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
+// and the export warns about what it changed (xmlText says how this differs from upstream's esc).
 
 import { zipSync } from "fflate";
 import { STL_UNITS, type StlMesh, type StlUnit } from "./stl.js";
+import { cleanNote, cleanText } from "./unicode.js";
 
 /** The 3MF core specification's name for each unit an export may be written in (ST_Unit). */
 export const THREEMF_UNITS: Readonly<Record<StlUnit, string>> = { mm: "millimeter", cm: "centimeter", m: "meter", in: "inch", ft: "foot" };
@@ -30,20 +32,28 @@ export interface MeshObject {
   readonly mesh: StlMesh;
 }
 
-/** `s` as XML attribute or element text (upstream esc): the five special characters escaped, control characters other
- *  than tab, line feed and carriage return left out, and so are U+FFFE, U+FFFF and a lone surrogate, which XML 1.0 does
- *  not allow either (upstream writes those two, and Rust strings hold no lone surrogate). */
-export function xmlText(s: string): string {
+/** `s` as XML element text, or as an attribute value with `attribute` (upstream esc): cleaned first (cleanText: what XML
+ *  cannot hold written as U+FFFD, invisible characters left out), then the five special characters as entities and a
+ *  carriage return as `&#13;`; in an attribute value tab and line feed as `&#9;` and `&#10;` too. A parser turns a raw
+ *  carriage return into a line feed, and tab, line feed and carriage return in an attribute value into spaces (XML 1.0
+ *  §2.11, §3.3.3); the references keep them. Element text keeps raw tab and line feed, so a multi-line text stays
+ *  readable in the file and a clean text without a carriage return is written as upstream writes it. A caller that must
+ *  say what changed runs cleanText itself (modelXml's warnings); cleaning again changes nothing.
+ *
+ *  Deviates from upstream on purpose, so the file reads back as written: upstream writes a carriage return, and in an
+ *  attribute a tab or line feed, raw (they read back changed); it drops control characters other than tab, line feed and
+ *  carriage return without a word, and writes U+FFFE, U+FFFF and zero-width and bidi characters. */
+export function xmlText(s: string, attribute = false): string {
   let o = "";
-  for (const c of s) {
-    const code = c.codePointAt(0)!;
+  for (const c of cleanText(s).text) {
     if (c === "&") o += "&amp;";
     else if (c === "<") o += "&lt;";
     else if (c === ">") o += "&gt;";
     else if (c === '"') o += "&quot;";
     else if (c === "'") o += "&apos;";
-    else if (code < 0x20 && c !== "\t" && c !== "\n" && c !== "\r") continue;
-    else if (code === 0xfffe || code === 0xffff || (code >= 0xd800 && code <= 0xdfff)) continue;
+    else if (c === "\r") o += "&#13;";
+    else if (attribute && c === "\t") o += "&#9;";
+    else if (attribute && c === "\n") o += "&#10;";
     else o += c;
   }
   return o;
@@ -102,17 +112,26 @@ function indexed(m: StlMesh, mmPerUnit: number): { vertices: number[]; triangles
 }
 
 /** The model part's XML for `objects` in `unit` with model `metadata` after `Application` (3MF metadata names and their
- *  text, upstream model_xml_with), and how many triangles each object holds as written. */
-export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { xml: string; triangles: number[] } {
+ *  text, upstream model_xml_with), how many triangles each object holds as written, and what cleanText changed in the
+ *  metadata texts and the names (one warning a text). */
+export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { xml: string; triangles: number[]; warnings: string[] } {
   const x: string[] = [];
   x.push('<?xml version="1.0" encoding="UTF-8"?>');
   x.push(`<model unit="${THREEMF_UNITS[unit]}" xml:lang="en-US" xmlns="${CORE_NS}">`);
   x.push(' <metadata name="Application">NuoCAD</metadata>');
-  for (const [name, text] of metadata) x.push(` <metadata name="${xmlText(name)}">${xmlText(text)}</metadata>`);
+  const warnings: string[] = [];
+  const clean = (field: (text: string) => string, s: string) => {
+    const k = cleanText(s);
+    const note = cleanNote(field(k.text), k);
+    if (note) warnings.push(note);
+    return k.text;
+  };
+  for (const [name, text] of metadata) x.push(` <metadata name="${xmlText(name, true)}">${xmlText(clean(() => name, text))}</metadata>`);
   x.push(" <resources>");
   const counts: number[] = [];
   objects.forEach((o, k) => {
-    x.push(`  <object id="${k + 2}" type="model" name="${xmlText(o.name)}">`, "   <mesh>", "    <vertices>");
+    const name = clean((t) => `the name of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.name);
+    x.push(`  <object id="${k + 2}" type="model" name="${xmlText(name, true)}">`, "   <mesh>", "    <vertices>");
     const { vertices, triangles } = indexed(o.mesh, STL_UNITS[unit]);
     for (let i = 0; i < vertices.length; i += 3) x.push(`     <vertex x="${f32Plain(vertices[i]!)}" y="${f32Plain(vertices[i + 1]!)}" z="${f32Plain(vertices[i + 2]!)}"/>`);
     x.push("    </vertices>", "    <triangles>");
@@ -123,7 +142,7 @@ export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", m
   x.push(" </resources>", " <build>");
   objects.forEach((_, k) => x.push(`  <item objectid="${k + 2}"/>`));
   x.push(" </build>", "</model>", "");
-  return { xml: x.join("\n"), triangles: counts };
+  return { xml: x.join("\n"), triangles: counts, warnings };
 }
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8"?>
@@ -138,11 +157,12 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 </Relationships>
 `;
 
-/** A 3MF package of `objects` in `unit` (one object and one build item per body) with model `metadata` (modelXml), and
- *  how many triangles each object holds. Refused (an Error) for no objects, as upstream's write_3mf is. */
-export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { bytes: Uint8Array; triangles: number[] } {
+/** A 3MF package of `objects` in `unit` (one object and one build item per body) with model `metadata` (modelXml), how
+ *  many triangles each object holds, and modelXml's warnings. Refused (an Error) for no objects, as upstream's write_3mf
+ *  is. */
+export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { bytes: Uint8Array; triangles: number[]; warnings: string[] } {
   if (!objects.length) throw new Error("3MF: no bodies to write");
-  const { xml, triangles } = modelXml(objects, unit, metadata);
+  const { xml, triangles, warnings } = modelXml(objects, unit, metadata);
   const text = new TextEncoder();
   // The zip's earliest time (upstream zip::DateTime::default()), read in local time as fflate writes it.
   const mtime = new Date(1980, 0, 1);
@@ -150,5 +170,5 @@ export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", m
     { "[Content_Types].xml": text.encode(CONTENT_TYPES), "_rels/.rels": text.encode(RELS), [THREEMF_MODEL]: text.encode(xml) },
     { level: 6, mtime },
   );
-  return { bytes, triangles };
+  return { bytes, triangles, warnings };
 }

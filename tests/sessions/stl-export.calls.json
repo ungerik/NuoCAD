@@ -14,7 +14,7 @@
     { "intent": "the pin alone as ASCII in inches", "read": "file.save_mesh", "params": { "bodies": ["Pin"], "ascii": true, "units": "in", "name": "pin" }, "expect": { "format": "StlAscii", "units": "in", "name": "pin", "encoding": "text", "bodies": [{ "name": "Pin" }] } },
     { "intent": "both bodies at Fine quality", "read": "file.save_mesh", "params": { "quality": "fine" }, "expect": { "format": "StlBinary", "name": "design", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
     { "intent": "both bodies at a 0.05 mm chord", "read": "file.save_mesh", "params": { "chord": 0.05 }, "expect": { "bodies": [{ "name": "Block", "chord": 0.05 }, { "name": "Pin", "chord": 0.05 }] } },
-    { "intent": "both bodies as a 3MF in centimetres", "read": "file.save_mesh", "params": { "format": "3mf", "units": "cm", "name": "bracket" }, "expect": { "format": "ThreeMf", "units": "cm", "name": "bracket", "encoding": "base64", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
+    { "intent": "both bodies as a 3MF in centimetres", "read": "file.save_mesh", "params": { "format": "3mf", "units": "cm", "name": "bracket" }, "expect": { "format": "ThreeMf", "units": "cm", "name": "bracket", "encoding": "base64", "bodies": [{ "name": "Block" }, { "name": "Pin" }], "warnings": [] } },
     { "intent": "ASCII is an STL choice, not a 3MF one", "read": "file.save_mesh", "params": { "format": "3mf", "ascii": true }, "refused": "BadParams" },
     { "intent": "a chord finer than 1 µm", "read": "file.save_mesh", "params": { "chord": 0.0001 }, "refused": "BadParams" },
     { "intent": "a body that does not exist", "read": "file.save_mesh", "params": { "bodies": ["Lid"] }, "refused": "UnresolvedReference" }

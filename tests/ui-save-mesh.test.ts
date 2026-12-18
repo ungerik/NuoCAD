@@ -169,6 +169,49 @@ describe("Save as mesh", () => {
     expect(record.files).toEqual([{ name: "Bracket.3mf", bytes: saved[0]!.bytes.length, sha256: sha256Bytes(saved[0]!.bytes) }]);
   });
 
+  // Value: protects=the status line says what the 3MF writer changed in the metadata (the design properties' project and
+  // description here), after the export record; fails_when=the warning is lost between file.save_mesh and the status;
+  // why_new=owner, 2026-12-18 (3MF text fidelity); seam=a FileIO stand-in; no_claim=the writer's rules
+  // (tests/stl-export.test.ts).
+  it("says what the 3MF writer changed in the metadata", async () => {
+    await blockAndPin();
+    await mutated({ op: "execute", id: "document.metadata.set", params: { values: { project: "Brac\u200bket", description: "two\u202e" } } }, "the design's properties");
+    disk();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "3mf", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    const r = await saveMeshExport(d, await made(d, ["Block", "Pin"]));
+    expect(r?.text).toMatch(/\(export record x\d+, kept with the design when it is saved\); Title: U\+200B left out \(invisible\); Description: U\+202E left out \(invisible\)$/);
+    expect(r?.error).toBe(false);
+  });
+
+  // Value: protects=a one-file-per-body 3MF lists each part's writer warnings once in the status line, at most three of
+  // them and a count of the rest; fails_when=the parts' warnings are not gathered, one is repeated, or a design of many
+  // bodies pushes the status past what the chip shows; why_new=only a single-file 3MF was tested (review p1), and a
+  // 100-body export wrote 6,000 characters of warnings (Codex, review voices); seam=a FileIO stand-in; no_claim=the
+  // writer's rules (tests/stl-export.test.ts).
+  it("lists each part's writer warnings once for one 3MF per body, three at most", async () => {
+    await connected();
+    useStore.getState().setDoc({ name: "Bracket", savedRevision: 0, project: null, handle: null });
+    await mutated({ op: "execute", id: "document.metadata.set", params: { values: { project: "Brac\u200bket" } } }, "the design's properties");
+    for (const [x, name] of [[0, "Blo\u200bck"], [60, "Pi\u200bn"]] as const) {
+      await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [x, 0], p1: [x + 10, 10] } }, "an outline");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+      await mutated({ op: "solid.extrude", params: { distance: 5, name } }, name);
+    }
+    disk();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "3mf", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: true };
+    const r = await saveMeshExport(d, await made(d, ["Blo\u200bck", "Pi\u200bn"]));
+    const warned = r!.text.slice(r!.text.indexOf("saved)") + "saved)".length);
+    expect(warned).toBe(
+      '; Title: U+200B left out (invisible); the name of object 2 ("Block"): U+200B left out (invisible); the name of object 2 ("Pin"): U+200B left out (invisible)',
+    );
+    // A fourth text changed is counted, not listed.
+    await mutated({ op: "execute", id: "document.metadata.set", params: { values: { description: "two\u202e" } } }, "a description");
+    disk();
+    const more = await saveMeshExport(d, await made(d, ["Blo\u200bck", "Pi\u200bn"]));
+    expect(more!.text.endsWith('; the name of object 2 ("Block"): U+200B left out (invisible); 1 more text changed')).toBe(true);
+  });
+
   // Value: protects=One per body writes a zip of one STL per body, each the export of that body alone, and the record
   // hashes the zip and every member; fails_when=the members are not the single-body exports, or the record lists the zip
   // alone; why_new=the dialog's Files row; seam=fflate's zip; no_claim=how a slicer opens a zip.

@@ -13,6 +13,8 @@ import { PilotCadOps } from "../src/ops/cadops.js";
 import { chordFor, type SavedMesh } from "../src/ops/commands/file.save_mesh.js";
 import { binaryStlBytes, f32Text, fromBase64, stlAscii, stlBinary, stlHeader, toBase64 } from "../src/ops/stl.js";
 import { f32Plain, modelXml, write3mf, xmlText } from "../src/ops/threemf.js";
+import { cleanNote, cleanText } from "../src/ops/unicode.js";
+import { svgElements } from "../src/sketch/svg.js";
 import { box, kernel, kernelReads, meta, must, refused, solver } from "./support.js";
 
 type Facet = { normal: number[]; corners: number[][] };
@@ -106,6 +108,10 @@ describe("file.save_mesh", () => {
     const r = must(ops.file.saveMesh());
     expect(ops.getState().revision).toBe(before);
     expect(r).toMatchObject({ format: "StlBinary", units: "mm", name: "Box", triangles: 12, bytes: binaryStlBytes(12) });
+    // Value: protects=an STL result carries an empty warnings list (the field is in the schema for every format);
+    // fails_when=an STL branch drops warnings, and the dialog's status gains "; undefined"; why_new=only 3MF results
+    // asserted warnings; seam=none; no_claim=3MF warnings (the 3MF writer test).
+    expect(r.warnings).toEqual([]);
     expect(r.bodies).toEqual([{ name: "Box", triangles: 12, chord: Math.hypot(40, 30, 20) * 2e-4 }]);
     const bytes = binaryOf(r);
     expect(bytes.length).toBe(84 + 50 * 12);
@@ -132,7 +138,7 @@ describe("file.save_mesh", () => {
     pin(ops);
     const bin = readBinary(binaryOf(must(ops.file.saveMesh({ name: "my pin" }))));
     const r = must(ops.file.saveMesh({ ascii: true, name: "my pin" }));
-    expect(r).toMatchObject({ format: "StlAscii", encoding: "text", name: "mypin" });
+    expect(r).toMatchObject({ format: "StlAscii", encoding: "text", name: "mypin", warnings: [] });
     expect(r.bytes).toBe(r.data.length);
     const text = readAscii(r.data);
     expect(text.name).toBe("mypin");
@@ -440,9 +446,61 @@ describe("3MF writer", () => {
     expect([f32Plain(40), f32Plain(-0.5), f32Plain(Math.fround(0.1)), f32Plain(0), f32Plain(-0), f32Plain(Math.fround(1e-7)), f32Plain(Math.fround(1 / 3)), f32Plain(1e20)]).toEqual([
       "40", "-0.5", "0.1", "0", "0", "0.0000001", "0.33333334", "100000000000000000000",
     ]);
-    expect(xmlText("<'\"\u0001\t>")).toBe("&lt;&apos;&quot;\t&gt;");
+    expect(xmlText("<'\"\u0001\t>")).toBe("&lt;&apos;&quot;\ufffd\t&gt;");
     // XML 1.0 has no U+FFFE, U+FFFF or lone surrogate either: a body named with one still makes a 3MF that parses.
-    expect(xmlText("a\ufffeb\uffff\ud800c\u{1f600}")).toBe("abc\u{1f600}");
+    expect(xmlText("a\ufffeb\uffff\ud800c\u{1f600}")).toBe("a\ufffdb\ufffd\ufffdc\u{1f600}");
     expect(() => write3mf([])).toThrow("no bodies");
+  });
+
+  // Value: protects=a 3MF metadata text or a body name reads back from the 3MF as written: line ends and tabs kept by character
+  // references where a parser would change them, characters XML cannot hold written as U+FFFD, invisible ones (zero-width
+  // spaces, bidi controls, tag characters) left out, and a warning for each text changed; emoji joiners kept;
+  // fails_when=a CR or an attribute's tab or line feed is written raw, a forbidden or invisible character reaches the
+  // file, or a change goes unreported; why_new=owner, 2026-12-18 (3MF text fidelity, invisible characters); seam=none;
+  // no_claim=a slicer showing the text.
+  it("writes text that reads back as written, and says what it could not keep", () => {
+    // Line ends: a parser reads a raw CR or CRLF in text as LF, and tab, LF and CR in an attribute as spaces.
+    expect(xmlText("a\r\nb\rc\nd\te")).toBe("a&#13;\nb&#13;c\nd\te");
+    expect(xmlText("a\tb\nc\rd\r\ne", true)).toBe("a&#9;b&#10;c&#13;d&#13;&#10;e");
+    expect(svgElements('<o name="a\tb\nc\r\nd"/>').elements[0]!.attrs["name"]).toBe("a b c d"); // why: raw, they are lost
+    // What XML cannot hold (C0 controls, lone surrogates high and low, U+FFFE, U+FFFF) or advises against (DEL, C1, the
+    // noncharacters): U+FFFD each.
+    expect(cleanText("a\u0000b\u001fc\ud800d\udc00e\ufffef\uffffg\u007fh\u0085i\ufdd0j\u{1fffe}k")).toEqual({
+      text: "a\ufffdb\ufffdc\ufffdd\ufffde\ufffdf\ufffdg\ufffdh\ufffdi\ufffdj\ufffdk",
+      replaced: [0, 0x1f, 0xd800, 0xdc00, 0xfffe, 0xffff, 0x7f, 0x85, 0xfdd0, 0x1fffe],
+      dropped: [],
+    });
+    // Invisible: left out, so the text reads as the person saw it.
+    expect(cleanText("Bo\u200bdy\u2060\ufeff\u180e\u00ad\u200e\u200f\u202e\u2066\u061c\u3164\u{e0041}\u{e007f} 1")).toEqual({
+      text: "Body 1",
+      replaced: [],
+      dropped: [0x200b, 0x2060, 0xfeff, 0x180e, 0xad, 0x200e, 0x200f, 0x202e, 0x2066, 0x061c, 0x3164, 0xe0041, 0xe007f],
+    });
+    // Kept: tab, LF, CR, the joiners and variation selectors emoji and scripts need, a no-break space.
+    const kept = "\t\n\r\u{1f468}\u200d\u{1f469}\u200d\u{1f467} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u2764\ufe0f\u00a0\ufffd";
+    expect(cleanText(kept)).toEqual({ text: kept, replaced: [], dropped: [] });
+    // A subdivision flag is a black flag and tag characters: they go, as every tag character does (owner, 2026-12-18).
+    expect(cleanText("\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}").text).toBe("\u{1f3f4}");
+    expect(cleanNote("Title", cleanText("\u0001x\u200b"))).toBe("Title: U+0001 written as U+FFFD (a control character, surrogate or noncharacter); U+200B left out (invisible)");
+    expect(cleanNote("Title", cleanText("\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000b\u000c"))).toBe(
+      "Title: U+0001, U+0002, U+0003, U+0004, U+0005, U+0006, U+0007, U+0008 and 2 more written as U+FFFD (control characters, surrogates or noncharacters)",
+    );
+    expect(cleanNote("Title", cleanText("plain"))).toBeNull();
+    // Through the writer: the file holds the references, the warnings name each text changed, and the repo's XML reader
+    // (src/sketch/svg.ts, quick-xml's attribute normalisation) reads the name back as written.
+    const mesh = { positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] };
+    const metadata = [["Title", "Line 1\r\nLine 2\u202e"], ["Designer", "Jane"]] as const;
+    const { xml, warnings } = modelXml([{ name: "Arm\tleft\nrev\r2\u0001\u200b", mesh }, { name: "Pin", mesh }], "mm", metadata);
+    expect(xml).toContain('<metadata name="Title">Line 1&#13;\nLine 2</metadata>\n <metadata name="Designer">Jane</metadata>');
+    expect(xml).toContain('<object id="2" type="model" name="Arm&#9;left&#10;rev&#13;2\ufffd">');
+    expect(warnings).toEqual([
+      "Title: U+202E left out (invisible)",
+      'the name of object 2 ("Arm\\tleft\\nrev\\r2\ufffd"): U+0001 written as U+FFFD (a control character, surrogate or noncharacter); U+200B left out (invisible)',
+    ]);
+    // The name in a warning is cut at 60 characters, never inside one.
+    expect(modelXml([{ name: "a".repeat(59) + "\u{1f600}\u200b", mesh }]).warnings).toEqual([`the name of object 2 ("${"a".repeat(59)}\u{1f600}"): U+200B left out (invisible)`]);
+    const names = svgElements(xml).elements.filter((e) => e.name === "object").map((e) => e.attrs["name"]);
+    expect(names).toEqual(["Arm\tleft\nrev\r2\ufffd", "Pin"]);
+    expect(write3mf([{ name: "Pin", mesh }], "mm", [["Description", "\u200bPin"]]).warnings).toEqual(["Description: U+200B left out (invisible)"]);
   });
 });
