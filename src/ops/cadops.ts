@@ -59,10 +59,11 @@ import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
-import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
+import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 
 export interface Meta {
   readonly intent: string;
@@ -1442,7 +1443,7 @@ export class PilotCadOps implements CadOps {
     if (!sk) return null;
     const world = canvasCorners(c).map((p) => toWorld(c.frame, p));
     const tolerance = 1e-6 * (1 + Math.max(c.width, canvasHeight(c)));
-    if (!world.every((w) => Math.abs(distanceAlong(sk.frame, w)) <= tolerance)) return null;
+    if (!world.every((w) => Math.abs(heightAbove(sk.frame, w)) <= tolerance)) return null;
     const k = world.map((w) => toLocal(sk.frame, w));
     return c.flip ? [k[1]!, k[0]!, k[2]!] : [k[0]!, k[1]!, k[3]!];
   }

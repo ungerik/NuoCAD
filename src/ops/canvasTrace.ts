@@ -17,6 +17,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { decodeImage, resizeTriangle, type Rgba8 } from "../image/decode.js";
 import { turnUpright } from "../image/orientation.js";
 import { imageInfo } from "./canvas.js";
+import { insidePolygon, signedArea } from "../geom/polygon.js";
 
 /** The longest side a picture is traced at by default, in pixels (`resolution` sets another). */
 export const WORK_RES = 512;
@@ -201,10 +202,10 @@ export function traceLoops(ink: Float64Array, w: number, h: number, threshold: n
   const loops: TraceLoop[] = [];
   for (const r of raw) {
     const pts = r.map((q): Vec2 => [q[0] - 0.5, q[1] - 0.5]);
-    if (Math.abs(area(pts)) < minArea) continue;
+    if (Math.abs(signedArea(pts)) < minArea) continue;
     const s = simplifyClosed(pts, Math.max(o.tolerance, 0.05), o.blur + 2);
     const simp = sharpen(s.points, s.dev, s.lines, flat(o), o.blur + 3);
-    const a = area(simp);
+    const a = signedArea(simp);
     if (simp.length < 3 || Math.abs(a) < 1) continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const q of simp) (x0 = Math.min(x0, q[0])), (y0 = Math.min(y0, q[1])), (x1 = Math.max(x1, q[0])), (y1 = Math.max(y1, q[1]));
@@ -217,7 +218,7 @@ export function traceLoops(ink: Float64Array, w: number, h: number, threshold: n
     let d = 0;
     for (let j = 0; j < loops.length; j++) {
       const lj = loops[j]!;
-      if (j !== i && Math.abs(lj.area) > Math.abs(li.area) && q[0] >= lj.bbox[0] && q[0] <= lj.bbox[2] && q[1] >= lj.bbox[1] && q[1] <= lj.bbox[3] && inside(q, lj.points)) d++;
+      if (j !== i && Math.abs(lj.area) > Math.abs(li.area) && q[0] >= lj.bbox[0] && q[0] <= lj.bbox[2] && q[1] >= lj.bbox[1] && q[1] <= lj.bbox[3] && insidePolygon(q, lj.points)) d++;
     }
     return d;
   });
@@ -287,26 +288,6 @@ function contours(v: Float64Array, w: number, h: number, t: number): Vec2[][] {
     if (lp.length >= 3) out.push(lp.map((k) => pos.get(k)!));
   }
   return out;
-}
-
-function area(p: readonly Vec2[]): number {
-  const n = p.length;
-  let s = 0;
-  for (let i = 0; i < n; i++) {
-    const a = p[i]!, b = p[(i + 1) % n]!;
-    s += a[0] * b[1] - b[0] * a[1];
-  }
-  return s / 2;
-}
-
-function inside(q: Vec2, p: readonly Vec2[]): boolean {
-  const n = p.length;
-  let c = false;
-  for (let i = 0, j = n - 1; i < n; j = i++) {
-    const a = p[i]!, b = p[j]!;
-    if (a[1] > q[1] !== b[1] > q[1] && q[0] < ((b[0] - a[0]) * (q[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
-  }
-  return c;
 }
 
 const dist = (a: Vec2, b: Vec2) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2);
@@ -563,11 +544,6 @@ export function traceInk(img: TraceImage, pl: TracePlacement, regions: readonly 
   for (const m of mask) if (m > 0.5) count++;
   if (count === w * h) return { error: "that region is the whole picture; lower the tolerance or pick a spot inside the shape" };
   return { ink: mask, threshold: 0.5 };
-}
-
-/** The outlines of a picture at working size (pixels, y down) for `ink` at `threshold`. */
-export function traceOutlines(img: TraceImage, ink: Float64Array, threshold: number): TraceLoop[] {
-  return traceLoops(ink, img.w, img.h, threshold);
 }
 
 /** Upstream to_sketch's tracing, up to the curves it adds: the outlines found (`regions` picks colour regions; with

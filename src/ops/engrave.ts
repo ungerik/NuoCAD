@@ -9,6 +9,7 @@ import { ellipseQuarters } from "../sketch/ellipse.js";
 import { arcAngles, pointById, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import { pieceAt } from "../sketch/profiles-freeform.js";
 import { splinePieces } from "../sketch/spline.js";
+import { dot, sub } from "../geom/vec3.js";
 
 /** A V tool's included angle (degrees): the range the params take. */
 export const V_ANGLE_MIN = 10;
@@ -268,19 +269,16 @@ export function pathSamples(pieces: readonly PathPiece[]): { curveId: string; at
   return out;
 }
 
-const dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-
 /** The sketch's frame moved along its normal onto the plane through `onPlane` (the sketch laid on a face parallel to it). */
 export function frameOnPlane(frame: Frame, onPlane: Vec3): Frame {
-  const k = dot3(sub3(onPlane, frame.origin), frame.normal);
+  const k = dot(sub(onPlane, frame.origin), frame.normal);
   return { ...frame, origin: [frame.origin[0] + frame.normal[0] * k, frame.origin[1] + frame.normal[1] * k, frame.origin[2] + frame.normal[2] * k] };
 }
 
 /** A flat face's outline and holes as polygons in `frame`'s coordinates (the frame lies in the face's plane), each with
  *  how far its chords may lie inside the exact curve (mm). */
 export function facePolygons(geometry: FaceGeometry, frame: Frame): { poly: Vec2[]; sag: number }[] {
-  const local = (p: Vec3): Vec2 => [dot3(sub3(p, frame.origin), frame.xDir), dot3(sub3(p, frame.origin), frame.yDir)];
+  const local = (p: Vec3): Vec2 => [dot(sub(p, frame.origin), frame.xDir), dot(sub(p, frame.origin), frame.yDir)];
   const N = 64;
   return geometry.loops.map((loop) => {
     let sag = 0;

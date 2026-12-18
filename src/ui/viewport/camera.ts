@@ -7,7 +7,12 @@
 // the camera alone. Pure functions plus a small controller with listeners, so overlays (the axis compass) follow the
 // camera without going through React state.
 
-export type V3 = readonly [number, number, number];
+import type { Vec3 } from "../../geom/types";
+import { add, cross, dot, normalize as norm, scale, sub } from "../../geom/vec3";
+
+export { add, cross, dot, norm, sub };
+
+export type V3 = Vec3;
 
 export interface OrbitCamera {
   readonly target: V3;
@@ -59,16 +64,7 @@ export const upright = (c: { readonly roll?: number }, tol = 1e-9): boolean => {
   return r < tol || TAU - r < tol;
 };
 
-export const add = (a: V3, b: V3, s = 1): V3 => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
-export const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-export const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const scale = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
 const finite3 = (a: V3): boolean => a.every(Number.isFinite);
-export const norm = (a: V3): V3 => {
-  const l = Math.hypot(a[0], a[1], a[2]) || 1;
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 
 /** Unit vector from the target toward the eye (camera.rs:248-251). */
 export function back(c: Pick<OrbitCamera, "yaw" | "pitch">): V3 {

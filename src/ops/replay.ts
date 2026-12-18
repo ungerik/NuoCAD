@@ -37,7 +37,7 @@ import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
 import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
-import { inferWrap, layOnWall, NOT_FITTING, onFrame, placeProfiles, planWrap, rectangleProfile, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
+import { inferWrap, layOnWall, NOT_FITTING, placeProfiles, planWrap, rectangleProfile, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { extrudeSpan, parseToObject, readsModel, throughAll, TO_NOT_PARALLEL } from "./extent.js";
@@ -49,6 +49,8 @@ import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
+import { toWorld } from "../geom/frame.js";
+import { dot } from "../geom/vec3.js";
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
@@ -1045,7 +1047,6 @@ export class Replayer {
     // more there (a groove cut the face in two) stay a conflict.
     if (!geometry) {
       const was = this.reads.faceGeometry(part.body, at)?.plane;
-      const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
       const coplanar = was ? this.reads.faceSurfaces(now).flatMap((f, k) => (f.kind === "plane" && dot(f.normal, was.normal) > 1 - 1e-9 && Math.abs(dot([f.origin[0] - was.origin[0], f.origin[1] - was.origin[1], f.origin[2] - was.origin[2]], was.normal)) < 1e-6 ? [k] : [])) : [];
       const inside = coplanar.length === 1 ? this.reads.faceInside(now, coplanar[0]!) : null;
       const there = inside ? this.reads.faceGeometry(now, inside) : null;
@@ -1057,8 +1058,7 @@ export class Replayer {
       const before = this.reads.faceSurfaces(part.body);
       const was = this.reads.facesAt(part.body, at).map((k) => before[k]).find((s) => s?.kind === "cylinder");
       if (was?.kind === "cylinder") {
-        const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        const offAxis = (p: Vec3) => {
+          const offAxis = (p: Vec3) => {
           const w: Vec3 = [p[0] - was.origin[0], p[1] - was.origin[1], p[2] - was.origin[2]];
           const h = dot(w, was.axis);
           return Math.hypot(w[0] - was.axis[0] * h, w[1] - was.axis[1] * h, w[2] - was.axis[2] * h);
@@ -1515,7 +1515,6 @@ export class Replayer {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
     const failed = (error: string) => ({ result: { ...base, status: "failed" as const, error, memoHit: false } });
-    const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const level = (q: Vec3) => dot([q[0] - frame.origin[0], q[1] - frame.origin[1], q[2] - frame.origin[2]], frame.normal);
     let toLevel: number | undefined;
     if (p["to"] !== undefined) {
@@ -1915,7 +1914,7 @@ export class Replayer {
     const x = frame.xDir;
     const side: Vec3 = [x[1] * normal[2] - x[2] * normal[1], x[2] * normal[0] - x[0] * normal[2], x[0] * normal[1] - x[1] * normal[0]];
     for (const stop of toolStops(pieces, tol)) {
-      const at = onFrame(frame, stop.at);
+      const at = toWorld(frame, stop.at);
       const made = this.kernel.revolve(half, { origin: at, xDir: x, yDir: normal, normal: side }, { origin: [0, 0], direction: [0, 1] }, 360);
       parts.push(renamed(made, stop.name));
     }
@@ -1934,7 +1933,7 @@ export class Replayer {
    *  top whose edges are rounded). */
   private refuseEngraveOnWalls(targets: readonly ResolvedBody[], frame: Frame, pieces: readonly PathPiece[]): void {
     const samples = pathSamples(pieces);
-    const points = samples.map((q) => onFrame(frame, q.at));
+    const points = samples.map((q) => toWorld(frame, q.at));
     for (const t of targets) {
       const surfaces = this.kernel.faceSurfaces(t.body);
       const { min, max } = this.measure(t.body).bbox;

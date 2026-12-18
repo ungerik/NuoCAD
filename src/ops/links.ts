@@ -12,6 +12,8 @@ import { conflictKey, type EntityRef } from "../log/document.js";
 import { addLink, breakLink, geometryPresent, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
+import { cross, dot, sub } from "../geom/vec3.js";
+import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 
 /** Half length of the line an axis or a plane's trace projects to (upstream AXIS_HALF). */
 export const AXIS_HALF = 100;
@@ -322,26 +324,6 @@ export interface LinkWorld {
   order(step: string): number;
 }
 
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const subv = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const crossv = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-
-/** A world point in the sketch's coordinates (its projection along the normal). */
-export function toLocal(f: Frame, p: Vec3): Vec2 {
-  const d = subv(p, f.origin);
-  return [dot(d, f.xDir), dot(d, f.yDir)];
-}
-
-/** A sketch point in world coordinates. */
-export function toWorld(f: Frame, p: Vec2): Vec3 {
-  return [f.origin[0] + p[0] * f.xDir[0] + p[1] * f.yDir[0], f.origin[1] + p[0] * f.xDir[1] + p[1] * f.yDir[1], f.origin[2] + p[0] * f.xDir[2] + p[1] * f.yDir[2]];
-}
-
-/** Height of `p` above the sketch plane. */
-function height(f: Frame, p: Vec3): number {
-  return dot(subv(p, f.origin), f.normal);
-}
-
 /** How near a curve's normal must be to the sketch normal (or square to it) to count as parallel (or seen edge-on). */
 const ALIGNED = 1e-9;
 
@@ -369,12 +351,12 @@ export function projectCurve(f: Frame, c: EdgeCurve, what: string): LinkGeom[] {
       }
       if (Math.abs(cos) <= ALIGNED) {
         // Seen edge-on: the line the circle's plane cuts out of the sketch's, as far as the curve reaches along it.
-        const along = crossv(f.normal, c.normal);
+        const along = cross(f.normal, c.normal);
         const u2 = toLocal({ ...f, origin: [0, 0, 0] }, along);
         const len = Math.hypot(u2[0], u2[1]);
         const u: Vec2 = [u2[0] / len, u2[1] / len];
         const center = toLocal(f, c.center);
-        const r = c.kind === "circle" ? c.r : Math.hypot(...subv(c.a, c.center));
+        const r = c.kind === "circle" ? c.r : Math.hypot(...sub(c.a, c.center));
         let lo = -r, hi = r;
         if (c.kind === "arc") {
           const t = (p: Vec3) => { const q = toLocal(f, p); return (q[0] - center[0]) * u[0] + (q[1] - center[1]) * u[1]; };
@@ -397,10 +379,10 @@ export function projectCurve(f: Frame, c: EdgeCurve, what: string): LinkGeom[] {
 
 /** A point of an arc at fraction `s` of its sweep. */
 function arcPoint(c: Extract<EdgeCurve, { kind: "arc" }>, s: number): Vec3 {
-  const x = subv(c.a, c.center), r = Math.hypot(...x);
+  const x = sub(c.a, c.center), r = Math.hypot(...x);
   const ux: Vec3 = [x[0] / r, x[1] / r, x[2] / r];
-  const uy = crossv(c.normal, ux);
-  const toB = subv(c.b, c.center);
+  const uy = cross(c.normal, ux);
+  const toB = sub(c.b, c.center);
   let sweep = Math.atan2(dot(toB, uy), dot(toB, ux));
   if (sweep <= 1e-12) sweep += 2 * Math.PI;
   const t = s * sweep;
@@ -411,7 +393,7 @@ function arcPoint(c: Extract<EdgeCurve, { kind: "arc" }>, s: number): Vec3 {
 function inPlane(f: Frame, c: EdgeCurve): boolean {
   const pts = c.kind === "line" ? [c.a, c.b] : c.kind === "circle" ? [c.center] : c.kind === "arc" ? [c.a, c.b, c.mid] : c.points;
   const size = pts.reduce((m, p) => Math.max(m, Math.hypot(...p)), 1);
-  const flat = pts.every((p) => Math.abs(height(f, p)) <= size * 1e-7);
+  const flat = pts.every((p) => Math.abs(heightAbove(f, p)) <= size * 1e-7);
   return flat && (c.kind === "line" || c.kind === "other" || Math.abs(dot(c.normal, f.normal)) >= 1 - ALIGNED);
 }
 
@@ -431,14 +413,14 @@ function crossings(f: Frame, c: EdgeCurve): LinkGeom[] {
   const polyline = (pts: readonly Vec3[]) => {
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i]!, b = pts[i + 1]!;
-      const ha = height(f, a), hb = height(f, b);
+      const ha = heightAbove(f, a), hb = heightAbove(f, b);
       if (ha > 0 !== hb > 0 || ha === 0) {
         const t = Math.abs(ha - hb) < 1e-15 ? 0 : ha / (ha - hb);
         add([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
       }
     }
     const last = pts.at(-1);
-    if (last && height(f, last) === 0) add(last);
+    if (last && heightAbove(f, last) === 0) add(last);
   };
   switch (c.kind) {
     case "line": polyline([c.a, c.b]); break;
@@ -448,18 +430,18 @@ function crossings(f: Frame, c: EdgeCurve): LinkGeom[] {
       // The circle's points at height 0: on the line where the two planes meet, at distance r from the centre.
       const cos = dot(c.normal, f.normal);
       if (Math.abs(cos) >= 1 - ALIGNED) {
-        if (Math.abs(height(f, c.center)) < 1e-9) throw new RangeError("the curve lies in the sketch plane: it has no crossings to intersect (project it instead)");
+        if (Math.abs(heightAbove(f, c.center)) < 1e-9) throw new RangeError("the curve lies in the sketch plane: it has no crossings to intersect (project it instead)");
         break;
       }
-      const r = c.kind === "circle" ? c.r : Math.hypot(...subv(c.a, c.center));
+      const r = c.kind === "circle" ? c.r : Math.hypot(...sub(c.a, c.center));
       // Parametrise the circle: centre + r(cos t · e1 + sin t · e2); its height is h0 + r(cos t · a + sin t · b).
-      const e1 = c.kind === "arc" ? unitv(subv(c.a, c.center)) : unitv(perpendicular(c.normal));
-      const e2 = crossv(c.normal, e1);
-      const h0 = height(f, c.center), A = r * dot(e1, f.normal), B = r * dot(e2, f.normal);
+      const e1 = c.kind === "arc" ? unitv(sub(c.a, c.center)) : unitv(perpendicular(c.normal));
+      const e2 = cross(c.normal, e1);
+      const h0 = heightAbove(f, c.center), A = r * dot(e1, f.normal), B = r * dot(e2, f.normal);
       const R = Math.hypot(A, B);
       if (R < Math.abs(h0) - 1e-12) break;
       const phi = Math.atan2(B, A), acos = Math.acos(Math.max(-1, Math.min(1, -h0 / R)));
-      const sweep = c.kind === "circle" ? 2 * Math.PI : (() => { const toB = subv(c.b, c.center); let s = Math.atan2(dot(toB, e2), dot(toB, e1)); if (s <= 1e-12) s += 2 * Math.PI; return s; })();
+      const sweep = c.kind === "circle" ? 2 * Math.PI : (() => { const toB = sub(c.b, c.center); let s = Math.atan2(dot(toB, e2), dot(toB, e1)); if (s <= 1e-12) s += 2 * Math.PI; return s; })();
       for (const t0 of [phi + acos, phi - acos]) {
         const t = ((t0 % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
         if (t > sweep + 1e-12) continue;
@@ -479,7 +461,7 @@ function unitv(a: Vec3): Vec3 {
 /** Any unit vector square to `n`. */
 function perpendicular(n: Vec3): Vec3 {
   const t: Vec3 = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
-  return unitv(crossv(n, t));
+  return unitv(cross(n, t));
 }
 
 /** Upstream plane_trace (#17765): the line where another plane meets the sketch plane, AXIS_HALF either way of the point
@@ -489,7 +471,7 @@ export function planeTrace(sk: Frame, other: Frame): LinkGeom[] {
   const a = dot(sk.xDir, m), b = dot(sk.yDir, m);
   const n2 = a * a + b * b;
   if (n2 < 1e-12) return [];
-  const c = dot(subv(other.origin, sk.origin), m);
+  const c = dot(sub(other.origin, sk.origin), m);
   const p0: Vec2 = [(a * c) / n2, (b * c) / n2];
   const l = Math.hypot(a, b);
   const u: Vec2 = [-b / l, a / l];
@@ -624,7 +606,7 @@ export function readLink(w: LinkWorld, r: LinkRef, kind: LinkKind): LinkGeom[] {
           const id = resolvePoint(src.model, r.point);
           if (!id) throw new LinkConflict({ step: src.stepId, role: r.point }, src.model.points.map((p) => p.id), `sketch point ${r.point} does not exist in sketch ${src.stepId}`);
           const p = toWorld(src.frame, pointById(src.model, id).pos);
-          return kind === "intersect" ? (Math.abs(height(f, p)) < 1e-9 ? [{ kind: "point", p: toLocal(f, p) }] : []) : [{ kind: "point", p: toLocal(f, p) }];
+          return kind === "intersect" ? (Math.abs(heightAbove(f, p)) < 1e-9 ? [{ kind: "point", p: toLocal(f, p) }] : []) : [{ kind: "point", p: toLocal(f, p) }];
         }
         if (!src.model.curves.some((c) => c.id === r.curve)) throw new LinkConflict({ step: src.stepId, role: r.curve! }, src.model.curves.map((c) => c.id), `sketch curve ${r.curve} does not exist in sketch ${src.stepId}`);
         const curve = sketchCurveWorld(src.model, src.frame, r.curve!);

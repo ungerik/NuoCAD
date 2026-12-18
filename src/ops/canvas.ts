@@ -20,6 +20,7 @@ import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import type { SketchModel } from "../sketch/model.js";
 import type { EntityRef } from "../log/document.js";
 import { imageHeader, shownSize } from "../image/orientation.js";
+import { toWorld } from "../geom/frame.js";
 
 /** Upstream MAX_CANVAS_BYTES: the most bytes a canvas image may have. */
 export const MAX_CANVAS_BYTES = 16 * 2 ** 20;
@@ -202,22 +203,6 @@ export function wrapAngle(a: number): number {
 function remEuclid(a: number, b: number): number {
   const r = a % b;
   return r < 0 ? r + Math.abs(b) : r;
-}
-
-/** A point of a plane in the world. */
-export function toWorld(f: Frame, p: Vec2): Vec3 {
-  return [f.origin[0] + p[0] * f.xDir[0] + p[1] * f.yDir[0], f.origin[1] + p[0] * f.xDir[1] + p[1] * f.yDir[1], f.origin[2] + p[0] * f.xDir[2] + p[1] * f.yDir[2]];
-}
-
-/** A world point in a plane's coordinates (projected onto it). */
-export function toLocal(f: Frame, q: Vec3): Vec2 {
-  const d: Vec3 = [q[0] - f.origin[0], q[1] - f.origin[1], q[2] - f.origin[2]];
-  return [d[0] * f.xDir[0] + d[1] * f.xDir[1] + d[2] * f.xDir[2], d[0] * f.yDir[0] + d[1] * f.yDir[1] + d[2] * f.yDir[2]];
-}
-
-/** How far a world point is from a plane, along its normal. */
-export function distanceAlong(f: Frame, q: Vec3): number {
-  return (q[0] - f.origin[0]) * f.normal[0] + (q[1] - f.origin[1]) * f.normal[1] + (q[2] - f.origin[2]) * f.normal[2];
 }
 
 /** The origin planes by upstream's names and aliases, any case (Plane::named): Top is XY, Front XZ, Right YZ. */

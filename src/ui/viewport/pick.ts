@@ -9,6 +9,7 @@ import type { BodyView } from "../../runtime/protocol";
 import type { PlaneName, Sel } from "../store";
 import type { V3 } from "./camera";
 import { rayAt, toScreen, view } from "./view";
+import { dot } from "../../geom/vec3";
 
 const EDGE_PX = 6;
 /** How near (px) a click must land to a body's corner to pick it. */
@@ -184,7 +185,6 @@ function pickPlane(raycaster: THREE.Raycaster, size: number): Pick | null {
 export function raySegmentClosest(o: THREE.Vector3, d: THREE.Vector3, a: V3, b: V3): V3 {
   const u: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const w: V3 = [a[0] - o.x, a[1] - o.y, a[2] - o.z];
-  const dot = (x: V3, y: V3) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
   const dv: V3 = [d.x, d.y, d.z];
   const dd = dot(dv, dv), du = dot(dv, u), uu = dot(u, u);
   const den = dd * uu - du * du;

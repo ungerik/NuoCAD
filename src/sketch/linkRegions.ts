@@ -7,19 +7,10 @@
 import type { Vec2 } from "../kernel/types.js";
 import type { SketchModel } from "./model.js";
 import { findProfiles, loopPolyline, outerCurves, type Profile } from "./profiles.js";
+import { insidePolygon } from "../geom/polygon.js";
 
 /** At most this many profiles take part (upstream MAX_PROFILES). */
 const MAX_PROFILES = 10_000;
-
-/** Even-odd containment of a point in a polygon. */
-function inside(p: Vec2, poly: readonly Vec2[]): boolean {
-  let hit = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!, b = poly[j]!;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
-  }
-  return hit;
-}
 
 /** A point of a region's material: the middle of the widest stretch of a scanline through it (a few heights tried). */
 function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])[]): Vec2 | null {
@@ -46,7 +37,7 @@ function interiorPoint(outer: readonly Vec2[], holes: readonly (readonly Vec2[])
 }
 
 function contains(p: Profile, q: Vec2): boolean {
-  return inside(q, loopPolyline(p.outer)) && !p.holes.some((h) => inside(q, loopPolyline(h)));
+  return insidePolygon(q, loopPolyline(p.outer)) && !p.holes.some((h) => insidePolygon(q, loopPolyline(h)));
 }
 
 /** The curves bounding a profile, its holes' included. */

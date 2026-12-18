@@ -6,6 +6,7 @@ import type { SketchView } from "../../ops/cadops";
 import { arcAngles, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "../../sketch/model";
 import { splineCurve } from "../../sketch/spline";
 import { ellipseCurve } from "../../sketch/ellipse";
+import { insidePolygon } from "../../geom/polygon";
 
 export type P2 = readonly [number, number];
 export type Projector = (p: P2) => { x: number; y: number } | null;
@@ -157,16 +158,6 @@ export function pickSketch(sk: SketchView, project: Projector, x: number, y: num
     if (best) return { kind: "curve", id: best.id };
   }
   return null;
-}
-
-/** Point-in-polygon (even-odd) for profile picks. */
-export function insidePolygon(p: P2, poly: readonly P2[]): boolean {
-  let hit = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i]!, b = poly[j]!;
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) hit = !hit;
-  }
-  return hit;
 }
 
 /** The profile of a sketch under a sketch point: the smallest outer loop containing it and none of whose holes does. */

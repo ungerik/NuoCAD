@@ -7,7 +7,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { toWorld, type CanvasView } from "../src/ops/canvas.js";
+import type { CanvasView } from "../src/ops/canvas.js";
+import { toWorld } from "../src/geom/frame.js";
 import type { Frame, Vec2, Vec3 } from "../src/kernel/types.js";
 import {
   apply,

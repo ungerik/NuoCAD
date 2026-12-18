@@ -10,6 +10,7 @@ import { constraintName, curvePoints, isAngle, isDimension, type SketchConstrain
 import { outputPoints } from "./offset.js";
 import { loopPolyline, type Profile } from "./profiles.js";
 import type { Determination, SolveReport } from "./solver.js";
+import { toWorld } from "../geom/frame.js";
 
 /** A curve as the report lists it: its id, its kind and points (ids and positions), and how it is held. */
 export type InspectedCurve = {
@@ -245,8 +246,4 @@ function regionCentroid(p: Profile): Vec2 {
 
 function distinct(ids: readonly string[]): string[] {
   return [...new Set(ids)];
-}
-
-function toWorld(f: Frame, [u, v]: Vec2): Vec3 {
-  return [f.origin[0] + u * f.xDir[0] + v * f.yDir[0], f.origin[1] + u * f.xDir[1] + v * f.yDir[1], f.origin[2] + u * f.xDir[2] + v * f.yDir[2]];
 }

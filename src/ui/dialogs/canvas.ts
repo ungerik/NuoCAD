@@ -29,7 +29,7 @@
 
 import { create } from "zustand";
 import type { Frame, Vec2, Vec3 } from "../../kernel/types";
-import { canvasFrame, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, toLocal, type CanvasView, type ImageFormat } from "../../ops/canvas";
+import { canvasFrame, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, type CanvasView, type ImageFormat } from "../../ops/canvas";
 import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH, DEFAULT_DECAL_OPACITY, MAX_TRACE_REGIONS } from "../../ops/canvasops";
 import { DEFAULT_TRACE_TOLERANCE, type TracePlacement } from "../../ops/canvasTrace";
 import { NAMED_FRAMES } from "../../ops/sketchplane";
@@ -40,6 +40,7 @@ import { DEFAULT_SIDE, MAX_SIDE, rasterizeSvg } from "../canvasSvg";
 import { placedCorners, previewStep, type CanvasGhost } from "../canvases";
 import { isMac } from "../prefs";
 import { formatBare, parseAngle, parseLength } from "../sketch/snap";
+import { toLocal } from "../../geom/frame";
 
 export interface InsertCanvasState {
   readonly kind: "insertCanvas";
@@ -394,12 +395,6 @@ export function pointsDistance(d: CanvasPointsState): number | null {
 /** The canvas a dialog works on, from the snapshot. */
 export function canvasOf(canvases: readonly CanvasView[] | undefined, id: string): CanvasView | null {
   return canvases?.find((c) => c.id === id) ?? null;
-}
-
-/** A point of the canvas's plane in the world (for the pick markers). */
-export function planeWorld(v: Pick<CanvasView, "plane">, p: Vec2): Vec3 {
-  const f = v.plane;
-  return [f.origin[0] + p[0] * f.xDir[0] + p[1] * f.yDir[0], f.origin[1] + p[0] * f.xDir[1] + p[1] * f.yDir[1], f.origin[2] + p[0] * f.xDir[2] + p[1] * f.yDir[2]];
 }
 
 // ---- TRACE REGION ---------------------------------------------------------------------------------------------------

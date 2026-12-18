@@ -9,6 +9,8 @@ import type { SketchSolver } from "../sketch/solver.js";
 import tokens from "../ui/generated/theme-tokens.json";
 import { encodePng } from "../project/png.js";
 import { CadRuntime } from "./runtime.js";
+import { cross, dot, normalize as norm } from "../geom/vec3.js";
+import { type Vec3 } from "../geom/types.js";
 
 /** The gallery picture's size in pixels (16:10; shown at half that, so it stays sharp on a high-density screen). */
 export const THUMB_WIDTH = 640;
@@ -18,13 +20,7 @@ const SS = 3;
 /** The app's home view (src/ui/viewport/camera.ts HOME): from the front-right-top corner. */
 const HOME = { yaw: -Math.PI / 4, pitch: 0.61548 };
 
-type V3 = [number, number, number];
-const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const norm = (a: V3): V3 => {
-  const l = Math.hypot(a[0], a[1], a[2]) || 1;
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
+type V3 = Vec3;
 const rgb = (hex: string): V3 => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
 /** The design `log` builds, drawn as the gallery shows it: PNG bytes. `assets`: the images its canvases name, opened with

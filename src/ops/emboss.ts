@@ -10,6 +10,7 @@
 
 import { homogeneous, homogeneousAt } from "../kernel/bezier.js";
 import type { FaceSurface, Frame, Profile, ProfileLoop, ProfileSegment, Vec2, Vec3 } from "../kernel/types.js";
+import { cross, dot, sub } from "../geom/vec3.js";
 
 /** Upstream's limit on the points a flat-face check samples; NuoCAD's checks use profile prisms, so this bounds only the
  *  outline points the tangent-wall test reads. */
@@ -118,14 +119,6 @@ function arcSamples(s: ProfileSegment & { kind: "arc" }, n: number): Vec2[] {
   return Array.from({ length: n + 1 }, (_, i) => [s.center[0] + r * Math.cos(a0 + dir * sweep * (i / n)), s.center[1] + r * Math.sin(a0 + dir * sweep * (i / n))] as Vec2);
 }
 
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-
-/** A sketch point in the world. */
-export function onFrame(frame: Frame, p: Vec2): Vec3 {
-  return [frame.origin[0] + frame.xDir[0] * p[0] + frame.yDir[0] * p[1], frame.origin[1] + frame.xDir[1] * p[0] + frame.yDir[1] * p[1], frame.origin[2] + frame.xDir[2] * p[0] + frame.yDir[2] * p[1]];
-}
-
 /**
  * The cylinder walls of a body the sketch plane is tangent to and the profiles reach, by face index: upstream
  * infer_cylinder_emboss's first test (a wall the plane touches from either side, its axis parallel to the plane, which the
@@ -179,7 +172,6 @@ export class WrapRefused extends RangeError {
 /** Why an emboss onto a picked face refuses: upstream's refuse, `emboss: <why>`. */
 export const NOT_FITTING = "the text is not fitting the selected target face. Either scale the face up or the text down";
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const addScaled = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const scaled = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
 const unit3 = (a: Vec3): Vec3 => scaled(a, 1 / Math.hypot(...a));

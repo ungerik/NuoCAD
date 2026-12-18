@@ -5,6 +5,7 @@
 
 import type { Frame, Vec3 } from "../kernel/types.js";
 import type { EntityRef } from "../log/document.js";
+import { cross, dot, unit } from "../geom/vec3.js";
 
 /** A sketch.create plane that names a face: `{face: {step, role}}` (or `{step, index}`); null for any other plane. */
 export function parseFacePlane(plane: unknown): EntityRef | null {
@@ -22,13 +23,6 @@ export function parseFaceRef(f: unknown): EntityRef | null {
   if (o["role"] !== undefined) return typeof o["role"] === "string" && o["role"] && o["index"] === undefined ? { step: o["step"], role: o["role"] } : null;
   return Number.isInteger(o["index"]) && (o["index"] as number) >= 0 ? { step: o["step"], index: o["index"] as number } : null;
 }
-
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: Vec3): Vec3 => {
-  const l = Math.hypot(...a);
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 
 /**
  * The frame of a flat face (upstream sketch_face.rs: `Plane::from_normal(normal * on_plane.dot(normal), normal)`): its
