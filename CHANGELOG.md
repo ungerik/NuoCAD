@@ -41,6 +41,30 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     upstream keeps it for the session: `param_warnings` says so, and a contact requirement will keep it in the log.
   - Every body sits at the root (`a_part` and `b_part` are `{component: "", path: [], path_ids: []}`); `skip_within`,
     `envelopes` and `ignore_thread_engagement` are taken and change nothing; an `exclude_pairs` side names a body.
+- **Requirements** (NuoCAD's own; `src/ops/requirements.ts`, `src/ops/requirement-params.ts`,
+  `src/ops/commands/requirement.list.ts`): a new log entry kind, `requirement`, with a stepId, so amend, retract, undo
+  and redo work on it as on a step; it builds no geometry and has no timeline row. `requirement.clearance` (two bodies,
+  or chosen faces of each by `{step, role}`, at least `min_mm` apart after `allowances`, optionally at most `max_mm`,
+  optionally `along` a direction), `requirement.no_overlap` and `requirement.rationale` (prose only, inert) land one;
+  `requirement.list` reads them. Every replay evaluates each against the end of the path: `pass`, `fail`, `conflict` (a
+  body or face it names is gone, with why), `unknown` (not measurable, or a step on the path does not build) or
+  `inert`; never a pass on missing evidence. Bodies are bound by the steps that made them, so a rename keeps them.
+- **Limits are not weakened silently**: an amend that loosens a requirement (a lower minimum, a higher or dropped
+  maximum, smaller allowances, faces narrowed, a direction, other bodies) is refused without `weaken: {reason}`;
+  `requirement.list` with `history` shows each loosening, its reason and the status the requirement had ("weakened while
+  failing"). Retracting a requirement that is not met needs the reason too (`retract`'s new `weaken`, kept in the
+  retract entry; the MCP retract tool takes it).
+- **`assembly.intended_contact.add`, `.remove`, `.list`** (upstream `crates/engine/src/cmd/intended_contacts.rs` and
+  `crates/engine/src/schema/intended_contacts.rs`, #32248, at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, past the
+  ledger pin; `src/ops/requirements.ts`, `src/ops/commands/assembly.intended_contact.list.ts`): pairs of bodies saved as
+  touching or overlapping by design, with why; a pair saved again takes the new reason (`replaced`); upstream's limits
+  (500 characters, 10,000 pairs). `inspect.interference` gives such a pair the intent "intended: declared (reason)", and
+  `inspect.clearance` lists it under `intended` (with the sides to remove it by) instead of `overlaps` or `near`.
+  Differences from upstream: each is a step of the log (one undo step, as upstream's); a side is bound by the step that
+  made its body and is named by the body's name now; no occurrences yet. Listed in `OWN_COMMANDS` and the port-docs
+  allowlist until the pin moves past `0d753a90`, as the generated catalogue does not have them yet.
+- **`inspect.interference`** gains `pairs_below_threshold` (upstream #32798 at `b01cd951`): pairs that share a volume
+  above 0 but at or below the threshold, left out of `count`.
 - **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
   first body moved by `shift`) and `translate(body, v)`.
 - **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.

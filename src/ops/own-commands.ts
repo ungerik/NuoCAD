@@ -8,6 +8,8 @@
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "./engrave.js";
 import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
+import { CONTACT_PARAMS, REQUIREMENT_PARAMS } from "./requirement-params.js";
+import { toJsonSchema } from "./schema.js";
 
 export interface OwnCommand {
   readonly id: string;
@@ -81,6 +83,59 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
       required: ["tool"],
       additionalProperties: false,
     },
+  },
+  // Requirements (docs/plans/2026-12-16-clearance-requirements.md): no toolbar place yet (tab ""), as upstream's Clearance.
+  {
+    id: "requirement.clearance",
+    label: "Clearance Requirement",
+    tab: "",
+    panel: "",
+    icon: "interference",
+    after: "inspect.interference",
+    summary: "Records that two bodies (or chosen faces of them) must stay at least min_mm apart, optionally at most max_mm, optionally along a direction, after allowances that may close the gap; checked again on every change, and an export warns while it is not met.",
+    paramsSchema: toJsonSchema(REQUIREMENT_PARAMS["requirement.clearance"]),
+  },
+  {
+    id: "requirement.no_overlap",
+    label: "No Overlap Requirement",
+    tab: "",
+    panel: "",
+    icon: "interference",
+    after: "requirement.clearance",
+    summary: "Records that two bodies must not share volume (touching is allowed); checked again on every change, and an export warns while it is not met.",
+    paramsSchema: toJsonSchema(REQUIREMENT_PARAMS["requirement.no_overlap"]),
+  },
+  {
+    id: "requirement.rationale",
+    label: "Design Rationale",
+    tab: "",
+    panel: "",
+    icon: "interference",
+    after: "requirement.no_overlap",
+    summary: "Records a requirement in prose only, with its source: design rationale, listed as inert (never as passing).",
+    paramsSchema: toJsonSchema(REQUIREMENT_PARAMS["requirement.rationale"]),
+  },
+  // Upstream's intended contacts (#32248) came after this branch's ledger pin (0d753a90), so the generated catalogue does
+  // not have them yet: they are listed here until the pin moves to b01cd951 or later, then the overlay names them.
+  {
+    id: "assembly.intended_contact.add",
+    label: "Mark Contact Intended",
+    tab: "",
+    panel: "",
+    icon: "interference",
+    after: "requirement.rationale",
+    summary: "Saves a pair of bodies as touching or overlapping by design, with why: inspect.interference then calls the overlap intended and inspect.clearance lists the pair apart. A pair saved again takes the new reason.",
+    paramsSchema: toJsonSchema(CONTACT_PARAMS["assembly.intended_contact.add"]),
+  },
+  {
+    id: "assembly.intended_contact.remove",
+    label: "Remove Intended Contact",
+    tab: "",
+    panel: "",
+    icon: "delete",
+    after: "assembly.intended_contact.add",
+    summary: "Removes a saved intended contact by its two sides, in either order: a body by its name now, or the name it was saved with when the body is gone.",
+    paramsSchema: toJsonSchema(CONTACT_PARAMS["assembly.intended_contact.remove"]),
   },
 ];
 

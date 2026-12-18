@@ -312,7 +312,7 @@ export class CadRuntime {
       case "execute": return ops.execute(call.id, call.params, meta);
       case "batch": return ops.batch(call.steps, meta);
       case "amend": return ops.amend(call.stepId, call.params, meta);
-      case "retract": return ops.retract(call.stepId, meta);
+      case "retract": return ops.retract(call.stepId, meta, call.weaken);
       case "resolve": return ops.resolve(call.conflictKey, call.choice, meta);
       case "undo": return ops.undo(meta);
       case "redo": return ops.redo(meta);

@@ -16,6 +16,7 @@
 
 import { badParams, fail, ok, unresolvedReference } from "../errors.js";
 import { boxesMeet, measurePair, sideOf, type PairOutcome } from "../clearance.js";
+import { contactInfo, declaredContact } from "../requirements.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, point3, string, text, tuple, type Infer, type Schema } from "../schema.js";
 
@@ -94,9 +95,20 @@ const near = object({
 });
 const unchecked = object({ a: string(), b: nullable(string()), reason: string(), distance_mm: optional(number("the distance, when it could be measured")) });
 
+const savedSide = object({ body: string("the body as the saved contact names it now") });
+const intended = object({
+  a: string(),
+  b: string(),
+  reason: string("why the two are meant to meet, as saved"),
+  volume_mm3: optional(number("the volume they share, when they overlap")),
+  distance_mm: optional(number("how far apart they are, when they do not overlap (0 in contact)")),
+  saved: optional(object({ a: savedSide, b: savedSide }, "the saved contact's two sides: pass them to assembly.intended_contact.remove")),
+});
+
 const result = object({
   overlaps: array(overlap),
   near: array(near, {}, "nearest first"),
+  intended: optional(array(intended, {}, "pairs that overlap or are closer than `clearance` but are saved as intended contacts (assembly.intended_contact.add): left out of overlaps and near; absent when there are none")),
   thread_engagements: array(object({}), { max: 0 }, "always empty: NuoCAD has no library threads"),
   thread_hand_mismatches: array(object({}), { max: 0 }, "always empty: NuoCAD has no library threads"),
   nearest: byBody(object({ body: string(), distance_mm: number() }), "by body: its nearest others, nearest first (0 for a pair that overlaps); pairs in unchecked are left out"),
@@ -206,6 +218,18 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
     }
   });
   nearList.sort((x, y) => x.distance_mm - y.distance_mm);
+  // Pairs saved as intended contacts (upstream #32248) are listed apart, not as clashes or near misses.
+  const intendedList: Infer<typeof intended>[] = [];
+  const apart = <T extends { a: string; b: string }>(list: T[], row: (x: T) => { volume_mm3?: number; distance_mm?: number }): T[] =>
+    list.filter((x) => {
+      const c = declaredContact(doc.state, x.a, x.b);
+      if (!c) return true;
+      const info = contactInfo(doc.state, c);
+      intendedList.push({ a: x.a, b: x.b, reason: c.reason, ...row(x), saved: { a: { body: info.a.body }, b: { body: info.b.body } } });
+      return false;
+    });
+  const overlapsLeft = apart(overlaps, (o) => ({ volume_mm3: o.volume_mm3 }));
+  const nearLeft = apart(nearList, (n) => ({ distance_mm: n.distance_mm }));
 
   // Each subject's nearest others: pairs already measured as they came out, the rest measured now.
   const nearest: Record<string, { body: string; distance_mm: number }[]> = {};
@@ -237,8 +261,9 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
   const alone = !pairSet && against === null && subjects.length === 1 && p.bodies != null;
   const ms = performance.now() - started;
   return ok({
-    overlaps,
-    near: nearList,
+    overlaps: overlapsLeft,
+    near: nearLeft,
+    ...(intendedList.length ? { intended: intendedList } : {}),
     thread_engagements: [] as Record<string, never>[],
     thread_hand_mismatches: [] as Record<string, never>[],
     nearest,

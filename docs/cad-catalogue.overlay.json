@@ -4452,6 +4452,88 @@
             "x-kind": "array",
             "description": "nearest first"
           },
+          "intended": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why the two are meant to meet, as saved"
+                },
+                "volume_mm3": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the volume they share, when they overlap"
+                },
+                "distance_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "how far apart they are, when they do not overlap (0 in contact)"
+                },
+                "saved": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "a": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the body as the saved contact names it now"
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "x-kind": "object"
+                    },
+                    "b": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "body": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the body as the saved contact names it now"
+                        }
+                      },
+                      "required": [
+                        "body"
+                      ],
+                      "x-kind": "object"
+                    }
+                  },
+                  "required": [
+                    "a",
+                    "b"
+                  ],
+                  "x-kind": "object",
+                  "description": "the saved contact's two sides: pass them to assembly.intended_contact.remove"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "pairs that overlap or are closer than `clearance` but are saved as intended contacts (assembly.intended_contact.add): left out of overlaps and near; absent when there are none"
+          },
           "thread_engagements": {
             "type": "array",
             "items": {
@@ -4834,7 +4916,7 @@
       ],
       "rejectedModes": [
         "an occurrence in exclude_pairs (no components yet)",
-        "a reason in exclude_pairs kept for later calls (requirement.contact keeps it in the log)"
+        "a reason in exclude_pairs kept for later calls (assembly.intended_contact.add saves the pair in the design)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -5331,6 +5413,11 @@
             "type": "integer",
             "x-kind": "integer"
           },
+          "pairs_below_threshold": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "pairs with a measured volume above 0 but at or below 1e-9 × max(size, 1 mm)³ (size: the first body's box diagonal), left out of count"
+          },
           "pairs_not_checked": {
             "type": "integer",
             "x-kind": "integer"
@@ -5423,6 +5510,7 @@
           "pairs_candidate",
           "pairs_cleared",
           "pairs_intersected",
+          "pairs_below_threshold",
           "pairs_not_checked",
           "pairs_excluded",
           "budget_s",

@@ -63,7 +63,7 @@ describe("inspect.interference", () => {
     expect(left.param_warnings).toEqual([]);
     const why = interference(ops, { exclude_pairs: [["A", "C", "press fit"]] });
     expect(why.count).toBe(0);
-    expect(why.param_warnings.join(" ")).toContain("requirement.contact");
+    expect(why.param_warnings.join(" ")).toContain("assembly.intended_contact.add");
   });
 
   // Value: protects=intent from the design: a Combine that keeps its tool joins an overlap on purpose, so the pair is

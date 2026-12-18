@@ -7,11 +7,12 @@
 // - Pairs are pruned by their boxes, then by their exact distance (a pair apart is cleared without a boolean), and the
 //   rest intersected one after another on the calling thread (`threads` 0); upstream also prunes by display meshes and
 //   runs pairs in parallel. `tessellate_ms` is 0: nothing is meshed.
-// - `exclude_pairs` leaves pairs out as upstream's; a reason (`[a, b, reason]`) is not kept for later calls, as a read
-//   writes nothing: a person or an agent declares an overlap intended for good with requirement.contact, a log entry
-//   (docs/plans/2026-12-16-clearance-requirements.md, Q1), and `param_warnings` says so. An overlap's intent comes from
-//   the design: a Combine that takes both bodies ("combined by <step>"), and, once requirements exist, a contact
-//   requirement ("declared (reason)").
+// - `exclude_pairs` leaves pairs out as upstream's; a reason (`[a, b, reason]`) is not kept for the rest of the session,
+//   as a read writes nothing: assembly.intended_contact.add saves a pair in the design (upstream #32248, at b01cd951,
+//   past this file's pin), and `param_warnings` says so. An overlap's intent comes from the design: a saved intended
+//   contact ("declared (reason)"), else a Combine that takes both bodies ("combined by <step>").
+// - `pairs_below_threshold` (upstream #32798, at b01cd951): the pairs whose shared volume is above 0 but at or below the
+//   threshold, left out of `count`.
 // - No components, occurrences, envelopes or library threads yet: every body sits at the root (`a_part` and `b_part` are
 //   {component: "", path: [], path_ids: []}), `skip_within`, `envelopes` and `ignore_thread_engagement` change nothing,
 //   and a side of `exclude_pairs` names a body (an occurrence is refused as upstream refuses a name that is neither).
@@ -82,6 +83,7 @@ const result = object({
   pairs_candidate: integer("the pairs in scope whose boxes overlap"),
   pairs_cleared: integer("of those, apart on their exact faces: no boolean"),
   pairs_intersected: integer(),
+  pairs_below_threshold: integer("pairs with a measured volume above 0 but at or below 1e-9 × max(size, 1 mm)³ (size: the first body's box diagonal), left out of count"),
   pairs_not_checked: integer(),
   pairs_excluded: integer(),
   budget_s: number(),
@@ -102,7 +104,8 @@ const round = (ms: number) => Math.round(ms * 1000) / 1000;
 
 /** Why the overlap of the bodies made by `a` and `b` (maker steps) is meant to be there, from the design; null: it is not.
  *  A Combine on the path that takes both (as its target and a tool, or two tools) joins, cuts or keeps that overlap.
- *  `declared` adds the reasons the design declares (requirement.contact). */
+ *  `declared` gives the reason a pair of makers is saved with as an intended contact (assembly.intended_contact.add),
+ *  which counts first, as upstream's. */
 export function intentOf(doc: Pick<ReadContext, "folded">, a: string, b: string, declared?: (a: string, b: string) => string | null): string {
   const reason = declared?.(a, b) ?? null;
   if (reason !== null) return `intended: declared (${reason})`;
@@ -115,7 +118,7 @@ export function intentOf(doc: Pick<ReadContext, "folded">, a: string, b: string,
   return "unintended";
 }
 
-/** inspect.interference over a document. `declared` gives the reason a contact requirement declares for a pair of makers. */
+/** inspect.interference over a document. `declared` gives the reason a saved intended contact gives a pair of makers. */
 export function interference(p: InterferenceParams, doc: ReadContext, declared?: (a: string, b: string) => string | null) {
   const started = performance.now();
   const budgetS = p.budget_s ?? DEFAULT_BUDGET_S;
@@ -143,7 +146,7 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
       if (!doc.state.bodies.has(side)) return fail(badParams(ID, `/exclude_pairs/${k}/${at}`, `a body's name (one of ${all.join(", ") || "no bodies"}): ${JSON.stringify(side)} is neither a body nor an occurrence`, side));
     }
   }
-  if (exclusions.some(({ e }) => e.length === 3)) warnings.push("exclude_pairs: a reason is not kept for later calls (a read writes nothing); declare the overlap intended with requirement.contact, which the design keeps");
+  if (exclusions.some(({ e }) => e.length === 3)) warnings.push("exclude_pairs: a reason is not kept for later calls (a read writes nothing); save the pair with assembly.intended_contact.add, which the design keeps");
   const leftOut = (a: string, b: string) => exclusions.some(({ e }) => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a));
 
   const bodyOf = (n: string) => doc.state.bodies.get(n)!;
@@ -158,7 +161,7 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
   const hits: Infer<typeof hit>[] = [];
   const unchecked: Infer<typeof notChecked>[] = [];
   const slowest: { a: string; b: string; ms: number; boolean_ms: number; tessellate_ms: number }[] = [];
-  let cleared = 0, intersected = 0, notCheckedCount = 0, booleanMs = 0;
+  let cleared = 0, intersected = 0, notCheckedCount = 0, booleanMs = 0, below = 0;
   for (const [a, b] of candidates) {
     if ((performance.now() - started) / 1000 > budgetS) {
       unchecked.push({ a, b, reason: `not checked: the time budget of ${budgetS} s ran out (budget_s)`, a_part: ROOT, b_part: ROOT });
@@ -205,7 +208,11 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
     // least), so a contact's numerical sliver does not.
     const m = boxOf(a);
     const size = Math.max(Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]), 1);
-    if (!shared || !(shared.volume_mm3 > 1e-9 * size ** 3)) continue;
+    if (!shared || !(shared.volume_mm3 > 0)) continue;
+    if (!(shared.volume_mm3 > 1e-9 * size ** 3)) {
+      below++;
+      continue;
+    }
     hits.push({ a, b, volume_mm3: shared.volume_mm3, area_mm2: shared.area_mm2, bbox: shared.bbox, center: shared.center as Vec3, a_part: ROOT, b_part: ROOT, intent: intentOf(doc, bodyOf(a).maker, bodyOf(b).maker, declared) });
   }
   slowest.sort((x, y) => y.ms - x.ms);
@@ -221,6 +228,7 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
     pairs_candidate: candidates.length,
     pairs_cleared: cleared,
     pairs_intersected: intersected,
+    pairs_below_threshold: below,
     pairs_not_checked: notCheckedCount,
     pairs_excluded: excludedCount,
     budget_s: budgetS,
@@ -246,6 +254,6 @@ export const inspectInterference = defineCommand({
     "exclude_pairs ([a, b] or [a, b, reason]: left out of this call)",
     "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)",
   ],
-  rejected: ["an occurrence in exclude_pairs (no components yet)", "a reason in exclude_pairs kept for later calls (requirement.contact keeps it in the log)"],
-  read: (p, doc) => interference(p, doc),
+  rejected: ["an occurrence in exclude_pairs (no components yet)", "a reason in exclude_pairs kept for later calls (assembly.intended_contact.add saves the pair in the design)"],
+  read: (p, doc) => interference(p, doc, (a, b) => doc.state.contacts.find((c) => (c.a === a && c.b === b) || (c.a === b && c.b === a))?.reason ?? null),
 });

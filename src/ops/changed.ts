@@ -82,7 +82,7 @@ export interface Changed {
 /** The entry's own step: an op's step, or the target of an amend or a retract (sketch.cancel's too). Undo, redo and a
  *  resolution have none. */
 export function ownStep(entry: Entry): string | null {
-  return entry.kind === "op" || entry.kind === "amend" || entry.kind === "retract" ? entry.stepId : null;
+  return entry.kind === "op" || entry.kind === "amend" || entry.kind === "retract" || entry.kind === "requirement" ? entry.stepId : null;
 }
 
 /** The bodies an entry created, removed or rebuilt as another shape (a body whose handle differs), in the order of the

@@ -52,6 +52,8 @@ import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { toWorld } from "../geom/frame.js";
 import { dot } from "../geom/vec3.js";
+import { isContactCommand } from "./requirement-params.js";
+import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
 import { directionalGap, type DirectionalGap } from "./clearance.js";
 
 /** Who a step result is for. */
@@ -149,6 +151,11 @@ export interface ReplayState {
   /** The design properties the property steps on the path leave (metadata.ts): the design's `metadata` object, its keys
    *  sorted. They build no geometry. */
   readonly metadata: Metadata;
+  /** The pairs saved as touching or overlapping by design (requirements.ts, assembly.intended_contact.*), in the order
+   *  saved. They build no geometry. */
+  readonly contacts: readonly IntendedContact[];
+  /** Each requirement on the path as this pass found it (requirements.ts), evaluated against the end of the path. */
+  readonly requirements: readonly RequirementVerdict[];
 }
 
 export interface SketchState {
@@ -236,6 +243,8 @@ interface Ctx {
   canvases: Map<string, CanvasState>;
   /** ReplayState.metadata. */
   metadata: Record<string, unknown>;
+  /** ReplayState.contacts. */
+  contacts: IntendedContact[];
 }
 
 export class Replayer {
@@ -300,7 +309,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {} };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -361,7 +370,10 @@ export class Replayer {
     this.evictStale();
     const consumedBy = new Map<string, string>();
     for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.body === null) consumedBy.set(h.maker, h.step);
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts };
+    // Requirements are evaluated against the end of the path, after every step (requirements.ts).
+    const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
+    return { ...state, requirements: hasRequirements ? evaluateRequirements(state, folded, this) : [] };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -523,6 +535,12 @@ export class Replayer {
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
     // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
     // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
+    // An intended contact changes the pairs saved: it builds no geometry, waits for nothing and never fails on replay, as
+    // it has no row in the timeline. (A requirement is an entry of its own, evaluated after the steps: requirements.ts.)
+    if (isContactCommand(step.command)) {
+      applyContactStep(step, ctx.contacts, (name) => ctx.bodies.get(name)?.maker);
+      return { result: { ...base, status: "ok", memoHit: false } };
+    }
     if (isMetadataCommand(step.command)) {
       const error = applyMetadataStep(step.command, p, ctx.metadata);
       return error === null ? { result: { ...base, status: "ok", memoHit: false } } : stepFailed(base, error);

@@ -28,7 +28,7 @@ export type OpCall =
   /** Several mutations as one change (docs/cad-api.md §5): all land, or none. */
   | { readonly op: "batch"; readonly steps: readonly BatchStep[] }
   | { readonly op: "amend"; readonly stepId: string; readonly params: Record<string, unknown> }
-  | { readonly op: "retract"; readonly stepId: string }
+  | { readonly op: "retract"; readonly stepId: string; readonly weaken?: { readonly reason: string } }
   | { readonly op: "resolve"; readonly conflictKey: string; readonly choice: ResolutionChoice }
   | { readonly op: "undo" }
   | { readonly op: "redo" };

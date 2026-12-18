@@ -62,6 +62,8 @@ import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, ty
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
+import { CONTACT_PARAMS, isContactCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
+import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, loosens, nameOfMaker, type ContactInfo, type RequirementVerdict } from "./requirements.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
@@ -144,6 +146,11 @@ export interface OpResult {
    *  metadata object after the call. The keys the call changed are `changed.metadata` (upstream's `changed` and `removed`;
    *  here `changed` is the change report every entry carries); a call that changes nothing appends no entry. */
   readonly metadata?: Metadata;
+  /** requirement.clearance, .no_overlap, .rationale and an amend of one: the requirement as the design now finds it
+   *  (requirements.ts): pass, fail, conflict, unknown or inert, with the gap and the margin. */
+  readonly requirement?: RequirementVerdict;
+  /** assembly.intended_contact.add and .remove (upstream IntendedContactSaved, IntendedContactRemoved). */
+  readonly intended_contact?: { readonly contact?: ContactInfo; readonly replaced?: boolean; readonly removed?: ContactInfo; readonly count: number };
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -429,7 +436,8 @@ export type HistoryEntry =
   | { readonly revision: number; readonly kind: "op"; readonly stepId: string; readonly command: string; readonly intent: string }
   | { readonly revision: number; readonly kind: "amend" | "retract"; readonly stepId: string; readonly intent: string }
   | { readonly revision: number; readonly kind: "resolution"; readonly conflictKey: string; readonly intent: string }
-  | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string };
+  | { readonly revision: number; readonly kind: "head"; readonly to: number; readonly intent: string }
+  | { readonly revision: number; readonly kind: "requirement"; readonly stepId: string; readonly check: string | null; readonly intent: string };
 
 /** A log entry as get_history lists it: HistoryEntry with where it sits (its index, whether it is on the effective path,
  *  root to head), when, under which operationId, the unit it belongs to, and an owned step's owner and local name. */
@@ -581,11 +589,27 @@ export interface CadOps {
     metadataSet(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     metadataRemove(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
+  /** Requirements (requirements.ts, NuoCAD's own): each a step that builds nothing, evaluated after every replay. */
+  readonly requirement: {
+    clearance(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    noOverlap(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    rationale(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** requirement.list, a read (src/ops/commands/requirement.list.ts). */
+    list(params?: Record<string, unknown>): Result<unknown>;
+  };
+  /** Upstream assembly.intended_contact.* (#32248; requirements.ts): pairs saved as touching or overlapping by design. */
+  readonly assembly: {
+    intendedContactAdd(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    intendedContactRemove(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    /** assembly.intended_contact.list, a read (src/ops/commands/assembly.intended_contact.list.ts). */
+    intendedContactList(params?: Record<string, never>): Result<unknown>;
+  };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
   read(id: string, params?: unknown): Result<unknown>;
   amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
-  retract(stepId: string, meta: Meta): Result<OpResult>;
+  /** `weaken`: why a requirement that is not met is retracted (requirements.ts); refused without it. */
+  retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult>;
   resolve(conflictKey: string, choice: ResolutionChoice, meta: Meta): Result<OpResult>;
   undo(meta: Meta): Result<OpResult>;
   redo(meta: Meta): Result<OpResult>;
@@ -621,6 +645,7 @@ const KEYS = {
   "canvas.decal": DECAL_KEYS,
   "selection.delete": SELECTION_DELETE_KEYS,
   ...METADATA_KEYS,
+  ...REQUIREMENT_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
@@ -729,7 +754,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {} };
+  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [] };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
@@ -1241,6 +1266,154 @@ export class PilotCadOps implements CadOps {
     metadataSet: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("document.metadata.set", params, meta, () => this.changeMetadata("document.metadata.set", params, meta)),
     metadataRemove: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("document.metadata.remove", params, meta, () => this.changeMetadata("document.metadata.remove", params, meta)),
   };
+
+  /**
+   * Requirements (docs/plans/2026-12-16-clearance-requirements.md; requirements.ts): requirement.clearance (a minimum gap,
+   * optionally a fit band, along a direction, between chosen faces, less allowances), requirement.no_overlap and
+   * requirement.rationale (prose only, inert). Each is one step that builds nothing, binds its bodies by the steps that
+   * made them, and is evaluated after every replay; its result carries the verdict.
+   */
+  readonly requirement = {
+    clearance: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("requirement.clearance", params, meta, () => this.addRequirement("requirement.clearance", params, meta)),
+    noOverlap: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("requirement.no_overlap", params, meta, () => this.addRequirement("requirement.no_overlap", params, meta)),
+    rationale: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("requirement.rationale", params, meta, () => this.addRequirement("requirement.rationale", params, meta)),
+    list: (params: Record<string, unknown> = {}): Result<unknown> => this.read("requirement.list", params),
+  };
+
+  /**
+   * Intended contacts (upstream crates/engine/src/cmd/intended_contacts.rs at b01cd951, #32248; requirements.ts): add
+   * saves a pair with why (a pair saved again takes the new reason: `replaced`), remove takes one out by its sides as now
+   * named or as saved. Each one step; the sides are bound by the steps that made the bodies.
+   */
+  readonly assembly = {
+    intendedContactAdd: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("assembly.intended_contact.add", params, meta, () => this.changeContacts("assembly.intended_contact.add", params, meta)),
+    intendedContactRemove: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("assembly.intended_contact.remove", params, meta, () => this.changeContacts("assembly.intended_contact.remove", params, meta)),
+    intendedContactList: (params: Record<string, never> = {}): Result<unknown> => this.read("assembly.intended_contact.list", params),
+  };
+
+  /** A requirement's bodies as the call names them: each a body of the design, recorded by the step that made it. */
+  private requirementMakers(id: string, params: Record<string, unknown>, keep?: { decided?: Record<string, unknown> | undefined; params: Record<string, unknown> }): Result<{ a: string; b: string } | undefined> {
+    if (!("a" in params)) return ok(undefined);
+    const all = [...this.state.bodies.keys()];
+    const makers: Record<string, string> = {};
+    for (const k of ["a", "b"] as const) {
+      const name = String(params[k]);
+      // An unchanged side keeps the body it was bound to, renamed or gone.
+      const kept = keep && keep.params[k] === name && typeof keep.decided?.[k] === "string" ? (keep.decided[k] as string) : undefined;
+      const maker = kept ?? this.state.bodies.get(name)?.maker;
+      if (!maker) return fail({ ...unresolvedReference(name, name, all, "bodies"), context: { pointer: `/${k}`, ref: name, candidates: all } });
+      makers[k] = maker;
+    }
+    if (makers["a"] === makers["b"]) return fail(badParams(id, "/b", "another body than `a`", params["b"]));
+    return ok({ a: makers["a"]!, b: makers["b"]! });
+  }
+
+  /** What a requirement's params get wrong that the schema cannot say: a band upside down, faces gone. */
+  private requirementError(id: RequirementCommand, p: Record<string, unknown>): ErrorBase | null {
+    const shape = validate(id, REQUIREMENT_PARAMS[id], p);
+    if (shape) return shape;
+    if (typeof p["max_mm"] === "number" && typeof p["min_mm"] === "number" && p["max_mm"] < p["min_mm"]) return badParams(id, "/max_mm", `at least min_mm (${p["min_mm"]})`, p["max_mm"]);
+    for (const k of ["a", "b"] as const) {
+      const faces = p[`${k}_faces`];
+      const name = String(p[k]);
+      if (!Array.isArray(faces) || !this.state.bodies.has(name)) continue;
+      for (const [i, ref] of (faces as { step: string; role: string }[]).entries()) {
+        const r = this.replayer.faceIndexOn(this.state, name, ref);
+        if ("error" in r) return { ...unresolvedReference(ref, ref.step, r.candidates), context: { pointer: `/${k}_faces/${i}`, ref, candidates: r.candidates } };
+      }
+    }
+    const along = p["along"] as { normal?: { step: string; role: string } } | undefined;
+    if (along && typeof along === "object" && !Array.isArray(along) && along.normal) {
+      const on = [String(p["a"]), String(p["b"])].filter((n) => this.state.bodies.has(n)).map((n) => this.replayer.faceIndexOn(this.state, n, along.normal!));
+      if (on.length && !on.some((r) => "index" in r)) {
+        const r = on[0] as { error: string; candidates: readonly string[] };
+        return { ...unresolvedReference(along.normal, along.normal.step, r.candidates), context: { pointer: "/along/normal", ref: along.normal, candidates: r.candidates } };
+      }
+    }
+    return null;
+  }
+
+  private addRequirement(id: RequirementCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const shape = shapeError(id, params);
+    if (shape) return fail(shape);
+    if (params["weaken"] !== undefined && params["weaken"] !== null) return fail(badParams(id, "/weaken", "absent: weaken is for an amend that loosens a requirement, or a retract of one that is not met", params["weaken"]));
+    const bad = this.requirementError(id, params);
+    if (bad) return fail(bad);
+    const makers = this.requirementMakers(id, params);
+    if (!makers.ok) return makers;
+    const { weaken: _w, ...recorded } = params;
+    void _w;
+    const stepId = this.mintStep();
+    const check = checkOf(id);
+    const r = this.appendEntry({ kind: "requirement", stepId, ...(check ? { check } : {}), params: json(recorded), ...(makers.value ? { decided: makers.value } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
+    if (!r.ok) return r;
+    return ok({ ...r.value, ...this.verdictOf(stepId) });
+  }
+
+  /** The requirement's verdict in the state the last append left. */
+  private verdictOf(stepId: string): { requirement?: RequirementVerdict } {
+    const v = (this.draft?.state ?? this.state).requirements.find((x) => x.step === stepId);
+    return v ? { requirement: structuredClone(v) } : {};
+  }
+
+  /** An amend of a requirement: the params checked as a call's, the bodies bound again where the amend names others, and a
+   *  loosening refused without `weaken: {reason}`, which the step's decision keeps (with the status it had) as history. */
+  private amendRequirement(command: RequirementCommand, stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    if (params === null || typeof params !== "object" || Array.isArray(params)) return fail(badParams("amend", "/params", "an object of named parameters", params));
+    const step = this.folded.requirements!.find((s) => s.stepId === stepId)!;
+    const allowed = REQUIREMENT_KEYS[command];
+    const unknown = Object.keys(params).find((k) => !allowed.includes(k));
+    if (unknown !== undefined) return fail(badParams("amend", `/params/${unknown}`, `absent: ${command} takes ${allowed.join(", ")}`, params[unknown]));
+    const { weaken, ...sent } = params;
+    const merged: Record<string, unknown> = { ...step.params, ...sent };
+    for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+    const bad = this.requirementError(command, merged);
+    if (bad) return fail({ ...bad, what: `amend: ${bad.what}` });
+    const makers = this.requirementMakers(command, merged, { decided: step.decided as Record<string, unknown> | undefined, params: step.params });
+    if (!makers.ok) return makers;
+    const loosened = loosens(command, step.params, merged, step.decided as { a?: unknown; b?: unknown } | undefined, makers.value, (m) => nameOfMaker(this.state, m) === null);
+    const reason = weaken !== null && typeof weaken === "object" && typeof (weaken as { reason?: unknown }).reason === "string" ? (weaken as { reason: string }).reason.trim() : "";
+    if (weaken !== undefined && weaken !== null && reason === "") return fail(badParams("amend", "/params/weaken", "{reason}: why the limit may be looser, not blank", weaken));
+    const verdict = this.state.requirements.find((v) => v.step === stepId);
+    if (loosened && reason === "") {
+      return fail(badParams("amend", "/params/weaken", `{reason}: this amend loosens the requirement (${loosened})${verdict && verdict.status !== "pass" && verdict.status !== "inert" ? `, which is ${verdict.status} now` : ""}; say why, and the requirement's history keeps it`, undefined));
+    }
+    const history = Array.isArray(step.decided?.["weakened"]) ? (step.decided["weakened"] as unknown[]) : [];
+    const weakened = loosened && reason ? [...history, { reason, loosened, while: verdict?.status ?? "unknown", at: this.stamp() }] : history;
+    const decided: Decided = { ...(makers.value ?? {}), ...(weakened.length ? { weakened } : {}) };
+    const r = this.appendEntry({ kind: "amend", stepId, params: json(sent), ...(Object.keys(decided).length ? { decided } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
+    if (!r.ok) return r;
+    return ok({ ...r.value, ...this.verdictOf(stepId) });
+  }
+
+  private changeContacts(id: ContactCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const shape = shapeError(id, params) ?? validate(id, CONTACT_PARAMS[id], params);
+    if (shape) return fail(shape);
+    const contacts = this.state.contacts;
+    if (id === "assembly.intended_contact.add") {
+      const makers = this.requirementMakers(id, params);
+      if (!makers.ok) {
+        // Upstream's wording for a side that is the other.
+        return makers.error.context?.["pointer"] === "/b" && makers.error.code === "BadParams" ? fail(badParams(id, "/b", "`a` and `b` are the same part: another body", params["b"])) : makers;
+      }
+      const m = makers.value!;
+      const replaced = contacts.some((c) => (c.a === m.a && c.b === m.b) || (c.a === m.b && c.b === m.a));
+      if (!replaced && contacts.length >= MAX_CONTACTS) return fail(badParams(id, "/", `a design saves at most ${MAX_CONTACTS} intended contacts`, contacts.length));
+      const r = this.appendOp(id, { a: params["a"], b: params["b"], reason: String(params["reason"]).trim() }, meta, this.mintStep(), m);
+      if (!r.ok) return r;
+      const after = this.draft?.state ?? this.state;
+      const saved = after.contacts.find((c) => (c.a === m.a && c.b === m.b) || (c.a === m.b && c.b === m.a))!;
+      return ok({ ...r.value, intended_contact: { contact: contactInfo(after, saved), replaced, count: after.contacts.length } });
+    }
+    // A side as now named (its body's name) or as saved: a pair whose body is gone can still be removed.
+    const names = (v: unknown, maker: string, saved: string) => v === saved || (typeof v === "string" && this.state.bodies.get(v)?.maker === maker);
+    const at = contacts.find((c) => (names(params["a"], c.a, c.a_name) && names(params["b"], c.b, c.b_name)) || (names(params["a"], c.b, c.b_name) && names(params["b"], c.a, c.a_name)));
+    if (!at) return fail(badParams(id, "/", "a pair saved as an intended contact (assembly.intended_contact.list lists them)", { a: params["a"], b: params["b"] }));
+    const removed = contactInfo(this.state, at);
+    const r = this.appendOp(id, { a: params["a"], b: params["b"] }, meta, this.mintStep(), { a: at.a, b: at.b });
+    if (!r.ok) return r;
+    return ok({ ...r.value, intended_contact: { removed, count: (this.draft?.state ?? this.state).contacts.length } });
+  }
 
   private changeMetadata(id: MetadataCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const bad = paramsError(id, params);
@@ -1779,6 +1952,11 @@ export class PilotCadOps implements CadOps {
         if (id === "selection.delete") return this.selection.delete(params, meta);
         if (id === "document.metadata.set") return this.document.metadataSet(params, meta);
         if (id === "document.metadata.remove") return this.document.metadataRemove(params, meta);
+        if (id === "requirement.clearance") return this.requirement.clearance(params, meta);
+        if (id === "requirement.no_overlap") return this.requirement.noOverlap(params, meta);
+        if (id === "requirement.rationale") return this.requirement.rationale(params, meta);
+        if (id === "assembly.intended_contact.add") return this.assembly.intendedContactAdd(params, meta);
+        if (id === "assembly.intended_contact.remove") return this.assembly.intendedContactRemove(params, meta);
         if (id === "canvas.decal") return this.canvas.decal(params, meta);
         if (isCanvasCommand(id)) {
           const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
@@ -1791,6 +1969,8 @@ export class PilotCadOps implements CadOps {
 
   amend(stepId: string, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     return this.mutate("amend", { stepId, params }, meta, () => {
+      const requirement = this.liveRequirement(stepId);
+      if (requirement) return this.amendRequirement(commandOf(requirement.check), stepId, params, meta);
       const target = this.liveStep("amend", stepId);
       if (!target.ok) return target;
       const locked = this.ownedLock("amend", stepId);
@@ -1800,6 +1980,8 @@ export class PilotCadOps implements CadOps {
       if (isCanvasCommand(target.value.command)) return this.amendCanvas(target.value.command, stepId, params, meta);
       // A property step records what one call changed: a new call changes the properties (upstream has no amend of them).
       if (isMetadataCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed design properties, which an amend does not change`, "document.metadata.set or document.metadata.remove (or an undo of the step)"));
+      // Upstream has no edit of a saved contact: saving the pair again replaces its reason.
+      if (isContactCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) saved or removed an intended contact, which an amend does not change`, "assembly.intended_contact.add again (a pair saved again takes the new reason), assembly.intended_contact.remove, or an undo of the step"));
       if (target.value.command === "solid.extrude" || target.value.command === "surface.thicken") params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
@@ -1861,8 +2043,17 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  retract(stepId: string, meta: Meta): Result<OpResult> {
-    return this.mutate("retract", { stepId }, meta, () => {
+  retract(stepId: string, meta: Meta, weaken?: { reason: string }): Result<OpResult> {
+    return this.mutate("retract", weaken ? { stepId, weaken } : { stepId }, meta, () => {
+      // Taking out a requirement that is not met is a weakening: refused without a reason, which the entry keeps.
+      if (this.liveRequirement(stepId)) {
+        const v = this.state.requirements.find((x) => x.step === stepId);
+        const unmet = v !== undefined && v.status !== "pass" && v.status !== "inert";
+        const reason = typeof weaken?.reason === "string" ? weaken.reason.trim() : "";
+        if (weaken !== undefined && reason === "") return fail(badParams("retract", "/weaken", "{reason}: why the requirement may go, not blank", weaken));
+        if (unmet && reason === "") return fail(badParams("retract", "/weaken", `{reason}: requirement ${stepId} is ${v.status} (${v.why ?? "not met"}); retracting it hides that, so say why`, undefined));
+        return this.appendEntry({ kind: "retract", stepId, ...(reason ? { weaken: { reason, while: v?.status ?? "unknown" } } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
+      }
       const target = this.liveStep("retract", stepId);
       if (!target.ok) return target;
       const locked = this.ownedLock("retract", stepId);
@@ -2024,13 +2215,18 @@ export class PilotCadOps implements CadOps {
   nextUndoRedo(): { readonly undo: HistoryStepView | null; readonly redo: HistoryStepView | null } {
     const all = this.log.all();
     const commandOf = (stepId: string): string | null => {
-      for (const e of all) if (e.entry.kind === "op" && e.entry.stepId === stepId) return e.entry.command;
+      for (const e of all) {
+        if (e.entry.kind === "op" && e.entry.stepId === stepId) return e.entry.command;
+        if (e.entry.kind === "requirement" && e.entry.stepId === stepId) return requirementCommand(e.entry.check);
+      }
       return null;
     };
     const view = (i: number | undefined): HistoryStepView | null => {
       const x = i === undefined || i < 0 ? undefined : all[i]?.entry;
       if (!x || x.kind === "head") return null;
       if (x.kind === "op") return { kind: "op", command: x.command, intent: x.intent };
+      // A requirement is a step of its own: named by the call that made it, as an op is.
+      if (x.kind === "requirement") return { kind: "op", command: requirementCommand(x.check), intent: x.intent };
       if (x.kind === "resolution") return { kind: "resolution", command: null, intent: x.intent };
       return { kind: x.kind, command: commandOf(x.stepId), intent: x.intent };
     };
@@ -2979,6 +3175,11 @@ export class PilotCadOps implements CadOps {
   }
 
   /** A step amend and retract may target: on the path and not retracted. */
+  /** The requirement `stepId` names, when it is one on the path and not retracted. */
+  private liveRequirement(stepId: string) {
+    return this.folded.requirements?.find((r) => r.stepId === stepId && !this.folded.retracted.has(stepId));
+  }
+
   private liveStep(id: string, stepId: string): Result<StepResult> {
     const step = this.state.steps.find((s) => s.stepId === stepId);
     if (!step) return fail(badParams(id, "/stepId", "a step on the path", stepId));
@@ -3655,6 +3856,7 @@ function historyEntry(e: LogEntry): HistoryEntry {
     case "retract": return { revision: e.revision, kind: x.kind, stepId: x.stepId, intent: x.intent };
     case "resolution": return { revision: e.revision, kind: "resolution", conflictKey: x.conflictKey, intent: x.intent };
     case "head": return { revision: e.revision, kind: "head", to: x.to, intent: x.intent };
+    case "requirement": return { revision: e.revision, kind: "requirement", stepId: x.stepId, check: x.check ?? null, intent: x.intent };
   }
 }
 
@@ -4024,6 +4226,13 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "document.metadata.set":
     case "document.metadata.remove":
       return metadataParamsError(id, p);
+    case "requirement.clearance":
+    case "requirement.no_overlap":
+    case "requirement.rationale":
+      return validate(id, REQUIREMENT_PARAMS[id], p);
+    case "assembly.intended_contact.add":
+    case "assembly.intended_contact.remove":
+      return validate(id, CONTACT_PARAMS[id], p);
   }
 }
 
@@ -4060,6 +4269,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (!(id in KEYS)) return null;
   // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
   if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
+  if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
   // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
   const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));

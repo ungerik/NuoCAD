@@ -1,7 +1,8 @@
 # Clearance, interference and requirements that survive replay
 
 **Status:** decided 2026-12-16 (Q3 revised 2026-12-18); approved 2026-12-18. R0 (this plan, design.md), R1
-(`inspect.clearance`), R1b (`inspect.gap`) and R2 (`inspect.interference`) built 2026-12-18; R3 to R6 not started. Upstream reference: the ledger pin `0d753a90`.
+(`inspect.clearance`), R1b (`inspect.gap`), R2 (`inspect.interference`), R3 (the `requirement` entry, its evaluation and
+commands) and R4 (the weakening guard; upstream's intended contacts) built 2026-12-18; R5 and R6 not started. Upstream reference: the ledger pin `0d753a90`.
 
 The owner asked for two linked pieces of work:
 
@@ -30,7 +31,10 @@ in §Binding diff that cross-step interference is "assertions' job, not binding 
 - **Q1 (2026-12-16): a requirement is a `requirement` log entry**, not an op step and not a project-file side table.
   It carries a `stepId` so `amend`, `retract`, undo and conflict keys work on it unchanged. Upstream's intended-overlap
   declaration (`exclude_pairs` with a reason, kept for the session) becomes such an entry too: a deliberate departure,
-  so the declaration survives a reload.
+  so the declaration survives a reload. *(Superseded 2026-12-18 for the declaration only: upstream solidcraft shipped
+  intended contacts saved in the design, `assembly.intended_contact.add/remove/list` (#32248, at `b01cd951`), which
+  meets the same aim. NuoCAD ports those, its sides bound by the steps that made the bodies, in place of a `contact`
+  requirement: prefer upstream's names and shapes, keep references that survive renames.)*
 - **Q2 (2026-12-16): limits are not weakened silently.** An amend that loosens a check, or the retraction of a failing
   requirement, is refused unless it carries `weaken: {reason}`. History marks a weakening made while the requirement
   was failing.
@@ -88,8 +92,9 @@ holds tens of bodies, not 20,000.
 
 `bodies`, `against` (including `"*"`), `budget_s` and `exclude_pairs`. Result: `interferences[{…overlap, intent}]`,
 `count`, `checked`, `unchecked`, `pairs_*`, `budget_exceeded`, `truncated`, `ms`. `a_part` and `b_part` are the root
-component until components exist. `exclude_pairs` without a reason stays a call-only filter, as upstream has it; a
-declared intended overlap is a `contact` requirement (Q1), and the result reports its intent from the log.
+component until components exist. `exclude_pairs` stays a call-only filter (a reason is not kept: a read writes
+nothing); a pair saved with `assembly.intended_contact.add` is "intended: declared (reason)", a pair a Combine takes
+"intended: combined by <step>". `inspect.clearance` lists saved pairs apart, under `intended` (upstream #32248).
 
 ### Overlap evidence
 
@@ -123,6 +128,12 @@ type Check =
   | { check: "contact"; a: Operand[]; b: Operand[]; reason: string };
 ```
 
+*(Built 2026-12-18 in a flatter form: `{kind: "requirement", stepId, check?: "clearance" | "no_overlap", params:
+{prose, source?, a, b, a_faces?, b_faces?, along?, min_mm, max_mm?, allowances?}, decided?: {a, b, weakened?}}`, one
+body per side by name in `params` and by maker step in `decided`, so an amend merges params as it does a step's. The
+`contact` check is upstream's intended contact instead (Q1's note). The calls are `requirement.clearance`,
+`requirement.no_overlap` and `requirement.rationale` (no check: inert).)*
+
 `fold()` collects requirements into `Folded.requirements`, never into `steps`: a requirement builds no geometry and
 has no timeline row. It is evaluated against the end of the path (the design at head), wherever it was appended,
 because it states what the finished design must satisfy; an undo past it takes it off the path like any entry. The
@@ -152,9 +163,9 @@ typed `check` stands in for design.md's `evaluates: "<expr>"` until `expr.evalua
 |---|---|
 | Evaluates and holds | `pass`, with the margin (`worst − min`), the closest faces and the revision |
 | Evaluates and does not hold | `fail`, with the margin, the closest faces, the overlap volume if any |
-| An operand's maker is gone (retracted, consumed by a combine, cut away), or a face operand's `{step, role}` no longer resolves | `conflict` (orphan): `conflictKey(requirementId, ref)`; a resolution rebinds the operand or retracts the requirement |
-| A face operand resolves but moved beyond tolerance (an array or param-driven face) | `suspect`, as binding diff defines it; body operands are orphan-only, because moving is what a clearance measures |
-| The step that builds an operand failed or was skipped | `unknown`, naming the step; never `pass` |
+| An operand's maker is gone (retracted, consumed by a combine, cut away), or a face operand's `{step, role}` no longer resolves | `conflict` (orphan): `conflictKey(requirementId, ref)`; a resolution rebinds the operand or retracts the requirement. *(Built 2026-12-18: the verdict says why and lists the roles the step has now; an amend that names the body now mends it, which is no loosening, or a retract takes it out.)* |
+| A face operand resolves but moved beyond tolerance (an array or param-driven face) | `suspect`, as binding diff defines it; body operands are orphan-only, because moving is what a clearance measures. *(Not built yet: a face that moved is measured where it is.)* |
+| The step that builds an operand failed or was skipped | `unknown`, naming the step; never `pass`. *(Built: any step on the path that does not build makes every pass or fail `unknown`, as the design is then not what the log describes.)* |
 | The kernel cannot measure (open body, mesh body) | `unknown`, with the reason |
 | No `check` | `inert`, shown as inert, never as passing |
 
@@ -166,7 +177,10 @@ Results go in `ReplayState.requirements`, beside `metadata`.
 ### Weakening (Q2)
 
 An amend that lowers `min_mm`, raises `max_mm`, shrinks allowances, drops faces or operands, or turns a clearance into
-a `contact`, is refused without `weaken: {reason}`; so is retracting a failing requirement. The reason is stored in
+a `contact`, is refused without `weaken: {reason}`; so is retracting a failing requirement. *(Built 2026-12-18: also
+another direction, or a direction where the shortest gap was measured, and other bodies, except in place of a body the
+design no longer has; a retract needs the reason while the requirement fails, conflicts or is unknown. The reasons
+live in the requirement's `decided.weakened`, so undo takes one back with its amend.)* The reason is stored in
 the entry; `requirement.list` with `history: true` shows each weakening, and "weakened while failing" when it was. A
 design property step refuses every amend (#50); requirements go through the same per-kind amend hook in
 `cadops.amend`.
@@ -203,7 +217,8 @@ carry them).
 
 ### Authoring paths
 
-All end in one `requirement.clearance`, `.no_overlap` or `.contact` call that appends the entry: from an inspect
+All end in one `requirement.clearance`, `.no_overlap` or `.rationale` call that appends the entry (an intended contact:
+`assembly.intended_contact.add`): from an inspect
 row's `requirement` field (the UI button or an agent), from the Clearance dialog, from an agent's own call, and later
 from a knowledge unit that carries a check template with `prose` and `source`.
 
@@ -224,8 +239,8 @@ commit. CHANGELOG names the solidcraft commit `0d753a903ace19a2d8c0ddee6f98d845d
 | **R1** | Kernel `distance(a, b, faces?)` → `{distance, from, to}`, `facesAt` → roles; `inspect.clearance`; its ledger row | through `PilotCadOps`: two boxes 2 mm apart (2 ± 1e-6, faces named), overlapping boxes (volume oracle), contact (0), `pairs`/`against`, refused params; a session |
 | **R1b** | Kernel `translate`, the directional gap, `inspect.gap` | a box above a box, axial gap 3 and sidewall gap 1 (along 3 ± 1e-6, shortest 1); a tilted direction; nothing ahead → unknown; grazing converges within the cap; a `normal` follows a rotated face; a session |
 | **R2** | `inspect.interference`; its ledger row | overlap count and volume, `"*"`, exclusion; a session |
-| **R3** | The entry, `fold()`, evaluation in replay, the statuses, `requirement.clearance`/`.no_overlap`/`.contact`, `requirement.list` | pass → amend the extrude so it fails → notice; retract the operand's step → conflict → a resolution rebinds; failed producer → unknown; rename → still bound; undo past it; a session where a parameter edit breaks a requirement |
-| **R4** | Weakening guard and history; `contact` feeding interference intent | loosening without `weaken` refused; with it, history shows "weakened while failing" |
+| **R3** | The entry, `fold()`, evaluation in replay, the statuses, `requirement.clearance`/`.no_overlap`/`.rationale`, `requirement.list` | pass → amend the extrude so it fails → notice; retract the operand's step → conflict → a resolution rebinds; failed producer → unknown; rename → still bound; undo past it; a session where a parameter edit breaks a requirement |
+| **R4** | Weakening guard and history; upstream's intended contacts (`assembly.intended_contact.*`) feeding interference intent and clearance's `intended` | loosening without `weaken` refused; with it, history shows "weakened while failing" |
 | **R5** | Notices, `changed`, `warnings`, `get_state`; the export warning and `proceed` for its three callers; requirements in the evidence record | each code; export without `proceed` writes nothing and lists them, with `proceed` writes and records `requirements_unmet` |
 | **R6** | UI: Clearance dialog, Requirements panel, "Make requirement", overlay, the export confirm dialog | UI test lanes and a recorded session |
 

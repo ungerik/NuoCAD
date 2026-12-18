@@ -1070,7 +1070,7 @@ file, provided append order and monotonic revision are preserved.
 | `retract(stepId)` | chat or UI | Remove a step from the effective design (see Deletion) |
 | `resolution(conflictKey, choice)` | a decision callback | A recorded conflict decision |
 | `branch(name, from)` | chat or UI | Opens a variant rooted at an entry (see Variants) |
-| `requirement(id, ...)` | chat, or a knowledge unit | Design intent, optionally evaluable (see Requirements); it carries a `stepId`, so `amend` and `retract` work on it, and it is evaluated against the end of the path |
+| `requirement(id, ...)` | chat, or a knowledge unit | Design intent, optionally evaluable (see Requirements); it carries a `stepId`, so `amend` and `retract` work on it, and it is evaluated against the end of the path. Built 2026-12-18 as `{kind: "requirement", stepId, check?, params, decided?}` (`src/log/document.ts`) |
 | `analysis(id, ...)` | an external solver | A tier-2 result **attached** at a revision — shape specified in v1, unused until later |
 
 `edit` and `amend` are one entry: a widget drag on the spar station *is* an amendment to the
@@ -1586,8 +1586,9 @@ everywhere else.
 
 **A typed check, before expressions exist** *(decided 2026-12-16)*. `evaluates` needs `expr.evaluate`
 (milestone 3). Until then a requirement may carry a typed `check` instead: `clearance` (a minimum gap,
-optionally a band, shortest 3D or along a direction, minus summed worst-case allowances), `no_overlap`,
-or `contact` (an intended overlap, with its reason). Its operands are bodies by maker step, optionally
+optionally a band, shortest 3D or along a direction, minus summed worst-case allowances) or `no_overlap`.
+An intended overlap is upstream's intended contact (`assembly.intended_contact.add`, saved in the design
+with its reason), not a requirement check (2026-12-18). Its operands are bodies by maker step, optionally
 narrowed to faces by `{step, role}`, so `satisfiedBy` is derived from them rather than written. `source`
 stays mandatory in spirit: a requirement authored in chat or by hand defaults it to who stated it. Both
 forms coexist once expressions land. The shape, the measurement and the units of work are in
