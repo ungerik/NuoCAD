@@ -14,9 +14,13 @@ import { AssetStore } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
+import type { StepResult } from "../ops/replay.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
 const MESH_TOLERANCE = 0.01;
+
+/** The commands whose step results name the faces and edges of the bodies they build (views: pick references). */
+const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.combine", "solid.emboss", "solid.engrave"]);
 
 /** One client of a runtime: the meshes it holds (a snapshot sends only the others), and where the runtime tells it what
  *  another client changed. The UI and an agent's server beside it are two sessions of one runtime. */
@@ -193,7 +197,7 @@ export class CadRuntime {
         return r.ok ? { kind: "checked", ok: true, params: r.value } : { kind: "checked", ok: false, error: r.error };
       }
       case "log":
-        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.getState().revision, assets: Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
+        return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
       case "asset.add": {
         const r = this._ops.addAsset(req.bytes);
         return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
@@ -330,17 +334,22 @@ export class CadRuntime {
 
   /** Bodies with their mesh ids and pick references; `commit` makes the sent meshes the session's held set. */
   private views(display: readonly DisplayBody[], session: RuntimeSession, commit: boolean): { bodies: BodyView[]; meshes: Record<string, DisplayTessellation> } {
-    const steps = this.viewFor(session).getState().steps;
+    // The last extrude, combine, emboss or engrave that built each body: its roles are what a fillet references, on
+    // whichever body is current (a join or a combine names the faces of every body it took in). A step that changed
+    // several bodies (a cut across two) names each body's faces and edges in its part of its topology.
+    const builtBy = new Map<string, StepResult>();
+    for (const s of this.viewFor(session).stepResults) {
+      if (!NAMING_COMMANDS.has(s.command) || s.status !== "ok" || !s.topology) continue;
+      if (s.bodyName !== undefined) builtBy.set(s.bodyName, s);
+      for (const x of s.bodies ?? []) builtBy.set(x.name, s);
+    }
     const meshes: Record<string, DisplayTessellation> = {};
     const ids = new Set<string>();
     const bodies = display.map((b) => {
       const { id, mesh } = this.meshOf(b.body);
       ids.add(id);
       if (!session.held.has(id)) meshes[id] = mesh;
-      // The last extrude or combine that built this body: its roles are what a fillet references, on whichever body is
-      // current (a join or a combine names the faces of every body it took in).
-      // A step that changed several bodies (a cut across two) names each body's faces and edges in its part of its topology.
-      const extrude = [...steps].reverse().find((s) => (s.command === "solid.extrude" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave") && s.status === "ok" && s.topology && (s.bodyName === b.name || s.bodies?.some((x) => x.name === b.name)));
+      const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
       const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, topology, commit);
       return { name: b.name, step: b.step, meshId: id, faces, edges, vertices };

@@ -14,7 +14,7 @@ import { isDimension, measureDimension, ORIGIN } from "../../sketch/model";
 import { flipsWhenNegative } from "../../sketch/negativeDimension";
 import { Icon } from "../icons/Icon";
 import { prefs, usePrefs, type Prefs } from "../prefs";
-import { sameSel, useStore, type Sel } from "../store";
+import { useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
 import { view } from "../viewport/view";
@@ -389,8 +389,11 @@ export function SketchOverlay() {
   const p = projector(sk);
   const { glyphs, dims } = annotations(sk);
   type SkSel = Extract<Sel, { kind: "skpoint" | "skcurve" | "skcons" }>;
-  const lit = (sel: SkSel) => selection.some((x) => sameSel(x, sel)) || (sel.kind !== "skcons" && picks.includes(sel.id));
-  const hovered = (sel: SkSel) => (hover ? sameSel(hover, sel) : false) || (hoverHit !== null && sel.kind !== "skcons" && hoverHit.id === sel.id);
+  // As store.ts sameSel compares them: one key per selected item, so a lookup is not a pass over the selection.
+  const selected = new Set(selection.map((x) => JSON.stringify(x)));
+  const hoverKey = hover ? JSON.stringify(hover) : null;
+  const lit = (sel: SkSel) => selected.has(JSON.stringify(sel)) || (sel.kind !== "skcons" && picks.includes(sel.id));
+  const hovered = (sel: SkSel) => (hoverKey !== null && hoverKey === JSON.stringify(sel)) || (hoverHit !== null && sel.kind !== "skcons" && hoverHit.id === sel.id);
   const locked = new Set(sk.constraints.flatMap((c) => (c.kind.kind === "fix" ? [c.kind.point] : [])));
   const hideLinked = hiddenProjected.has(sk.stepId);
   const determined = new Set(sk.determined?.points ?? []);

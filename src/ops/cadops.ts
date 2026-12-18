@@ -1927,6 +1927,12 @@ export class PilotCadOps implements CadOps {
     return this.log.revision;
   }
 
+  /** The step results on the path, without the copies getState makes: for a reader in the same process that changes
+   *  nothing (the runtime's pick references). */
+  get stepResults(): readonly StepResult[] {
+    return this.state.steps;
+  }
+
   getState(): State {
     const intents = new Map(this.folded.steps.map((s) => [s.stepId, s.intent]));
     return {

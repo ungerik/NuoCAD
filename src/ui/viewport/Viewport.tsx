@@ -508,13 +508,17 @@ export function Viewport() {
   }, [dialog, bodies]);
   const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
   const dialogSketch = dialog?.kind === "extrude" || dialog?.kind === "emboss" ? extrudeSketch()?.stepId : dialog?.kind === "engrave" ? (dialog.sketch ?? undefined) : undefined;
-  const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
+  const shownSketches = preview?.snapshot.sketches ?? snap?.sketches;
+  const activeSketchId = snap?.state.activeSketch;
+  // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
+  const sketches = useMemo(() => (shownSketches ?? []).filter((k) => k.stepId === activeSketchId || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId))), [shownSketches, activeSketchId, dialogSketch, consumed]);
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
+  // The hovered curve's id, not the hover itself: hovering a face or a plane must not rebuild the open sketch's lines.
+  const litCurve = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
   const sketchLit = useMemo((): SketchLit => {
     const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
-    const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
-    return { hover: h, selected };
-  }, [selection, toolPicks, toolHit, hover, dialog]);
+    return { hover: litCurve, selected };
+  }, [selection, toolPicks, litCurve, dialog]);
   const profileLit = useMemo((): SketchLit | undefined => {
     if (dialog?.kind === "engrave") {
       // The curves the groove follows: those picked, or every drawn curve while none is.

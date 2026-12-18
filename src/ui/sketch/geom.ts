@@ -3,7 +3,7 @@
 // open sketch's 2 px more), and the read-only model view the core's measuring functions take.
 
 import type { SketchView } from "../../ops/cadops";
-import { arcAngles, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "../../sketch/model";
+import { arcAnglesAt, circumcircle, curvePoints, ORIGIN, type SketchCurve, type SketchModel } from "../../sketch/model";
 import { splineCurve } from "../../sketch/spline";
 import { ellipseCurve } from "../../sketch/ellipse";
 import { insidePolygon } from "../../geom/polygon";
@@ -70,10 +70,10 @@ export function curvePolyline(sk: SketchView, c: SketchCurve, maxStep = Math.PI 
     a0 = 0;
     a1 = 2 * Math.PI;
   } else {
-    const s = pointAt(sk, c.start);
-    if (!s) return [];
+    const s = pointAt(sk, c.start), e = pointAt(sk, c.end);
+    if (!s || !e) return [];
     r = Math.hypot(s[0] - ctr[0], s[1] - ctr[1]);
-    [a0, a1] = arcAngles(asModel(sk), c);
+    [a0, a1] = arcAnglesAt(ctr, s, e);
   }
   return arcPoints(ctr, r, a0, a1, maxStep);
 }
