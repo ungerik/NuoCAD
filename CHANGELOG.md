@@ -4,6 +4,44 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: solid.hole (K4), ported from b01cd951 (2026-12-18)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin; typed contract `schema/hole.rs` at
+`057d00a805`, extended ISO 273 clearance table at `48d0772cae`). Implements step K4 of
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md`. Both `command:solid.hole` and `featureKind:Hole` are
+`reconciled` in the ledger; `solid.thread` stays out of scope (`modeled: true` is refused).
+
+- **Typed command and replay (`src/ops/hole.ts`, `src/ops/threads.ts`, `src/ops/cadops.ts`, `src/ops/replay.ts`):**
+  - Simple, drilled (`tip_angle`, 1°–179° conical or 180° flat), counterbore (`cb_diameter`, `cb_depth`) and countersink
+    (`cs_diameter`, `cs_angle`, optional `head_clearance`) holes; through-all, blind `depth`, and To Object (`to` face,
+    vertex or point), with clean exit-face handling when a finite depth or `to` meets the far face (#17873) and the
+    through-all recess check (#9088).
+  - Placed by 3D face point (`position`, including radial holes on cylindrical walls, or `from_position: true` with
+    `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; default standalone points and
+    circle centres, targeting the face-sketch body by default unless `targets` overrides).
+  - ISO 273 clearance table (all 30 sizes M1.6–M64, `close`/`normal`/`loose` and `fine`/`medium`/`coarse` aliases) with
+    screw-head recesses (`ISO 4762` / `socket_head_cap_screw`, `ISO 7380-1` / `button_head_cap_screw` counterbores;
+    `ISO 10642` / `countersunk_socket_screw` countersinks; `head_gap` default 0.5 mm).
+  - Cosmetic tapped holes: ISO metric coarse/fine (ISO 2306 + off-list `d - p`), UNC/UNF (ASME B1.1 / H28), parallel
+    pipe `G` and `Rp` (ISO 2306), internal tolerance classes (`thread_class`, ISO 965-1 & ASME B1.1 drill limits), `hand`,
+    and `thread_depth`. Drilled at the tabulated tap drill with cosmetic `ThreadInfo` recorded on `OpResult.threads`,
+    `State.threads` and session fingerprints (surviving body renames, amend, undo/redo and cold replay); `modeled: true`
+    is refused.
+  - Every hole cuts through the existing `GeometryKernel.boolean("cut", ...)` path using a revolved tool per site,
+    carrying stable face roles (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`, `csink:wall`, `point:<id>:…`)
+    usable by downstream `solid.fillet` and `sketch.create`. Fixed `ReplicadKernel.revolve` face-role sampling to exclude
+    axis-collinear segments and sample `insidePoint` so planar annuli (such as `cbore:floor`) get their exact role.
+  - Authored `solid.hole` catalogue schema (`docs/cad-catalogue.overlay.json`, `docs/generated/cad-tools.md`); unported
+    options (`modeled: true`, `far`, `bridge`, `references`, `measure_from`, `ease_out`) are refused with clear reasons.
+- **Hole dialog and toolbar (`src/ui/dialogs/HoleDialog.tsx`, `src/ui/dialogs/calls.ts`, `src/ui/actions.ts`, `src/ui/viewport/Viewport.tsx`, `src/ui/shell/Browser.tsx`):**
+  - SOLID › CREATE › Hole (`H`), face-point and To Object viewport picking, At Point / From Sketch placement,
+    Simple / Counterbore / Countersink forms, Simple / Clearance (ISO 273 + screw head auto-fill) / Tapped (cosmetic)
+    modes, live preview, timeline/browser `Hole` icon and Edit Feature support.
+- **Tests and recordings:** copied upstream oracle cases `18-hole-features` and `57-hole-pattern-sketch-points` into
+  `tests/oracle/` (with `solid.hole` translation in `tests/oracle/translate.ts`), added `tests/hole.test.ts` (including
+  `55-tapped-hole-cosmetic` analytic verification), `tests/ui-hole.test.ts`, recorded session `tests/sessions/holes.*`,
+  and added a tapped hole step to `demos/solid-modeling.*`.
+
 ## Unreleased: sketch.sweep read for planar linkage motion checks, step L6 (2026-12-18)
 
 NuoCAD's own command (not a solidcraft port; upstream has `joint.drive` and `joint.sweep`, which are not ported), so the
