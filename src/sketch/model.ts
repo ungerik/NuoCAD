@@ -265,7 +265,8 @@ export interface SketchModel {
 }
 
 /** A curve a Break or Trim cut into `pieces` (in order along it: the curve itself when it is still there, then the new
- *  pieces). `step` is the sketch step that cut it, set by replay once the step has run. */
+ *  pieces); none when a later crossing of the same trim path took away a piece an earlier one made. `step` is the
+ *  sketch step that cut it, set by replay once the step has run. */
 export interface CurveSplit {
   readonly curve: string;
   readonly pieces: readonly string[];

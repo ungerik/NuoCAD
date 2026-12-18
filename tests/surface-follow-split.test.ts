@@ -59,6 +59,20 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
     });
   }
 
+  // Value: protects=a trim path whose later crossing takes away a piece an earlier crossing made (upstream trim_path's
+  // follow_split_curve with no pieces): the wall follows the piece left; fails_when=the list names the piece that is
+  // gone and the extrude fails ("not in the sketch any more"); seam=none.
+  it("a trim path that takes away a piece it made: the wall follows what is left", () => {
+    const { ops, sketch } = wall();
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    // Across the middle piece, then across the piece past x = 20 that the first crossing left.
+    must(ops.execute("sketch.trim.path", { points: [[15, -2], [15, 2], [25, 2], [25, -2]] }, meta(ops, "trim two pieces")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 100, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(area(fresh), 100, 1e-6);
+  });
+
   // Value: protects=a cut before the extrude landed is not followed: the extrude picked from the pieces it made;
   // fails_when=every cut in the sketch's history is spliced in, so a wall picked along one piece grows over the others;
   // why_new=NuoCAD replays the sketch whole, so the cuts carry the step that made them; seam=none.
