@@ -369,10 +369,11 @@ export function frameCanvas(c: CanvasState, decided: unknown): string | null {
 
 /** A canvas step run on the canvases (replay): the canvases changed in place, or why the step fails. `turned` is
  *  Straighten's turn (radians). */
-export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonly<Record<string, unknown>>, decided: unknown, canvases: Map<string, CanvasState>, face?: FaceBase): { readonly error: string } | { readonly turned?: number } {
+export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonly<Record<string, unknown>>, decided: unknown, canvases: Map<string, CanvasState>, face?: FaceBase, component?: string): { readonly error: string } | { readonly turned?: number } {
   if (command === "canvas.insert") {
     const placed = placeCanvas(stepId, p, decided, new Set([...canvases.values()].map((c) => c.name)), face);
     if ("error" in placed) return placed;
+    if (component) placed.component = component;
     canvases.set(stepId, placed);
     return {};
   }

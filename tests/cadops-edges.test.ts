@@ -172,15 +172,16 @@ describe("execute as the generic entry", () => {
       "sketch.constraint.midpoint", "sketch.constraint.fix", "sketch.constraint.symmetry", "sketch.constraint.polygon", "sketch.auto_constrain", "sketch.dimension", "sketch.draw.dimensioned", "sketch.construction", "sketch.toggle_driven", "sketch.delete", "sketch.drag", "sketch.trim", "sketch.trim.path", "sketch.break", "sketch.extend", "sketch.fillet", "sketch.chamfer.equal_distance", "sketch.chamfer.two_distance", "sketch.chamfer.distance_angle", "sketch.rectangle.rounded", "sketch.mirror", "sketch.move",
       "sketch.project", "sketch.intersect", "sketch.include_3d", "sketch.break_link", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.insert_svg", "sketch.insert_dxf", "sketch.redefine",
       "sketch.finish", "sketch.cancel", "sketch.edit", "sketch.inspect", "sketch.solve", "solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "surface.extrude", "surface.thicken", "inspect.measure", "sketch.export_dxf", "edit.undo", "edit.redo",
-      "canvas.insert", "canvas.edit", "canvas.frame_sketch", "canvas.calibrate", "canvas.straighten", "canvas.delete", "canvas.to_sketch", "canvas.decal", "selection.delete", "document.metadata.set", "document.metadata.remove", "sketch.drawing_bounds", "file.save_mesh",
-      "document.metadata",
+      "canvas.insert", "canvas.edit", "canvas.frame_sketch", "canvas.calibrate", "canvas.straighten", "canvas.delete", "canvas.to_sketch", "canvas.decal", "selection.delete", "document.metadata.set", "document.metadata.remove",
+      "component.create", "component.activate", "component.activate.parent", "component.rename", "component.delete", "component.from_bodies", "component.move_features", "component.move_bodies",
+      "sketch.drawing_bounds", "file.save_mesh", "document.metadata", "component.list", "component.properties",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
     for (const id of listed) {
-      // empty params on an empty document: each id lands on its own guard, never on the UnknownCommand fallback
+      // empty params on an empty document: each id lands on its own guard (or succeeds for component.create), never on UnknownCommand
       const r = new PilotCadOps(kernel, solver).execute(id, {}, { intent: "probe the dispatch", expected_revision: 0, operationId: `probe-${id}` });
-      expect(r.ok).toBe(false);
+      if (id !== "component.create") expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).not.toBe("UnknownCommand");
     }
 

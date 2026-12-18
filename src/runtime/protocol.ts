@@ -62,6 +62,8 @@ export interface BodyView {
   readonly edges: readonly PickRef[];
   /** The body's corners a pick can name (Project's model vertices): where each is and the extrude vertex it is. */
   readonly vertices?: readonly (PickRef & { readonly point: Vec3 })[];
+  /** Owning component id; absent for root. */
+  readonly component?: string;
 }
 
 /** A step on the path with its current params (amendments applied), for the timeline and edit dialogs. */
@@ -71,6 +73,8 @@ export interface StepParams {
   readonly params: Readonly<Record<string, unknown>>;
   readonly intent: string;
   readonly retracted: boolean;
+  /** Owning component id; absent for root. */
+  readonly component?: string;
   /** What an extrude's or fillet's picks mean (cadops.ts foldedSteps): the {curves} regions an extrude's index picks or
    *  default recorded; for a fillet, per pick, the edge a rebind answering it names, else the edge it recorded, else the pick. */
   readonly picks?: readonly unknown[];

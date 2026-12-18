@@ -5,7 +5,7 @@
 // gives (a line missing or out of order), a `head` entry that names no earlier entry. A trailing partial line (a torn
 // write) is dropped and reported. Every refusal carries a stable code (LOG_CODES) and the 1-based line it is about.
 
-import { DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, type Entry, type LogEntry } from "./document.js";
+import { DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, ROOT_COMPONENT, type Entry, type LogEntry } from "./document.js";
 import { isRecord } from "../util/json.js";
 
 /** The schema this code writes and the newest it reads. */
@@ -148,7 +148,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
 }
 
 /** The longest text an entry's fields hold: the bounds a live call is held to. */
-const MAX_TEXT: Readonly<Record<string, number>> = { intent: MAX_INTENT_CHARS, operationId: MAX_ID_CHARS, stepId: MAX_ID_CHARS, command: MAX_ID_CHARS, at: 64, conflictKey: 1000, unit: MAX_ID_CHARS, owner: MAX_ID_CHARS, local: MAX_ID_CHARS };
+const MAX_TEXT: Readonly<Record<string, number>> = { intent: MAX_INTENT_CHARS, operationId: MAX_ID_CHARS, stepId: MAX_ID_CHARS, command: MAX_ID_CHARS, component: MAX_ID_CHARS, at: 64, conflictKey: 1000, unit: MAX_ID_CHARS, owner: MAX_ID_CHARS, local: MAX_ID_CHARS };
 
 /** What is wrong with an entry's shape, or null. Params and decisions stay opaque: replay checks what it reads. */
 function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): { code: LogCode; what: string } | null {
@@ -163,6 +163,7 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
   switch (e["kind"]) {
     case "op":
       if (!str("stepId") || !str("command") || !obj("params") || !optObj("decided")) return bad("an op entry has a string stepId and command, a params object and an optional decided object");
+      if (e["component"] !== undefined && (typeof e["component"] !== "string" || e["component"] === "" || e["component"] === ROOT_COMPONENT)) return bad("an op entry's component is a component step id (leave it out for the root)");
       if (!optStr("owner") || !optStr("local") || (e["owner"] === undefined) !== (e["local"] === undefined)) return bad("an op entry's owner and local are strings, both or neither");
       if (!commands.has(e["command"] as string)) return { code: LOG_CODES.command, what: `no command ${JSON.stringify(e["command"])} in this app: the log was written by a NuoCAD that has it` };
       return null;
