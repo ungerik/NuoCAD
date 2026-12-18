@@ -17,6 +17,10 @@
     { "intent": "it holds", "read": "requirement.list", "params": {}, "expect": { "counts": { "pass": 1, "fail": 0 } } },
     { "intent": "B 1 mm closer", "call": { "op": "amend", "stepId": "$5", "params": { "p0": [41, 0] } } },
     { "intent": "it fails now", "read": "requirement.list", "params": {}, "expect": { "counts": { "pass": 0, "fail": 1 }, "requirements": [{ "status": "fail" }] } },
+    { "intent": "a mesh export while it fails writes nothing", "read": "file.save_mesh", "params": {}, "refused": "Disabled" },
+    { "intent": "exported anyway, naming it", "read": "file.save_mesh", "params": { "proceed": true }, "expect": { "format": "StlBinary", "requirements_unmet": [{ "prose": "B must clear A by 1.5 mm", "status": "fail" }] } },
+    { "intent": "a DXF of A's sketch while it fails writes nothing", "read": "sketch.export_dxf", "params": { "sketch": "$0" }, "refused": "Disabled" },
+    { "intent": "the DXF anyway, naming it", "read": "sketch.export_dxf", "params": { "sketch": "$0", "proceed": true }, "expect": { "requirements_unmet": [{ "status": "fail" }] } },
     { "intent": "a lower minimum, no reason", "call": { "op": "amend", "stepId": "$12", "params": { "min_mm": 0.5 } }, "refused": "BadParams" },
     { "intent": "a lower minimum, with why", "call": { "op": "amend", "stepId": "$12", "params": { "min_mm": 0.5, "weaken": { "reason": "the datasheet allows 0.5 mm" } } } },
     { "intent": "it holds, and the history says so", "read": "requirement.list", "params": { "history": true }, "expect": { "counts": { "pass": 1 }, "requirements": [{ "weakened": [{ "reason": "the datasheet allows 0.5 mm", "while": "fail" }] }] } },
@@ -28,8 +32,8 @@
     { "intent": "a better reason", "call": { "op": "execute", "id": "assembly.intended_contact.add", "params": { "a": "C", "b": "A", "reason": "interference fit, 0.1 mm" } } },
     { "intent": "one pair saved", "read": "assembly.intended_contact.list", "params": {}, "expect": { "contacts": [{ "reason": "interference fit, 0.1 mm" }] } },
     { "intent": "not meant after all", "call": { "op": "execute", "id": "assembly.intended_contact.remove", "params": { "a": "A", "b": "C" } } },
-    { "intent": "the failing requirement goes, no reason", "call": { "op": "retract", "stepId": "$19" }, "refused": "BadParams" },
-    { "intent": "the failing requirement goes, with why", "call": { "op": "retract", "stepId": "$19", "weaken": { "reason": "C moves in the next revision" } } },
+    { "intent": "the failing requirement goes, no reason", "call": { "op": "retract", "stepId": "$23" }, "refused": "BadParams" },
+    { "intent": "the failing requirement goes, with why", "call": { "op": "retract", "stepId": "$23", "weaken": { "reason": "C moves in the next revision" } } },
     { "intent": "what is left", "read": "requirement.list", "params": {}, "expect": { "counts": { "pass": 1, "fail": 0, "inert": 1 } } }
   ]
 }

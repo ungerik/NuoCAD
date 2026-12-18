@@ -19,6 +19,7 @@
     { "intent": "B 1 mm closer to A", "call": { "op": "amend", "stepId": "$5", "params": { "p0": [41, 0] } } },
     { "intent": "A and B within 1.5 mm now", "read": "inspect.clearance", "params": { "pairs": [["A", "B"]], "clearance": 1.5 }, "expect": { "near": [{ "a": "A", "b": "B" }], "pairs_checked": 1 } },
     { "intent": "pairs with bodies", "read": "inspect.clearance", "params": { "pairs": [["A", "B"]], "bodies": ["A"] }, "refused": "BadParams" },
-    { "intent": "a body that names none", "read": "inspect.clearance", "params": { "bodies": ["A", "Z"] }, "refused": "UnresolvedReference" }
+    { "intent": "a body that names none", "read": "inspect.clearance", "params": { "bodies": ["A", "Z"] }, "refused": "UnresolvedReference" },
+    { "intent": "the shared volume of A and C as triangles to draw", "read": "inspect.clearance", "params": { "pairs": [["A", "C"]], "evidence": true }, "expect": { "overlaps": [{ "a": "A", "b": "C", "evidence_mesh": {} }] } }
   ]
 }
