@@ -413,6 +413,7 @@ export function Viewport() {
   const showOrigin = useStore((s) => s.showOrigin);
   const visualStyle = useViewSettings((v) => v.visualStyle);
   const showGrid = useViewSettings((v) => v.showGrid);
+  const sketchGridOn = useStore((s) => !s.snapshot?.state.activeSketch || !s.hiddenGrid.has(s.snapshot.state.activeSketch));
   const status = useStore((s) => s.status);
   const lookReq = useStore((s) => s.lookAtSketch);
   const fitReq = useStore((s) => s.fitRequest);
@@ -902,8 +903,9 @@ export function Viewport() {
       <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />
         <CameraAnimator />
-        {/* An open sketch has its grid whatever the Grid switch says (viewport.rs build_sketch_scene). */}
-        {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
+        {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
+            (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
+        {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
         {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
         <CanvasImages />
         {bodies.map(({ view: b, tint, added }) => {

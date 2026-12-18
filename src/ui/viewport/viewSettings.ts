@@ -42,7 +42,7 @@ export interface ViewSettings {
   /** Perspective while orbiting, orthographic on the standard views (`ui.auto_ortho_faces`, #2682). */
   readonly autoOrthoFaces: boolean;
   readonly visualStyle: VisualStyle;
-  /** The ground grid outside a sketch (`ui.show_grid`); an open sketch always has its grid. */
+  /** The ground grid outside a sketch (`ui.show_grid`); an open sketch has its own Sketch Grid (sketch/grid.ts). */
   readonly showGrid: boolean;
   /** The perspective field of view in radians (the `perspective_fov` preference). */
   readonly perspectiveFov: number;

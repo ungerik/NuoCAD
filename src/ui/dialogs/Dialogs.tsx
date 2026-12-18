@@ -19,6 +19,7 @@ import { InsertSvgDialog } from "./InsertSvgDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
+import { chooseSketchGrid } from "../sketch/grid";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
@@ -780,6 +781,7 @@ export function SketchPalette() {
   const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
   const projectedHidden = useStore((s) => (active ? s.hiddenProjected.has(active) : false));
+  const gridShown = useStore((s) => (active ? !s.hiddenGrid.has(active) : true));
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
@@ -796,9 +798,9 @@ export function SketchPalette() {
           Projected Geometries
           <input type="checkbox" checked={!projectedHidden} onChange={() => useStore.getState().toggleProjected(active)} />
         </label>
-        <label title="hiding the grid is ignored upstream too (viewport.rs:750)">
+        <label title="the open sketch's grid; a new sketch starts with the choice made last">
           Sketch Grid
-          <input type="checkbox" checked disabled />
+          <input type="checkbox" checked={gridShown} onChange={(e) => chooseSketchGrid(e.target.checked)} />
         </label>
         <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
           Look At

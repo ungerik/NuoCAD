@@ -79,6 +79,9 @@ export interface Prefs {
   readonly upright_orbit_unrolls: boolean;
   readonly sketch_keys_only: boolean;
   readonly frame_images_in_sketch: boolean;
+  /** A new sketch starts with its Sketch Grid off: the choice made last in an open sketch (prefs/fields/unpaged.rs at
+   *  b01cd951, upstream be9ecd4d0c, #28838). */
+  readonly sketch_grid_hidden: boolean;
   /** Save as mesh (prefs/fields/unpaged.rs): the last format and quality, set from the dialog only. */
   readonly save_mesh_format: "stl" | "3mf" | "3mf-tagged";
   readonly save_mesh_quality: "standard" | "fine" | "finest";
@@ -169,6 +172,9 @@ export const FIELDS: { readonly [K in keyof Prefs]: Field<Prefs[K]> } = {
   // Insert Canvas's "Frame the image in the sketch" (prefs/fields/unpaged.rs at 0d753a90): kept for the next image, set
   // from the card only.
   frame_images_in_sketch: { default: false, page: null, check: bool },
+  // The Sketch Grid choice made last (prefs/fields/unpaged.rs at b01cd951): set from the Sketch Palette's box and the
+  // Display menu's Grid in a sketch; no page shows or resets it.
+  sketch_grid_hidden: { default: false, page: null, check: bool },
   // Save as mesh (prefs/fields/unpaged.rs at 0d753a90): the last choices, set from the dialog only. NuoCAD offers STL
   // alone, but keeps upstream's field and values. The chord, ASCII, unit, bodies and per-body fields are NuoCAD's.
   save_mesh_format: { default: "stl", page: null, check: oneOf("stl", "3mf", "3mf-tagged") },

@@ -298,6 +298,8 @@ export interface AppState {
   /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
    *  state, kept out of the log as a body's eye is. */
   readonly hiddenProjected: ReadonlySet<string>;
+  /** Sketches whose grid is hidden while open (the Sketch Palette's Sketch Grid, sketch/grid.ts). */
+  readonly hiddenGrid: ReadonlySet<string>;
   readonly sbox: { readonly x: number; readonly y: number } | null;
   /** How many menus are open (each registers itself while mounted): the view keys are theirs meanwhile. */
   readonly menus: number;
@@ -336,6 +338,8 @@ export interface AppState {
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
   toggleProjected(sketch: string): void;
+  /** Shows or hides `sketch`'s grid while it is open (sketch/grid.ts chooses it and keeps the choice). */
+  setSketchGrid(sketch: string, shown: boolean): void;
   setShowOrigin(v: boolean): void;
   openSBox(at: { x: number; y: number } | null): void;
   /** An open menu takes the view keys (`menus` + 1) until the returned release, which counts once. */
@@ -525,6 +529,7 @@ export const useStore = create<AppState>()((set, get) => {
     showOrigin: true,
     hiddenBodies: new Set(),
     hiddenProjected: new Set(),
+    hiddenGrid: new Set(),
     sbox: null,
     menus: 0,
     recent: [],
@@ -714,6 +719,14 @@ export const useStore = create<AppState>()((set, get) => {
       set({ hiddenProjected: next });
     },
 
+    setSketchGrid(sketch, shown) {
+      if (get().hiddenGrid.has(sketch) !== shown) return;
+      const next = new Set(get().hiddenGrid);
+      if (shown) next.delete(sketch);
+      else next.add(sketch);
+      set({ hiddenGrid: next });
+    },
+
     setShowOrigin(v) {
       set({ showOrigin: v });
     },
@@ -765,7 +778,7 @@ export const useStore = create<AppState>()((set, get) => {
         }
         get().openDialog(null);
         get().openProperties(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), meshes: new Map(), sketchReport: null });
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };

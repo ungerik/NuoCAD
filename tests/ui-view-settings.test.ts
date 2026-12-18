@@ -3,7 +3,7 @@
 // drawn with, the perspective camera's arithmetic, the Wireframe outlines, the bar's menus, and the seam persistent
 // Preferences read the settings through.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import fs from "node:fs";
 import { panelCommands } from "../src/ui/commands.js";
 import * as THREE from "three";
@@ -19,6 +19,9 @@ import type { DisplayTessellation } from "../src/kernel/types.js";
 import type { BodyView } from "../src/runtime/protocol.js";
 import { near } from "../src/ui/replay.js";
 import { connected, mutated } from "./ui-support.js";
+import { createSketchOn, finishSketch } from "../src/ui/actions.js";
+import { prefs, setPref } from "../src/ui/prefs.js";
+import { chooseSketchGrid, sketchGridShown } from "../src/ui/sketch/grid.js";
 
 const deg = (d: number) => (d * Math.PI) / 180;
 const TOL = deg(1);
@@ -483,6 +486,43 @@ describe("the navigation bar's menus", () => {
     expect(set).toEqual([]);
     toggleProjection(s, false, (p) => set.push(p));
     expect(set).toEqual([{ perspective: false }]);
+  });
+});
+
+describe("the Sketch Grid", () => {
+  const rows = (items: MenuItem[]) => items.filter((i): i is Extract<MenuItem, { label: string }> => typeof i === "object" && "label" in i);
+  const grid = (sketchOpen: boolean, set: (p: Partial<ViewSettings>) => void) => rows(displayMenuItems(DEFAULT_VIEW_SETTINGS, sketchOpen, set)).find((r) => r.label === "Grid")!;
+
+  // Value: protects=upstream be9ecd4d0c (#28838): the open sketch's grid is its own to show or hide, from the palette's
+  // box (chooseSketchGrid) or the Display menu's Grid, the choice kept as sketch_grid_hidden so the next new sketch
+  // starts with it, a sketch already there keeping its own, and outside a sketch the Grid row still the view's switch;
+  // fails_when=a sketch's grid cannot be hidden, a new sketch ignores the choice made last, choosing in one sketch
+  // changes another's, or the sketch's Grid row writes the view's showGrid; why_new=port; seam=createSketchOn,
+  // chooseSketchGrid, displayMenuItems; no_claim=the drawn grid (Viewport.tsx), saving the choice with the design.
+  it("hides an open sketch's grid and starts the next new sketch with the choice made last", async () => {
+    await connected();
+    onTestFinished(() => setPref("sketch_grid_hidden", false));
+    setPref("sketch_grid_hidden", false);
+    const set: Partial<ViewSettings>[] = [];
+    await createSketchOn("XY");
+    const first = useStore.getState().snapshot!.state.activeSketch!;
+    expect(sketchGridShown(first)).toBe(true);
+    expect(grid(true, (p) => set.push(p)).checked).toBe(true);
+    grid(true, (p) => set.push(p)).run!();
+    expect([sketchGridShown(first), prefs().sketch_grid_hidden, grid(true, (p) => set.push(p)).checked]).toEqual([false, true, false]);
+    expect(set).toEqual([]); // the view's own Grid switch is not the sketch's
+
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    await finishSketch();
+    grid(false, (p) => set.push(p)).run!();
+    expect(set).toEqual([{ showGrid: false }]);
+
+    await createSketchOn("XZ");
+    const second = useStore.getState().snapshot!.state.activeSketch!;
+    expect(second).not.toBe(first);
+    expect(sketchGridShown(second)).toBe(false);
+    chooseSketchGrid(true);
+    expect([sketchGridShown(second), prefs().sketch_grid_hidden, sketchGridShown(first)]).toEqual([true, false, false]);
   });
 });
 

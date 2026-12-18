@@ -294,7 +294,9 @@ describe("the Preferences window", () => {
     const keys = PAGES.flatMap((p) => p.sections.flatMap((s) => s.rows.flatMap((r) => ("setting" in r ? [r.setting] : []))));
     // frame_images_in_sketch is set from the Insert Canvas card only (prefs/fields/unpaged.rs).
     // The save_mesh_* fields are set from the Save as mesh dialog only (unpaged.rs save_mesh_format, save_mesh_quality).
-    expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS).filter((k) => k !== "frame_images_in_sketch" && !k.startsWith("save_mesh_"))));
+    // sketch_grid_hidden is set from the Sketch Palette's Sketch Grid and the Display menu's Grid in a sketch (unpaged.rs).
+    const unpaged = new Set(["frame_images_in_sketch", "sketch_grid_hidden"]);
+    expect(new Set(keys)).toEqual(new Set(Object.keys(DEFAULT_PREFS).filter((k) => !unpaged.has(k) && !k.startsWith("save_mesh_"))));
   });
 });
 

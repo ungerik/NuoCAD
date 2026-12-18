@@ -7,6 +7,7 @@ import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import type { EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { applyGridChoice } from "./sketch/grid";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
@@ -417,6 +418,8 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face
   // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
   const fromDialog = s.dialog?.kind === "createSketch";
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
+  // The new sketch starts with the Sketch Grid choice made last (sketch/grid.ts, upstream be9ecd4d0c).
+  if (r.ok) applyGridChoice(r.result.feature);
   const opened = () => {
     const id = useStore.getState().snapshot?.state.activeSketch;
     if (id) lookAtOpenedSketch(id);
