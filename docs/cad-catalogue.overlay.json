@@ -4079,12 +4079,13 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "body (one body by name; default all)"
+        "body (one body by name; default all)",
+        "count_only (only body_count; upstream 711a833fe1)",
+        "limit, offset (page the bodies, adding offset and truncated; upstream 711a833fe1)"
       ],
       "rejectedModes": [
         "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
-        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)",
-        "count_only, limit, offset (count or page the bodies; upstream 711a833fe1 at b01cd9515700)"
+        "names_only (list the bodies unmeasured; upstream #10402 at 22aa00d00726)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -4097,6 +4098,25 @@
             "maxLength": 200,
             "x-kind": "body-ref",
             "description": "one body by name; default all"
+          },
+          "count_only": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "only body_count of the matching bodies, nothing listed or measured; default false"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "x-kind": "count",
+            "description": "at most this many bodies; the reply adds offset and truncated, body_count staying the number matching; default all; not read with count_only"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "x-kind": "count",
+            "description": "skip this many matching bodies first; the reply adds offset and truncated; default 0; not read with count_only"
           }
         },
         "x-kind": "object"
@@ -4105,6 +4125,21 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "body_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many bodies match: all of them, or the one named"
+          },
+          "offset": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the first body's index among the matching; with limit or offset"
+          },
+          "truncated": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "more matching bodies follow this page; with limit or offset"
+          },
           "bodies": {
             "type": "array",
             "items": {
@@ -4244,11 +4279,12 @@
               ],
               "x-kind": "object"
             },
-            "x-kind": "array"
+            "x-kind": "array",
+            "description": "each matching body measured; left out with count_only"
           }
         },
         "required": [
-          "bodies"
+          "body_count"
         ],
         "x-kind": "object"
       },

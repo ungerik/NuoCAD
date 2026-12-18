@@ -22,6 +22,7 @@ import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type Exp
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
+import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
@@ -534,7 +535,9 @@ export interface CadOps {
     fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
-    measure(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }>;
+    /** count_only answers { body_count } alone; limit or offset page the bodies (upstream 711a833fe1). */
+    measure(params: MeasureParams & { count_only: true }): Result<MeasuredCount>;
+    measure(params: MeasureParams): Result<MeasuredBodies>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -596,7 +599,7 @@ const KEYS = {
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
-  "inspect.measure": ["body"],
+  "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
   "edit.redo": [],
@@ -1162,7 +1165,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly inspect = {
-    measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => this.read("inspect.measure", params) as Result<{ bodies: { name: string; measures: Measures }[] }>,
+    measure: ((params: MeasureParams) => this.read("inspect.measure", params)) as CadOps["inspect"]["measure"],
   };
 
   readonly file = {
@@ -1686,16 +1689,20 @@ export class PilotCadOps implements CadOps {
   }
 
   /** inspect.measure with the checks it had before the registry (its definition sets ownChecks). */
-  private measureRead(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> {
+  private measureRead(params: MeasureParams): Result<MeasuredBodies | MeasuredCount> {
     const bad = paramsError("inspect.measure", params);
     if (bad) return fail(bad);
-    const out: { name: string; measures: Measures }[] = [];
-    for (const [name, b] of this.state.bodies) {
-      if (params.body && params.body !== name) continue;
-      out.push({ name, measures: structuredClone(this.replayer.measure(b.body)) });
-    }
-    if (params.body && out.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
-    return ok({ bodies: out });
+    const matching = [...this.state.bodies].filter(([name]) => !params.body || params.body === name);
+    if (params.body && matching.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
+    // Upstream 711a833fe1: count_only counts the matching bodies, measuring none; limit and offset measure one page of
+    // them and add offset and truncated. body_count is always the number matching, as upstream's reply gives it.
+    if (params.count_only === true) return ok({ body_count: matching.length });
+    const paged = params.limit !== undefined || params.offset !== undefined;
+    const offset = params.offset ?? 0;
+    const start = Math.min(offset, matching.length);
+    const end = params.limit === undefined ? matching.length : Math.min(start + params.limit, matching.length);
+    const bodies = matching.slice(start, end).map(([name, b]) => ({ name, measures: structuredClone(this.replayer.measure(b.body)) }));
+    return ok(paged ? { body_count: matching.length, bodies, offset, truncated: end < matching.length } : { body_count: matching.length, bodies });
   }
 
   /** sketch.export_dxf with the checks it had before the registry (its definition sets ownChecks). */
@@ -3911,7 +3918,14 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       );
     }
     case "inspect.measure":
-      return optionalString(id, p, "body");
+      // Upstream read_limit and read_offset (711a833fe1): whole numbers, limit at least 1; null is absent there, refused here
+      // as every NuoCAD key refuses null.
+      return (
+        optionalString(id, p, "body") ??
+        (p["count_only"] === undefined || typeof p["count_only"] === "boolean" ? null : badParams(id, "/count_only", "true or false", p["count_only"])) ??
+        (p["limit"] === undefined || (Number.isSafeInteger(p["limit"]) && (p["limit"] as number) >= 1) ? null : badParams(id, "/limit", "a whole number of at least 1", p["limit"])) ??
+        (p["offset"] === undefined || (Number.isSafeInteger(p["offset"]) && (p["offset"] as number) >= 0) ? null : badParams(id, "/offset", "a whole number of at least 0", p["offset"]))
+      );
     case "sketch.export_dxf":
       return null; // dxfops.ts checks its params
     case "sketch.inspect":
