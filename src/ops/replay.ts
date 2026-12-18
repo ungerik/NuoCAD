@@ -27,7 +27,7 @@
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
@@ -228,6 +228,8 @@ export class Replayer {
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
   private readonly freedomCache = new Map<string, Freedoms | null>();
   private readonly profileCache = new Map<string, ProfileResult>();
+  /** The self-crossing outlines of a sketch that bound several of the profiles "every profile" takes, by sketch content. */
+  private readonly crossingCache = new Map<string, ReturnType<typeof crossingRegions>>();
 
   /** The kernel's reads of a body (an edge's curve, a face, a section, an outline), cached per body: bodies are
    *  immutable, and a Project step reads its sources again on every replay. */
@@ -609,6 +611,17 @@ export class Replayer {
         const extent = spanned.span;
         const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), target.frame, extent);
         const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+        // Upstream crossing_loop_notes (f29a1ae335, #29849): an extrude of every profile says when an outline of its sketch
+        // crosses itself. Read from the sketch as it stands on every replay, outside the memo, so it comes and goes with
+        // the crossing and names the sketch and the feature as they are called now.
+        const noted = (built: { result: StepResult }): { result: StepResult } => {
+          if (built.result.status !== "ok") return built;
+          const loops = this.crossings(target);
+          // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
+          if (!loops.length || !(recorded === undefined || recorded === "all" || (nested && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null))) return built;
+          const notes = loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l));
+          return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; ") } };
+        };
         // A join with nothing to join makes a new body, as a new extrude does.
         if (!scope || (operation === "join" && !scope.targets.length)) {
           // Names are minted when the op is appended and amends are validated, so the fallback only serves a log
@@ -616,10 +629,10 @@ export class Replayer {
           const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
           const holder = ctx.bodies.get(name);
           if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
-          return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+          return noted(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
         }
         const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
-        return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+        return noted(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
       }
       case "solid.combine": {
         const operation = p["operation"] ?? "join";
@@ -1305,6 +1318,17 @@ export class Replayer {
 
   /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
    *  every sketch). A sketch the tracer throws on has none, with the reason. */
+  /** profiles.ts crossingRegions of the sketch as it stands, cached by its hash as its profiles are. */
+  crossings(sk: Readonly<SketchState>): ReturnType<typeof crossingRegions> {
+    let found = this.crossingCache.get(sk.hash);
+    if (!found) {
+      found = crossingRegions(sk.model, this.profiles(sk));
+      this.crossingCache.set(sk.hash, found);
+      if (this.crossingCache.size > DISPLAY_CACHE_LIMIT) this.crossingCache.delete(this.crossingCache.keys().next().value!);
+    }
+    return found;
+  }
+
   profiles(sk: Readonly<SketchState>): ProfileResult {
     let found = this.profileCache.get(sk.hash);
     if (found) {
@@ -2516,6 +2540,18 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
   return picked;
+}
+
+/** A sketch's name as the timeline shows it: the one its sketch.create step was given, else Sketch<n> by its place among
+ *  the sketches on the path (cadops.ts inspectOf, src/ui/shell/features.ts sketchNames). */
+function sketchNameOf(ctx: Ctx, folded: Folded, stepId: string): string {
+  const name = folded.steps.find((s) => s.stepId === stepId)?.params["name"];
+  return typeof name === "string" ? name : `Sketch${[...ctx.sketches.keys()].indexOf(stepId) + 1}`;
+}
+
+/** An extrude's name as the timeline shows it: Extrude<n>, numbered among the extrudes on the path (features.ts). */
+function extrudeNameOf(folded: Folded, stepId: string): string {
+  return `Extrude${folded.steps.filter((s) => s.command === "solid.extrude" && !folded.retracted.has(s.stepId)).findIndex((s) => s.stepId === stepId) + 1}`;
 }
 
 /** A `{point: [x, y]}` pick's point, when `x` is one (two finite numbers; cadops.ts refuses any other key with it). */

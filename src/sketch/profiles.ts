@@ -742,6 +742,153 @@ export function hasProjectedRim(m: SketchModel, found: ProfileResult): boolean {
   );
 }
 
+/** A closed loop of drawn curves that crosses itself, and where (crossingLoops). */
+export interface CrossingLoop {
+  /** The ids of the loop's curves, in sketch order. */
+  readonly curves: readonly string[];
+  /** The pairs of its curves that cross, by id, each pair and the list in sketch order. */
+  readonly crossings: readonly (readonly [string, string])[];
+}
+
+/** Loops of more curves than this are not checked (every pair of their curves is tried; upstream MAX_CROSSING_LOOP_CURVES). */
+const MAX_CROSSING_LOOP_CURVES = 1000;
+/** How near a crossing must lie to both curves, away from their ends (upstream ENDPOINT_JOIN_TOL, MERGE_TOL × 100). */
+const ENDPOINT_JOIN_TOL = 1e-4;
+
+/** A line or an arc as upstream's Shape: a round runs counter-clockwise from `start` through `sweep` radians. */
+type Shape = { readonly kind: "line"; readonly a: Vec2; readonly b: Vec2 } | { readonly kind: "round"; readonly c: Vec2; readonly r: number; readonly start: number; readonly sweep: number };
+
+/** Whether `p` lies on the shape's inside, away from its ends by `tol` (upstream Shape::param_on). */
+function onInside(s: Shape, p: Vec2, tol: number): boolean {
+  if (s.kind === "line") {
+    const d: Vec2 = [s.b[0] - s.a[0], s.b[1] - s.a[1]];
+    const l2 = d[0] * d[0] + d[1] * d[1];
+    if (l2 < 1e-24) return false;
+    const t = ((p[0] - s.a[0]) * d[0] + (p[1] - s.a[1]) * d[1]) / l2;
+    const len = Math.sqrt(l2);
+    return dist([s.a[0] + d[0] * t, s.a[1] + d[1] * t], p) <= tol && t * len > tol && (1 - t) * len > tol;
+  }
+  if (Math.abs(dist(p, s.c) - s.r) > tol) return false;
+  const off = (((Math.atan2(p[1] - s.c[1], p[0] - s.c[0]) - s.start) % TAU) + TAU) % TAU;
+  const angTol = tol / Math.max(s.r, 1e-12);
+  if (s.sweep >= TAU - 1e-12) return true;
+  return off > angTol && off < s.sweep - angTol;
+}
+
+/** Where two shapes meet as circles and unbounded lines (upstream shape::intersections; the caller keeps those on both). */
+function shapeCrossings(x: Shape, y: Shape): Vec2[] {
+  if (x.kind === "line" && y.kind === "line") {
+    const r: Vec2 = [x.b[0] - x.a[0], x.b[1] - x.a[1]], q: Vec2 = [y.b[0] - y.a[0], y.b[1] - y.a[1]];
+    const den = r[0] * q[1] - r[1] * q[0];
+    if (Math.abs(den) < 1e-12 * Math.hypot(...r) * Math.hypot(...q)) return [];
+    const t = ((y.a[0] - x.a[0]) * q[1] - (y.a[1] - x.a[1]) * q[0]) / den;
+    return [[x.a[0] + r[0] * t, x.a[1] + r[1] * t]];
+  }
+  if (x.kind === "round" && y.kind === "round") {
+    const dv: Vec2 = [y.c[0] - x.c[0], y.c[1] - x.c[1]];
+    const d = Math.hypot(...dv);
+    if (d < 1e-12 || d > x.r + y.r || d < Math.abs(x.r - y.r)) return [];
+    const a = (x.r * x.r - y.r * y.r + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, x.r * x.r - a * a));
+    const m: Vec2 = [x.c[0] + (dv[0] * a) / d, x.c[1] + (dv[1] * a) / d], n: Vec2 = [-dv[1] / d, dv[0] / d];
+    return [[m[0] + n[0] * h, m[1] + n[1] * h], [m[0] - n[0] * h, m[1] - n[1] * h]];
+  }
+  const [l, c] = x.kind === "line" ? [x, y as Shape & { kind: "round" }] : [y as Shape & { kind: "line" }, x];
+  const d: Vec2 = [l.b[0] - l.a[0], l.b[1] - l.a[1]], f: Vec2 = [l.a[0] - c.c[0], l.a[1] - c.c[1]];
+  const qa = d[0] * d[0] + d[1] * d[1], qb = 2 * (f[0] * d[0] + f[1] * d[1]), qc = f[0] * f[0] + f[1] * f[1] - c.r * c.r;
+  const disc = qb * qb - 4 * qa * qc;
+  if (qa < 1e-24 || disc < 0) return [];
+  const sq = Math.sqrt(disc);
+  return [(-qb - sq) / (2 * qa), (-qb + sq) / (2 * qa)].map((t): Vec2 => [l.a[0] + d[0] * t, l.a[1] + d[1] * t]);
+}
+
+/** Whether two shapes are tangent within `tol` (upstream curves_tangent_within): a line at the radius from a round's
+ *  centre, or rounds touching inside or out. Two lines never are. */
+function tangentWithin(x: Shape, y: Shape, tol: number): boolean {
+  if (x.kind === "line" && y.kind === "line") return false;
+  if (x.kind === "round" && y.kind === "round") {
+    const d = dist(x.c, y.c);
+    return Math.abs(d - (x.r + y.r)) <= tol || Math.abs(d - Math.abs(x.r - y.r)) <= tol;
+  }
+  const [l, c] = x.kind === "line" ? [x, y as Shape & { kind: "round" }] : [y as Shape & { kind: "line" }, x];
+  const len = dist(l.a, l.b);
+  if (!(len > 0)) return false;
+  const sd = Math.abs(((c.c[0] - l.a[0]) * -(l.b[1] - l.a[1]) + (c.c[1] - l.a[1]) * (l.b[0] - l.a[0])) / len);
+  return Math.abs(sd - c.r) <= tol;
+}
+
+/**
+ * The closed loops of drawn lines and arcs that cross themselves (upstream crossing_loops, f29a1ae335, #29849): loops in
+ * which each end of a curve is the end of exactly one other curve (the same point, or one a Coincident holds on it), and
+ * two of whose curves cross away from their ends. Such a loop bounds several regions where one was drawn, and "every
+ * profile" takes each of them. A loop that only touches itself is not one: a corner on another of its curves, two
+ * corners at one point (that end then meets more than one other end), or a curve tangent to another. Construction and
+ * linked curves, circles and free-form curves are left out.
+ */
+export function crossingLoops(m: SketchModel): CrossingLoop[] {
+  const corner = coincidentGroups(m);
+  const pieces: { id: string; shape: Shape; a: string; b: string }[] = [];
+  for (const c of m.curves) {
+    if (c.construction || c.link !== undefined || (c.type !== "line" && c.type !== "arc")) continue;
+    const s = pointById(m, c.start).pos, e = pointById(m, c.end).pos;
+    let shape: Shape;
+    if (c.type === "line") shape = { kind: "line", a: s, b: e };
+    else {
+      const [a0, a1] = arcAngles(m, c);
+      shape = { kind: "round", c: pointById(m, c.center).pos, r: dist(pointById(m, c.center).pos, s), start: a0, sweep: a1 - a0 };
+    }
+    pieces.push({ id: c.id, shape, a: corner.get(c.start) ?? c.start, b: corner.get(c.end) ?? c.end });
+  }
+  const degree = new Map<string, number>(), firstAt = new Map<string, number>();
+  const loopOf = pieces.map((_, k) => k);
+  const find = (k: number): number => {
+    while (loopOf[k] !== k) k = loopOf[k] = loopOf[loopOf[k]!]!;
+    return k;
+  };
+  pieces.forEach(({ a, b }, k) => {
+    for (const c of [a, b]) {
+      degree.set(c, (degree.get(c) ?? 0) + 1);
+      const other = firstAt.get(c);
+      if (other === undefined) firstAt.set(c, k);
+      else loopOf[find(other)] = find(k);
+    }
+  });
+  const loops = new Map<number, number[]>();
+  pieces.forEach((_, k) => loops.set(find(k), [...(loops.get(find(k)) ?? []), k]));
+  const out: CrossingLoop[] = [];
+  for (const members of [...loops.values()].sort((x, y) => x[0]! - y[0]!)) {
+    const closed = members.every((k) => pieces[k]!.a !== pieces[k]!.b && degree.get(pieces[k]!.a) === 2 && degree.get(pieces[k]!.b) === 2);
+    if (!closed || members.length < 2 || members.length > MAX_CROSSING_LOOP_CURVES) continue;
+    const crossings: [string, string][] = [];
+    members.forEach((x, i) => {
+      for (const y of members.slice(i + 1)) {
+        const px = pieces[x]!.shape, py = pieces[y]!.shape;
+        if (!tangentWithin(px, py, ENDPOINT_JOIN_TOL) && shapeCrossings(px, py).some((p) => onInside(px, p, ENDPOINT_JOIN_TOL) && onInside(py, p, ENDPOINT_JOIN_TOL))) crossings.push([pieces[x]!.id, pieces[y]!.id]);
+      }
+    });
+    if (crossings.length) out.push({ curves: members.map((k) => pieces[k]!.id), crossings });
+  }
+  return out;
+}
+
+/**
+ * The loops of crossingLoops that bound more than one of the profiles "every profile" takes (takenProfiles), with how
+ * many: what upstream's crossing_loop_notes (f29a1ae335, #29849) says of a feature that takes every profile.
+ */
+export function crossingRegions(m: SketchModel, found: ProfileResult): { readonly crossings: CrossingLoop["crossings"]; readonly regions: number }[] {
+  const loops = crossingLoops(m);
+  if (!loops.length) return [];
+  const taken = takenProfiles(m, found).map(outerCurves);
+  return loops
+    .map((l) => ({ crossings: l.crossings, regions: taken.filter((ids) => ids.length && ids.every((id) => l.curves.includes(id))).length }))
+    .filter((l) => l.regions > 1);
+}
+
+/** Upstream's words for one of crossingRegions: the sketch, the crossing curves, how many regions and the feature. */
+export function crossingNote(sketch: string, feature: string, verb: string, l: ReturnType<typeof crossingRegions>[number]): string {
+  return `the outline of \`${sketch}\` crosses itself (${l.crossings.map(([a, b]) => `\`${a}\` and \`${b}\``).join(", ")} cross), so it bounds ${l.regions} regions and \`${feature}\` ${verb} each of them`;
+}
+
 /** Profiles past this many are taken whole, as upstream's default_extrude_profiles takes them. */
 const NESTING_LIMIT = 10_000;
 
