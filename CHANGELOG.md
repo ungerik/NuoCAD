@@ -28,6 +28,19 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   conservative advancement on the exact faces. Nothing of the second ahead of the first, a curved face as a direction or
   a walk that does not settle within 1024 steps is `unknown`, never a gap; bodies that overlap have none
   (`overlap_mm3`); a face the design no longer has is `lost`, with the roles its step exposes now.
+- **`inspect.interference`** (upstream `crates/engine/src/cmd/interference.rs` and
+  `crates/engine/src/schema/interference.rs` at `0d753a90`; `src/ops/commands/inspect.interference.ts`): the pairs of
+  bodies that share volume, each with its volume, area, box and centre and whether it is meant to be there (`intent`),
+  as upstream's: `bodies`, `against` (a list or `"*"`), `budget_s` (pairs past it are listed as not checked, never
+  dropped), `exclude_pairs`; upstream's threshold (a shared volume above 1e-9 of the first body's size cubed), counts and
+  refusals. Differences from upstream:
+  - Pairs are pruned by their boxes, then cleared by their exact distance without a boolean, and the rest intersected on
+    the calling thread (`threads` 0, `tessellate_ms` 0); upstream prunes by display meshes and runs pairs in parallel.
+  - An overlap's intent comes from the design: a Combine on the path that takes both bodies (`keep_tools`) makes it
+    "intended: combined by <step>". A reason in `exclude_pairs` (`[a, b, reason]`) is not kept for later calls, as
+    upstream keeps it for the session: `param_warnings` says so, and a contact requirement will keep it in the log.
+  - Every body sits at the root (`a_part` and `b_part` are `{component: "", path: [], path_ids: []}`); `skip_within`,
+    `envelopes` and `ignore_thread_engagement` are taken and change nothing; an `exclude_pairs` side names a body.
 - **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
   first body moved by `shift`) and `translate(body, v)`.
 - **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.

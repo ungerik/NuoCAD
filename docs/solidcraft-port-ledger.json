@@ -1897,11 +1897,11 @@
       "id": "inspect.interference",
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:239",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.interference.ts#inspect.interference",
+      "status": "ported",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0d753a903ace: registry read: boxes, then exact distance, then intersect; budget_s, call-only exclude_pairs; intent from a Combine (keep_tools) on the path; no components, envelopes or threads yet"
     },
     {
       "id": "inspect.isocurve",

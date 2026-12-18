@@ -54,6 +54,7 @@ import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
 import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
+import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
@@ -549,6 +550,8 @@ export interface CadOps {
     clearance(params?: ClearanceParams): Result<ClearanceResult>;
     /** inspect.gap, NuoCAD's own read (src/ops/commands/inspect.gap.ts): the gap a clearance requirement measures. */
     gap(params: GapParams): Result<GapResult>;
+    /** inspect.interference, a read (src/ops/commands/inspect.interference.ts): the pairs of bodies that share volume. */
+    interference(params?: InterferenceParams): Result<InterferenceResult>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -1188,6 +1191,7 @@ export class PilotCadOps implements CadOps {
     measure: ((params: MeasureParams) => this.read("inspect.measure", params)) as CadOps["inspect"]["measure"],
     clearance: (params: ClearanceParams = {}): Result<ClearanceResult> => this.read("inspect.clearance", params) as Result<ClearanceResult>,
     gap: (params: GapParams): Result<GapResult> => this.read("inspect.gap", params) as Result<GapResult>,
+    interference: (params: InterferenceParams = {}): Result<InterferenceResult> => this.read("inspect.interference", params) as Result<InterferenceResult>,
   };
 
   readonly file = {

@@ -4826,12 +4826,618 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "bodies, against (a list or \"*\")",
+        "budget_s (pairs past it are listed as not checked)",
+        "exclude_pairs ([a, b] or [a, b, reason]: left out of this call)",
+        "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)"
+      ],
+      "rejectedModes": [
+        "an occurrence in exclude_pairs (no components yet)",
+        "a reason in exclude_pairs kept for later calls (requirement.contact keeps it in the log)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 20000,
+                "x-kind": "array",
+                "description": "the bodies to check, by name (default: all, but those in `against`)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "against": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    "maxItems": 20000,
+                    "x-kind": "array",
+                    "description": "only pairs with one body in `bodies` and the other here"
+                  },
+                  {
+                    "const": "*",
+                    "x-kind": "literal",
+                    "description": "every body: `bodies` against the rest of the design"
+                  }
+                ],
+                "x-kind": "union"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "skip_within": {
+            "anyOf": [
+              {
+                "enum": [
+                  "occurrence",
+                  "component"
+                ],
+                "x-kind": "one-of",
+                "description": "pairs of bodies of one occurrence or one placed component are skipped; every body sits at the root until components are ported, so nothing is"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "budget_s": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "seconds (default 240, above 0, at most 86400): pairs not finished by then are listed in unchecked"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "exclude_pairs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "x-kind": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 3
+                },
+                "maxItems": 100000,
+                "x-kind": "array",
+                "description": "pairs left out, such as a pin in its hole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "envelopes": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "component envelopes checked instead of the bodies inside them; NuoCAD has no component envelopes yet, so it changes nothing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "ignore_thread_engagement": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "leave a threaded part seated in a tapped hole of its own thread out; NuoCAD has no library threads yet, so it changes nothing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "interferences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "volume_mm3": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "bbox": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    "max": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "x-kind": "object"
+                },
+                "center": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3"
+                },
+                "a_part": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component the body is in (\"\" at the top level)"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "path_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "component",
+                    "path",
+                    "path_ids"
+                  ],
+                  "x-kind": "object"
+                },
+                "b_part": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component the body is in (\"\" at the top level)"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "path_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "component",
+                    "path",
+                    "path_ids"
+                  ],
+                  "x-kind": "object"
+                },
+                "intent": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "\"unintended\" (a mistake to fix: move, resize or combine the bodies), or \"intended: \" and why"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "volume_mm3",
+                "area_mm2",
+                "bbox",
+                "center",
+                "a_part",
+                "b_part",
+                "intent"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "0 is not \"no overlap\" while `unchecked` lists pairs"
+          },
+          "thread_engagements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {},
+              "x-kind": "object"
+            },
+            "maxItems": 0,
+            "x-kind": "array",
+            "description": "always empty: NuoCAD has no library threads"
+          },
+          "thread_hand_mismatches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {},
+              "x-kind": "object"
+            },
+            "maxItems": 0,
+            "x-kind": "array",
+            "description": "always empty: NuoCAD has no library threads"
+          },
+          "checked": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the bodies checked (with `against`, those of `bodies`)"
+          },
+          "unchecked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "distance_mm": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "a_part": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "component": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the component the body is in (\"\" at the top level)"
+                    },
+                    "path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    "path_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      "x-kind": "array"
+                    }
+                  },
+                  "required": [
+                    "component",
+                    "path",
+                    "path_ids"
+                  ],
+                  "x-kind": "object"
+                },
+                "b_part": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "component": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the component the body is in (\"\" at the top level)"
+                        },
+                        "path": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "x-kind": "text"
+                          },
+                          "x-kind": "array"
+                        },
+                        "path_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer",
+                            "x-kind": "integer"
+                          },
+                          "x-kind": "array"
+                        }
+                      },
+                      "required": [
+                        "component",
+                        "path",
+                        "path_ids"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "reason",
+                "a_part",
+                "b_part"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "truncated": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "skipped_pairs": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "pairs_candidate": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the pairs in scope whose boxes overlap"
+          },
+          "pairs_cleared": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "of those, apart on their exact faces: no boolean"
+          },
+          "pairs_intersected": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "pairs_not_checked": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "pairs_excluded": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "budget_s": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "budget_exceeded": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "threads": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "worker threads; 0: on the calling thread"
+          },
+          "boolean_ms": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "tessellate_ms": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "slowest": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "ms": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "boolean_ms": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "tessellate_ms": {
+                  "type": "number",
+                  "x-kind": "number"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "ms",
+                "boolean_ms",
+                "tessellate_ms"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "ms": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "param_warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "interferences",
+          "count",
+          "thread_engagements",
+          "thread_hand_mismatches",
+          "checked",
+          "unchecked",
+          "truncated",
+          "skipped_pairs",
+          "pairs_candidate",
+          "pairs_cleared",
+          "pairs_intersected",
+          "pairs_not_checked",
+          "pairs_excluded",
+          "budget_s",
+          "budget_exceeded",
+          "threads",
+          "boolean_ms",
+          "tessellate_ms",
+          "slowest",
+          "ms",
+          "param_warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.isocurve": {
       "canonicalId": "inspect.isocurve",

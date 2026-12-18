@@ -1,7 +1,7 @@
 # Clearance, interference and requirements that survive replay
 
 **Status:** decided 2026-12-16 (Q3 revised 2026-12-18); approved 2026-12-18. R0 (this plan, design.md), R1
-(`inspect.clearance`) and R1b (`inspect.gap`) built 2026-12-18; R2 to R6 not started. Upstream reference: the ledger pin `0d753a90`.
+(`inspect.clearance`), R1b (`inspect.gap`) and R2 (`inspect.interference`) built 2026-12-18; R3 to R6 not started. Upstream reference: the ledger pin `0d753a90`.
 
 The owner asked for two linked pieces of work:
 
