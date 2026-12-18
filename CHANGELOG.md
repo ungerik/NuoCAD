@@ -6,7 +6,9 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 ## Unreleased: clearance, interference and requirements at 0d753a90 (2026-12-18)
 
-**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged). The plan is
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` for `inspect.clearance` and `inspect.interference`;
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, which main moved there while this branch was open) for the
+intended contacts, `pairs_below_threshold` and the Interference dialog. The plan is
 `docs/plans/2026-12-16-clearance-requirements.md`.
 
 - **`inspect.clearance`** (upstream `crates/engine/src/cmd/clearance.rs` and `crates/engine/src/schema/clearance.rs` at
@@ -84,14 +86,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **`inspect.clearance` `evidence`** (NuoCAD's): each overlap carries `evidence_mesh`, the shared volume's triangles,
   for a view to draw.
 - **`assembly.intended_contact.add`, `.remove`, `.list`** (upstream `crates/engine/src/cmd/intended_contacts.rs` and
-  `crates/engine/src/schema/intended_contacts.rs`, #32248, at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, past the
+  `crates/engine/src/schema/intended_contacts.rs`, #32248, at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, the
   ledger pin; `src/ops/requirements.ts`, `src/ops/commands/assembly.intended_contact.list.ts`): pairs of bodies saved as
   touching or overlapping by design, with why; a pair saved again takes the new reason (`replaced`); upstream's limits
   (500 characters, 10,000 pairs). `inspect.interference` gives such a pair the intent "intended: declared (reason)", and
   `inspect.clearance` lists it under `intended` (with the sides to remove it by) instead of `overlaps` or `near`.
   Differences from upstream: each is a step of the log (one undo step, as upstream's); a side is bound by the step that
-  made its body and is named by the body's name now; no occurrences yet. Listed in `OWN_COMMANDS` and the port-docs
-  allowlist until the pin moves past `0d753a90`, as the generated catalogue does not have them yet.
+  made its body and is named by the body's name now; no occurrences yet. In scope as single ids of the otherwise
+  excluded `assembly` namespace (the ledger's `scope.ids`), with ledger rows and catalogue overlay entries.
 - **`inspect.interference`** gains `pairs_below_threshold` (upstream #32798 at `b01cd951`): pairs that share a volume
   above 0 but at or below the threshold, left out of `count`.
 - **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the

@@ -2,6 +2,139 @@
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
   "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
   "entries": {
+    "assembly.intended_contact.add": {
+      "canonicalId": "assembly.intended_contact.add",
+      "toolName": "assembly_intended_contact_add",
+      "method": "ops.assembly.intendedContactAdd",
+      "namespace": "assembly",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "assembly.intended_contact.list": {
+      "canonicalId": "assembly.intended_contact.list",
+      "toolName": "assembly_intended_contact_list",
+      "method": "ops.assembly.intendedContactList",
+      "namespace": "assembly",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "no params: every saved pair"
+      ],
+      "rejectedModes": [
+        "occurrences as sides (no components yet)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the body's name now (the name it was saved with, when the design no longer has it)"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "found": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "whether the design still has it: a pair with a side it does not matches nothing"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "name",
+                    "found"
+                  ],
+                  "x-kind": "object"
+                },
+                "b": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "body": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the body's name now (the name it was saved with, when the design no longer has it)"
+                    },
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    "found": {
+                      "type": "boolean",
+                      "x-kind": "flag",
+                      "description": "whether the design still has it: a pair with a side it does not matches nothing"
+                    }
+                  },
+                  "required": [
+                    "body",
+                    "name",
+                    "found"
+                  ],
+                  "x-kind": "object"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "contacts"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "assembly.intended_contact.remove": {
+      "canonicalId": "assembly.intended_contact.remove",
+      "toolName": "assembly_intended_contact_remove",
+      "method": "ops.assembly.intendedContactRemove",
+      "namespace": "assembly",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "body.edge_lines": {
       "canonicalId": "body.edge_lines",
       "toolName": "body_edge_lines",

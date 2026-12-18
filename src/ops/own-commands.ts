@@ -8,7 +8,7 @@
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "./engrave.js";
 import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
-import { CONTACT_PARAMS, REQUIREMENT_PARAMS } from "./requirement-params.js";
+import { REQUIREMENT_PARAMS } from "./requirement-params.js";
 import { toJsonSchema } from "./schema.js";
 
 export interface OwnCommand {
@@ -114,28 +114,6 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
     after: "requirement.no_overlap",
     summary: "Records a requirement in prose only, with its source: design rationale, listed as inert (never as passing).",
     paramsSchema: toJsonSchema(REQUIREMENT_PARAMS["requirement.rationale"]),
-  },
-  // Upstream's intended contacts (#32248) came after this branch's ledger pin (0d753a90), so the generated catalogue does
-  // not have them yet: they are listed here until the pin moves to b01cd951 or later, then the overlay names them.
-  {
-    id: "assembly.intended_contact.add",
-    label: "Mark Contact Intended",
-    tab: "",
-    panel: "",
-    icon: "interference",
-    after: "requirement.rationale",
-    summary: "Saves a pair of bodies as touching or overlapping by design, with why: inspect.interference then calls the overlap intended and inspect.clearance lists the pair apart. A pair saved again takes the new reason.",
-    paramsSchema: toJsonSchema(CONTACT_PARAMS["assembly.intended_contact.add"]),
-  },
-  {
-    id: "assembly.intended_contact.remove",
-    label: "Remove Intended Contact",
-    tab: "",
-    panel: "",
-    icon: "delete",
-    after: "assembly.intended_contact.add",
-    summary: "Removes a saved intended contact by its two sides, in either order: a body by its name now, or the name it was saved with when the body is gone.",
-    paramsSchema: toJsonSchema(CONTACT_PARAMS["assembly.intended_contact.remove"]),
   },
 ];
 
