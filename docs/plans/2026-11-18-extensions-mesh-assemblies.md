@@ -274,8 +274,8 @@ recommendations.
   and `parts.seats` as ported commands answered from that library, so a recipe written for
   upstream runs (L4). The ledger's scope widens by `parts.*` and `assembly.bom`;
   `component.metadata` is in scope already.
-  *(2026-12-18, read in upstream at `b01cd951`, ahead of the ledger's pin; check again when the
-  pin moves.)* Four things to take as they stand there:
+  *(2026-12-18, read in upstream at `b01cd951`, the ledger's pin since #52.)* Four things to
+  take as they stand there:
   - `parts.insert` takes no `size` when `at` or `picks` is given: the size is the one the first
     picked hole was made for. Its `grade` is the material the fastener is made in ("8.8", "A2",
     "Aluminium"), one of the family's own, saved as a part property. L4 ports this contract, and
