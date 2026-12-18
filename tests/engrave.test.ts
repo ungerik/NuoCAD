@@ -360,3 +360,34 @@ describe("GeometryKernel sweep and revolve", () => {
     expect(() => kernel.revolve(across, frame, axis, 360)).toThrow(/crosses the axis/);
   });
 });
+
+describe("solid.engrave follows a Break or Trim of a listed curve", () => {
+  // Value: protects=a Break or Trim after the engrave of a curve it lists puts every piece in its list, as surface.extrude
+  // follows them (upstream follow_split_curve, 53fceb367d; owner decision 2026-12-18 to extend it to NuoCAD's engrave),
+  // so the groove keeps its whole run; undo and redo agree; fails_when=the engrave keeps only the piece that keeps the
+  // id (a third of the groove after a Break); why_new=the owner's decision; seam=replay engrave (followSplits).
+  // A 30 mm line along y = 15 with construction lines at x = 15 and 25, cut with a 90° V 2 deep: the half cones at the
+  // inner ends of the pieces lie inside the neighbouring groove, so a Break leaves the volume as it was.
+  const cuts = [
+    ["break", "sketch.break", { curve: "l1", at: [20, 15] }, A * 30 + CONE],
+    ["trim", "sketch.trim", { curve: "l1", at: [20, 15] }, A * 20 + 2 * CONE],
+  ] as const;
+  for (const [how, cut, params, want] of cuts) {
+    it(`${how}: the groove follows every piece`, () => {
+      const { ops, path } = blockPath((o) => {
+        line(o, [[5, 15], [35, 15]]);
+        for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+      });
+      landed(must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 })));
+      close(removed(ops), A * 30 + CONE);
+      must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+      must(ops.execute(cut, structuredClone(params) as Record<string, unknown>, meta(ops, `${how} the line in the middle`)));
+      must(ops.sketch.finish({}, meta(ops, "done again")));
+      close(removed(ops), want);
+      for (let i = 0; i < 3; i++) must(ops.undo(meta(ops, "back")));
+      close(removed(ops), A * 30 + CONE);
+      for (let i = 0; i < 3; i++) must(ops.redo(meta(ops, "again")));
+      close(removed(ops), want);
+    });
+  }
+});

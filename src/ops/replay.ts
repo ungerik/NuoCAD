@@ -1843,7 +1843,10 @@ export class Replayer {
     const bad = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
     if (bad) return failed(`tool${bad.pointer.slice("/tool".length)}: ${bad.expected}`);
     const tool = p["tool"] as EngraveTool;
-    const ids = Array.isArray(p["curves"]) ? p["curves"].map(String) : null;
+    // A Break or Trim of a listed curve after this step lists every piece in its place, as surface.extrude follows them
+    // (upstream follow_split_curve, 53fceb367d, covers surface.extrude only; owner decision 2026-12-18 for engrave).
+    const at = ctx.order.get(step.stepId) ?? Infinity;
+    const ids = Array.isArray(p["curves"]) ? followSplits(p["curves"].map(String), target.model.splits, (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at) : null;
     const curves = [];
     for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
       const c = target.model.curves.find((x) => x.id === id);

@@ -119,8 +119,9 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
 - **Sketch edits:**
   - Break and Trim of a curve a `surface.extrude` lists in `curves` put every piece in its place (53fceb367d;
     `src/sketch/modify.ts` records the splits, `src/ops/replay.ts` follows them; a sketch finish's cached result
-    keeps them). Only cuts after the extrude are followed, a piece already listed is not listed twice, and
-    `solid.engrave` does not follow yet. Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
+    keeps them). Only cuts after the extrude are followed, and a piece already listed is not listed twice.
+    `solid.engrave`'s `curves` (NuoCAD's own command) follow the same way, beyond upstream's change (owner decision
+    2026-12-18; `tests/engrave.test.ts`, and the `engrave` session gains a Break after the V cut). Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
     fence wall broken and trimmed after the sweep.
   - Fillet of a whole circle and a line at their first crossing, `at` keeping the half of the circle it lies on
     (cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280; `src/sketch/corners.ts` `openCircleCorner`); `at` left
