@@ -292,6 +292,8 @@ recommendations.
   Recommended: the mating step takes the material as a value, from a short table the fastener
   library holds (steel, aluminium, plywood, a printed plastic), and reads the body's material
   once `material.assign` is ported.
+  The design property `material` (2026-12-17, `document.metadata.set`) is free text for the
+  whole design and names no table row, so it is not read for this.
 - **Where a user's own library is kept.** Recommended: in the app's storage, as an unsigned user
   library that every design of that user can insert from, exported as an ordinary library zip. A
   script stays inside its project file ("Scripts"); a library entry is meant for several designs.
