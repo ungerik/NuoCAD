@@ -194,6 +194,24 @@ describe("an extension step", () => {
     expect(must(ops.read("document.metadata")) as { metadata: object }).toMatchObject({ metadata: {} });
   });
 
+  // Value: protects=a builder may not generate a requirement or an intended contact either: they are no features, so an
+  // amend of the extension could not rebuild them (a requirement's amend takes other keys, a contact's is refused);
+  // fails_when=the builder check lets requirement.* or assembly.intended_contact.* through; why_new=outside review of the
+  // clearance branch (C6); seam=cadops.ts buildSteps; no_claim=reading requirements from a builder (allowed).
+  it.each([
+    ["requirement.rationale", "rationale", { prose: "keep the walls printable" }],
+    ["assembly.intended_contact.add", "contact", { a: "A", b: "B", reason: "a press fit" }],
+  ])("refuses a builder that generates %s", (command, name, params) => {
+    const id = `test.${name}/add`;
+    registerExtension({ id: `test.${name}`, version: "1.0.0", commands: [defineCommand({
+      id, effects: "mutating", summary: "Adds a step that is no feature.", params: object({ a: length() }), result: object({}),
+      build: () => [{ local: "r", command, params }],
+    })] });
+    const ops = new PilotCadOps(kernel, solver);
+    expect(refused(ops.execute(id, { a: 1 }, meta(ops, "add")), "EvaluationFailed").what).toContain("which is no NuoCAD step it may generate");
+    expect(ops.getState().revision).toBe(0);
+  });
+
   // Value: protects=an extension's read answers from the document (here a plate step's values) through read(id), and a
   // log holding an extension step saves and opens again building the same plate without running the builder;
   // fails_when=read ignores registered reads, the loader refuses the extension command or the unit/owner fields, or
