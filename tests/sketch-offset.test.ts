@@ -759,7 +759,7 @@ describe("what other tools do with an offset", () => {
     placed(2);
   });
 
-  it("releases the survivors when a copy's curve is deleted, and refuses deleting a source (analytic_offset_partial_delete_releases_survivors_preserves_source_and_undo)", () => {
+  it("releases the survivors when a copy's curve is deleted, and releases the offset when a source is (analytic_offset_partial_delete_releases_survivors_preserves_source_and_undo, e0c81dbd39)", () => {
     const { ops } = framed();
     must(ops.sketch.delete({ entities: ["l6"] }, meta(ops, "one copy side")));
     const v = view(ops);
@@ -768,7 +768,10 @@ describe("what other tools do with an offset", () => {
     expect(v.points.filter((p) => p.fixed && p.id !== "origin")).toHaveLength(0);
     must(ops.undo(meta(ops, "back")));
     expect(view(ops).offsets).toHaveLength(1);
-    expect(why(ops.sketch.delete({ entities: ["l1"] }, meta(ops, "a source")) as never)).toContain("delete them too");
+    must(ops.sketch.delete({ entities: ["l1"] }, meta(ops, "a source")));
+    expect(view(ops).offsets ?? []).toHaveLength(0);
+    expectBox(view(ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-9);
+    must(ops.undo(meta(ops, "back again")));
     must(ops.sketch.delete({ entities: ["l1", "l5", "l6", "l7", "l8"] }, meta(ops, "the side and the copy")));
     expect(view(ops).offsets ?? []).toHaveLength(0);
   });
@@ -780,6 +783,66 @@ describe("what other tools do with an offset", () => {
     expectBox(view(ops), ["l5", "l6", "l7", "l8"], [3, -2], [47, 32], 1e-7);
     must(ops.sketch.move({ entities: ["l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"], translate: [-5, 0] }, meta(ops, "both back")));
     expectBox(view(ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-7);
+  });
+});
+
+// Value: protects=deleting a curve an offset follows (upstream e0c81dbd39, 88d156f2de) releases the offset and keeps its
+// copies where they stood as plain curves, by curve and by a point of it, with undo and redo agreeing; fails_when=the
+// delete refuses again (pruneOffsets' orphan check), the copies move or keep their fixed points, or a copy deleted with
+// its source leaves its distance dimension behind; why_new=NuoCAD refused this delete until b01cd951; seam=PilotCadOps
+// sketch.delete; no_claim=Trim of a whole source, which upstream still refuses ("offset source vanished").
+describe("deleting a curve an offset follows (deleting_a_source_of_an_offset_keeps_the_copies_as_ordinary_curves)", () => {
+  /** Every point of the copies and each round copy's radius, in order: where the copies stand. */
+  const shape = (v: SketchView, made: readonly string[]): number[] =>
+    made.flatMap((id) => {
+      const c = curveOf(v, id);
+      const pts = c.type === "circle" ? [c.center] : c.type === "arc" ? [c.center, c.start, c.end] : c.type === "line" ? [c.start, c.end] : [];
+      return [...pts.flatMap((p) => at(v, p)), c.type === "circle" || c.type === "arc" ? (c as { r?: number }).r ?? dist(at(v, (c as { center: string }).center), at(v, (c as { start: string }).start)) : 0];
+    });
+  const cases: [string, (ops: PilotCadOps) => void, number, boolean][] = [
+    ["a chain of lines", (ops) => must(ops.sketch.line({ points: [[0, 0], [20, 0], [20, 10], [0, 10]], closed: true }, meta(ops, "a closed chain"))), 4, false],
+    ["a line", (ops) => must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line"))), 1, false],
+    ["a line by its end point", (ops) => must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line"))), 1, true],
+    ["a circle", (ops) => must(ops.sketch.circleCenter({ center: [0, 0], radius: 5 }, meta(ops, "a circle"))), 1, false],
+    ["an arc", (ops) => must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [5, 0], end: [0, 5] }, meta(ops, "an arc"))), 1, false],
+  ];
+  for (const [name, draw, copies, byPoint] of cases) {
+    it(`keeps the copies of ${name} as ordinary curves`, () => {
+      const ops = open();
+      draw(ops);
+      const first = view(ops).curves[0]!;
+      const made = must(ops.sketch.offset({ curves: [first.id], distance: 2 }, meta(ops, "2 mm"))).created!.curves;
+      expect(made).toHaveLength(copies);
+      const before = shape(view(ops), made);
+      const target = byPoint && first.type === "line" ? first.start : first.id;
+      must(ops.sketch.delete({ entities: [target] }, meta(ops, "the source")));
+      const check = (tag: string) => {
+        const v = view(ops);
+        expect(v.curves.some((c) => c.id === first.id), tag).toBe(false);
+        expect(v.offsets ?? [], tag).toHaveLength(0);
+        expect(v.constraints.some((c) => c.kind.kind === "offset_distance"), tag).toBe(false);
+        expect(v.points.filter((p) => p.fixed && p.id !== "origin"), tag).toHaveLength(0);
+        expectClose(shape(v, made), before, 1e-9);
+      };
+      check("deleted");
+      must(ops.undo(meta(ops, "back")));
+      expect(view(ops).offsets).toHaveLength(1);
+      must(ops.redo(meta(ops, "again")));
+      check("redone");
+    });
+  }
+
+  it("drops the dimension of a copy deleted with its source, and keeps another offset driven (deleting_a_source_and_its_offset_copy_together_leaves_other_offsets_driven)", () => {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
+    must(ops.sketch.circleCenter({ center: [40, 0], radius: 5 }, meta(ops, "a circle")));
+    const [line, circle] = view(ops).curves.map((c) => c.id);
+    const made = must(ops.sketch.offset({ curves: [line!], distance: 2 }, meta(ops, "the line's copy"))).created!.curves;
+    must(ops.sketch.offset({ curves: [circle!], distance: 1 }, meta(ops, "the rim")));
+    must(ops.sketch.delete({ entities: [line!, ...made] }, meta(ops, "the line and its copy")));
+    const v = view(ops);
+    expect(v.offsets).toHaveLength(1);
+    expect(v.constraints.filter((c) => c.kind.kind === "offset_distance")).toHaveLength(1);
   });
 });
 

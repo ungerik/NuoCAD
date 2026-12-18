@@ -248,7 +248,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const b = around(cuts, full, tq);
   if (!b.length) {
     removeCurve(m, id);
-    pruneOffsets(m); // a source taken away whole is refused, as a delete of it is (offset.ts)
+    pruneOffsets(m); // a source taken away whole is refused (upstream: the refresh fails, "offset source vanished")
     return { deleted: id, removed: removedPiece };
   }
   const witnesses = distanceWitnesses(m, id);

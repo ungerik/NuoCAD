@@ -1113,9 +1113,29 @@ export function releaseCornerOffsets(m: SketchModel, curves: readonly string[]):
 }
 
 /**
- * After a delete (upstream prune_offsets_for_removed_curves): an offset whose copy lost a curve goes, its surviving copies
- * becoming ordinary curves with the points it held let go and its dimension removed. An offset whose source is gone
- * cannot follow it: the delete is refused, naming the copies to delete with it.
+ * Before a delete takes `removed` curves away (upstream release_offsets_following, e0c81dbd39 and 88d156f2de): each
+ * offset that follows one of them is released, its copies staying where they are as ordinary curves, with their distance
+ * dimension gone and the points it held let go, as when one of its own curves is deleted. Unlike Trim's release
+ * (releaseOffsets) nothing ties the copies to the sources that stay. Copies deleted in the same call lose their dimension
+ * too. Returns the released copies, sorted.
+ */
+export function releaseOffsetsFollowing(m: SketchModel, removed: ReadonlySet<string>): string[] {
+  if (!m.offsets?.length) return [];
+  const following = m.offsets.filter((o) => o.sources.some((s) => removed.has(s.curve)));
+  const released = new Set(following.flatMap((o) => [...o.outputs, ...(o.roles ?? []).map((r) => r.output)]));
+  if (!released.size) return [];
+  m.offsets = m.offsets.filter((o) => !following.includes(o));
+  m.constraints = m.constraints.filter((c) => !(c.kind.kind === "offset_distance" && released.has(c.kind.curve)));
+  unfixPoints(m, released);
+  if (!m.offsets.length) delete m.offsets;
+  return [...released].sort();
+}
+
+/**
+ * After a delete or a Trim (upstream prune_offsets_for_removed_curves): an offset whose copy lost a curve goes, its
+ * surviving copies becoming ordinary curves with the points it held let go and its dimension removed. An offset whose
+ * source is gone cannot follow it: a delete released it before (releaseOffsetsFollowing), so this refuses only a Trim
+ * that takes a whole source away, naming the copies to delete with it.
  */
 export function pruneOffsets(m: SketchModel): void {
   if (!m.offsets?.length) return;

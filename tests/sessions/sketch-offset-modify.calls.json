@@ -1,5 +1,5 @@
 {
-  "description": "What other tools do with an offset (solidcraft 578451de): Extend and Break refuse a copy; a fillet at the copy's corners releases it into lines held parallel at the offset's distance, which an amend of the offset still moves; Trim releases a circle's copy, its gap kept; a copy moved alone or dragged is refused, its source dragged takes it along; deleting a source is refused, a copy's side deleted releases the rest; Extend lengthens a source in place, its copy following.",
+  "description": "What other tools do with an offset (solidcraft 578451de): Extend and Break refuse a copy; a fillet at the copy's corners releases it into lines held parallel at the offset's distance, which an amend of the offset still moves; Trim releases a circle's copy, its gap kept; a copy moved alone or dragged is refused, its source dragged takes it along; deleting a source releases the offset, its copy kept as plain lines (solidcraft e0c81dbd39), and undone; a copy's side deleted releases the rest; Extend lengthens a source in place, its copy following.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "a rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
@@ -21,13 +21,14 @@
     { "intent": "1 mm inside", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$16.created.curves.0"], "distance": 1, "side": [8, 58] } } },
     { "intent": "the copy cannot be dragged", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$17.created.curves.0", "to": [10, 40] } }, "refused": "BadParams" },
     { "intent": "a corner dragged: the copy follows", "call": { "op": "sketch.edit", "command": "sketch.drag", "params": { "entity": "$16.created.points.1", "to": [36, 50] } } },
-    { "intent": "a source cannot go alone", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$16.created.curves.0"] } }, "refused": "BadParams" },
+    { "intent": "a source deleted: the offset lets its copy go, as plain lines where they stood", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$16.created.curves.0"] } } },
+    { "intent": "the source and the offset back", "call": { "op": "undo" } },
     { "intent": "one side of the copy away", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$17.created.curves.1"] } } },
     { "intent": "done with the triangle", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "a third sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "a rail", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 100], [10, 100]] } } },
     { "intent": "a stop across its way", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[20, 95], [20, 105]] } } },
-    { "intent": "a second rail 2 mm above", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$24.created.curves.0"], "distance": 2, "side": [5, 105], "chain": false } } },
-    { "intent": "the rail grows to the stop, its copy following", "call": { "op": "sketch.edit", "command": "sketch.extend", "params": { "curve": "$24.created.curves.0", "at": [10, 100] } } }
+    { "intent": "a second rail 2 mm above", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$25.created.curves.0"], "distance": 2, "side": [5, 105], "chain": false } } },
+    { "intent": "the rail grows to the stop, its copy following", "call": { "op": "sketch.edit", "command": "sketch.extend", "params": { "curve": "$25.created.curves.0", "at": [10, 100] } } }
   ]
 }

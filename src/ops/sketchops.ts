@@ -16,7 +16,7 @@ import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/t
 import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
-import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
+import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
@@ -1266,7 +1266,11 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
     case "sketch.delete": {
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
-      deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      const named = ids.map((id, i) => str(id, `entities[${i}]`));
+      // A curve an offset follows can go: the offset is released and its copies stay as ordinary curves (upstream
+      // e0c81dbd39), before the curves go so the copies' dimension leaves with the offset.
+      releaseOffsetsFollowing(m, deletedCurves(m, named));
+      deleteEntities(m, named);
       pruneLinks(m);
       pruneOffsets(m);
       return { created: created(), strict: false };
@@ -2546,6 +2550,12 @@ export function midpointOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 |
 
 /** Upstream sketch_delete: curves (their own points go when no other curve uses them), points (the curves on them
  *  go too) and constraints; constraints that name anything removed go with it. The origin stays. */
+/** The curves a delete of `ids` takes away: those named and those on a named point. */
+function deletedCurves(m: SketchModel, ids: readonly string[]): Set<string> {
+  const named = new Set(ids);
+  return new Set(m.curves.filter((c) => named.has(c.id) || curvePoints(c).some((q) => named.has(q))).map((c) => c.id));
+}
+
 export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
   const curves = new Set<string>(), points = new Set<string>(), cons = new Set<string>();
   for (const id of ids) {
