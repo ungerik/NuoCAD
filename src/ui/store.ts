@@ -48,7 +48,9 @@ export type Sel =
   /** The middle of a line of the sketch being edited, `id` the line's (upstream Sel::SketchMidpoint, #5159). */
   | { readonly kind: "skmid"; readonly id: string }
   /** A canvas (a reference image: its canvas.insert step id), picked in the browser or the viewport. */
-  | { readonly kind: "canvas"; readonly id: string };
+  | { readonly kind: "canvas"; readonly id: string }
+  /** A component in the browser tree (`"root"` or a component.create step id). */
+  | { readonly kind: "component"; readonly id: string };
 
 export const sameSel = (a: Sel, b: Sel): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -433,6 +435,7 @@ export const useStore = create<AppState>()((set, get) => {
     const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
     const skIds = new Set([...(open?.points ?? []).map((p) => p.id), ...(open?.curves ?? []).map((c) => c.id), ...(open?.constraints ?? []).map((c) => c.id)]);
     const canvases = new Set((snap.state.canvases ?? []).map((c) => c.id));
+    const components = new Set((snap.state.components ?? []).map((c) => c.id));
     // A face or edge is an index into its body's mesh: a rebuilt body (a new mesh id: undo, redo, an amend) numbers them
     // anew, so the old index would light, and preselect for Fillet, another one.
     const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
@@ -453,6 +456,7 @@ export const useStore = create<AppState>()((set, get) => {
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
         : x.kind === "canvas" ? canvases.has(x.id)
+        : x.kind === "component" ? x.id === "root" || components.has(x.id)
         : true,
       ),
       ...also?.(s),
