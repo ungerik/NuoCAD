@@ -388,11 +388,11 @@ const clients = new WeakMap<Transport, RuntimeClient>();
 /** The mutation queue: each waits for the one before it to answer. */
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
-/** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 /** The selection the open pick dialog took when it opened (dialogs.rs Preselection), with the dialog it belongs to and
  *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
  *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
 let preselection: { readonly gen: number; readonly items: readonly Sel[]; readonly revision: number | undefined; readonly sketch: string | null } | null = null;
+/** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
 /** Each preview request overtakes the ones before it; closing or clearing the preview (a null call) does too. */
