@@ -60,7 +60,7 @@ how it is recorded.
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
 scope, including the ones upstream adds later. That is 551 of upstream's 1181
-command ids at `b01cd951` and 73 of its 108 `FeatureKind`
+command ids at `b01cd951` and 75 of its 108 `FeatureKind`
 variants. In scope:
 
 | Category | Namespaces (ids in scope) |
@@ -631,6 +631,8 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `SurfaceTrim` | `surface.trim` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.trim` |
 | `SurfaceFillet` | `surface.fillet` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.fillet` |
 | `SurfaceChamfer` | `surface.chamfer` (`surface.rs`) | not mapped yet (in scope since 2026-12-07) | `op surface.chamfer` |
+| `LivingHinge` | `solid.living_hinge` (`living_hinge.rs`) | not mapped yet (in scope since 2026-12-18) | `op solid.living_hinge` |
+| `SurfaceRebuild` | `surface.rebuild` (`net_edits.rs`) | not mapped yet (in scope since 2026-12-18) | `op surface.rebuild` |
 
 Rules for every variant: the op entry's params are the command's params (never the variant's
 internal fields: `edge_refs`, `face_names`, `participants` are replay state in NuoCAD, derived

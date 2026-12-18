@@ -225,8 +225,8 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `b01cd951` pin (no API key was available in the implementation session): 557 tools (551 catalogue
 + 6 non-catalogue), 93 params schemas, 458 of 551 fell
 back to a draft from the params doc (800 params were opaque and carry only a description; every draft
-validates as JSON Schema), 636,876 bytes of serialised tool definitions (635,826 at the pin move, before the
-b01cd951 ports' longer profiles and `inspect.measure` descriptions; 635,168 the same day before the
+validates as JSON Schema), 637,816 bytes of serialised tool definitions (636,876 earlier the same day, before the `sketch.dimension` `far`
+row schema; 635,826 at the pin move, before the b01cd951 ports' longer profiles and `inspect.measure` descriptions; 635,168 the same day before the
 `document.metadata*` schemas joined this pin; 619,044 at `0d753a90` with them; 617,425 on 2026-12-16 at `0d753a90`, before
 this pin's 10 new in-scope ids and its longer params docs; 616,693 on 2026-12-14, before `surface.extrude`
 and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`

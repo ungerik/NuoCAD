@@ -274,7 +274,9 @@ export interface InspectOps extends NamespaceOps<"inspect"> {
   readonly measure: {
     (params: InspectMeasureParams & { readonly count_only: true }): Result<{ readonly body_count: number }>;
     /** body_count: all matching bodies; offset and truncated come with limit or offset. */
-    (params: InspectMeasureParams): Result<{ readonly body_count: number; readonly bodies: readonly { readonly name: string; readonly measures: Measures }[]; readonly offset?: number; readonly truncated?: boolean }>;
+    (params: InspectMeasureParams & { readonly count_only?: false }): Result<{ readonly body_count: number; readonly bodies: readonly { readonly name: string; readonly measures: Measures }[]; readonly offset?: number; readonly truncated?: boolean }>;
+    /** A flag known only at run time: bodies comes only when it is false. */
+    (params: InspectMeasureParams): Result<{ readonly body_count: number; readonly bodies?: readonly { readonly name: string; readonly measures: Measures }[]; readonly offset?: number; readonly truncated?: boolean }>;
   };
 }
 export interface ParametersOps extends NamespaceOps<"parameters"> {

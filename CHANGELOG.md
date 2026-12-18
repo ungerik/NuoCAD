@@ -133,8 +133,8 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
     for the session: NuoCAD has no `sketch.options`.
   - Tests: `tests/preferences.test.ts`, `tests/ui-booleans.test.ts`, new `tests/ui-history-tips.test.ts`,
     `tests/ui.test.ts`, `tests/ui-view-settings.test.ts`.
-- **Tool definitions:** 636,876 bytes in `docs/cad-api.md` (635,826 at the pin move), from the longer profiles and
-  `inspect.measure` descriptions.
+- **Tool definitions:** 637,816 bytes in `docs/cad-api.md` (635,826 at the pin move), from the longer profiles, the
+  `inspect.measure` descriptions and the `sketch.dimension` `far` row schema.
 
 ## Unreleased: pin moved to b01cd951 (2026-12-17)
 
@@ -153,6 +153,9 @@ decision is in its ledger row. The ports that follow from it come in their own c
   in-scope prefixes and get `not_started` rows (551 in scope): `engine.script_types`, `file.export_face_dxf`,
   `model.select`, `parameters.group.*`, `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`. No
   oracle case changed; the 13 fixture rows advanced.
+- **Feature kinds in scope (owner, 2026-12-18):** `LivingHinge` and `SurfaceRebuild` joined `scope.featureKinds` with
+  their in-scope commands `solid.living_hinge` and `surface.rebuild` (75 of 108; §9 rows, kernel calls not mapped yet;
+  two new `not_started` ledger rows).
 - **Ported units:** 94 rows were read and reconciled with a note, 14 advanced. The 9 compatibility events all have a
   decision and were cleared:
   - New keys NuoCAD refuses, listed in the overlay's `rejectedModes`: `sketch.fillet` `at`, `sketch.move`

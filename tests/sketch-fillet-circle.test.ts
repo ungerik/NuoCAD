@@ -137,6 +137,33 @@ describe("sketch.fillet of a whole circle and a line", () => {
     }
   });
 
+  // Value: protects=NuoCAD's two refusals while upstream's T-junction (#28556) is not ported: a line crossing the circle
+  // whose end that would move to the crossing holds other geometry, and one whose length is held, each leaving the
+  // circle whole and the line where it was; fails_when=a guard in openCircleCorner is lost and the fillet moves a held
+  // end or changes a held length; why_new=the refusals above are upstream's, these two had no test; seam=none;
+  // no_claim=which end moves when neither is held (the round tests above).
+  it("refuses a line held past the circle, and one whose length is held", () => {
+    const cases: [string, (ops: PilotCadOps) => string, string][] = [
+      // Both ends joined to legs: the start, nearer the crossing, is the end that would move.
+      ["a line joined at both ends", (o) => (must(o.sketch.line({ points: [[5, -8], [5, 0], [20, 0], [20, -8]], infer: false }, meta(o, "a line between two legs"))), "l2"), "runs on past the circle to geometry that holds it"],
+      ["a line of held length", (o) => {
+        must(o.sketch.line({ points: [[5, 0], [20, 0]], infer: false }, meta(o, "a line")));
+        must(o.sketch.dimension({ entities: ["l1"], value: 15 }, meta(o, "its length")));
+        return "l1";
+      }, "its length is held"],
+    ];
+    for (const [name, draw, words] of cases) {
+      const ops = open();
+      must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a circle")));
+      const line = draw(ops);
+      const before = ends(ops, line);
+      const e = refused(ops.sketch.fillet({ a: "c1", b: line, radius: 2 }, meta(ops, `round ${name}`)), "BadParams");
+      expect(e.what, name).toContain(words);
+      expect(curve(ops, "c1")!.type, name).toBe("circle");
+      expect(ends(ops, line), name).toEqual(before);
+    }
+  });
+
   // Value: protects=`at` is checked as [x, y] in range; fails_when=a bad `at` reaches the edit and throws; why_new=new
   // key; seam=none.
   it("refuses an `at` that is not [x, y]", () => {

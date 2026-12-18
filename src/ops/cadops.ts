@@ -537,7 +537,9 @@ export interface CadOps {
   readonly inspect: {
     /** count_only answers { body_count } alone; limit or offset page the bodies (upstream 711a833fe1). */
     measure(params: MeasureParams & { count_only: true }): Result<MeasuredCount>;
-    measure(params: MeasureParams): Result<MeasuredBodies>;
+    measure(params: MeasureParams & { count_only?: false }): Result<MeasuredBodies>;
+    // A flag known only at run time: either answer.
+    measure(params: MeasureParams): Result<MeasuredBodies | MeasuredCount>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
