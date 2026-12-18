@@ -19742,12 +19742,398 @@
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
-      "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "supportedVariants": [
+        "placement by 3D face point (`position`, or `from_position: true` with `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; defaults to standalone sketch points and circle centres)",
+        "hole types: simple, drilled (`tip_angle`, 1..179 deg, 180 flat), counterbore (`cb_diameter`, `cb_depth`), countersink (`cs_diameter`, `cs_angle`, optional `head_clearance`)",
+        "depth modes: through all (omit `depth` and `to`), blind (`depth` mm), or To Object (`to`: [x,y,z], {point}, {face}, {vertex})",
+        "ISO 273 clearance hole (`clearance`: M1.6–M64, `fit`: close|normal|loose or fine|medium|coarse) with optional screw head recess (`head`: ISO 4762 / socket, ISO 7380-1 / button, ISO 10642 / countersunk; `head_gap`, default 0.5 mm)",
+        "cosmetic tapped hole (`thread`: ISO metric coarse/fine, UNC/UNF, G/Rp; `series`, `hand`, `thread_class`, `thread_depth`; drills tabulated tap drill and records cosmetic thread metadata without modelling thread geometry)",
+        "targets: optional list of body names (recorded by maker step; defaults to face-sketch body or all bodies before the step)",
+        "face roles via GeometryKernel.boolean(\"cut\"): bore, floor, tip, cbore, cbore:floor, csink, csink:wall, prefixed with point:<id>: for multi-point sketch holes"
+      ],
+      "rejectedModes": [
+        "modeled: true (modelled helical threads wait on solid.thread)",
+        "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
+        "expressions and unit strings for numeric lengths and angles (plain numbers in mm/deg only)",
+        "participants, body, name, body_name, body_names, old_surface_start, mirror_outward"
+      ],
+      "dependencies": [
+        "solid.extrude"
+      ],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "description": "3D point [x, y, z] or {x, y, z} in mm on a body face (required unless sketch is given)",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "z": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
+          },
+          "from_position": {
+            "type": "boolean",
+            "default": false,
+            "description": "drill from a free 3D position off any face along direction"
+          },
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "finished sketch step id or name placing holes at its points"
+          },
+          "points": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "sketch point ids to drill at (default: standalone points and circle centres)"
+          },
+          "flip": {
+            "type": "boolean",
+            "default": false,
+            "description": "reverse the drill direction of sketch-point holes"
+          },
+          "single": {
+            "type": "boolean",
+            "default": false,
+            "description": "drill one sketch point as a single-point hole"
+          },
+          "direction": {
+            "description": "drill direction [x, y, z] or {x, y, z}; default is into the entry face",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "x",
+                  "y",
+                  "z"
+                ],
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "z": {
+                    "type": "number"
+                  }
+                }
+              }
+            ]
+          },
+          "diameter": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "hole diameter in mm (optional when clearance or thread supplies it)"
+          },
+          "clearance": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "ISO 273 clearance screw size (e.g. M3, M5, M8)"
+          },
+          "fit": {
+            "enum": [
+              "close",
+              "normal",
+              "loose",
+              "fine",
+              "medium",
+              "coarse"
+            ],
+            "default": "normal",
+            "description": "ISO 273 clearance fit (close/normal/loose; fine/medium/coarse aliases)"
+          },
+          "head": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "screw head recess for a clearance hole (ISO 4762, ISO 7380-1, ISO 10642, or socket_head_cap_screw/button_head_cap_screw/countersunk_socket_screw)"
+          },
+          "head_gap": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000,
+            "default": 0.5,
+            "description": "radial clearance around the screw head in mm (default 0.5)"
+          },
+          "depth": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "blind hole depth in mm (omit with to for through-all)"
+          },
+          "to": {
+            "description": "To Object stop: point [x, y, z], {point}, {face: {step, role|index}}, or {vertex: {step, role|index}}",
+            "oneOf": [
+              {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {
+                  "type": "number"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "point"
+                ],
+                "properties": {
+                  "point": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "face"
+                ],
+                "properties": {
+                  "face": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "vertex"
+                ],
+                "properties": {
+                  "vertex": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "step"
+                    ],
+                    "oneOf": [
+                      {
+                        "required": [
+                          "role"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ]
+                      }
+                    ],
+                    "properties": {
+                      "step": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "role": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "index": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "type": {
+            "enum": [
+              "simple",
+              "drilled",
+              "counterbore",
+              "countersink"
+            ],
+            "default": "simple",
+            "description": "hole profile form (defaults to simple, or counterbore/countersink when head supplies it)"
+          },
+          "tip_angle": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 180,
+            "description": "included drill point angle in degrees (1–179 conical; 180 flat)"
+          },
+          "cb_diameter": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "counterbore diameter in mm (wider than diameter)"
+          },
+          "cb_depth": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "counterbore depth in mm (shallower than hole depth)"
+          },
+          "cs_diameter": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "countersink top diameter in mm (wider than diameter)"
+          },
+          "cs_angle": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "exclusiveMaximum": 180,
+            "default": 90,
+            "description": "included countersink angle in degrees (default 90)"
+          },
+          "head_clearance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000,
+            "default": 0,
+            "description": "cylindrical recess depth above a countersink cone in mm"
+          },
+          "thread": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "tapped thread size (e.g. M8, M10x1.25, 1/4-20, 10-32, G1/4, Rp1/2)"
+          },
+          "series": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "thread series check (iso_metric_coarse, iso_metric_fine, unc, unf, bspp_g, bspt_r, or catalogue name)"
+          },
+          "hand": {
+            "enum": [
+              "right",
+              "left"
+            ],
+            "default": "right",
+            "description": "thread handedness"
+          },
+          "thread_class": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "internal thread tolerance class (e.g. 6H, 2B)"
+          },
+          "thread_depth": {
+            "type": "number",
+            "minimum": 0.000001,
+            "maximum": 1000000,
+            "description": "depth of the tapped thread in mm (default: full cylindrical wall)"
+          },
+          "modeled": {
+            "type": "boolean",
+            "default": false,
+            "description": "must be false or absent; modelled threads are not ported yet"
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "bodies to drill, by name (recorded by maker step)"
+          }
+        }
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "feature",
+          "changed_bodies",
+          "evaluation",
+          "faces",
+          "edges"
+        ]
+      },
+      "authored": true
     },
     "solid.living_hinge": {
       "canonicalId": "solid.living_hinge",
