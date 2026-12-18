@@ -179,6 +179,21 @@ describe("an extension step", () => {
     for (const s of seen) expect(s).toEqual(before);
   });
 
+  // Value: protects=a builder may not generate a design property step: the extension step is refused naming it and
+  // nothing lands (a property step is no feature, so a rebuild's amend of it would be refused and the extension could
+  // never be amended); fails_when=the builder check lets document.metadata.set through; why_new=adversarial review of the
+  // design properties port; seam=cadops.ts buildSteps; no_claim=extensions reading the properties (a read is allowed).
+  it("refuses a builder that generates a design property step", () => {
+    registerExtension({ id: "test.props", version: "1.0.0", commands: [defineCommand({
+      id: "test.props/tag", effects: "mutating", summary: "Tags the design's project.", params: object({ a: length() }), result: object({}),
+      build: () => [{ local: "p", command: "document.metadata.set", params: { key: "project", value: "Tagged" } }],
+    })] });
+    const ops = new PilotCadOps(kernel, solver);
+    expect(refused(ops.execute("test.props/tag", { a: 1 }, meta(ops, "tag")), "EvaluationFailed").what).toContain("which is no NuoCAD step it may generate");
+    expect(ops.getState().revision).toBe(0);
+    expect(must(ops.read("document.metadata")) as { metadata: object }).toMatchObject({ metadata: {} });
+  });
+
   // Value: protects=an extension's read answers from the document (here a plate step's values) through read(id), and a
   // log holding an extension step saves and opens again building the same plate without running the builder;
   // fails_when=read ignores registered reads, the loader refuses the extension command or the unit/owner fields, or

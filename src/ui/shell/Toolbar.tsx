@@ -46,8 +46,14 @@ function activeCommand(): string | null {
 export function endRunningCommand(id: string, by: "button" | "key"): boolean {
   const p = prefs();
   if (!(by === "button" ? p.ribbon_click_ends_tool : p.shortcut_again_ends_tool)) return false;
-  if (activeCommand() !== id) return false;
   const s = useStore.getState();
+  // The Design Properties window, a window beside the command dialog, closes as a running command does (toolbar.rs
+  // design properties' `close`).
+  if (id === "document.metadata" && s.properties) {
+    if (!s.busy) s.openProperties(null); // an applied change in flight keeps its window, as a dialog's does
+    return true;
+  }
+  if (activeCommand() !== id) return false;
   if (s.tool === id) endTool();
   else if (!s.busy) s.openDialog(null);
   return true;

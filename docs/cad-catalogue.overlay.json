@@ -2701,12 +2701,173 @@
       "namespace": "document",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "no params: the whole design's properties"
+      ],
+      "rejectedModes": [
+        "a component's part properties (component.metadata: components are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "x-kind": "object",
+            "description": "the design's metadata object as saved, its keys sorted: NuoCAD's properties and other tools' data under reverse-DNS keys (com.example.tool)"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "project": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Project: its text, or null when it has none"
+              },
+              "part_number": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Part number: its text, or null when it has none"
+              },
+              "revision": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Revision: its text, or null when it has none"
+              },
+              "author": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Author: its text, or null when it has none"
+              },
+              "organization": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Organization: its text, or null when it has none"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Description: its text, or null when it has none"
+              },
+              "material": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Material: its text, or null when it has none"
+              },
+              "finish": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "Finish: its text, or null when it has none"
+              },
+              "license": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "License: its text, or null when it has none"
+              }
+            },
+            "required": [
+              "project",
+              "part_number",
+              "revision",
+              "author",
+              "organization",
+              "description",
+              "material",
+              "finish",
+              "license"
+            ],
+            "x-kind": "object",
+            "description": "each of NuoCAD's design properties, in the Design Properties window's order"
+          }
+        },
+        "required": [
+          "metadata",
+          "properties"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "document.metadata.remove": {
       "canonicalId": "document.metadata.remove",
@@ -2715,12 +2876,39 @@
       "namespace": "document",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "key",
+        "keys (each once; a key that is not there is passed over)",
+        "any key, also another tool's"
+      ],
+      "rejectedModes": [
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "x-kind": "text",
+            "description": "one key to remove, any key the design's metadata holds (at most 128 bytes, as long as a key can be)"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 256,
+            "x-kind": "array",
+            "description": "several keys to remove, as one step"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "document.metadata.set": {
       "canonicalId": "document.metadata.set",
@@ -2729,12 +2917,56 @@
       "namespace": "document",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "key and value",
+        "values: {key: value, …} (all or nothing, one step)",
+        "NuoCAD's design properties as text (project, part_number, revision, author, organization, description, material, finish, license); \"\" or null removes one",
+        "another tool's data under its reverse-DNS key (com.example.tool): an object; null removes it"
+      ],
+      "rejectedModes": [
+        "bom_type, bom_quantity, virtual (a component's part properties: components are not ported)",
+        "part_number_expression (the design's parameters are not ported)",
+        "cache_level (NuoCAD's saves have no compression level to choose)",
+        "also_export (Also save as is not ported)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 128,
+            "x-kind": "text",
+            "description": "one property to set: one of NuoCAD's (project, part_number, revision, author, organization, description, material, finish, license) or another tool's reverse-DNS key (com.example.tool); with `value`"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 262144
+              },
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "union",
+            "description": "the key's value: text for NuoCAD's properties (\"\" or null removes it, no control characters but line breaks and tabs, no length limit of its own: all the properties together at most 256 KiB), an object for another tool's key (null removes it)"
+          },
+          "values": {
+            "type": "object",
+            "maxProperties": 256,
+            "x-kind": "object",
+            "description": "several keys and their values, as `key` and `value` take them: all land or none, as one step"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "document.revision": {
       "canonicalId": "document.revision",
@@ -3210,7 +3442,8 @@
         "quality standard|fine|finest",
         "chord (mm, 0.001 to 1000)",
         "units mm|cm|m|in|ft (NuoCAD's)",
-        "name (the solid's name, for the path's file stem)"
+        "name (the solid's name, for the path's file stem)",
+        "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)"
       ],
       "rejectedModes": [
         "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
@@ -3338,7 +3571,7 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "x-kind": "text",
-                "description": "the design's name in the file (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; 3MF: the Title metadata, its objects keeping their bodies' names); default the one body's name, else \"design\""
+                "description": "the solid's name, as the file's stem would give it (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; not written into a 3MF, whose Title, Designer, Description and LicenseTerms come from the design properties: document.metadata.set); default the one body's name, else \"design\""
               },
               {
                 "type": "null"
@@ -3376,7 +3609,7 @@
           "name": {
             "type": "string",
             "x-kind": "text",
-            "description": "the name as written (STL: the solid's; 3MF: the Title)"
+            "description": "the solid's name (STL: as written; 3MF: the name asked for, which the file does not hold)"
           },
           "encoding": {
             "enum": [

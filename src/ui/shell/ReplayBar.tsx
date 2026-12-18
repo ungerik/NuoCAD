@@ -38,11 +38,13 @@ export function entryCaption(e: { kind: string; intent: string; command?: string
 }
 
 /** What the person had out at a point of the recording, for the caption's "then:": the dialog by its title (as the
- *  replay's card names it), else the tool by its label; null for neither. */
+ *  replay's card names it), else the tool by its label, else the Design Properties window (it stays open beside a tool,
+ *  so a step drawn with the tool names the tool); null for none. */
 export function outLabel(was: ReturnType<typeof stateAt>): string | null {
   const d = was.dialog?.dialog;
   if (d) return `the ${dialogTitle(d)} dialog`;
-  return was.tool?.tool ? label(was.tool.tool) : null;
+  if (was.tool?.tool) return label(was.tool.tool);
+  return was.properties?.open ? "the Design Properties window" : null;
 }
 
 export function ReplayBar() {

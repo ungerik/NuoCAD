@@ -55,6 +55,7 @@ import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.
 import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type GeneratedStep, type ReadContext } from "./registry.js";
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
+import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
@@ -132,6 +133,10 @@ export interface OpResult {
    *  picture held and how many of them were holes. */
   readonly outlines?: number;
   readonly holes?: number;
+  /** document.metadata.set and document.metadata.remove (upstream MetadataSetResult, MetadataRemoveResult): the design's
+   *  metadata object after the call. The keys the call changed are `changed.metadata` (upstream's `changed` and `removed`;
+   *  here `changed` is the change report every entry carries); a call that changes nothing appends no entry. */
+  readonly metadata?: Metadata;
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -184,6 +189,9 @@ export interface State {
   readonly activeSketch: string | null;
   /** The canvases (reference images), as the viewport draws them (canvas.ts CanvasView). */
   readonly canvases: readonly CanvasView[];
+  /** The design properties (metadata.ts): the metadata object as the steps on the path leave it, keys sorted. Absent while
+   *  the design has none, so a state without them reads as before. document.metadata reads them too. */
+  readonly metadata?: Metadata;
 }
 
 /** A body as the UI runtime draws it: the opaque kernel body and the roles of the step that built it. */
@@ -539,6 +547,14 @@ export interface CadOps {
   readonly selection: {
     delete(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   };
+  /** Design properties (metadata.ts): document.metadata.set and document.metadata.remove, each one step; the read is the
+   *  registry's document.metadata (src/ops/commands/document.metadata.ts). */
+  readonly document: {
+    /** document.metadata, a read (src/ops/commands/document.metadata.ts): the metadata object and the properties. */
+    metadata(params?: Record<string, never>): Result<{ metadata: Metadata; properties: Record<string, string | null> }>;
+    metadataSet(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    metadataRemove(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
   read(id: string, params?: unknown): Result<unknown>;
@@ -578,6 +594,7 @@ const KEYS = {
   ...CANVAS_KEYS,
   "canvas.decal": DECAL_KEYS,
   "selection.delete": SELECTION_DELETE_KEYS,
+  ...METADATA_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
@@ -677,7 +694,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map() };
+  private state: ReplayState = { steps: [], bodies: new Map(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {} };
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
@@ -1174,6 +1191,32 @@ export class PilotCadOps implements CadOps {
   readonly selection = {
     delete: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("selection.delete", params, meta, () => this.deleteSelection(params, meta)),
   };
+
+  /**
+   * Design properties (upstream crates/engine/src/cmd/metadata.rs; metadata.ts): document.metadata.set takes `key` and
+   * `value`, or `values` (all or nothing), and document.metadata.remove `key` or `keys`; each call is one step (one undo
+   * step), recording only the keys it changes. A call that changes nothing appends nothing: its result names the revision
+   * as it was, `feature` empty.
+   */
+  readonly document = {
+    metadata: (params: Record<string, never> = {}): Result<{ metadata: Metadata; properties: Record<string, string | null> }> => this.read("document.metadata", params) as Result<{ metadata: Metadata; properties: Record<string, string | null> }>,
+    metadataSet: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("document.metadata.set", params, meta, () => this.changeMetadata("document.metadata.set", params, meta)),
+    metadataRemove: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("document.metadata.remove", params, meta, () => this.changeMetadata("document.metadata.remove", params, meta)),
+  };
+
+  private changeMetadata(id: MetadataCommand, params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const call = metadataCall(id, this.state.metadata, params);
+    if (!("next" in call)) return fail(call);
+    if (call.recorded === null) {
+      // Upstream: only a real change touches the design (an undo step, unsaved changes).
+      return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, metadata: structuredClone(this.state.metadata) });
+    }
+    const r = this.appendOp(id, call.recorded, meta);
+    if (!r.ok) return r;
+    return ok({ ...r.value, metadata: structuredClone((this.draft?.state ?? this.state).metadata) });
+  }
 
   private deleteSelection(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const id = "selection.delete";
@@ -1692,6 +1735,8 @@ export class PilotCadOps implements CadOps {
         if (id === "sketch.insert_svg" || id === "sketch.insert_dxf") return this.insertDrawing(id)(params as never, meta);
         if (isSketchEdit(id)) return this.editOp(id)(params as never, meta);
         if (id === "selection.delete") return this.selection.delete(params, meta);
+        if (id === "document.metadata.set") return this.document.metadataSet(params, meta);
+        if (id === "document.metadata.remove") return this.document.metadataRemove(params, meta);
         if (id === "canvas.decal") return this.canvas.decal(params, meta);
         if (isCanvasCommand(id)) {
           const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
@@ -1711,6 +1756,8 @@ export class PilotCadOps implements CadOps {
       const ext = REGISTRY.get(target.value.command);
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
       if (isCanvasCommand(target.value.command)) return this.amendCanvas(target.value.command, stepId, params, meta);
+      // A property step records what one call changed: a new call changes the properties (upstream has no amend of them).
+      if (isMetadataCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed design properties, which an amend does not change`, "document.metadata.set or document.metadata.remove (or an undo of the step)"));
       if (target.value.command === "solid.extrude" || target.value.command === "surface.thicken") params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
@@ -1888,6 +1935,7 @@ export class PilotCadOps implements CadOps {
       conflicts: structuredClone([...this.state.conflicts]),
       activeSketch: this.state.openSketch,
       canvases: this.canvases(),
+      ...(Object.keys(this.state.metadata).length ? { metadata: structuredClone(this.state.metadata) } : {}),
     };
   }
 
@@ -2124,7 +2172,9 @@ export class PilotCadOps implements CadOps {
           if (notBuilt) return abort(notBuilt);
           results.push(r.value);
         }
-        const last = results.at(-1)!;
+        // The batch reports its last step that landed an entry: a design property step that changed nothing lands none
+        // (an empty feature, no change report), and would hide the steps before it.
+        const last = [...results].reverse().find((r) => r.feature !== "") ?? results.at(-1)!;
         return ok({ ...last, operationId: meta.operationId, batch: results });
       });
     });
@@ -2212,7 +2262,7 @@ export class PilotCadOps implements CadOps {
       if (g === null || typeof g !== "object" || typeof g.local !== "string" || !g.local || g.local.length > MAX_ID_CHARS) return refused(`returned step ${i} without a local name`, g);
       if (seen.has(g.local)) return refused(`returned two steps named ${g.local}`);
       seen.add(g.local);
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || isMetadataCommand(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
     return ok(out);
@@ -2570,7 +2620,9 @@ export class PilotCadOps implements CadOps {
     const own = new Set([opener, ...this.folded.steps.filter((s) => s.command.startsWith("sketch.") && sessionOpener(this.folded, s)?.stepId === opener).map((s) => s.stepId)]);
     const path = this.log.path();
     const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener) + 1);
-    const outside = since.find((e) => !("stepId" in e.entry) || !own.has(e.entry.stepId));
+    // A design property step concerns no sketch (it builds nothing): one set while the sketch was open stays when the
+    // cancel retracts the opener, as upstream keeps the properties outside the timeline.
+    const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && !(e.entry.kind === "op" && isMetadataCommand(e.entry.command))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
 
@@ -3843,6 +3895,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       return canvasParamsError(id, p);
     case "selection.delete":
       return selectionDeleteError(p);
+    case "document.metadata.set":
+    case "document.metadata.remove":
+      return metadataParamsError(id, p);
   }
 }
 
@@ -3877,6 +3932,8 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   const ext = isExtensionCommand(id) ? REGISTRY.get(id) : undefined;
   if (ext?.build) return validate(id, ext.params, params)?.what ?? null;
   if (!(id in KEYS)) return null;
+  // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
+  if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
   // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
   const unknown = sent && Object.keys(sent).find((k) => !allowed.includes(k));

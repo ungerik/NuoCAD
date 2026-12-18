@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { shownRevision, usePace } from "../replay";
 import { useStore } from "../store";
 import { useDemos } from "../dialogs/demosState";
-import { captionFor, dialogFields, dialogTitle, picksFor, stateAt, type TrackEvent } from "../track";
+import { captionFor, dialogFields, dialogTitle, picksFor, appliedFields, stateAt, type TrackEvent } from "../track";
 import { camera, type V3 } from "./camera";
 import { project } from "./view";
 
@@ -67,10 +67,14 @@ const mix = (a: V3, b: V3, k: number): V3 => [a[0] + (b[0] - a[0]) * k, a[1] + (
 /** What the overlay shows this frame, in viewport pixels (read by the video export). */
 export const overlayFrame: { pointer: { x: number; y: number; pressing: boolean } | null; trail: { x: number; y: number }[]; card: { title: string; fields: [string, string][] } | null; caption: string | null } = { pointer: null, trail: [], card: null, caption: null };
 
-/** The cards over the entry shown at revision `rev`: the dialog its step was made in, and a demo's caption for it. */
+/** The cards over the entry shown at revision `rev`: the dialog its step was made in (the Design Properties window when
+ *  its OK closed it as the step landed, never a Cancel's close), and a demo's caption for it. */
 export function overlayCards(track: readonly TrackEvent[], rev: number): Pick<typeof overlayFrame, "card" | "caption"> {
   if (!track.length || rev <= 0) return { card: null, caption: null };
-  const made = stateAt(track, rev - 1).dialog?.dialog;
+  const was = stateAt(track, rev - 1);
+  const closed = was.properties?.open ? track.find((e): e is Extract<TrackEvent, { kind: "properties" }> => e.kind === "properties" && e.rev === rev && e.applied !== undefined) : undefined;
+  if (closed?.applied) return { card: { title: "Design Properties", fields: appliedFields(closed.applied) }, caption: captionFor(track, rev) };
+  const made = was.dialog?.dialog;
   return { card: made ? { title: dialogTitle(made), fields: dialogFields(made) } : null, caption: captionFor(track, rev) };
 }
 

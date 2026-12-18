@@ -156,6 +156,9 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "canvas.delete": () => ({ canvas: "Pic" }),
   // Plan scans P4: Delete with the canvas selected, the lists upstream's app sends with it (delete.rs selection_params).
   "selection.delete": () => ({ canvases: ["Pic"], items: [], occurrences: [], joints: [], all_bodies: false, preserve_projection_link: true }),
+  // Design properties (upstream #1015): a text property, and a key that is not there (removing it changes nothing).
+  "document.metadata.set": () => ({ key: "author", value: "Jane Doe" }),
+  "document.metadata.remove": () => ({ keys: ["author", "com.acme.tool"] }),
 };
 
 /** Implemented sketch commands without an authored schema: NuoCAD's own (no upstream id, so no catalogue entry), or an

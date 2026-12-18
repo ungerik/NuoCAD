@@ -9,6 +9,7 @@ import { dist } from "../sketch/model.js";
 import type { Replayer, ReplayState, SketchState, StepStatus } from "./replay.js";
 import { constraintRows, type ConstraintRow } from "./rows.js";
 import { isSketchDecision } from "./sketchops.js";
+import { changedKeys } from "./metadata.js";
 
 /** A length that changed by more than this (mm) moved; an area by more than this (mm²) changed. */
 export const MOVED_MM = 1e-6;
@@ -73,6 +74,9 @@ export interface Changed {
   /** An extension step's amend: which of its values changed, each a JSON Pointer below the values with what it was and
    *  is (the steps it generated are reported through the fields above). At most 100. */
   readonly values?: readonly { readonly path: string; readonly from?: unknown; readonly to?: unknown }[];
+  /** The design properties whose values differ (metadata.ts), by key, sorted: what a document.metadata.set or .remove
+   *  changed (upstream's `changed` and `removed`), and what an undo, a redo or a retract of one changes back. */
+  readonly metadata?: readonly string[];
 }
 
 /** The entry's own step: an op's step, or the target of an amend or a retract (sketch.cancel's too). Undo, redo and a
@@ -138,11 +142,13 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
   }
 
   const steps = stepChanges(before, after, entry);
+  const metadata = changedKeys(before.metadata, after.metadata);
   const omitted = (key: string, n: number) => (n > CHANGED_LIMIT ? { [key]: n - CHANGED_LIMIT } : {});
   return {
     ...(sketches.length ? { sketches: sketches.slice(0, CHANGED_LIMIT), ...omitted("sketches_omitted", sketches.length) } : {}),
     ...(bodies.length ? { bodies, ...omitted("bodies_omitted", changedBodies.length) } : {}),
     ...(steps.length ? { steps: steps.slice(0, CHANGED_LIMIT), ...omitted("steps_omitted", steps.length) } : {}),
+    ...(metadata.length ? { metadata } : {}),
   };
 }
 
