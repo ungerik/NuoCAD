@@ -14,6 +14,7 @@
 //   closest point, by the step that last built the body and their roles, so a requirement can name them
 //   (docs/plans/2026-12-16-clearance-requirements.md).
 
+import { KernelFailure, type Body } from "../../kernel/types.js";
 import { badParams, fail, ok, unresolvedReference } from "../errors.js";
 import { boxesMeet, measurePair, sideOf, type PairOutcome } from "../clearance.js";
 import { contactInfo, declaredContact } from "../requirements.js";
@@ -65,6 +66,7 @@ const params = object({
   skip_within: optional(nullable(oneOf(["occurrence", "component"], "pairs of bodies of one occurrence or one placed component are skipped; every body sits at the root until components are ported, so nothing is"))),
   envelopes: optional(nullable(flag("component envelopes checked instead of the bodies inside them; NuoCAD has no component envelopes yet, so it changes nothing"))),
   ignore_thread_engagement: optional(nullable(flag("leave a threaded part seated in a tapped hole of its own thread out of overlaps and near; NuoCAD has no library threads yet, so it changes nothing"))),
+  evidence: optional(nullable(flag("NuoCAD's: each overlap (and each intended pair that overlaps) carries `evidence_mesh`, the shared volume's triangles, for a view to draw in red"))),
 });
 
 const side = object({
@@ -73,6 +75,7 @@ const side = object({
   at: point3("the point"),
 });
 const box = object({ min: point3(), max: point3() });
+const evidenceMesh = optional(object({ positions: array(number(), {}, "xyz per vertex, mm"), indices: array(integer(), {}, "three vertex indices per triangle") }, "with `evidence`: the shared volume's triangles"));
 const overlap = object({
   a: string(),
   b: string(),
@@ -82,6 +85,7 @@ const overlap = object({
   center: point3("the shared part's centre of mass"),
   a_side: side,
   b_side: side,
+  evidence_mesh: evidenceMesh,
 });
 const near = object({
   a: string(),
@@ -103,6 +107,7 @@ const intended = object({
   volume_mm3: optional(number("the volume they share, when they overlap")),
   distance_mm: optional(number("how far apart they are, when they do not overlap (0 in contact)")),
   saved: optional(object({ a: savedSide, b: savedSide }, "the saved contact's two sides: pass them to assembly.intended_contact.remove")),
+  evidence_mesh: evidenceMesh,
 });
 
 const result = object({
@@ -192,6 +197,15 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
   const outcomes = close.map(([i, j]) => measurePair(doc.replayer, bodyOf(i), bodyOf(j), minVolume, tolerance));
 
   const name = (i: number) => all[i]!;
+  // The shared volume's triangles, when asked: a kernel that cannot mesh it leaves the overlap without them.
+  const evidenceOf = (a: Body, b: Body) => {
+    try {
+      return doc.replayer.overlapMesh(a, b);
+    } catch (e) {
+      if (e instanceof KernelFailure) return null;
+      throw e;
+    }
+  };
   const overlaps: Infer<typeof overlap>[] = [];
   const nearList: Infer<typeof near>[] = [];
   const uncheckedList: Infer<typeof unchecked>[] = [];
@@ -207,7 +221,8 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
     }
     if (r.overlap && !r.distance) {
       const o = r.overlap;
-      overlaps.push({ a: name(i), b: name(j), volume_mm3: o.volume_mm3, area_mm2: o.area_mm2, bbox: o.bbox, center: o.center, a_side: sideOf(doc.state, doc.replayer, name(i), o.center, false), b_side: sideOf(doc.state, doc.replayer, name(j), o.center, false) });
+      const mesh = p.evidence ? evidenceOf(bodyOf(i), bodyOf(j)) : null;
+      overlaps.push({ a: name(i), b: name(j), volume_mm3: o.volume_mm3, area_mm2: o.area_mm2, bbox: o.bbox, center: o.center, a_side: sideOf(doc.state, doc.replayer, name(i), o.center, false), b_side: sideOf(doc.state, doc.replayer, name(j), o.center, false), ...(mesh ? { evidence_mesh: mesh } : {}) });
       known.set(key, 0);
       return;
     }
@@ -228,7 +243,7 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
       intendedList.push({ a: x.a, b: x.b, reason: c.reason, ...row(x), saved: { a: { body: info.a.body }, b: { body: info.b.body } } });
       return false;
     });
-  const overlapsLeft = apart(overlaps, (o) => ({ volume_mm3: o.volume_mm3 }));
+  const overlapsLeft = apart(overlaps, (o) => ({ volume_mm3: o.volume_mm3, ...(o.evidence_mesh ? { evidence_mesh: o.evidence_mesh } : {}) }));
   const nearLeft = apart(nearList, (n) => ({ distance_mm: n.distance_mm }));
 
   // Each subject's nearest others: pairs already measured as they came out, the rest measured now.
@@ -293,6 +308,7 @@ export const inspectClearance = defineCommand({
     "clearance (mm), min_volume (mm³), tolerance (mm), nearest (n)",
     "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)",
     "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point",
+    "evidence (NuoCAD's): the shared volume's triangles on each overlap, for a view to draw",
   ],
   rejected: ["mesh bodies (none exist in NuoCAD yet)"],
   read: (p, doc) => clearance(p, doc),

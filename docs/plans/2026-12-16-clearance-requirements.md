@@ -2,8 +2,9 @@
 
 **Status:** decided 2026-12-16 (Q3 revised 2026-12-18); approved 2026-12-18. R0 (this plan, design.md), R1
 (`inspect.clearance`), R1b (`inspect.gap`), R2 (`inspect.interference`), R3 (the `requirement` entry, its evaluation and
-commands), R4 (the weakening guard; upstream's intended contacts) and R5 (surfacing, the export warning) built
-2026-12-18; R6 (the UI) not started. Upstream reference: the ledger pin `0d753a90`.
+commands), R4 (the weakening guard; upstream's intended contacts), R5 (surfacing, the export warning) and R6 (the UI)
+built 2026-12-18. Upstream reference: the ledger pin `0d753a90`; the Interference dialog and intended contacts follow
+`b01cd9515700`.
 
 The owner asked for two linked pieces of work:
 
@@ -83,6 +84,8 @@ NuoCAD adds fields upstream's readers can ignore:
 - `a_side` and `b_side` on each near pair and overlap: `{maker, faces: [{step, role}], at}`, the maker step of each
   body and the faces under the closest point (several at an edge or a vertex).
 - `requirement` on each row: ready-to-pass params for `requirement.clearance`, the "make this a requirement" path.
+  *(Not built: a row cannot know the prose a requirement needs, and `a`, `b` and the clearance are on the row already.
+  The app's path is the Interference dialog's Make requirement.)*
 
 Pairs are pruned by bounding boxes grown by the clearance, then measured exactly; overlaps are measured with
 `intersect`. A pair cache keyed by the identity of the two bodies plus the settings stands in for upstream's
@@ -101,7 +104,10 @@ nothing); a pair saved with `assembly.intended_contact.add` is "intended: declar
 
 With `evidence: true` (NuoCAD's) the overlap solid is drawn as a viewport overlay only: red, not a body, not in the
 log, not selectable. "Keep the failure" is met by the log: replay is deterministic, so opening the failing revision
-rebuilds the exact evidence, and no stored evidence file can go stale.
+rebuilds the exact evidence, and no stored evidence file can go stale. *(Built 2026-12-18 on `inspect.clearance`: each
+overlap, and each intended pair that overlaps, carries `evidence_mesh`, the shared volume's triangles at upstream's
+chord of 0.2 % of its size; the app draws them red through the bodies, only while the design is at the revision they
+were worked out for.)*
 
 ### `inspect.gap` (NuoCAD's own, a read)
 
@@ -199,6 +205,15 @@ design property step refuses every amend (#50); requirements go through the same
   overlay); "Make requirement" on each clearance or interference row; a Clearance dialog in SOLID › INSPECT beside
   Measure; a failing count in the status bar that stays until it passes, never a toast. The interference UI also has a
   row in the UI port backlog (`2026-12-13-ui-port-backlog.md`, "Simulation and analysis").
+  *(Built 2026-12-18, `src/ui/interference.ts`: the Clearance dialog is upstream's Interference dialog
+  (`dialogs_assembly.rs` at `b01cd9515700`, SOLID › INSPECT, promoted beside Measure), which runs `inspect.clearance`:
+  Bodies (all when none), Clearance, Compute, the groups too close, nearest, interferes, not checked and intended, Copy
+  CSV, and Mark intended / Unmark; NuoCAD adds Make requirement (Minimum gap, defaulting to the clearance, and the
+  requirement's prose) for the chosen pair. The panel is a Requirements folder in the browser, a status mark on each
+  row; a click lights the two bodies and draws the gap between the closest points (green or red) and any shared
+  volume; its menu removes a requirement, asking why when it is not met. The count sits beside the status line and
+  names each requirement in its tooltip. No new recorded session: every command the UI calls is in the requirements
+  and interference sessions.)*
 
 ### Export (Q3, revised)
 
@@ -225,8 +240,7 @@ carry them).
 ### Authoring paths
 
 All end in one `requirement.clearance`, `.no_overlap` or `.rationale` call that appends the entry (an intended contact:
-`assembly.intended_contact.add`): from an inspect
-row's `requirement` field (the UI button or an agent), from the Clearance dialog, from an agent's own call, and later
+`assembly.intended_contact.add`): from the Interference dialog's Make requirement, from an agent's own call, and later
 from a knowledge unit that carries a check template with `prose` and `source`.
 
 ### Occurrences (after components and occurrences, not built now)
@@ -249,7 +263,7 @@ commit. CHANGELOG names the solidcraft commit `0d753a903ace19a2d8c0ddee6f98d845d
 | **R3** | The entry, `fold()`, evaluation in replay, the statuses, `requirement.clearance`/`.no_overlap`/`.rationale`, `requirement.list` | pass → amend the extrude so it fails → notice; retract the operand's step → conflict → a resolution rebinds; failed producer → unknown; rename → still bound; undo past it; a session where a parameter edit breaks a requirement |
 | **R4** | Weakening guard and history; upstream's intended contacts (`assembly.intended_contact.*`) feeding interference intent and clearance's `intended` | loosening without `weaken` refused; with it, history shows "weakened while failing" |
 | **R5** | Notices, `changed`, `warnings`, `get_state`; the export warning and `proceed` for its three callers; requirements in the evidence record | each code; export without `proceed` writes nothing and lists them, with `proceed` writes and records `requirements_unmet` |
-| **R6** | UI: Clearance dialog, Requirements panel, "Make requirement", overlay, the export confirm dialog | UI test lanes and a recorded session |
+| **R6** | UI: Clearance dialog (upstream's Interference dialog), Requirements panel (a browser folder), "Make requirement", overlay, the not-met count, the export confirm dialog (R5) | `tests/ui-interference.test.ts`, `tests/clearance.test.ts` (evidence) |
 
 ## Verification
 

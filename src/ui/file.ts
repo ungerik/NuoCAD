@@ -37,12 +37,20 @@ export interface FileIO {
   save(suggestedName: string, bytes: Uint8Array, handle: unknown, type?: FileAccept): Promise<{ name: string; handle: unknown } | null>;
   /** Asks the user to confirm: dropping unsaved changes, or an export while requirements are not met. */
   confirm(text: string): boolean;
+  /** Asks the user for a line of text (why a requirement not met is removed); null when they cancel. Without it, the
+   *  answer is null. */
+  ask?(text: string): string | null;
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
    *  the page itself. */
   read?(bytes: Uint8Array): Promise<DesignRead>;
 }
 
 let io: FileIO | null = null;
+
+/** Asks the person for a line of text; null when they cancel (or nothing can ask). */
+export function askUser(text: string): string | null {
+  return fileIO().ask?.(text) ?? null;
+}
 
 /** Asks the person whether to export although requirements are not met (the plan's Q3): true to go ahead. */
 export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): boolean {
@@ -327,6 +335,9 @@ function browserIO(): FileIO {
     },
     confirm(text) {
       return globalThis.confirm(text);
+    },
+    ask(text) {
+      return globalThis.prompt(text);
     },
     read(bytes) {
       return new Promise((resolve) => {

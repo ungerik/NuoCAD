@@ -63,6 +63,18 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   export and name them in `requirements_unmet`. A step that does not build is still refused first, `proceed` or not.
   The app asks before Export DXF and turns Save as mesh's OK into "Save anyway" with the list; the export's evidence
   record keeps the requirements at that revision and `requirements_unmet`.
+- **Interference dialog** (upstream `crates/ui-egui/src/dialogs_assembly.rs` `Asm::Interference` at
+  `b01cd9515700`; `src/ui/interference.ts`, `src/ui/dialogs/InterferenceDialog.tsx`): SOLID › INSPECT › Interference,
+  promoted beside Measure. Bodies (all when none are picked), Clearance and Compute run `inspect.clearance`; the pairs
+  are listed as too close, nearest, interferes, not checked and intended, the shared volumes are drawn red in the view,
+  Copy CSV copies them, and a listed pair is marked intended with why or unmarked. NuoCAD adds Make requirement: the
+  chosen pair kept at least a minimum gap apart, checked on every later change.
+- **Requirements in the app**: a Requirements folder in the browser lists each requirement with its status; a click
+  lights its two bodies and draws the gap between the closest points (green when met, red when not) and any shared
+  volume; its menu removes one, asking why when it is not met. While any is not met, a count stays beside the status
+  line.
+- **`inspect.clearance` `evidence`** (NuoCAD's): each overlap carries `evidence_mesh`, the shared volume's triangles,
+  for a view to draw.
 - **`assembly.intended_contact.add`, `.remove`, `.list`** (upstream `crates/engine/src/cmd/intended_contacts.rs` and
   `crates/engine/src/schema/intended_contacts.rs`, #32248, at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, past the
   ledger pin; `src/ops/requirements.ts`, `src/ops/commands/assembly.intended_contact.list.ts`): pairs of bodies saved as

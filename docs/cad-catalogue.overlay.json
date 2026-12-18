@@ -3896,7 +3896,8 @@
         "bodies, against, pairs (which pairs are checked)",
         "clearance (mm), min_volume (mm³), tolerance (mm), nearest (n)",
         "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)",
-        "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point"
+        "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point",
+        "evidence (NuoCAD's): the shared volume's triangles on each overlap, for a view to draw"
       ],
       "rejectedModes": [
         "mesh bodies (none exist in NuoCAD yet)"
@@ -4076,6 +4077,19 @@
                 "type": "boolean",
                 "x-kind": "flag",
                 "description": "leave a threaded part seated in a tapped hole of its own thread out of overlaps and near; NuoCAD has no library threads yet, so it changes nothing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "NuoCAD's: each overlap (and each intended pair that overlaps) carries `evidence_mesh`, the shared volume's triangles, for a view to draw in red"
               },
               {
                 "type": "null"
@@ -4302,6 +4316,36 @@
                     "at"
                   ],
                   "x-kind": "object"
+                },
+                "evidence_mesh": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "positions": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "x-kind": "array",
+                      "description": "xyz per vertex, mm"
+                    },
+                    "indices": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      "x-kind": "array",
+                      "description": "three vertex indices per triangle"
+                    }
+                  },
+                  "required": [
+                    "positions",
+                    "indices"
+                  ],
+                  "x-kind": "object",
+                  "description": "with `evidence`: the shared volume's triangles"
                 }
               },
               "required": [
@@ -4588,6 +4632,36 @@
                   ],
                   "x-kind": "object",
                   "description": "the saved contact's two sides: pass them to assembly.intended_contact.remove"
+                },
+                "evidence_mesh": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "positions": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      "x-kind": "array",
+                      "description": "xyz per vertex, mm"
+                    },
+                    "indices": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer",
+                        "x-kind": "integer"
+                      },
+                      "x-kind": "array",
+                      "description": "three vertex indices per triangle"
+                    }
+                  },
+                  "required": [
+                    "positions",
+                    "indices"
+                  ],
+                  "x-kind": "object",
+                  "description": "with `evidence`: the shared volume's triangles"
                 }
               },
               "required": [

@@ -121,6 +121,26 @@ describe("inspect.clearance", () => {
     const moved = kernel.translate(b, [-1, 0, 0]);
     expectClose(kernel.distance(a, moved).distance, 1);
   });
+
+  // Value: protects=NuoCAD's `evidence`: each overlap carries the shared volume's triangles, inside the overlap's box, for
+  // the view to draw in red; without it no triangles are sent; fails_when=the mesh is another body's or missing;
+  // why_new=R6 of docs/plans/2026-12-16-clearance-requirements.md (the overlay); seam=Replayer.overlapMesh;
+  // no_claim=the triangle count (the kernel's mesher).
+  it("sends the shared volume's triangles with evidence", () => {
+    const { ops } = design();
+    box(ops, { p0: [35, 0], p1: [41, 30], name: "C" });
+    expect(clearance(ops).overlaps[0]!.evidence_mesh).toBeUndefined();
+    const o = clearance(ops, { evidence: true }).overlaps[0]!;
+    const m = o.evidence_mesh!;
+    expect(m.indices.length).toBeGreaterThan(0);
+    expect(m.indices.length % 3).toBe(0);
+    expect(Math.max(...m.indices)).toBeLessThan(m.positions.length / 3);
+    for (let k = 0; k < m.positions.length; k++) {
+      const axis = k % 3;
+      expect(m.positions[k]!).toBeGreaterThanOrEqual(o.bbox.min[axis]! - 1e-3);
+      expect(m.positions[k]!).toBeLessThanOrEqual(o.bbox.max[axis]! + 1e-3);
+    }
+  });
 });
 
 /** A 10 mm cube (Chip) under an L-shaped lid (Lid): a plate 3 mm above the cube's top (z 13..15) and a wall 1 mm past

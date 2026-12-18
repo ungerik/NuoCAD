@@ -12,6 +12,7 @@ import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLin
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
+import { newInterferenceDialog } from "./interference";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -23,7 +24,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -115,6 +116,8 @@ export function disabledReason(id: string): string | null {
       return !state.bodies.length ? "no body to engrave yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to engrave";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
+    case "inspect.interference":
+      return state.bodies.length >= 2 ? null : "interference needs two bodies";
     case "file.save_mesh":
       return state.bodies.length ? null : "there is no body to save yet";
     case "sketch.inspect":
@@ -296,6 +299,13 @@ export async function start(id: string): Promise<void> {
     case "inspect.measure": {
       const items = s.selection.slice(-2);
       s.openDialog({ kind: "measure", items }, true);
+      return;
+    }
+    case "inspect.interference": {
+      // The bodies selected become its Bodies (upstream SelInput "Bodies (all if none)"); none checks every body.
+      const bodies = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+      s.select(null);
+      s.openDialog(newInterferenceDialog(bodies));
       return;
     }
     case "sketch.intersect": {

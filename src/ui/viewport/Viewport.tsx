@@ -67,6 +67,7 @@ import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./v
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
+import { EvidenceOverlay } from "./EvidenceOverlay";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
  *  decide the projection (an open sketch draws orthographic), and react-three-fiber draws with the camera that gives. */
@@ -213,7 +214,7 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     s.patchDialog({ edges });
     return;
   }
-  if (d?.kind === "combine") {
+  if (d?.kind === "combine" || d?.kind === "interference") {
     if (p?.sel.kind === "body") pickBody(p.sel.body);
     return;
   }
@@ -492,7 +493,7 @@ export function Viewport() {
   // on each drawn body by its reference, so it stays lit on the preview's freshly meshed body.
   const lit: Sel[] = useMemo(() => {
     if (dialog?.kind === "measure") return [...dialog.items];
-    if (dialog?.kind === "combine" || dialog?.kind === "extrude") return pickedBodies(dialog);
+    if (dialog?.kind === "combine" || dialog?.kind === "extrude" || dialog?.kind === "interference") return pickedBodies(dialog);
     if (dialog?.kind === "emboss" || dialog?.kind === "engrave") {
       // The Target Face, found again on its body by its reference.
       const f = dialog.face?.ref;
@@ -924,6 +925,7 @@ export function Viewport() {
           return <Sketch key={k.stepId + (active ? "-a" : "")} sketch={k} active={active} {...(active ? { lit: sketchLit } : k.stepId === dialogSketch && profileLit ? { lit: profileLit } : {})} />;
         })}
         <ToolPreview />
+        <EvidenceOverlay />
         {dialog?.kind === "insertSvg" && <InsertSvgGhost />}
       </Canvas>
       <Compass />

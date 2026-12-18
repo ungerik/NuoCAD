@@ -19,7 +19,7 @@ export interface ReadContext {
   readonly folded: Folded;
   readonly revision: number;
   readonly head: number;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "distanceBetween" | "overlapOf" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {

@@ -8,10 +8,15 @@ import { IMPLEMENTED, label, NOT_PORTED } from "../commands";
 import { resetToolPending } from "../sketch/tools";
 import { parseCommandLine } from "./parseLine";
 import { useStore } from "../store";
+import { focusRequirement, statusText } from "../interference";
+import { isUnmet } from "../../ops/requirements";
 
 export function CommandLine() {
   const [line, setLine] = useState("");
   const status = useStore((s) => s.status);
+  // Requirements not met stay counted here until they are met (never a toast that goes away).
+  const rows = useStore((s) => s.snapshot?.state.requirement_rows);
+  const unmet = (rows ?? []).filter((r) => isUnmet(r.status));
 
   const submit = async () => {
     const s = useStore.getState();
@@ -48,6 +53,11 @@ export function CommandLine() {
       {/* The one live region for status messages (always mounted, so a screen reader hears each new one; the viewport's
       chip comes and goes). Each message is a new node, keyed by when it was said, so the same text said again (a second
       Ctrl+S, "Line done" after every line) is announced again. */}
+      {unmet.length > 0 && (
+        <span className="reqs" title={unmet.map((r) => `• ${r.prose}: ${statusText(r.status)}${r.why ? ` (${r.why})` : ""}`).join("\n")} onClick={() => void focusRequirement(unmet[0]!.step)}>
+          {unmet.length === 1 ? "1 requirement not met" : `${unmet.length} requirements not met`}
+        </span>
+      )}
       <span className="log" role="status" style={status?.error ? { color: "var(--error)" } : undefined}>
         <span key={status?.at ?? 0}>{status?.text ?? ""}</span>
       </span>

@@ -126,6 +126,13 @@ export interface SharedVolume {
   readonly center: Vec3;
 }
 
+/** Triangles for a view to draw: xyz per vertex and three vertex indices per triangle (plain arrays, so they cross the
+ *  runtime protocol as JSON). */
+export interface EvidenceMesh {
+  readonly positions: number[];
+  readonly indices: number[];
+}
+
 export interface ReplayState {
   readonly steps: readonly StepResult[];
   /** Each body by name: its shape, the step that last built it, and its maker (the step that made it a body: its identity,
@@ -2281,6 +2288,20 @@ export class Replayer {
       if (!r.body) return null;
       const m = this.kernel.measure(r.body);
       return { volume_mm3: m.volume_mm3 ?? 0, area_mm2: m.area_mm2, bbox: m.bbox, center: m.center_of_mass ?? [(m.bbox.min[0] + m.bbox.max[0]) / 2, (m.bbox.min[1] + m.bbox.max[1]) / 2, (m.bbox.min[2] + m.bbox.max[2]) / 2] };
+    });
+  }
+
+  /** The volume `a` and `b` share as triangles for a view to draw (inspect.clearance's `evidence`), at a chord of 0.2 %
+   *  of its size and at least 0.001 mm, as upstream's Interference dialog meshes it; null when they share none. Cached
+   *  per pair of bodies. */
+  overlapMesh(a: Body, b: Body): EvidenceMesh | null {
+    return this.pairRead(a, b, "overlap_mesh", () => {
+      const r = this.kernel.boolean("intersect", { body: a, faceRoles: [] }, [{ body: b, faceRoles: [] }]);
+      if (!r.body) return null;
+      const { min, max } = this.kernel.measure(r.body).bbox;
+      const size = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+      const t = this.kernel.tessellate(r.body, "display", Math.max(size * 2e-3, 1e-3));
+      return { positions: Array.from(t.positions, (v) => Math.round(v * 1e4) / 1e4), indices: Array.from(t.indices) };
     });
   }
 

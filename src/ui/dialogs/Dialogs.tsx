@@ -17,6 +17,7 @@ import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
+import { InterferenceDialog } from "./InterferenceDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { chooseSketchGrid } from "../sketch/grid";
@@ -142,7 +143,7 @@ export function dialogKeyAction(key: string, target: Element | null, dialog: Ele
   return null;
 }
 
-function Chip({ text, filled, active, onClear, onActivate, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; onActivate?: () => void; title: string }) {
+export function Chip({ text, filled, active, onClear, onActivate, title }: { text: string; filled: boolean; active: boolean; onClear?: () => void; onActivate?: () => void; title: string }) {
   return (
     <div className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`} title={title} onClick={onActivate}>
       <span>↖ {text}</span>
@@ -882,5 +883,6 @@ export function DialogDock() {
     case "straightenCanvas": return <CanvasPointsDialog key={gen} d={d} />;
     case "traceCanvas": return <TraceRegionDialog key={gen} d={d} />;
     case "saveMesh": return <SaveMeshDialog key={gen} d={d} />;
+    case "interference": return <InterferenceDialog key={gen} d={d} />;
   }
 }
