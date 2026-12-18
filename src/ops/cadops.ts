@@ -436,6 +436,15 @@ export type HistoryLine = HistoryEntry & {
   readonly local?: string;
 };
 
+/** A change Undo would take back or Redo bring back next (the app bar's tooltips name it, upstream a9de4af40e): the log
+ *  entry the head is on, or the one a redo moves it to (a change of several entries: its last), and the command of the
+ *  step it makes, amends or retracts (null for a resolution). */
+export interface HistoryStepView {
+  readonly kind: "op" | "amend" | "retract" | "resolution";
+  readonly command: string | null;
+  readonly intent: string;
+}
+
 /** The most entries one history read lists. */
 export const MAX_HISTORY = 500;
 
@@ -1971,6 +1980,23 @@ export class PilotCadOps implements CadOps {
       };
     });
     return { revision: this.log.revision, head: this.log.head, entries, omitted: after.length - shown.length };
+  }
+
+  /** What Undo and Redo would change next, for the app bar's tooltips (upstream a9de4af40e names the next step). */
+  nextUndoRedo(): { readonly undo: HistoryStepView | null; readonly redo: HistoryStepView | null } {
+    const all = this.log.all();
+    const commandOf = (stepId: string): string | null => {
+      for (const e of all) if (e.entry.kind === "op" && e.entry.stepId === stepId) return e.entry.command;
+      return null;
+    };
+    const view = (i: number | undefined): HistoryStepView | null => {
+      const x = i === undefined || i < 0 ? undefined : all[i]?.entry;
+      if (!x || x.kind === "head") return null;
+      if (x.kind === "op") return { kind: "op", command: x.command, intent: x.intent };
+      if (x.kind === "resolution") return { kind: "resolution", command: null, intent: x.intent };
+      return { kind: x.kind, command: commandOf(x.stepId), intent: x.intent };
+    };
+    return { undo: view(this.log.head), redo: view(this.log.redoTarget()) };
   }
 
   /** The log itself, for tests. */
