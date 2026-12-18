@@ -704,7 +704,7 @@ export class Replayer {
         // Picks are checked when the step lands (curvesError); an edit of the sketch since may have deleted a picked curve
         // or made it construction geometry, which sweeps nothing.
         const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
-        if (gone !== undefined) return stepFailed(base, `curve ${gone} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`);
+        if (gone !== undefined) return followedIn(listed, curves, stepFailed(base, `curve ${gone} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`));
         // Profiles are swept when picked, and by default when no curves are (upstream sheet_inputs): every profile, their
         // shared sides merged away. Index and point picks build the regions they named when the step landed.
         const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
@@ -1852,7 +1852,7 @@ export class Replayer {
     const curves = [];
     for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
       const c = target.model.curves.find((x) => x.id === id);
-      if (!c) return failed(`curve ${id} is not in sketch ${target.stepId}`);
+      if (!c) return followedIn(listed, ids, failed(`curve ${id} is not in sketch ${target.stepId}`));
       curves.push(c);
     }
     if (!curves.length) return failed(`sketch ${target.stepId} has no drawn curves to engrave`);
@@ -2673,11 +2673,26 @@ function followedIn(listed: readonly string[] | null, followed: readonly string[
  *  pieces an amend of the step already named (`decided.splits_seen`, CadOps.splitsSeen). */
 function splitsAfter(step: FoldedStep, ctx: Ctx): (split: CurveSplit) => boolean {
   const at = ctx.order.get(step.stepId) ?? Infinity;
-  const seen = new Set(trimmedRecord(step.decided?.["splits_seen"]) ?? []);
-  return (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at && !seen.has(x.step);
+  const seen = new Set((splitsSeenOf(step.decided) ?? []).map(splitKey));
+  return (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at && !seen.has(splitKey(x));
 }
 
-/** A recorded list of ids (`decided.trimmed`, `decided.splits_seen`), when it has that shape (a log written by hand may hold anything). */
+/** A cut as the step that made it, the curve it cut and the pieces it gave: one that runs again and cuts otherwise is
+ *  another cut. */
+function splitKey(x: CurveSplit): string {
+  return canonical([x.step ?? null, x.curve, x.pieces]);
+}
+
+/** The cuts an amend recorded as already in its curve list (`decided.splits_seen`, CadOps.splitsSeen), when they have
+ *  that shape (a log written by hand may hold anything). */
+export function splitsSeenOf(decided: Decided | undefined): readonly CurveSplit[] | undefined {
+  const v = decided?.["splits_seen"];
+  if (!Array.isArray(v)) return undefined;
+  const ok = v.every((x) => typeof x === "object" && x !== null && typeof x.curve === "string" && Array.isArray(x.pieces) && x.pieces.every((q: unknown) => typeof q === "string") && (x.step === undefined || typeof x.step === "string"));
+  return ok ? (v as CurveSplit[]) : undefined;
+}
+
+/** A recorded `decided.trimmed`, when it has that shape (a log written by hand may hold anything). */
 function trimmedRecord(v: unknown): readonly string[] | undefined {
   return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : undefined;
 }

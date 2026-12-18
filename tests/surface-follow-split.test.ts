@@ -118,6 +118,31 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
     expectClose(area(ops), 300, 1e-6);
   });
 
+  // Value: protects=an amend records the cuts it saw as the curve cut and the pieces made, not the step alone: when that
+  // step is amended to cut another listed curve too, the new cut is followed; fails_when=the amend's record names the
+  // cutting step and replay skips everything it cuts, so the second wall loses a piece (300 mm² for 400); why_new=
+  // fix-check review of the amend fix; seam=CadOps.splitsSeen, replay splitsAfter splitKey.
+  it("follows a cut that runs again and cuts more after an amend", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
+    must(ops.sketch.line({ points: [[0, 5], [30, 5]] }, meta(ops, "the line b")));
+    for (const x of [10, 20]) must(ops.sketch.line({ points: [[x, -5], [x, 10]], construction: true }, meta(ops, `a construction line at x = ${x}`)));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sheet = must(ops.surface.extrude({ curves: ["l1", "l2"], distance: 10, name: "B" }, meta(ops, "two walls"))).feature;
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    const trim = must(ops.execute("sketch.trim.path", { points: [[15, -2], [15, 2]] }, meta(ops, "trim the middle of a"))).feature;
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 500, 1e-6);
+    const shown = ops.foldedSteps().find((s) => s.stepId === sheet)!.params["curves"] as string[];
+    must(ops.amend(sheet, { curves: shown.slice(0, -1) }, meta(ops, "leave b out")));
+    expectClose(area(ops), 200, 1e-6);
+    must(ops.amend(sheet, { curves: shown }, meta(ops, "b back in")));
+    expectClose(area(ops), 500, 1e-6);
+    must(ops.amend(trim, { points: [[15, -2], [15, 7]] }, meta(ops, "trim the middle of both")));
+    expectClose(area(ops), 400, 1e-6);
+  });
+
   // Value: protects=the splice itself: in place, in the order the cuts ran, a piece listed already not twice (an amend
   // that named it); fails_when=pieces are appended at the end or a later cut of a piece is lost; why_new=followSplits is
   // new; seam=none.

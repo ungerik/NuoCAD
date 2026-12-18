@@ -77,9 +77,6 @@ export interface StepParams {
   /** An extrude that recorded the default rule ("nested": loops inside are holes); an older extrude that names no
    *  profiles and recorded nothing takes every profile. */
   readonly nested?: true;
-  /** A surface extrude's or engrave's curves as a later Break or Trim left them (each cut curve's pieces in its place),
-   *  when they differ from its `curves`: what Edit Engrave shows as picked. */
-  readonly curves?: readonly string[];
   /** Current body names for a combine's target/tools, an extrude's or a thicken's explicit targets and a thicken's
    *  surface, resolved from their recorded maker steps so Edit Combine / Edit Extrude show and highlight renamed bodies. */
   readonly bodyNames?: { readonly target?: string; readonly tools?: readonly string[]; readonly targets?: readonly string[]; readonly bodies?: readonly string[] };

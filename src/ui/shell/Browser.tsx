@@ -383,8 +383,7 @@ export async function editFeature(step: string): Promise<void> {
     s.openDialog({
       kind: "engrave",
       sketch: String(p["sketch"]),
-      // The curves as a later Break or Trim left them: an amend's list is taken as given (CadOps.splitsSeen).
-      curves: params.curves ? [...params.curves] : Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
+      curves: Array.isArray(p["curves"]) ? p["curves"].map(String) : [],
       face,
       shape,
       angle: num(t.angle, "deg", "90 deg"),

@@ -404,13 +404,19 @@ describe("solid.engrave follows a Break or Trim of a listed curve", () => {
     must(ops.sketch.break({ curve: "l1", at: [20, 15] }, meta(ops, "break the line")));
     must(ops.sketch.finish({}, meta(ops, "done again")));
     close(removed(ops), A * 30 + CONE);
-    // Edit Engrave shows the pieces as picked (foldedSteps `curves`), and OK with them keeps the whole groove.
-    const shown = () => ops.foldedSteps().find((s) => s.stepId === r.feature)!.curves;
+    // The step's curves read as the cut left them (foldedSteps, as upstream's list rewritten at the cut), and Edit
+    // Engrave's OK with them changes nothing: the cut is still followed, so taking the Break back keeps the groove.
+    const shown = () => ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["curves"];
     expect(shown()).toEqual(["l1", "l4", "l5"]);
-    must(ops.amend(r.feature, { curves: [...shown()!], tool: { ...V90, depth: 2 } }, meta(ops, "OK with the curves shown")));
+    must(ops.amend(r.feature, { curves: shown() as string[], tool: { ...V90, depth: 2 } }, meta(ops, "OK with the curves shown")));
     close(removed(ops), A * 30 + CONE);
+    const brk = ops.getState().steps.find((s) => s.command === "sketch.break")!.stepId;
+    must(ops.retract(brk, meta(ops, "take the Break back")));
+    close(removed(ops), A * 30 + CONE);
+    expect(shown()).toEqual(["l1"]);
+    must(ops.undo(meta(ops, "the Break again")));
     must(ops.amend(r.feature, { curves: ["l1"] }, meta(ops, "only the first piece")));
     close(removed(ops), A * 10 + CONE);
-    expect(shown()).toBeUndefined();
+    expect(shown()).toEqual(["l1"]);
   });
 });
