@@ -1385,6 +1385,11 @@ export class Replayer {
     return found;
   }
 
+  /** Solves a sketch model in place through the replayer's solver (for read-only probes such as sketch.sweep on a copy). */
+  solveSketch(model: SketchModel, options?: import("../sketch/solver.js").SolveOptions): SolveReport {
+    return this.solver.solve(model, options);
+  }
+
   /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
    *  every sketch). A sketch the tracer throws on has none, with the reason. */
   profiles(sk: Readonly<SketchState>): ProfileResult {

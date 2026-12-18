@@ -173,7 +173,7 @@ describe("execute as the generic entry", () => {
       "sketch.project", "sketch.intersect", "sketch.include_3d", "sketch.break_link", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.insert_svg", "sketch.insert_dxf", "sketch.redefine",
       "sketch.finish", "sketch.cancel", "sketch.edit", "sketch.inspect", "sketch.solve", "solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "surface.extrude", "surface.thicken", "inspect.measure", "sketch.export_dxf", "edit.undo", "edit.redo",
       "canvas.insert", "canvas.edit", "canvas.frame_sketch", "canvas.calibrate", "canvas.straighten", "canvas.delete", "canvas.to_sketch", "canvas.decal", "selection.delete", "document.metadata.set", "document.metadata.remove",
-      "requirement.clearance", "requirement.no_overlap", "requirement.rationale", "assembly.intended_contact.add", "assembly.intended_contact.remove", "sketch.drawing_bounds", "file.save_mesh",
+      "requirement.clearance", "requirement.no_overlap", "requirement.rationale", "assembly.intended_contact.add", "assembly.intended_contact.remove", "sketch.sweep", "sketch.drawing_bounds", "file.save_mesh",
       "document.metadata", "inspect.clearance", "inspect.gap", "inspect.interference", "requirement.list", "assembly.intended_contact.list",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });

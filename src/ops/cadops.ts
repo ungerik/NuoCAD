@@ -21,6 +21,7 @@ import { nearestId } from "./ids.js";
 import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type ExportDxfParams } from "./dxfops.js";
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
+import type { SketchSweepParams, SketchSwept } from "./commands/sketch.sweep.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
@@ -552,6 +553,8 @@ export interface CadOps {
     inspect(params: { sketch?: string }): Result<SketchInspected>;
     /** Upstream sketch.solve, a read for agents: the solver's status and degrees of freedom. */
     solve(params: { sketch?: string }): Result<SketchSolved>;
+    /** NuoCAD's own sketch.sweep, a read (src/ops/commands/sketch.sweep.ts): drives one driving dimension through a range on a copy to find where a planar linkage solves or locks. */
+    sweep(params: SketchSweepParams): Result<SketchSwept>;
   };
   readonly solid: {
     extrude(params: ExtrudeParams, meta: Meta): Result<OpResult>;
@@ -937,6 +940,7 @@ export class PilotCadOps implements CadOps {
     exportDxf: (params: ExportDxfParams): Result<DxfExportResult> => this.read("sketch.export_dxf", params) as Result<DxfExportResult>,
     inspect: (params: { sketch?: string }): Result<SketchInspected> => this.read("sketch.inspect", params) as Result<SketchInspected>,
     solve: (params: { sketch?: string }): Result<SketchSolved> => this.read("sketch.solve", params) as Result<SketchSolved>,
+    sweep: (params: SketchSweepParams): Result<SketchSwept> => this.read("sketch.sweep", params) as Result<SketchSwept>,
     finish: (params: { sketch?: string }, meta: Meta): Result<OpResult> =>
       this.mutate("sketch.finish", params, meta, () => {
         const bad = paramsError("sketch.finish", params);

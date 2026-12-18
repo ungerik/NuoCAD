@@ -16,8 +16,9 @@ import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
 import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
+import { sketchSweep } from "./sketch.sweep.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

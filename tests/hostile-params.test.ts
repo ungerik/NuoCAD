@@ -17,6 +17,8 @@ import { box, kernel, must, solver } from "./support.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import { shapes } from "./image-fixtures.js";
 import { OWN_BY_ID } from "../src/ops/own-commands.js";
+import { REGISTRY } from "../src/ops/commands/index.js";
+import { toJsonSchema } from "../src/ops/schema.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 interface Entry { effects: string; paramsSchema: { properties?: Record<string, unknown> } | null }
@@ -349,6 +351,45 @@ describe("hostile params: solid.engrave on a box with a finished sketch on its t
       // tool, a huge ball (wider than the bow bends), a face by index, a tip wider than the groove's depth gives.
       for (const tool of [{ shape: "flat", diameter: 2, depth: 1e6 }, { shape: "v", angle: 170, depth: 1 }, { shape: "v", angle: 10, depth: 9 }, { shape: "v", angle: 90, depth: 1e-3 }, { shape: "ball", diameter: 1e6, depth: 1 }, { shape: "v", angle: 90, depth: 1, tip_diameter: 1e6 }]) send({ ...seed(), tool });
       for (const face of [{ step: ids.block, index: 0 }, { step: ids.block, index: 999999 }, { step: ids.block, role: "side:l1" }]) send({ ...seed(), face });
+    });
+    expect(problems).toEqual([]);
+  });
+});
+
+describe("hostile params: sketch.sweep (extensions plan L6, NuoCAD's own read)", () => {
+  // Value: protects=a hostile value reaching sketch.sweep's own checks (the other keys valid, a sketch with a driving
+  // dimension) is a typed refusal or a clean read that commits nothing; fails_when=a huge/tiny step, bad dimension id,
+  // bad point name or non-finite from/to throws or mutates the sketch; why_new=new own registry read (not in the
+  // upstream overlay loop above); seam=PilotCadOps.read, sketch.sweep; no_claim=kinematic accuracy (sketch-sweep.test.ts).
+  const schema = toJsonSchema(REGISTRY.get("sketch.sweep")!.params) as { properties: Record<string, unknown> };
+  let dim = "";
+  const sweepable = (): PilotCadOps => {
+    const r = richer();
+    dim = r.dimension;
+    return r.ops;
+  };
+  const seed = () => ({ sketch: "Hostile", dimension: dim, from: 2, to: 4, steps: 4, refine: 0.01, points: ["c1.center"] });
+  it("the seed lands, and fits its schema", () => {
+    const ops = sweepable();
+    const r = call(ops, "sketch.sweep", seed());
+    expect(r.ok ? null : r.error.what).toBeNull();
+    const ajv = new Ajv2020({ strict: false });
+    const v = ajv.compile(schema);
+    expect(v(seed()) ? null : ajv.errorsText(v.errors)).toBeNull();
+  });
+  it("sketch.sweep: every key and the bare value, and a landing call with one key hostile at a time: a typed result", () => {
+    const keys = Object.keys(schema.properties);
+    expect(keys.sort()).toEqual(["dimension", "from", "points", "refine", "sketch", "step", "steps", "to"]);
+    const problems = sendAll("sketch.sweep", sweepable, (send) => {
+      for (const v of HOSTILE) {
+        for (const k of keys) send({ [k]: v });
+        send(v);
+        for (const k of keys) send({ ...seed(), [k]: v });
+      }
+      // Extremes that pass the schema: tiny step (too many samples), both step and steps, negative length, reversed range.
+      for (const extra of [{ step: 1e-9, steps: undefined }, { step: 0.5, steps: 4 }, { from: -1, to: 2 }, { from: 4, to: 2 }, { from: 2, to: 2 }, { points: ["no_such_point"] }]) {
+        send({ ...seed(), ...extra });
+      }
     });
     expect(problems).toEqual([]);
   });
