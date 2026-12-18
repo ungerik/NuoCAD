@@ -57,13 +57,16 @@ intended contacts, `pairs_below_threshold` and the Interference dialog. The plan
   numerical sliver fails neither check. A requirement or an intended contact made while a sketch is open does not keep
   Cancel Sketch from taking the sketch away.
 - **Limits are not weakened silently**: an amend that loosens a requirement (a lower minimum, a higher or dropped
-  maximum, smaller allowances, faces narrowed, a direction, other bodies) is refused without `weaken: {reason}`;
+  maximum, smaller allowances, faces narrowed, a direction, other bodies; under a maximum also faces or a direction
+  dropped, as the gap can then only shrink) is refused without `weaken: {reason}`;
   `requirement.list` with `history` shows each loosening, its reason and the status the requirement had ("weakened while
   failing"). Retracting a requirement that is not met needs the reason too (`retract`'s new `weaken`, kept in the
   retract entry; the MCP retract tool takes it); `weaken` on the retract of any other step is refused, and so is
   `weaken` on an amend that loosens nothing. A reason is at most 2000 characters, as a requirement's prose. Moving a
-  requirement to another body needs no reason only when the body it named is gone from the design (a conflict); while a
-  step does not build, the body is only missing for now and the move needs one.
+  side of a requirement to another body needs no reason only when that side's body is gone from the design (its step
+  off the path, or its body consumed); while its step does not build, the body is only missing for now and the move
+  needs one, whatever the other side's status. Each amend's entry keeps its own loosening; the history is gathered from
+  them. An amend checks faces on the bodies the requirement is bound to, through a rename.
 - **Requirements are reported where an edit lands**: notices `requirement_failed`, `requirement_unknown` and
   `requirement_conflict` name each requirement that moved into that status; `changed.requirements` lists the moves;
   `warnings` has a line for every requirement not met; `get_state` carries the counts (`requirements`) and a row per
@@ -78,7 +81,8 @@ intended contacts, `pairs_below_threshold` and the Interference dialog. The plan
   promoted beside Measure. Bodies (all when none are picked), Clearance and Compute run `inspect.clearance`; the pairs
   are listed as too close, nearest, interferes, not checked and intended, the shared volumes are drawn red in the view,
   Copy CSV copies them, and a listed pair is marked intended with why or unmarked. NuoCAD adds Make requirement: the
-  chosen pair kept at least a minimum gap apart, checked on every later change.
+  chosen pair kept at least a minimum gap apart, checked on every later change. A pair is acted on only from a result
+  for the fields and the design as they are; after a change the dialog asks to compute again.
 - **Requirements in the app**: a Requirements folder in the browser lists each requirement with its status; a click
   lights its two bodies and draws the gap between the closest points (green when met, red when not) and any shared
   volume; its menu removes one, asking why when it is not met. While any is not met, a count stays beside the status
@@ -92,12 +96,22 @@ intended contacts, `pairs_below_threshold` and the Interference dialog. The plan
   (500 characters, 10,000 pairs). `inspect.interference` gives such a pair the intent "intended: declared (reason)", and
   `inspect.clearance` lists it under `intended` (with the sides to remove it by) instead of `overlaps` or `near`.
   Differences from upstream: each is a step of the log (one undo step, as upstream's); a side is bound by the step that
-  made its body and is named by the body's name now; no occurrences yet. In scope as single ids of the otherwise
+  made its body and is named by the body's name now (remove matches a saved name only for a body that is gone); no
+  occurrences yet. In scope as single ids of the otherwise
   excluded `assembly` namespace (the ledger's `scope.ids`), with ledger rows and catalogue overlay entries.
 - **`inspect.interference`** gains `pairs_below_threshold` (upstream #32798 at `b01cd951`): pairs that share a volume
   above 0 but at or below the threshold, left out of `count`.
 - **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
-  first body moved by `shift`).
+  first body moved by `shift`). Whole bodies are measured solid by solid, so a body inside another is seen also when
+  the outer one is a compound of solids (after a join with a body apart from it).
+- **No pass on doubtful evidence**: a distance or volume the kernel gives as NaN or infinite is no measurement (unknown,
+  or not checked); a directional gap adds the travel a contact found a hair apart still needs, and is unknown when that
+  is more than 1e-4 mm; `inspect.gap` is unknown where a kernel failure made a requirement unknown (it answered
+  Internal); only a Combine that built marks an overlap intended; a pair the nearest pass of `inspect.clearance` cannot
+  measure is listed in `unchecked`. A face named by `{step, role}` is matched by its centre and the kernel's normal
+  there, so a tube's bore and outer wall (both centred on the axis) are told apart. An extension's builder may not
+  generate a requirement or an intended contact. A body's topology is read once for its requirements, not on every
+  edit.
 - **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.
 
 ## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
