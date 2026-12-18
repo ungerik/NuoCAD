@@ -1329,8 +1329,6 @@ export class Replayer {
     return solve(model);
   }
 
-  /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
-   *  every sketch). A sketch the tracer throws on has none, with the reason. */
   /** profiles.ts crossingRegions of the sketch as it stands, cached by its hash as its profiles are. */
   crossings(sk: Readonly<SketchState>): ReturnType<typeof crossingRegions> {
     let found = this.crossingCache.get(sk.hash);
@@ -1342,6 +1340,8 @@ export class Replayer {
     return found;
   }
 
+  /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
+   *  every sketch). A sketch the tracer throws on has none, with the reason. */
   profiles(sk: Readonly<SketchState>): ProfileResult {
     let found = this.profileCache.get(sk.hash);
     if (found) {

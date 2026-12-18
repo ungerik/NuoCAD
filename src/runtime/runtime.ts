@@ -286,8 +286,8 @@ export class CadRuntime {
     const state: State = shown.getState();
     const steps = shown.foldedSteps();
     const sketches = shown.sketches();
-    // Last, so the held set changes only once everything else in the snapshot is built.
     const undoRedo = shown.nextUndoRedo();
+    // Last, so the held set changes only once everything else in the snapshot is built.
     const { bodies, meshes } = this.views(shown.displayBodies(), session, true);
     return { state, steps, sketches, bodies, meshes, undoRedo };
   }
