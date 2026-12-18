@@ -1,0 +1,338 @@
+// Hole dialog, ported from solidcraft crates/ui-egui/src/dialogs_hole.rs and dialogs.rs (Kind::Hole) at b01cd95157:
+// Placement (At Point on a face, or From Sketch), Hole Type (Simple, Counterbore, Countersink), Hole Tap Type
+// (Simple, Clearance by ISO 273 with optional screw-head recess, Tapped cosmetic thread), Extents (Distance,
+// To Object, All), and Drill Point (Flat or Angle), with live preview.
+
+import { useEffect } from "react";
+import { clearanceDiameter, clearanceSizes, HEAD_GAP_MM, headCounterbore, headCountersink } from "../../ops/hole";
+import { defaultTappedClass, parseTappedThread, tappedSizes } from "../../ops/threads";
+import { parseLength } from "../sketch/snap";
+import { useStore } from "../store";
+import { holeCall, shownScope, type HoleDialogState } from "./calls";
+import { Chip, Frame, useApply } from "./Dialogs";
+
+const CLEARANCE_OPTIONS = clearanceSizes();
+const TAPPED_OPTIONS = [
+  ...tappedSizes("iso_metric_coarse"),
+  ...tappedSizes("iso_metric_fine"),
+  ...tappedSizes("unc"),
+  ...tappedSizes("unf"),
+  ...tappedSizes("bspp_g"),
+  ...tappedSizes("bspt_r"),
+];
+
+export function HoleDialog({ d }: { d: HoleDialogState }) {
+  const s = useStore.getState();
+  const bodies = useStore((x) => x.snapshot?.bodies);
+  const sketches = useStore((x) => x.snapshot?.sketches ?? []);
+  const steps = useStore((x) => x.snapshot?.steps ?? []);
+  const hidden = useStore((x) => x.hiddenBodies);
+  const call = holeCall(d, d.editing ? null : shownScope(bodies ?? [], hidden));
+  const revision = useStore((x) => x.snapshot?.state.revision);
+
+  useEffect(() => {
+    s.requestPreview(typeof call === "string" ? null : call);
+    const hasPlacement = d.placement === "sketch" ? Boolean(d.sketch) : d.position !== null;
+    s.setDialogError(typeof call === "string" && hasPlacement ? call : null);
+  }, [JSON.stringify(call), revision]);
+
+  const apply = async () => {
+    if (typeof call === "string" || useStore.getState().busy) return;
+    const gen = useStore.getState().dialogGen;
+    const label = d.tapType === "tapped" ? `${d.thread} tapped hole` : d.tapType === "clearance" ? `${d.clearanceSize} clearance hole` : `${d.diameter} hole`;
+    const r = await s.mutate(call, d.editing ? `edit hole: ${label}` : `drill ${label}`);
+    if (r.ok && r.result.evaluation.status !== "failed" && useStore.getState().dialogGen === gen) s.openDialog(null);
+  };
+  const ok = useApply(call, () => void apply());
+
+  const finishedSketches = sketches.filter((k) => k.finished);
+  const sketchName = (id: string) => {
+    const create = steps.find((x) => x.stepId === id && x.command === "sketch.create");
+    const n = create?.params["name"];
+    return typeof n === "string" ? n : id;
+  };
+
+  /** Apply head auto-fill for counterbore or countersink when a screw head is active. */
+  const headFill = (
+    head: HoleDialogState["head"],
+    size: string,
+    holeType: HoleDialogState["holeType"],
+    gapText: string,
+  ): Partial<HoleDialogState> => {
+    if (!head) return {};
+    const gap = gapText.trim() ? (parseLength(gapText) ?? HEAD_GAP_MM) : HEAD_GAP_MM;
+    if (holeType === "counterbore" && (head === "ISO 4762" || head === "ISO 7380-1")) {
+      const cb = headCounterbore(head, size, gap);
+      if (cb) return { cbDiameter: `${cb[0]} mm`, cbDepth: `${cb[1]} mm` };
+    }
+    if (holeType === "countersink" && head === "ISO 10642") {
+      const cs = headCountersink(head, size, gap);
+      if (cs !== null) return { csDiameter: `${cs} mm`, csAngle: "90 deg" };
+    }
+    return {};
+  };
+
+  const setTapType = (tapType: HoleDialogState["tapType"]) => {
+    if (tapType === "clearance") {
+      const dia = clearanceDiameter(d.clearanceSize, d.clearanceFit);
+      s.patchDialog({
+        tapType,
+        ...(dia !== null ? { diameter: `${dia} mm` } : {}),
+        ...headFill(d.head, d.clearanceSize, d.holeType, d.headGap),
+      });
+    } else if (tapType === "tapped") {
+      const parsed = parseTappedThread(d.thread);
+      const cls = parsed.ok ? (defaultTappedClass(parsed.thread) ?? "") : "";
+      s.patchDialog({
+        tapType,
+        head: "",
+        ...(parsed.ok ? { diameter: `${parsed.thread.tapDrill} mm`, threadClass: d.threadClass || cls } : {}),
+      });
+    } else {
+      s.patchDialog({ tapType, head: "" });
+    }
+  };
+
+  const setHoleType = (holeType: HoleDialogState["holeType"]) => {
+    const nextHead: HoleDialogState["head"] =
+      holeType === "counterbore"
+        ? d.head === "ISO 4762" || d.head === "ISO 7380-1" ? d.head : ""
+        : holeType === "countersink"
+          ? d.head === "ISO 10642" ? d.head : ""
+          : "";
+    s.patchDialog({
+      holeType,
+      head: nextHead,
+      ...(d.tapType === "clearance" ? headFill(nextHead, d.clearanceSize, holeType, d.headGap) : {}),
+    });
+  };
+
+  const setClearance = (size: string, fit: HoleDialogState["clearanceFit"]) => {
+    const dia = clearanceDiameter(size, fit);
+    s.patchDialog({
+      clearanceSize: size,
+      clearanceFit: fit,
+      ...(dia !== null ? { diameter: `${dia} mm` } : {}),
+      ...headFill(d.head, size, d.holeType, d.headGap),
+    });
+  };
+
+  const setHead = (head: HoleDialogState["head"]) => {
+    s.patchDialog({ head, ...headFill(head, d.clearanceSize, d.holeType, d.headGap) });
+  };
+
+  const setThread = (thread: string) => {
+    const parsed = parseTappedThread(thread);
+    s.patchDialog({
+      thread,
+      ...(parsed.ok ? { diameter: `${parsed.thread.tapDrill} mm`, threadClass: defaultTappedClass(parsed.thread) ?? "" } : {}),
+    });
+  };
+
+  return (
+    <Frame title={d.editing ? "EDIT HOLE" : "HOLE"} ok={ok}>
+      <span className="lbl">Placement</span>
+      <select
+        aria-label="Placement"
+        value={d.placement}
+        onChange={(e) => {
+          const placement = e.target.value as HoleDialogState["placement"];
+          const sketch = placement === "sketch" ? (d.sketch ?? finishedSketches.at(-1)?.stepId ?? null) : d.sketch;
+          s.patchDialog({ placement, sketch, pickTo: false });
+        }}
+      >
+        <option value="point">At Point (Single Hole)</option>
+        <option value="sketch">From Sketch (Multiple)</option>
+      </select>
+
+      {d.placement === "point" ? (
+        <>
+          <span className="lbl">Position</span>
+          <Chip
+            text={d.positionLabel ?? "Click a face"}
+            filled={d.position !== null}
+            active={!d.pickTo}
+            title="click any face of a body in the viewport to place the hole"
+            onClear={() => s.patchDialog({ position: null, positionLabel: null, pickTo: false })}
+            onActivate={() => s.patchDialog({ pickTo: false })}
+          />
+        </>
+      ) : (
+        <>
+          <span className="lbl">Sketch</span>
+          <select
+            aria-label="Sketch"
+            value={d.sketch ?? ""}
+            onChange={(e) => s.patchDialog({ sketch: e.target.value || null, points: [] })}
+          >
+            {finishedSketches.length === 0 && <option value="">No finished sketch</option>}
+            {finishedSketches.map((k) => (
+              <option key={k.stepId} value={k.stepId}>
+                {sketchName(k.stepId)}
+              </option>
+            ))}
+          </select>
+          <span className="lbl">Flip Direction</span>
+          <input
+            type="checkbox"
+            aria-label="Flip Direction"
+            checked={d.flip}
+            onChange={(e) => s.patchDialog({ flip: e.target.checked })}
+          />
+        </>
+      )}
+
+      <span className="lbl">Hole Type</span>
+      <select aria-label="Hole Type" value={d.holeType} onChange={(e) => setHoleType(e.target.value as HoleDialogState["holeType"])}>
+        <option value="simple">Simple</option>
+        <option value="counterbore">Counterbore</option>
+        <option value="countersink">Countersink</option>
+      </select>
+
+      <span className="lbl">Hole Tap Type</span>
+      <select aria-label="Hole Tap Type" value={d.tapType} onChange={(e) => setTapType(e.target.value as HoleDialogState["tapType"])}>
+        <option value="simple">Simple</option>
+        <option value="clearance">Clearance (ISO 273)</option>
+        <option value="tapped">Tapped (Cosmetic)</option>
+      </select>
+
+      {d.tapType === "clearance" && (
+        <>
+          <span className="lbl">Screw Size</span>
+          <select aria-label="Screw Size" value={d.clearanceSize} onChange={(e) => setClearance(e.target.value, d.clearanceFit)}>
+            {CLEARANCE_OPTIONS.map((sz) => (
+              <option key={sz} value={sz}>
+                {sz}
+              </option>
+            ))}
+          </select>
+          <span className="lbl">Fit</span>
+          <select aria-label="Fit" value={d.clearanceFit} onChange={(e) => setClearance(d.clearanceSize, e.target.value as HoleDialogState["clearanceFit"])}>
+            <option value="close">Close</option>
+            <option value="normal">Normal</option>
+            <option value="loose">Loose</option>
+          </select>
+          {d.holeType !== "simple" && (
+            <>
+              <span className="lbl">Screw Head</span>
+              <select aria-label="Screw Head" value={d.head} onChange={(e) => setHead(e.target.value as HoleDialogState["head"])}>
+                <option value="">None (Manual)</option>
+                {d.holeType === "counterbore" && <option value="ISO 4762">ISO 4762 Socket Head</option>}
+                {d.holeType === "counterbore" && <option value="ISO 7380-1">ISO 7380-1 Button Head</option>}
+                {d.holeType === "countersink" && <option value="ISO 10642">ISO 10642 Countersunk</option>}
+              </select>
+            </>
+          )}
+        </>
+      )}
+
+      {d.tapType === "tapped" && (
+        <>
+          <span className="lbl">Thread Size</span>
+          <select aria-label="Thread Size" value={d.thread} onChange={(e) => setThread(e.target.value)}>
+            {!TAPPED_OPTIONS.includes(d.thread) && <option value={d.thread}>{d.thread}</option>}
+            {TAPPED_OPTIONS.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+          <span className="lbl">Class</span>
+          <input aria-label="Class" type="text" placeholder="none" value={d.threadClass} onChange={(e) => s.patchDialog({ threadClass: e.target.value })} />
+          <span className="lbl">Direction</span>
+          <select aria-label="Thread Hand" value={d.hand} onChange={(e) => s.patchDialog({ hand: e.target.value as HoleDialogState["hand"] })}>
+            <option value="right">Right Hand</option>
+            <option value="left">Left Hand</option>
+          </select>
+          <span className="lbl">Full Depth</span>
+          <input
+            type="checkbox"
+            aria-label="Full Thread Depth"
+            checked={d.threadFullDepth}
+            onChange={(e) => s.patchDialog({ threadFullDepth: e.target.checked })}
+          />
+          {!d.threadFullDepth && (
+            <>
+              <span className="lbl">Thread Depth</span>
+              <input aria-label="Thread Depth" type="text" value={d.threadDepth} onChange={(e) => s.patchDialog({ threadDepth: e.target.value })} />
+            </>
+          )}
+        </>
+      )}
+
+      <span className="lbl">{d.tapType === "tapped" ? "Tap Drill" : "Diameter"}</span>
+      <input aria-label="Diameter" type="text" value={d.diameter} onChange={(e) => s.patchDialog({ diameter: e.target.value })} onFocus={(e) => e.target.select()} />
+
+      {d.holeType === "counterbore" && (
+        <>
+          <span className="lbl">CBore Dia</span>
+          <input aria-label="Counterbore Diameter" type="text" value={d.cbDiameter} onChange={(e) => s.patchDialog({ cbDiameter: e.target.value })} />
+          <span className="lbl">CBore Depth</span>
+          <input aria-label="Counterbore Depth" type="text" value={d.cbDepth} onChange={(e) => s.patchDialog({ cbDepth: e.target.value })} />
+        </>
+      )}
+
+      {d.holeType === "countersink" && (
+        <>
+          <span className="lbl">CSink Dia</span>
+          <input aria-label="Countersink Diameter" type="text" value={d.csDiameter} onChange={(e) => s.patchDialog({ csDiameter: e.target.value })} />
+          <span className="lbl">CSink Angle</span>
+          <input aria-label="Countersink Angle" type="text" value={d.csAngle} onChange={(e) => s.patchDialog({ csAngle: e.target.value })} />
+          <span className="lbl">Head Clear.</span>
+          <input aria-label="Head Clearance" type="text" placeholder="0 mm" value={d.headClearance} onChange={(e) => s.patchDialog({ headClearance: e.target.value })} />
+        </>
+      )}
+
+      <span className="lbl">Extents</span>
+      <select
+        aria-label="Extents"
+        value={d.extent}
+        onChange={(e) => {
+          const extent = e.target.value as HoleDialogState["extent"];
+          s.patchDialog({ extent, pickTo: extent === "to" && !d.to });
+        }}
+      >
+        <option value="distance">Distance</option>
+        <option value="to">To Object</option>
+        <option value="all">All</option>
+      </select>
+
+      {d.extent === "distance" && (
+        <>
+          <span className="lbl">Depth</span>
+          <input aria-label="Depth" type="text" value={d.depth} onChange={(e) => s.patchDialog({ depth: e.target.value })} onFocus={(e) => e.target.select()} />
+        </>
+      )}
+
+      {d.extent === "to" && (
+        <>
+          <span className="lbl">Object</span>
+          <Chip
+            text={d.to ? d.to.label : "Select"}
+            filled={d.to !== null}
+            active={d.pickTo === true}
+            title="click a flat face or a corner in the viewport"
+            onClear={() => s.patchDialog({ to: null, pickTo: true })}
+            onActivate={() => s.patchDialog({ pickTo: true })}
+          />
+        </>
+      )}
+
+      {d.extent !== "all" && (
+        <>
+          <span className="lbl">Drill Point</span>
+          <select aria-label="Drill Point" value={d.angled ? "angle" : "flat"} onChange={(e) => s.patchDialog({ angled: e.target.value === "angle" })}>
+            <option value="angle">Angle</option>
+            <option value="flat">Flat</option>
+          </select>
+          {d.angled && (
+            <>
+              <span className="lbl">Tip Angle</span>
+              <input aria-label="Tip Angle" type="text" value={d.tipAngle} onChange={(e) => s.patchDialog({ tipAngle: e.target.value })} />
+            </>
+          )}
+        </>
+      )}
+    </Frame>
+  );
+}
