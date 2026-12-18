@@ -33,7 +33,7 @@ import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/s
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../src/ui/sketch/tools.js";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
-import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { midpointRings, pickedOn, previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
 import { closesSpline, ellipseOutline, splinePreview } from "../src/ui/sketch/splineTool.js";
 import { MAX_PATH_POINTS } from "../src/sketch/modify.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
@@ -1542,6 +1542,43 @@ describe("app state and sketch tools", () => {
   // or dimensionPicks passed the suite), the offered ring (2026-10-25 design review); seam=an in-process runtime;
   // no_claim=the rings the overlay draws (offeredMidpoint decides which), and the line-to-circle gap itself (not ported,
   // so both orders end in its refusal).
+  // Value: protects=upstream b6f1641750 (#31937): while a value is typed into the Dimension tool, its picks are lit on the
+  // sketch as the typed value's preview leaves it (the line's midpoint ring and the draft), not where the line was;
+  // nothing typed, the committed sketch; fails_when=the ring stays at the old midpoint while the sketch is drawn at the
+  // typed value; why_new=solidcraft port at b01cd951; seam=toolClick, setDimensionText, the store's preview, pickedOn,
+  // midpointRings; no_claim=the SVG drawing itself (no DOM lane).
+  it("lights the Dimension tool's picks where a typed value puts them", async () => {
+    // Scaled about the sketch origin, the line's middle moves with the typed value (about its middle it would stay).
+    setPref("first_dimension_scales_about_origin", true);
+    onTestFinished(() => setPref("first_dimension_scales_about_origin", false));
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], connect: false } }, "a base");
+    const sk = () => activeSketch()!;
+    const m1 = projector(sk())([10, 0])!;
+    startTool("sketch.dimension");
+    toolMove(m1.x, m1.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(m1.x, m1.y, false);
+    expect(useTool.getState()).toMatchObject({ picks: ["l1"], midSnap: "mid:l1", dim: { text: "20" } });
+    const rings = () => midpointRings("sketch.dimension", useTool.getState(), pickedOn(sk(), useTool.getState().dim, useStore.getState().preview?.snapshot.sketches)).picked;
+    expect(rings()).toEqual([[10, 0]]);
+    setDimensionText("60");
+    for (let i = 0; i < 200 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const ends = (k: SketchView) => {
+      const l = k.curves.find((c) => c.id === "l1") as Extract<SketchView["curves"][number], { type: "line" }>;
+      return [l.start, l.end].map((id) => k.points.find((p) => p.id === id)!.pos);
+    };
+    const [a, b] = ends(useStore.getState().preview!.snapshot.sketches.find((k) => k.stepId === sk().stepId)!);
+    expect(Math.hypot(b![0] - a![0], b![1] - a![1])).toBeCloseTo(60, 6); // the preview has the line at 60 mm
+    const [ring] = rings();
+    expect(ring![0]).toBeCloseTo((a![0] + b![0]) / 2, 6);
+    expect(ring![1]).toBeCloseTo((a![1] + b![1]) / 2, 6);
+    expect(ring![0]).toBeCloseTo(30, 6); // moved off the committed midpoint
+    expect(ends(sk())).toEqual([[0, 0], [20, 0]]); // the design still has it at 20 mm
+    toolEscape();
+    endTool();
+  });
+
   it("dimensions between line midpoints", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
