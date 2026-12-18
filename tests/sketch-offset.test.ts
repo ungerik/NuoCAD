@@ -1511,3 +1511,90 @@ describe("sketch.offset on a sketch moved to another plane", () => {
     });
   }
 });
+
+// Value: protects=upstream #32535 (6c157cd66c, 694dad64cd, 241d58d2cc): an inward offset leaves out a short line its
+// neighbours' copies overrun and joins them at their crossing, from any picked curve of the chain, and its refresh refuses
+// once that line has room for a copy rather than draw across the corner; fails_when=withoutOverrunLines goes (the offset is
+// refused as larger than the shape), a pick of the left-out line counts as unconsumed, or refuseRoomForLeftOut goes (the
+// amend to 0.3 mm lands with the copy's corner outside the outline); why_new=NuoCAD refused this offset at b01cd951;
+// seam=PilotCadOps sketch.offset and amend, refreshOffsets on the sketch's model; no_claim=open chains (upstream has no
+// test of one either).
+describe("an offset leaves out a short line its neighbours run over (offset_leaves_out_a_short_line_its_neighbours_run_over)", () => {
+  /** Upstream's outline: a 62 × 48 rectangle with its top right corner cut off by 0.8 mm, l3 the 1.13 mm cut; not joined
+   *  to the origin, so its corner there can be dragged as upstream's is. */
+  function outline(): PilotCadOps {
+    const ops = open();
+    must(ops.sketch.line({ points: [[0, 0], [62, 0], [62, 47.2], [61.2, 48], [0, 48]], closed: true, connect: false }, meta(ops, "the cut rectangle")));
+    expect(view(ops).curves.map((c) => c.id)).toEqual(["l1", "l2", "l3", "l4", "l5"]);
+    return ops;
+  }
+  /** The copies' distinct corners, sorted. */
+  const corners = (ops: PilotCadOps, made: readonly string[]): Vec2[] => {
+    const v = view(ops), out: Vec2[] = [];
+    for (const id of made) {
+      const c = curveOf(v, id);
+      if (c.type !== "line") throw new Error(`${id} is no line`);
+      for (const p of [at(v, c.start), at(v, c.end)]) if (!out.some((q) => dist(p, q) < 1e-9)) out.push(p);
+    }
+    return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  };
+  const want: Vec2[] = [[4.5, 4.5], [4.5, 43.5], [57.5, 4.5], [57.5, 43.5]];
+
+  for (const pick of ["l1", "l3"]) {
+    it(`offsets the rectangle 4.5 mm in as four lines meeting at (57.5, 43.5), picked by ${pick}`, () => {
+      const ops = outline();
+      const o = must(ops.sketch.offset({ curves: [pick], distance: 4.5, side: [47, 6], chain: true }, meta(ops, "4.5 in")));
+      const made = o.created!.curves;
+      expect(made).toHaveLength(4);
+      const got = corners(ops, made);
+      expect(got).toHaveLength(4);
+      expectClose(got.flat(), want.flat(), 1e-9);
+      // The cut is no source of the offset.
+      expect(view(ops).offsets![0]!.sources.map((s) => s.curve)).not.toContain("l3");
+      // The offset still follows its outline: the bottom side 2 mm lower takes the copy with it.
+      must(ops.sketch.drag({ entity: "l1.start", from: [0, 0], to: [0, -2] }, meta(ops, "the bottom down")));
+      expect(view(ops).report.status).toBe("ok");
+    });
+  }
+
+  it("refuses an amend that gives the left-out line room for a copy, and takes one that leaves it run over (241d58d2cc)", () => {
+    const ops = outline();
+    const o = must(ops.sketch.offset({ curves: ["l1"], distance: 4.5, side: [47, 6], chain: true }, meta(ops, "4.5 in")));
+    const made = o.created!.curves;
+    const corner = () => corners(ops, made).some((p) => dist(p, [57.5, 43.5]) < 1e-9);
+    // At 0.3 mm the cut's copy has room, and the sides' copies would meet at (61.7, 47.7), past the cut. The refresh refuses
+    // (the next test reads its reason); an amend reports any refresh it fails as a sketch it cannot solve.
+    const r = ops.amend(o.feature!, { distance: 0.3 }, meta(ops, "0.3 in"));
+    expect(r.ok).toBe(false);
+    expect(corner()).toBe(true);
+    // 4 mm still runs the cut over: its copy would be 1.131 - 2 · 4 · tan 22.5° = -2.18 mm long.
+    must(ops.amend(o.feature!, { distance: 4 }, meta(ops, "4 in")));
+    expect(corner()).toBe(false);
+    expectClose(corners(ops, made).flat(), [[4, 4], [4, 44], [58, 4], [58, 44]].flat(), 1e-9);
+  });
+
+  it("refuses a refresh once the left-out line is long enough for a copy (241d58d2cc)", async () => {
+    const ops = outline();
+    must(ops.sketch.offset({ curves: ["l1"], distance: 4.5, side: [47, 6], chain: true }, meta(ops, "4.5 in")));
+    const v = view(ops);
+    const { refreshOffsets } = await import("../src/sketch/offset.js");
+    const m = structuredClone({ points: v.points, curves: v.curves, constraints: v.constraints, counters: {}, offsets: v.offsets }) as unknown as import("../src/sketch/model.js").SketchModel;
+    const cut = m.curves.find((c) => c.id === "l3") as { start: string; end: string };
+    const pt = (id: string) => m.points.find((p) => p.id === id)!;
+    expectClose([...pt(cut.start).pos, ...pt(cut.end).pos], [62, 47.2, 61.2, 48], 1e-9);
+    // With 10 mm legs, from (62, 38) to (52, 48), its copy is 14.142 - 2 · 4.5 · tan 22.5° = 10.41 mm long.
+    pt(cut.start).pos = [62, 38];
+    pt(cut.end).pos = [52, 48];
+    expect(() => refreshOffsets(m)).toThrow("left out has room for a copy now");
+  });
+
+  it("keeps the cut's copy near enough, and refuses a distance the outline has no room for", () => {
+    let ops = outline();
+    expect(must(ops.sketch.offset({ curves: ["l1"], distance: 0.3, side: [47, 6], chain: true }, meta(ops, "0.3 in"))).created!.curves).toHaveLength(5);
+    ops = outline();
+    const r = ops.sketch.offset({ curves: ["l1"], distance: 30, side: [47, 6], chain: true }, meta(ops, "30 in"));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.what).toContain("larger than the shape allows");
+    expect(view(ops).curves).toHaveLength(5);
+  });
+});

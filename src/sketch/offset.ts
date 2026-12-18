@@ -354,6 +354,7 @@ function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<
     } else bad();
   }
   if (!pieces.length) return;
+  refuseRoomForLeftOut(lk, o, outline, pieces, d);
   // Which way a piece runs at `p`: a line along itself, an arc anticlockwise round its centre when followed forward.
   const along = (i: number, p: Vec2): Vec2 => {
     const pc = pieces[i]!.shape, ccw = outline[i]!.ccw;
@@ -393,6 +394,45 @@ function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<
       writes.point.set(pb, b);
     } else bad();
   });
+}
+
+/**
+ * A short line the offset left out when it was made (withoutOverrunLines), because the copies of the pieces beside it met
+ * before its own copy started, is still drawn between two sources that no longer touch (upstream refresh_analytic_offsets,
+ * 241d58d2cc, #32535). While it stays run over, the pieces beside it meet at their crossing as they did. Once its copy has
+ * room (a smaller distance, a longer line), that crossing lies outside the outline: the refresh is refused rather than draw
+ * the copy across the corner.
+ */
+function refuseRoomForLeftOut(lk: Lookup, o: OffsetChain, outline: readonly Outline[], pieces: readonly Piece[], d: number): void {
+  const n = pieces.length;
+  if (outline.length !== n) return;
+  for (let i = 0; i < (o.closed ? n : n - 1); i++) {
+    const j = (i + 1) % n;
+    const from = outline[i]!, to = outline[j]!;
+    // Where source `i` ends and source `j` starts, the way the chain runs.
+    const e = from.ccw === false ? from.a : from.b, s = to.ccw === false ? to.b : to.a;
+    if (dist(e, s) <= 1e-6) continue;
+    const u = unit(sub(s, e));
+    if (!u) continue;
+    const near = (id: string, q: Vec2) => {
+      const at = lk.points.get(id);
+      return at !== undefined && dist(at, q) <= 1e-6;
+    };
+    let drawn = false;
+    for (const c of lk.curves.values()) {
+      if (c.type === "line" && ((near(c.start, e) && near(c.end, s)) || (near(c.start, s) && near(c.end, e)))) {
+        drawn = true;
+        break;
+      }
+    }
+    if (!drawn) continue;
+    const shift = scale(perp(u), d), ca = add(e, shift), cb = add(s, shift);
+    const copy: AnalyticShape = { kind: "line", a: ca, b: cb };
+    const nearest = (shape: AnalyticShape, guess: Vec2): Vec2 | undefined => intersections(shape, copy).sort((p, q) => dist(p, guess) - dist(q, guess))[0];
+    const x = pieces[i]!, y = pieces[j]!;
+    const ja = nearest(x.shape, scale(add(x.b, ca), 0.5)), jb = nearest(y.shape, scale(add(y.a, cb), 0.5));
+    if (ja && jb && dot(sub(jb, ja), u) > 1e-7) fail("a short line this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
+  }
 }
 
 /** The closed offset outline's pieces, each cut to its joints (upstream cut_to_joints). */
@@ -735,11 +775,66 @@ function fixPoint(m: SketchModel, id: string): void {
   if (i >= 0) m.points[i] = { ...m.points[i]!, fixed: true };
 }
 
+/** A new piece's carrier: a line, or an arc's whole circle (upstream piece_shape). */
+function newPieceShape(p: NewPiece): AnalyticShape {
+  return p.kind === "line" ? { kind: "line", a: p.a, b: p.b } : { kind: "round", c: p.c, r: p.r, start: 0, sweep: TAU };
+}
+
+/** Upstream TOL in sketch_modify.rs. */
+const OVERRUN_TOL = 1e-7;
+
+/**
+ * The walked chain without the straight pieces its offset at `d` has no room for (upstream without_overrun_lines,
+ * 6c157cd66c, #32535). A line whose two neighbours' copies meet before its own copy starts is overrun: a short line across
+ * a corner, offset inward by more than it reaches. Its neighbours then meet at their own crossing and the line has no copy,
+ * as a corner is trimmed back to the crossing. A line is left out only when both neighbours keep a copy of their own and
+ * those copies cross, so an outline too small for the distance as a whole keeps all its pieces and is refused as before.
+ * One line goes at a time, and what is left is looked at again.
+ */
+function withoutOverrunLines(m: SketchModel, walked: readonly Walk[], closed: boolean, d: number): Walk[] {
+  const order = [...walked];
+  for (;;) {
+    const n = order.length;
+    // A closed outline keeps three pieces, an open chain two.
+    if (n <= (closed ? 3 : 2)) break;
+    const made = order.map((w) => newPiece(m, w, d));
+    if (made.some((p) => p === null)) break;
+    const pieces = made as NewPiece[];
+    // Where the copies of pieces `i` and `j` meet, when they do.
+    const meet = (i: number, j: number): Vec2 | undefined => {
+      const x = pieces[i]!, y = pieces[j]!;
+      if (dist(x.b, y.a) < OVERRUN_TOL * 10) return x.b;
+      const guess = scale(add(x.b, y.a), 0.5);
+      return intersections(newPieceShape(x), newPieceShape(y)).sort((p, q) => dist(p, guess) - dist(q, guess))[0];
+    };
+    const before = (k: number) => (k > 0 ? k - 1 : closed ? n - 1 : null);
+    const after = (k: number) => (k + 1 < n ? k + 1 : closed ? 0 : null);
+    // Whether line `k`'s copy is run over: its joints come out reversed, or meet.
+    const overrun = (k: number): boolean => {
+      const p = pieces[k]!, i = before(k), j = after(k);
+      if (p.kind !== "line" || i === null || j === null) return false;
+      const ja = meet(i, k), jb = meet(k, j);
+      return ja !== undefined && jb !== undefined && dot(sub(jb, ja), sub(p.b, p.a)) <= OVERRUN_TOL * dist(p.a, p.b);
+    };
+    let gone = -1;
+    for (let k = 0; k < n && gone < 0; k++) {
+      const i = before(k), j = after(k);
+      if (i === null || j === null || i === j) continue;
+      if (overrun(k) && !overrun(i) && !overrun(j) && intersections(newPieceShape(pieces[i]!), newPieceShape(pieces[j]!)).length > 0) gone = k;
+    }
+    if (gone < 0) break;
+    order.splice(gone, 1);
+  }
+  return order;
+}
+
 /** Builds one side of a chain offset at the signed distance `d` (upstream offset_side): its copies, Parallel constraints
  *  from source lines to their copies, and the association. The corners start at the ends of the offset pieces; the
  *  refresh of this offset alone then puts them where the pieces meet, by the same rules as every later refresh, and
  *  refuses a shape it cannot take. Returns the copies. */
-function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: number): string[] {
+function offsetSide(m: SketchModel, walked: readonly Walk[], closed: boolean, d: number): string[] {
+  // The lines the offset has no room for go first: the offset is of what is left (#32535).
+  const order = withoutOverrunLines(m, walked, closed, d);
   const pieces = order.map((w) => newPiece(m, w, d) ?? fail("the offset collapses an arc"));
   const n = pieces.length;
   const corners = closed ? pieces.map((pc) => pc.a) : [...pieces.map((pc) => pc.a), pieces[n - 1]!.b];
