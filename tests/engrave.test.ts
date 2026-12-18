@@ -440,4 +440,22 @@ describe("solid.engrave follows a Break or Trim of a listed curve", () => {
     must(ops.amend(r.feature, { curves: ["l1", "l4"] }, meta(ops, "the pieces left")));
     close(removed(ops), A * 20 + CONE);
   });
+
+  // Value: protects=an engrave that fails because its target is gone, not its curves, still reads with the pieces it
+  // follows, so Edit Engrave neither shows the stored list nor drops a pick of the first piece as unchanged;
+  // fails_when=the failure on the target path returns without followedIn and the step shows [l1]; why_new=Codex re-check
+  // of the amend fix; seam=replay engrave's shown wrapper.
+  it("an engrave whose target is gone still lists the pieces it follows", () => {
+    const { ops, block, path } = blockPath((o) => {
+      line(o, [[5, 15], [35, 15]]);
+      for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+    }, false);
+    const r = must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 }));
+    must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [20, 15] }, meta(ops, "break the line")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    must(ops.retract(block.feature, meta(ops, "take the block back")));
+    expect(steps(ops)[0]!.status).toBe("failed");
+    expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["curves"]).toEqual(["l1", "l4", "l5"]);
+  });
 });

@@ -120,15 +120,18 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
 - **Sketch edits:**
   - Break and Trim of a curve a `surface.extrude` lists in `curves` put every piece in its place (53fceb367d;
     `src/sketch/modify.ts` records the splits, `src/ops/replay.ts` follows them; a sketch finish's cached result
-    keeps them). Only cuts after the extrude are followed, and a piece already listed is not listed twice.
-    `solid.engrave`'s `curves` (NuoCAD's own command) follow the same way, beyond upstream's change (owner decision
+    keeps them). Only cuts after the extrude are followed, and a piece already listed is not listed twice. A trim
+    along a path whose later crossing takes away a piece an earlier crossing made leaves the list with the pieces
+    that are left (562c20a7). `solid.engrave`'s `curves` (NuoCAD's own command) follow the same way, beyond upstream's change (owner decision
     2026-12-18; `tests/engrave.test.ts`, and the `engrave` session gains a Break after the V cut). Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
     fence wall broken and trimmed after the sweep.
     A step's `curves` read as later cuts left them (the snapshot's step params, `StepResult.followed`), as upstream's
-    list rewritten at a cut; sent back unchanged in an amend they change nothing, and the cuts are still followed. An
-    amend that names another list takes it as given: the cuts the sketch had then are recorded as the curve each cut
-    and the pieces it gave (`decided.splits_seen`, `cadops.ts` `splitsSeen`), so an amend of the curves after a Break
-    no longer sweeps or cuts the pieces left out, and a cut that runs again and cuts more is still followed.
+    list rewritten at a cut, a failed step too; sent back unchanged in an amend they change nothing, and the cuts are
+    still followed. An amend that names another list takes it as given: the cuts the sketch had then are recorded as
+    the curve each cut and the pieces it gave (`decided.splits_seen`, `cadops.ts` `splitsSeen`), so an amend of the
+    curves after a Break no longer sweeps or cuts the pieces left out, and a cut that runs again and cuts another curve,
+    or the same one into more pieces, is still followed. The record is compared by the cutting step, the curve and the
+    number of pieces, not their ids, so retracting an earlier cut that renumbers the pieces keeps the pick.
   - Fillet of a whole circle and a line at their first crossing, `at` keeping the half of the circle it lies on
     (cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280; `src/sketch/corners.ts` `openCircleCorner`); `at` left
     `sketch.fillet`'s `rejectedModes`. Until the T-junction work (#28556) a line held past the circle is refused;

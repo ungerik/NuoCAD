@@ -692,19 +692,20 @@ export class Replayer {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
         if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
-        const extent = sheetExtent(p);
-        if (!extent) return stepFailed(base, "distance must be a positive finite number and extent/direction a known value");
-        const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
-        const holder = ctx.bodies.get(name);
-        if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
         // A Break or Trim of a listed curve after this step lists every piece (upstream follow_split_curve, 53fceb367d); a
-        // cut before it made the curves the step picked from.
+        // cut before it made the curves the step picked from. A failure reads with the pieces followed too.
         const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
         const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
+        const failedSheet = (error: string) => followedIn(listed, curves, stepFailed(base, error));
+        const extent = sheetExtent(p);
+        if (!extent) return failedSheet("distance must be a positive finite number and extent/direction a known value");
+        const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+        const holder = ctx.bodies.get(name);
+        if (holder) return failedSheet(`body name ${name} is already used by step ${holder.step}`);
         // Picks are checked when the step lands (curvesError); an edit of the sketch since may have deleted a picked curve
         // or made it construction geometry, which sweeps nothing.
         const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
-        if (gone !== undefined) return followedIn(listed, curves, stepFailed(base, `curve ${gone} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`));
+        if (gone !== undefined) return failedSheet(`curve ${gone} is not in the sketch any more, or is construction geometry now (it sweeps nothing)`);
         // Profiles are swept when picked, and by default when no curves are (upstream sheet_inputs): every profile, their
         // shared sides merged away. Index and point picks build the regions they named when the step landed.
         const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
@@ -1838,21 +1839,23 @@ export class Replayer {
   private engrave(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
-    const failed = (error: string) => stepFailed(base, error);
     const target = ctx.sketches.get(String(p["sketch"]));
     if (!target) return noSketch();
     if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
-    const bad = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
-    if (bad) return failed(`tool${bad.pointer.slice("/tool".length)}: ${bad.expected}`);
-    const tool = p["tool"] as EngraveTool;
     // A Break or Trim of a listed curve after this step lists every piece in its place, as surface.extrude follows them
     // (upstream follow_split_curve, 53fceb367d, covers surface.extrude only; owner decision 2026-12-18 for engrave).
     const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : null;
     const ids = listed ? followSplits(listed, target.model.splits, splitsAfter(step, ctx)) : null;
+    // Every outcome from here on, a failure too, reads with the pieces followed, so Edit Engrave starts from them.
+    const shown = (r: { result: StepResult }) => followedIn(listed, ids, r);
+    const failed = (error: string) => shown(stepFailed(base, error));
+    const bad = toolError(p["tool"], MIN_LENGTH_MM, MODEL_RANGE_MM);
+    if (bad) return failed(`tool${bad.pointer.slice("/tool".length)}: ${bad.expected}`);
+    const tool = p["tool"] as EngraveTool;
     const curves = [];
     for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
       const c = target.model.curves.find((x) => x.id === id);
-      if (!c) return followedIn(listed, ids, failed(`curve ${id} is not in sketch ${target.stepId}`));
+      if (!c) return failed(`curve ${id} is not in sketch ${target.stepId}`);
       curves.push(c);
     }
     if (!curves.length) return failed(`sketch ${target.stepId} has no drawn curves to engrave`);
@@ -1864,9 +1867,9 @@ export class Replayer {
       const located = this.locateFace(step, face, folded, ctx);
       if ("retracted" in located) {
         ctx.onPath.delete(step.stepId);
-        return stepRetracted(base);
+        return shown(stepRetracted(base));
       }
-      if ("result" in located) return located;
+      if ("result" in located) return shown(located);
       const body = this.namedBody(ctx, located.part.maker, located.part.name, step.stepId);
       if ("error" in body) return failed(`the face's body: ${body.error}`);
       if (this.isSurface(body.body)) return failed(surfaceRefusal(body.name, "cut"));
@@ -1878,7 +1881,7 @@ export class Replayer {
       }
       const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
       const role = located.info.role;
-      return followedIn(listed, ids, this.buildBodies(step, ctx, key, [body.name], () => {
+      return shown(this.buildBodies(step, ctx, key, [body.name], () => {
         const geometry = this.reads.faceGeometry(body.body, located.at);
         if (!geometry) throw new RangeError(`face ${role} is not on ${body.name}`);
         if (!geometry.plane) throw new NotPorted(`face ${role} is curved: an engrave on a curved face (a cylinder wall, a round, a ring of faces tangent to each other) is not ported yet; pick a flat face, or leave out face to cut from the sketch's plane`);
@@ -1893,13 +1896,13 @@ export class Replayer {
       }));
     }
     const all = this.extrudeScope(step, folded, ctx, "cut", false);
-    if ("result" in all) return all;
+    if ("result" in all) return shown(all);
     const solids = this.solidScope(all.targets, all.named, "cut");
     if (typeof solids === "string") return failed(solids);
     const scope = { targets: solids, named: all.named };
     if (!scope.targets.length) return failed("there is no body to engrave: the design has no body before this step");
     const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
-    return followedIn(listed, ids, this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
+    return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
       this.refuseEngraveOnWalls(scope.targets, target.frame, pieces);
       return this.engraveInto(ctx, step, target.frame, target.frame.normal, pieces, tool, scope.targets, scope.named);
     }));
@@ -2677,10 +2680,11 @@ function splitsAfter(step: FoldedStep, ctx: Ctx): (split: CurveSplit) => boolean
   return (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at && !seen.has(splitKey(x));
 }
 
-/** A cut as the step that made it, the curve it cut and the pieces it gave: one that runs again and cuts otherwise is
- *  another cut. */
+/** A cut as the step that made it, the curve it cut and how many pieces it gave: one that runs again and cuts another
+ *  curve, or the same one into more pieces, is another cut. Not the pieces' ids: an edit with no decision before the cut
+ *  renumbers them when it is retracted or amended (see Ctx.unstable), and the cut is still the one the amend saw. */
 function splitKey(x: CurveSplit): string {
-  return canonical([x.step ?? null, x.curve, x.pieces]);
+  return canonical([x.step ?? null, x.curve, x.pieces.length]);
 }
 
 /** The cuts an amend recorded as already in its curve list (`decided.splits_seen`, CadOps.splitsSeen), when they have
