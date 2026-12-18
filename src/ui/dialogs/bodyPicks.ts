@@ -28,8 +28,10 @@ export function takesBodies(d: Dialog | null): boolean {
   return d?.kind === "combine" || (d?.kind === "extrude" && d.pickTargets === true);
 }
 
-/** The bodies the open dialog has picked, lit as a selection. */
+/** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one
+ *  being picked (dialogs.rs, upstream 0bec5dbbc6): lit the rest of the time, the whole target drew over the sketch being
+ *  extruded. */
 export function pickedBodies(d: Dialog | null): Sel[] {
-  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "extrude" && (d.operation === "join" || d.operation === "cut") ? (d.targets ?? []) : [];
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "extrude" && (d.operation === "join" || d.operation === "cut") && d.pickTargets ? (d.targets ?? []) : [];
   return names.map((body) => ({ kind: "body", body }));
 }

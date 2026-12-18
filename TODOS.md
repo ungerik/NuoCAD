@@ -235,7 +235,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.
 - **Stage 1 landed 2026-12-07 (assets and tokens):** `scripts/gen-ui-assets.ts` reads `crates/look/icons/design` and `crates/color/inputs/palette.toml` at `54dafd85`; `scripts/gen-theme-tokens.ts` generates the 271 tokens' light and dark values (269 taken) for `theme.ts`; IBM Plex replaces Ubuntu Light; the command list holds the 493-id scope, with Project, Intersect and Include 3D Geometry kept in SKETCH › CREATE until stage 2. **Icons and upstream's brand licence:** since 2026-11-10 most masters are under `LICENSE-BRAND`, whose §3a needs the maintainers' written permission to use them in another program, so the script vendors only masters published under MIT OR Apache-2.0 (60 from the pin, 375 as they were before the licence) and leaves out 125 (`src/ui/assets/icons/SOURCE.md` lists them). **Owner decision (2026-12-07): draw NuoCAD's own** for the 13 masters in-scope commands use (`src/ui/assets/icons-nuocad`), so every command works now; the drawings still need a visual review (below). A master that comes into scope later and is not vendored needs a NuoCAD drawing too (`tests/ui.test.ts` fails until it has one).
-- **Review NuoCAD's own icons (P2, owner):** the 18 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
+- **Review NuoCAD's own icons (P2, owner):** the 21 drawings in `src/ui/assets/icons-nuocad` (five added at the `0d753a90` pin: Group, Overhang, Midsurface, Wedge, Review; two at `b01cd951`: Offset Curve in a Face, Living Hinge) (README there lists the commands) were drawn quickly, so that no in-scope command shows the placeholder. They are not final. Look at them in the toolbar in light and dark and at 26 px and 16 px, then redraw what reads badly: the Dome and Dogbone figures and the Pierce plane are the weakest. A redrawn one replaces the file of the same name. Nothing else changes.
 - **What:** Between `e9b1a077` and `e9490093` upstream replaced the shell NuoCAD ported (17 commits: a0c1a672, c2e3bdfe, 845edeba, 837dbe66, 1122cd44, 7026248e, dad56187, a5e0fe3e, f2eaead5, 57aad71b, a3e2fe25, d45fcce7, 41f5957d, 6c9ddc25, 6f521991, 6decbf40, c78095cc). What it changed:
   - **Tabs:** MODEL, SURFACE, ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW, plus SKETCH and SHEET METAL. The SKETCH panels become CREATE, MODIFY, PATTERN, CONSTRAIN (a 3-column gallery), REFERENCE, CONFIGURE and FINISH SKETCH. The layout comes from `workspace.rs SECTIONS`, not the registry.
   - **Layout:** floating cards (gap 7, radius 8) and 26 px browser rows. The command line is removed, and the S box becomes a command search anchored to the ribbon.
@@ -429,6 +429,44 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** human S / CC S per small bullet, human M / CC S-M per M bullet.
   **Priority:** P2. **Depends on:** the owner decisions for the bullets they name.
 
+## P2 — Upstream changes found at b01cd951, not ported yet
+
+- **What:** The `b01cd951` pin move (CHANGELOG "pin moved to b01cd951") recorded a decision for every change to a
+  ported unit; each row's `notes` names the upstream commit. The port round that followed (CHANGELOG "ports from
+  b01cd951") took the offset, DXF, extrude-profile, Break/Trim, circle-line fillet and `inspect.measure` items and
+  all 10 UI PORT commits; `sketch.dimension` `far` with the x/y circle dimensions followed (CHANGELOG
+  "sketch.dimension far"). What is left:
+  - **`sketch.dimension` leftovers:** two points (and a line) still choose their axis by NuoCAD's older
+    `autoOrientation`, where circles now use upstream's `linear_axis` (a tenth past the ends, the pull seen from the
+    end passed); moving the points to it changes where existing text reads horizontal or vertical (S; ask the owner
+    whether recorded dimensions may change). The Dimension tool picks only the open sketch's entities, so upstream's
+    clicks on a body's round edge (03376f9a2a, 53e60edac1) wait for the tool to pick model edges.
+  - **Offset leftovers:** a driving dimension on an offset whose arcs meet tangent stays refused (NuoCAD keeps an
+    offset arc's own arc rules in the solve, so the joint would be held twice); upstream's
+    `offset_pinned_point_curve` (Fix and drag of a solved offset's points) waits on the #28023 Fix guard in the
+    0d753a90 section.
+  - **Extrude-profile leftovers:** upstream's enclosed-gap rule (#19963); the self-crossing outline warning for
+    `solid.emboss` and `surface.extrude` (upstream warns for every feature that takes profiles).
+  - **Circle-line fillet leftovers:** a line whose part past the circle is held (or whose length is held) is
+    refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
+    Fillet tool does not send its click as `at`.
+  - **Break/Trim follow-up (owner question):** `solid.engrave`'s `curves` (NuoCAD's own command) do not follow a
+    later Break or Trim; upstream's change covers `surface.extrude` only.
+  - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
+    and `rotation` and 3D sketch curves), `sketch_move_classic`, expressions in the fields, Tab between fields,
+    arrows giving way head-on, the anchor snapping to points and non-line curves.
+  - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
+    question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
+    sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);
+    upstream's red tint for cut faces in previews; the construction-window half of e82b91ef5b.
+  - **Refused for now (overlay `rejectedModes` and `rejected`):** `sketch.move` `spatial`/`rotation`, 3D operands
+    of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `file.save_mesh`
+    `curved_faces`.
+  - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
+    `parameters.group.*` (4), `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`.
+- **Why:** Behaviour inside ported commands is easy to lose between pin moves.
+- **Effort:** S each. **Priority:** P2. **Depends on:** the owner questions named above.
+
 ## P2 — Upstream changes found at 0d753a90, not ported yet
 
 - **What:** The `0d753a90` pin move (CHANGELOG "pin moved to 0d753a90") recorded a decision for every change to a
@@ -441,8 +479,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (4312e960f7, #30249); `sketch.intersect` counts a lone linked point as present only when it reads the same
     bodies (#30183, `geometryPresent` in `src/sketch/link.ts`); a picked loop whose curves were all deleted is
     left out with a warning at replay (#31105, `selectProfiles`); Perpendicular of a line and a circle or arc
-    holds the line through the centre (#29416); `sketch.dimension` `aligned` means distance (#26398) and a length
-    set to 0 and back parts its ends (89b2d13699); Fix refuses to release an offset-pinned point (#28023); model
+    holds the line through the centre (#29416); a `sketch.dimension` length set to 0 and back parts its ends
+    (89b2d13699; `aligned` meaning distance, #26398, came with `far`); Fix refuses to release an offset-pinned point (#28023); model
     operands for `equal.curves`, `horizontal_vertical.points` and `curvature` a/b; `sketch.offset`
     `construction` (#29333); Move keeps a held point and moves the rest (#24823); Mirror about an origin or
     construction axis (6634b6e282); Trim of a whole source releases a line-and-arc offset (#26522); the conflict
@@ -453,7 +491,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (equal or parallel) came with e0c7fe50d0 (#20489); a Coincident on a point already at a line's Midpoint reports
     that Midpoint (#20489); the Coincident tool's UI says when two points merged (the reply's `merged`).
   - **Medium (M each):** a curve pick matched by its loop order (#30310, with the twin-region item above);
-    `sketch.dimension` `far` and x/y circle dimensions (#26202); the conflict probe (75d880c685); Midpoint
+    the conflict probe (75d880c685); Midpoint
     shifts a dimensioned slot whole (#26218); tangent at the touch point on splines, conics and ellipses
     (3c271adf90); Break reuses held points (#30180, with #18811); the Extend rewrite (#25266, #25534) and
     extending splines and conics; fillet of crossing circles (#2379), T-junctions (#28556), spent lines

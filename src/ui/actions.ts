@@ -7,9 +7,11 @@ import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
 import type { EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
+import { applyGridChoice } from "./sketch/grid";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
+import { newMoveDialog } from "./dialogs/sketchMove";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -21,7 +23,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -57,8 +59,8 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
-/** The regions an extrude without profiles takes on the sketch, by their picks: every profile, except that a loop
- *  inside another is its hole (the sketch view's `material`, as replay builds the default). */
+/** The regions an extrude without profiles takes on the sketch, by their picks: every profile of the drawn curves,
+ *  except that a loop inside another is its hole (the sketch view's `material`, as replay builds the default). */
 export function defaultRegions(snap: Snapshot, sketch: string | null): ProfilePick[] {
   const sk = snap.sketches.find((k) => k.stepId === sketch);
   return sk ? sk.profiles.filter((p) => p.material).map((p) => p.pick) : [];
@@ -170,8 +172,8 @@ export async function start(id: string): Promise<void> {
       return;
     }
     // A drawing tool starts with nothing selected, so Construction then switches the drawing mode instead of the
-    // curves picked before (upstream c1aa8e43d, #17440). Move works on the selection, so it keeps it.
-    if (TOOLS[id]!.kind === "draw" && id !== "sketch.move" && s.selection.length) s.select(null);
+    // curves picked before (upstream c1aa8e43d, #17440).
+    if (TOOLS[id]!.kind === "draw" && s.selection.length) s.select(null);
     startTool(id);
     return;
   }
@@ -227,8 +229,7 @@ export async function start(id: string): Promise<void> {
     case "solid.fillet": {
       if (sketching) await finishSketch();
       const edges = preselectedEdges();
-      s.select(null);
-      s.openDialog({ kind: "fillet", edges, radius: "2 mm" });
+      s.openDialog({ kind: "fillet", edges, radius: "2 mm" }, true);
       return;
     }
     case "solid.emboss": {
@@ -268,30 +269,32 @@ export async function start(id: string): Promise<void> {
       if (sketching) await finishSketch();
       // The bodies selected fill the inputs (dialogs.rs preselection): the first is the target, the rest are tools.
       const picked = [...new Set(s.selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
-      s.select(null);
       const [target = null, ...tools] = picked;
-      s.openDialog({ kind: "combine", target, tools, operation: "join", keepTools: false, active: target ? "tools" : "target" });
+      s.openDialog({ kind: "combine", target, tools, operation: "join", keepTools: false, active: target ? "tools" : "target" }, true);
       return;
     }
     case "sketch.pattern.rectangular":
     case "sketch.pattern.circular": {
       // What is selected becomes the pattern's entities (dialogs.rs:1-3); clicks in the sketch then fill its inputs.
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
-      s.select(null);
-      s.openDialog(newPatternDialog(id, entities));
+      s.openDialog(newPatternDialog(id, entities), true);
+      return;
+    }
+    case "sketch.move": {
+      // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities.
+      const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
+      s.openDialog(newMoveDialog(entities), true);
       return;
     }
     case "sketch.offset": {
       // The curves selected become its input (the dialog pattern); more are picked in the viewport.
       const curves = s.selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : []));
-      s.select(null);
-      s.openDialog({ kind: "offset", curves, mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true });
+      s.openDialog({ kind: "offset", curves, mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true }, true);
       return;
     }
     case "inspect.measure": {
       const items = s.selection.slice(-2);
-      s.select(null);
-      s.openDialog({ kind: "measure", items });
+      s.openDialog({ kind: "measure", items }, true);
       return;
     }
     case "sketch.intersect": {
@@ -301,8 +304,7 @@ export async function start(id: string): Promise<void> {
         const found = modelRef(x);
         return found && !("refused" in found) ? [{ ref: found.ref, label: found.label }] : [];
       });
-      s.select(null);
-      s.openDialog({ kind: "intersect", items, bodies, projectionLink: true });
+      s.openDialog({ kind: "intersect", items, bodies, projectionLink: true }, true);
       return;
     }
     case "sketch.redefine": {
@@ -415,6 +417,8 @@ export async function createSketchOn(plane: "XY" | "XZ" | "YZ" | { readonly face
   // From a right-click menu there is no dialog to close and no tool waiting: the sketch opens and the view turns to it.
   const fromDialog = s.dialog?.kind === "createSketch";
   const r = await s.mutate({ op: "sketch.create", params: { plane } }, typeof plane === "string" ? `sketch on the ${plane} plane` : `sketch on ${what ?? "a face"}`);
+  // The new sketch starts with the Sketch Grid choice made last (sketch/grid.ts, upstream be9ecd4d0c).
+  if (r.ok) applyGridChoice(r.result.feature);
   const opened = () => {
     const id = useStore.getState().snapshot?.state.activeSketch;
     if (id) lookAtOpenedSketch(id);

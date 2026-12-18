@@ -313,6 +313,45 @@ describe("sketch.export_dxf", () => {
     expect(es.map((e) => e.kind)).toEqual(["LWPOLYLINE"]);
     expect(Math.abs(lwArea(es[0]!))).toBeCloseTo(100, 6);
   });
+
+  // Value: protects=upstream export_keeps_every_outline_of_nested_and_crossing_profiles (834ee53b8f): a joined export
+  // draws every other nesting level, a hole matched by its curves and its area, so rings three and four deep and the lens
+  // and crescents of crossing circles inside a rectangle all reach the file and insert again as the same regions;
+  // fails_when=a hole is matched by its curves alone (the lens and crescents are lost) or a level is drawn twice or not
+  // at all; why_new=the 834ee53b8f port; seam=sketch.insert_dxf reads the file back; no_claim=SVG (sketch.export_svg is
+  // not ported) and `curves: exact` (refused).
+  it("keeps every outline of nested profiles and of crossing circles in a hole (834ee53b8f)", () => {
+    const circle = (x: number, r: number) => ["sketch.circle.center", { center: [x, 0], radius: r }] as const;
+    // Two circles of radius 10, 12 apart: the lens they share and the two crescents (upstream's oracle values).
+    const lens = 200 * Math.acos(0.6) - 6 * Math.sqrt(256);
+    const crescent = 100 * Math.PI - lens;
+    const cases: [(readonly [string, Record<string, unknown>])[], number[]][] = [
+      [[circle(0, 30), circle(0, 20), circle(0, 10)], [100 * Math.PI, 300 * Math.PI, 500 * Math.PI]],
+      [[circle(0, 40), circle(0, 30), circle(0, 20), circle(0, 10)], [100 * Math.PI, 300 * Math.PI, 500 * Math.PI, 700 * Math.PI]],
+      [[["sketch.rectangle.two_point", { p0: [-20, -15], p1: [35, 15] }], circle(0, 10), circle(12, 10)], [lens, crescent, crescent, 55 * 30 - (lens + 2 * crescent)]],
+    ];
+    for (const [draw, expected] of cases) {
+      const ops = open();
+      for (const [cmd, params] of draw) must(ops.execute(cmd, params, meta(ops, cmd)));
+      for (const params of [{ join: true }, { join: true, layers: "roles" as const }]) {
+        const text = must(ops.sketch.exportDxf(params)).dxf;
+        const read = new PilotCadOps(kernel, solver);
+        const r = must(read.execute("sketch.insert_dxf", { text }, meta(read, "read it back")));
+        const sketch = read.sketches().find((k) => k.stepId === r.sketch)!;
+        const net = (l: readonly (readonly [number, number])[]) => Math.abs(l.reduce((a, q, i) => a + q[0] * l[(i + 1) % l.length]![1] - l[(i + 1) % l.length]![0] * q[1], 0)) / 2;
+        const got = sketch.profiles.map((p) => net(p.outer) - p.holes.reduce((a, h) => a + net(h), 0)).sort((a, b) => a - b);
+        const want = [...expected].sort((a, b) => a - b);
+        expect(got, `${JSON.stringify(params)}: ${got}`).toHaveLength(want.length);
+        // The sketch view's polylines follow arcs to 0.01 mm, so the areas agree to about a tenth of a mm² per loop.
+        got.forEach((g, i) => expectClose(g, want[i]!, 0.5));
+      }
+    }
+    // Under roles, the disc inside the ring inside the ring is cut out (CUT), as the same circle is without `join`.
+    const rings = open();
+    for (const [cmd, params] of [circle(0, 30), circle(0, 20), circle(0, 10)]) must(rings.execute(cmd, params, meta(rings, cmd)));
+    const layers = entities(must(rings.sketch.exportDxf({ join: true, layers: "roles" })).dxf).map((e) => [e.groups.find(([c]) => c === 8)?.[1], Math.round(Math.abs(lwArea(e)))]);
+    expect(layers.sort()).toEqual([["CUT", 1257], ["CUT", 314], ["OUTLINE", 2827]]);
+  });
 });
 
 describe("splines and ellipses in DXF", () => {

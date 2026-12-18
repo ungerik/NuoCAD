@@ -1,0 +1,67 @@
+// inspect.measure's count_only and limit/offset paging (upstream 711a833fe1 at b01cd9515700, its
+// measure_and_document_inspect_count_and_page test): twelve 4 mm cubes, counted, paged and refused as upstream does.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { box, kernel, must, refused, solver } from "./support.js";
+
+/** Upstream's twelve Part0..Part11, 4 mm cubes on a 10 mm grid of four columns (corner [(i % 4) * 10, (i / 4) * 10, 0]). */
+function twelveParts(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  for (let i = 0; i < 12; i++) {
+    const x = (i % 4) * 10;
+    const y = Math.floor(i / 4) * 10;
+    box(ops, { p0: [x, y], p1: [x + 4, y + 4], distance: 4, name: `Part${i}` });
+  }
+  return ops;
+}
+
+describe("inspect.measure count_only and paging", () => {
+  // Value: protects=count_only answers {body_count} alone, limit/offset measure one page with body_count the number
+  // matching, offset and truncated, and the plain reply carries body_count with no paging keys (upstream 711a833fe1);
+  // fails_when=the page is cut wrong, body_count counts the page, or offset/truncated leak into the plain reply;
+  // why_new=the keys were refused before this port; seam=none; no_claim=document.inspect's paging (not ported: NuoCAD
+  // has no document.inspect).
+  it("counts, pages and keeps the plain reply as upstream's", () => {
+    const ops = twelveParts();
+    const plain = must(ops.inspect.measure({}));
+    expect(plain.body_count).toBe(12);
+    expect(plain.bodies).toHaveLength(12);
+    expect(plain).not.toHaveProperty("offset");
+    expect(plain).not.toHaveProperty("truncated");
+
+    expect(must(ops.inspect.measure({ count_only: true }))).toEqual({ body_count: 12 });
+    expect(must(ops.inspect.measure({ body: "Part3", count_only: true }))).toEqual({ body_count: 1 });
+
+    const last = must(ops.inspect.measure({ limit: 5, offset: 10 }));
+    expect(last.bodies.map((b) => b.name)).toEqual(["Part10", "Part11"]);
+    expect(last).toMatchObject({ body_count: 12, offset: 10, truncated: false });
+    expect(last.bodies[0]!.measures.volume_mm3).toBeCloseTo(64, 6); // a 4 mm cube
+
+    const first = must(ops.inspect.measure({ limit: 5 }));
+    expect(first.bodies.map((b) => b.name)).toEqual(["Part0", "Part1", "Part2", "Part3", "Part4"]);
+    expect(first).toMatchObject({ body_count: 12, offset: 0, truncated: true });
+
+    const past = must(ops.inspect.measure({ offset: 20 }));
+    expect(past).toEqual({ body_count: 12, bodies: [], offset: 20, truncated: false });
+
+    // count_only does not read the page: limit and offset are checked but ignored.
+    expect(must(ops.inspect.measure({ count_only: true, limit: 2, offset: 1 }))).toEqual({ body_count: 12 });
+    // A read through the registry's generic entry gives the same reply.
+    expect(must(ops.read("inspect.measure", { count_only: true }))).toEqual({ body_count: 12 });
+  });
+
+  // Value: protects=a limit under 1, a negative or fractional offset and a non-boolean count_only are BadParams at their
+  // key (upstream read_limit, read_offset); fails_when=a bad page is clamped or throws; why_new=new keys; seam=none.
+  it("refuses a limit under 1, an offset under 0 or not whole, and a count_only that is no boolean", () => {
+    const ops = twelveParts();
+    const pointer = (p: Record<string, unknown>) => refused(ops.read("inspect.measure", p), "BadParams").context["pointer"];
+    expect(pointer({ limit: 0 })).toBe("/limit");
+    expect(pointer({ limit: 1.5 })).toBe("/limit");
+    expect(pointer({ limit: "5" })).toBe("/limit");
+    expect(pointer({ offset: -1 })).toBe("/offset");
+    expect(pointer({ offset: 1.5 })).toBe("/offset");
+    expect(pointer({ count_only: "yes" })).toBe("/count_only");
+    expect(refused(ops.read("inspect.measure", { limit: 0 }), "BadParams").what).toContain("a whole number of at least 1");
+  });
+});

@@ -24,10 +24,13 @@ import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
+import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";
+import { moveDialogPicks } from "../dialogs/sketchMove";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
 import { EmbossHandles } from "./EmbossHandles";
+import { SketchMoveHandles } from "./SketchMoveHandles";
 import { InsertSvgGhost } from "./InsertSvgGhost";
 import { CanvasImages } from "./CanvasImages";
 import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
@@ -58,7 +61,8 @@ import { setLineResolution } from "./lines";
 import { NavBar, useNavMode, type StickyMode } from "./NavBar";
 import { hoverLit } from "./hover";
 import { flatFaceNormal, pickAt, type Pick, type PickInput } from "./pick";
-import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type BodyTint, type SketchLit } from "./scene";
+import { Body, CameraAnimator, EdgeHighlight, FaceHover, Grid, Origin, Sketch, toWorld, type SketchLit } from "./scene";
+import { previewLooks, type BodyLook } from "./previewLook";
 import { minZoomDistance, onPlane, rayAt, syncCamera, toScreen, view } from "./view";
 import { drawnCamera, useViewSettings } from "./viewSettings";
 import { prefs } from "../prefs";
@@ -409,6 +413,7 @@ export function Viewport() {
   const showOrigin = useStore((s) => s.showOrigin);
   const visualStyle = useViewSettings((v) => v.visualStyle);
   const showGrid = useViewSettings((v) => v.showGrid);
+  const sketchGridOn = useStore((s) => !s.snapshot?.state.activeSketch || !s.hiddenGrid.has(s.snapshot.state.activeSketch));
   const status = useStore((s) => s.status);
   const lookReq = useStore((s) => s.lookAtSketch);
   const fitReq = useStore((s) => s.fitRequest);
@@ -471,15 +476,12 @@ export function Viewport() {
   }, [status]);
 
   // What is drawn: the preview's bodies while a dialog previews, else the committed ones.
-  const bodies: { view: BodyView; tint: BodyTint }[] = useMemo(() => {
-    const committed = snap?.bodies ?? [];
-    if (!preview) return committed.map((v) => ({ view: v, tint: "normal" as const }));
-    const byName = new Map(committed.map((b) => [b.name, b]));
-    return preview.snapshot.bodies.map((v) => {
-      const old = byName.get(v.name);
-      return { view: v, tint: !old ? ("preview_new" as const) : old.meshId !== v.meshId ? ("preview_add" as const) : ("normal" as const) };
-    });
-  }, [snap, preview]);
+  // A changed body keeps its own colour, the faces the previewed feature adds tinted (previewLook.ts, upstream 0bec5dbbc6).
+  const combinePreview = dialog?.kind === "combine";
+  const bodies: BodyLook[] = useMemo(
+    () => previewLooks(snap?.bodies ?? [], preview && { bodies: preview.snapshot.bodies, feature: preview.snapshot.result.feature }, combinePreview),
+    [snap, preview, combinePreview],
+  );
   const meshOf = (id: string) => preview?.meshes.get(id) ?? meshes.get(id);
   // The hover names a committed body's item (pickInput): lit on the drawn body that is that body, else over the preview
   // from the committed mesh, so the face or edge lit is the one a click picks (hover.ts).
@@ -511,7 +513,7 @@ export function Viewport() {
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
-    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
+    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...moveDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
     const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
@@ -617,6 +619,8 @@ export function Viewport() {
       if (id) return s.setHover(null);
     }
     const sk = activeSketch();
+    // Over Move/Copy's handles or its value box (SketchMoveHandles.tsx), nothing under them is hovered.
+    if (sk && s.dialog?.kind === "sketchMove") return s.setHover((e.target as Element).closest?.(".move-grip, .canvas-value") ? null : sketchMoveHover(sk, x, y));
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
       const hit = sketchSelAt(sk, x, y, { midpoints: !s.dialog });
@@ -724,6 +728,8 @@ export function Viewport() {
       const sk = activeSketch();
       // A pattern dialog takes clicks in the sketch into its active input.
       if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y, { midpoints: false }));
+      // So does Move/Copy (sketch/moveDialog.ts).
+      if (sk && dlg?.kind === "sketchMove") return sketchMoveClick(sk, x, y, e.altKey || e.ctrlKey || e.metaKey);
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
         const hit = sketchSelAt(sk, x, y, { midpoints: false });
@@ -897,13 +903,14 @@ export function Viewport() {
       <Canvas camera={view.camera} frameloop="demand" gl={{ antialias: true, alpha: true }} dpr={[1, 2]} style={{ position: "absolute", inset: 0 }}>
         <Sync />
         <CameraAnimator />
-        {/* An open sketch has its grid whatever the Grid switch says (viewport.rs build_sketch_scene). */}
-        {(activeFrame || showGrid) && <Grid frame={activeFrame} />}
+        {/* An open sketch shows its grid unless its Sketch Grid is off; outside a sketch the Grid switch decides
+            (viewport.rs build_sketch_scene, grid_shown; upstream be9ecd4d0c). */}
+        {(activeFrame ? sketchGridOn : showGrid) && <Grid frame={activeFrame} />}
         {(showOrigin || dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertPlane) && <Origin xray={dialog?.kind === "createSketch" || dialog?.kind === "redefine" || insertXray} hover={hover} />}
         <CanvasImages />
-        {bodies.map(({ view: b, tint }) => {
+        {bodies.map(({ view: b, tint, added }) => {
           const m = meshOf(b.meshId);
-          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
+          return m && !hidden.has(b.name) ? <Body key={`${b.name}-${b.meshId}`} view={b} mesh={m} tint={tint} added={added} hover={hovered.body} selection={lit.length ? [...selection, ...lit] : selection} style={visualStyle} /> : null;
         })}
         {hovered.over && hoverOverMesh && (hovered.over.kind === "edge"
           ? <EdgeHighlight mesh={hoverOverMesh} index={hovered.over.index} kind="hover" />
@@ -934,6 +941,7 @@ export function Viewport() {
       <TraceRegionOverlay />
       <ExtrudeArrow />
       <EmbossHandles />
+      <SketchMoveHandles />
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />

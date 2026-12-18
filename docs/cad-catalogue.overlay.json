@@ -1,6 +1,6 @@
 {
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
-  "pin": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
+  "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
   "entries": {
     "body.edge_lines": {
       "canonicalId": "body.edge_lines",
@@ -3094,6 +3094,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "engine.script_types": {
+      "canonicalId": "engine.script_types",
+      "toolName": "engine_script_types",
+      "method": "ops.engine.scriptTypes",
+      "namespace": "engine",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "expr.evaluate": {
       "canonicalId": "expr.evaluate",
       "toolName": "expr_evaluate",
@@ -3165,6 +3179,20 @@
       "namespace": "file",
       "effects": "file-io",
       "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "file.export_face_dxf": {
+      "canonicalId": "file.export_face_dxf",
+      "toolName": "file_export_face_dxf",
+      "method": "ops.file.exportFaceDxf",
+      "namespace": "file",
+      "effects": "mutating",
+      "batchable": true,
       "supportedVariants": [],
       "rejectedModes": [],
       "dependencies": [],
@@ -3452,6 +3480,7 @@
         "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
         "lay_on_print_faces (body.print_face is not ported)",
         "flat_faces (OCCT meshes a flat face from its boundary, as upstream's compact; upstream's shaped faces come from its own mesher)",
+        "curved_faces (shaped|chord, upstream ef26d25133: OCCT's tessellation is set by quality or chord alone)",
         "solids: face (file.export_stl's per-face ASCII solids)"
       ],
       "dependencies": [],
@@ -4050,7 +4079,9 @@
       "effects": "read-only",
       "batchable": false,
       "supportedVariants": [
-        "body (one body by name; default all)"
+        "body (one body by name; default all)",
+        "count_only (only body_count; upstream 711a833fe1)",
+        "limit, offset (page the bodies, adding offset and truncated; upstream 711a833fe1)"
       ],
       "rejectedModes": [
         "items (one or two selections, a face or edge by body and point or index: length, diameter, min/max distance, angle; a later unit)",
@@ -4067,6 +4098,25 @@
             "maxLength": 200,
             "x-kind": "body-ref",
             "description": "one body by name; default all"
+          },
+          "count_only": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "only body_count of the matching bodies, nothing listed or measured; default false"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "x-kind": "count",
+            "description": "at most this many bodies; the reply adds offset and truncated, body_count staying the number matching; default all; not read with count_only"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "x-kind": "count",
+            "description": "skip this many matching bodies first; the reply adds offset and truncated; default 0; not read with count_only"
           }
         },
         "x-kind": "object"
@@ -4075,6 +4125,21 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "body_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "how many bodies match: all of them, or the one named"
+          },
+          "offset": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the first body's index among the matching; with limit or offset"
+          },
+          "truncated": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "more matching bodies follow this page; with limit or offset"
+          },
           "bodies": {
             "type": "array",
             "items": {
@@ -4214,11 +4279,12 @@
               ],
               "x-kind": "object"
             },
-            "x-kind": "array"
+            "x-kind": "array",
+            "description": "each matching body measured; left out with count_only"
           }
         },
         "required": [
-          "bodies"
+          "body_count"
         ],
         "x-kind": "object"
       },
@@ -4701,6 +4767,20 @@
       "resultSchema": null,
       "authored": false
     },
+    "model.select": {
+      "canonicalId": "model.select",
+      "toolName": "model_select",
+      "method": "ops.model.select",
+      "namespace": "model",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "model.threads": {
       "canonicalId": "model.threads",
       "toolName": "model_threads",
@@ -5015,6 +5095,62 @@
       "resultSchema": null,
       "authored": false
     },
+    "parameters.group.assign": {
+      "canonicalId": "parameters.group.assign",
+      "toolName": "parameters_group_assign",
+      "method": "ops.parameters.groupAssign",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.group.create": {
+      "canonicalId": "parameters.group.create",
+      "toolName": "parameters_group_create",
+      "method": "ops.parameters.groupCreate",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.group.delete": {
+      "canonicalId": "parameters.group.delete",
+      "toolName": "parameters_group_delete",
+      "method": "ops.parameters.groupDelete",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "parameters.group.rename": {
+      "canonicalId": "parameters.group.rename",
+      "toolName": "parameters_group_rename",
+      "method": "ops.parameters.groupRename",
+      "namespace": "parameters",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "parameters.import": {
       "canonicalId": "parameters.import",
       "toolName": "parameters_import",
@@ -5131,6 +5267,20 @@
       "canonicalId": "select.clear",
       "toolName": "select_clear",
       "method": "ops.select.clear",
+      "namespace": "select",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "select.dimensions_on_click": {
+      "canonicalId": "select.dimensions_on_click",
+      "toolName": "select_dimensions_on_click",
+      "method": "ops.select.dimensionsOnClick",
       "namespace": "select",
       "effects": "mutating",
       "batchable": true,
@@ -8125,7 +8275,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a drawn 3D line with a plane or {face, body?} (upstream ad618c4388; 3D sketches are not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -8502,7 +8654,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "a drawn 3D curve with a 2D curve, model edge or plane (upstream ad618c4388; 3D sketches are not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -9188,13 +9342,14 @@
               "distance_x",
               "distance_y",
               "offset",
+              "aligned",
               "length",
               "radius",
               "diameter",
               "angle",
               "arc_length"
             ],
-            "description": "what to measure; default auto, inferred from the entities (and text_at). distance_x and distance_y are horizontal and vertical, offset is distance. A point, line or circle with a circle or arc measures to its edge whatever the type, as upstream; sweep, overall_length, major and minor are not ported"
+            "description": "what to measure; default auto, inferred from the entities (and text_at). distance_x and distance_y are horizontal and vertical, offset and aligned are distance. A point, line or circle with a circle or arc measures to its edge, a point or a circle along x or y with horizontal or vertical (and with auto as text_at says), as upstream; sweep, overall_length, major and minor are not ported"
           },
           "orientation": {
             "enum": [
@@ -9202,7 +9357,7 @@
               "vertical",
               "aligned"
             ],
-            "description": "with type auto or distance: horizontal or vertical measures along that axis, as type does; aligned (and any other type) leaves the type as it is"
+            "description": "with type auto or distance: horizontal or vertical measures along that axis, as type does; aligned measures the distance between them wherever text_at is; with any other type it is ignored"
           },
           "value": {
             "type": "number",
@@ -9238,6 +9393,23 @@
               "driven"
             ],
             "description": "place a dimension the sketch already determines as driven instead of refusing it"
+          },
+          "far": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                {
+                  "$ref": "#/$defs/model_operand"
+                }
+              ]
+            },
+            "maxItems": 2,
+            "description": "circles or arcs among entities, each written as entities writes it (an id, or a model edge such as {edge: {step, role}}), to measure to their far edge, the side that faces away from the other entity (upstream #26202): from a point, the distance to the edge across the centre; from a line, the distance to the far edge; between two circles, the far edge of each one named (both: the overall extent, centre distance plus both radii); a slot's two caps both named: its overall length. Along x or y (type or orientation horizontal or vertical, or text_at past the two with auto), the circles' extreme points along it. Default: none, the near edges"
           },
           "sketch": {
             "type": "string",
@@ -10774,7 +10946,9 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "a whole circle and a line as a and b, rounded at their crossing, at picking the circle's side kept (upstream cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": {
@@ -10871,13 +11045,13 @@
           },
           "a": {
             "type": "string",
-            "description": "first of two lines meeting at the corner; with b",
+            "description": "first of two curves meeting at the corner (lines, arcs, or a whole circle and a line); with b",
             "minLength": 1,
             "maxLength": 200
           },
           "b": {
             "type": "string",
-            "description": "second of two lines meeting at the corner; with a",
+            "description": "second of two curves meeting at the corner; with a",
             "minLength": 1,
             "maxLength": 200
           },
@@ -10886,6 +11060,10 @@
             "minimum": 0.000001,
             "maximum": 1000000,
             "description": "mm, every listed corner rounded alike"
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "with a and b naming a whole circle and a line: a spot on the circle; the round keeps the side of the circle it is on (default: the half turn anticlockwise from the crossing)"
           },
           "sketch": {
             "type": "string",
@@ -10942,6 +11120,17 @@
               }
             ],
             "description": "a corner: a point id, {point}, or {a, b} naming two lines that meet"
+          },
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
           }
         }
       },
@@ -11437,7 +11626,8 @@
         "dpi and size_from viewbox (SVG-only: a DXF has no pixels and no sheet)",
         "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
         "DWG (a DWG is not a DXF: save it as DXF first)",
-        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)"
+        "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)",
+        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; 3D sketches are not ported: a drawing that leaves one plane is flattened, and the reply warns so, without upstream's `three_d` hint)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -12872,10 +13062,26 @@
                 "circles": {
                   "enum": [
                     "crossing",
-                    "nested"
+                    "nested",
+                    "overall",
+                    "far_a",
+                    "far_b"
                   ],
                   "x-kind": "one-of",
-                  "description": "how two circles a distance measures lie: crossing (the overlap) or nested (one inside the other)"
+                  "description": "which edges a distance between two circles measures: crossing (the overlap) or nested (one inside the other) between near edges, overall (both far edges), far_a or far_b (the far edge of a or of b)"
+                },
+                "far": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "a distance from a point or a line measured to the circle's far edge"
+                },
+                "axis": {
+                  "enum": [
+                    "horizontal",
+                    "vertical"
+                  ],
+                  "x-kind": "one-of",
+                  "description": "a distance to a circle's edge measured along x (horizontal) or y (vertical) rather than aligned"
                 },
                 "at": {
                   "type": "array",
@@ -13002,7 +13208,7 @@
                 "material": {
                   "type": "boolean",
                   "x-kind": "flag",
-                  "description": "stage 1: an extrude naming no profiles takes it (a loop inside another is its hole)"
+                  "description": "stage 1: an extrude naming no profiles takes it (the drawn curves' profiles, a loop inside another its hole)"
                 },
                 "pick": {
                   "anyOf": [
@@ -14014,7 +14220,9 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [],
-      "rejectedModes": [],
+      "rejectedModes": [
+        "spatial / rotation (move planar curves into exact 3D curves, upstream 7e99baf300; 3D sketches are not ported)"
+      ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -16977,7 +17185,7 @@
       "batchable": true,
       "supportedVariants": [
         "sketch (a finished sketch's step id; defaults to the last finished sketch)",
-        "profiles: omitted (every profile, a loop inside another its hole), \"all\", or picks by index, {curves} or {point}, as solid.extrude takes them",
+        "profiles: omitted (every drawn profile, a loop inside another its hole), \"all\" (every drawn profile), or picks by index, {curves} or {point}, as solid.extrude takes them",
         "depth (number, mm)",
         "mode: emboss|deboss (default emboss: raised and joined; deboss: sunk and cut)",
         "targets (body names, recorded by the step that made each; default every body before the step; with face, only the face's body)",
@@ -17017,7 +17225,7 @@
             "description": "the finished sketch whose profiles are embossed, by its step id; defaults to the last finished sketch"
           },
           "profiles": {
-            "description": "the profiles to emboss: by default every profile, a loop inside another being its hole; \"all\" for every profile; or picks by index, by the curves of a profile's outer loop or by a point inside it, as solid.extrude takes them",
+            "description": "the profiles to emboss: by default every profile of the drawn curves (projected reference curves count only when nothing drawn closes), a loop inside another being its hole; \"all\" for every such profile; or picks by index, by the curves of a profile's outer loop or by a point inside it, as solid.extrude takes them",
             "oneOf": [
               {
                 "const": "all"
@@ -17183,7 +17391,7 @@
         "distance2 or through_all2 (upstream Two Sides: the second side runs the other way from the first; a negative distance2 turns it to the first side's way)",
         "taper and taper2 (upstream's draft angle in degrees, positive growing the profile toward the far end; each side of a symmetric or two-sided extrude drafted from the sketch's plane, taper2 defaulting to taper; walls of lines, arcs and circles)",
         "sketch (defaults to the last finished sketch)",
-        "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
+        "profiles: omitted (every profile of the drawn curves, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172; curves a Project or an Include made count only when nothing drawn closes, upstream default_extrude_profiles, and a join over a projected outline and its inward offset fills the centre and says how to pick the rim, #32645), \"all\" (every profile of the drawn curves), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
         "name",
         "operation: new|join|cut|intersect (upstream extrude_from)",
         "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
@@ -17330,7 +17538,7 @@
             "description": "the second side's draft angle in degrees; only with distance2; defaults to taper"
           },
           "profiles": {
-            "description": "the profiles to extrude, fused into one body: by default every profile, a loop inside another being its hole and a loop inside that hole material again; \"all\" for every profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
+            "description": "the profiles to extrude, fused into one body: by default every profile of the drawn curves (projected reference curves count only when nothing drawn closes), a loop inside another being its hole and a loop inside that hole material again; \"all\" for every such profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
             "oneOf": [
               {
                 "const": "all"
@@ -17707,6 +17915,20 @@
       "canonicalId": "solid.hole",
       "toolName": "solid_hole",
       "method": "ops.solid.hole",
+      "namespace": "solid",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "solid.living_hinge": {
+      "canonicalId": "solid.living_hinge",
+      "toolName": "solid_living_hinge",
+      "method": "ops.solid.livingHinge",
       "namespace": "solid",
       "effects": "mutating",
       "batchable": true,
@@ -18164,7 +18386,7 @@
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
         "curves: open or closed chains of sketch curves meeting end to end (upstream curve_chains)",
-        "profiles: \"all\" (the default when no curves are given: every profile, shared sides merged), or index, {curves: [ids]} and {point: [x, y]} picks as solid.extrude",
+        "profiles: \"all\" (the default when no curves are given: every profile of the drawn curves, shared sides merged), or index, {curves: [ids]} and {point: [x, y]} picks as solid.extrude",
         "name (a surface body: walls only, no caps; each wall faces the curve's direction crossed with the sketch normal)"
       ],
       "rejectedModes": [
@@ -18217,7 +18439,7 @@
             "description": "sketch curve ids (not construction geometry), chained end to end where their ends meet within 1e-6 mm (turned round where they must be): each chain, open or closed, sweeps one run of walls. With profiles, both are swept"
           },
           "profiles": {
-            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile, the sides two regions share merged away (upstream merge_regions); \"all\" for every profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
+            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile of the drawn curves (projected reference curves count only when nothing drawn closes), the sides two regions share merged away (upstream merge_regions); \"all\" for every such profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
             "oneOf": [
               {
                 "const": "all"
@@ -18502,6 +18724,20 @@
       "canonicalId": "surface.patch",
       "toolName": "surface_patch",
       "method": "ops.surface.patch",
+      "namespace": "surface",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "surface.rebuild": {
+      "canonicalId": "surface.rebuild",
+      "toolName": "surface_rebuild",
+      "method": "ops.surface.rebuild",
       "namespace": "surface",
       "effects": "mutating",
       "batchable": true,

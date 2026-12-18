@@ -11,7 +11,7 @@ import type { Solve, SolveOptions } from "./solver.js";
 import { outputPoints, pruneOffsets, releaseForTrim } from "./offset.js";
 import { CUT_TOL, intersectionsWithin, isFull, onBounded, paramOf, pointOf, range, shapeOf, type Shape } from "./shape.js";
 import { freePolyline } from "./profiles-freeform.js";
-import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
+import { addArc, addConstraint, addLine, addLineAt, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, curveRolePoint, renameCurve, dist, endsOf, fresh, mapConstraintRefs, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, sub, type CurveSplit, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 export { CUT_TOL };
 
@@ -248,7 +248,7 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   const b = around(cuts, full, tq);
   if (!b.length) {
     removeCurve(m, id);
-    pruneOffsets(m); // a source taken away whole is refused, as a delete of it is (offset.ts)
+    pruneOffsets(m); // a source taken away whole is refused (upstream: the refresh fails, "offset source vanished")
     return { deleted: id, removed: removedPiece };
   }
   const witnesses = distanceWitnesses(m, id);
@@ -277,7 +277,33 @@ export function trimCurve(m: SketchModel, id: string, at: Vec2): TrimOutcome {
   }
   removeCurve(m, gone);
   renameStrayOwnPoints(m, id);
+  recordSplit(m, id, keep);
   return { trimmed: id, removed: removedPiece };
+}
+
+/** A Break or Trim cut curve `id` into `pieces` (upstream cut_pieces): kept in the sketch's splits, so a feature that
+ *  lists the curve follows every piece (followSplits). A cut that left one piece (a circle trimmed into an arc) made no
+ *  new curve and records nothing. */
+function recordSplit(m: SketchModel, id: string, pieces: readonly string[]): void {
+  if (pieces.length < 2) return;
+  m.splits = [...(m.splits ?? []), { curve: id, pieces: [...pieces] }];
+}
+
+/**
+ * Upstream FeatureKind::follow_split_curve (53fceb367d): a feature's list of curves after every Break and Trim of the
+ * sketch that ran after the feature (`after`), each cut curve's id replaced in place by its pieces, in the order the cuts
+ * ran, so a wall drawn along a curve keeps its whole run. A piece the list names already (an amend that listed it) is
+ * not listed twice.
+ */
+export function followSplits(curves: readonly string[], splits: readonly CurveSplit[] | undefined, after: (split: CurveSplit) => boolean): string[] {
+  let list = [...curves];
+  for (const s of splits ?? []) {
+    if (!after(s)) continue;
+    const i = list.indexOf(s.curve);
+    if (i >= 0) list.splice(i, 1, ...s.pieces);
+  }
+  list = list.filter((c, i) => list.indexOf(c) === i);
+  return list;
 }
 
 /** The point-line distances measured from an end of line `id` to a line parallel to it (upstream remove_piece's
@@ -385,10 +411,13 @@ export function trimAlong(m: SketchModel, path: readonly Vec2[], run: TrimPathRu
     run.crossings++;
     run.after = [x.si, x.t];
     const before = { points: [...m.points], curves: [...m.curves], constraints: [...m.constraints], counters: { ...m.counters }, offsets: m.offsets };
+    const splits = m.splits;
     try {
       run.trimmed.push(trimCurve(m, x.id, x.q));
     } catch (e) {
       Object.assign(m, before);
+      if (splits) m.splits = splits;
+      else delete m.splits;
       const why = e instanceof Error ? e.message : String(e);
       if (!run.skipped.includes(why)) run.skipped.push(why);
     }
@@ -494,6 +523,7 @@ export function breakCurve(m: SketchModel, id: string, at: Vec2 | null, points: 
   });
   tie(m, pieces);
   renameStrayOwnPoints(m, id);
+  recordSplit(m, id, pieces);
   return pieces;
 }
 

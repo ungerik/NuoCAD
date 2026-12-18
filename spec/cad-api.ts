@@ -239,7 +239,8 @@ export interface SketchFinishParams { readonly sketch?: string }
 export interface SolidExtrudeParams { readonly distance: Millimetres; readonly extent?: "distance" | "symmetric"; readonly direction?: "positive" | "negative"; readonly profiles?: "all" | readonly (number | { readonly curves: readonly string[] } | { readonly point: readonly [number, number] })[]; readonly sketch?: string; readonly name?: string }
 /** `edges`: each edge once (a role and an index naming one edge count as a repeat), at most 1,000 references. */
 export interface SolidFilletParams { readonly edges: readonly EntityRef[] | { readonly all: string }; readonly radius: Millimetres }
-export interface InspectMeasureParams { readonly body?: string }
+/** count_only answers body_count alone; limit (at least 1) and offset (at least 0) page the bodies (upstream 711a833fe1). */
+export interface InspectMeasureParams { readonly body?: string; readonly count_only?: boolean; readonly limit?: number; readonly offset?: number }
 export interface ParametersChangeParams { readonly name: string; readonly expression: Expr; readonly unit?: "mm" | "deg" | ""; readonly comment?: string; readonly new_name?: string }
 
 /** Params of a typed method, else an open object (its contract is the overlay's paramsSchema, once authored). */
@@ -270,7 +271,13 @@ export interface SolidOps extends NamespaceOps<"solid"> {
   readonly fillet: Mutation<SolidFilletParams>;
 }
 export interface InspectOps extends NamespaceOps<"inspect"> {
-  readonly measure: (params: InspectMeasureParams) => Result<{ readonly bodies: readonly { readonly name: string; readonly measures: Measures }[] }>;
+  readonly measure: {
+    (params: InspectMeasureParams & { readonly count_only: true }): Result<{ readonly body_count: number }>;
+    /** body_count: all matching bodies; offset and truncated come with limit or offset. */
+    (params: InspectMeasureParams & { readonly count_only?: false }): Result<{ readonly body_count: number; readonly bodies: readonly { readonly name: string; readonly measures: Measures }[]; readonly offset?: number; readonly truncated?: boolean }>;
+    /** A flag known only at run time: bodies comes only when it is false. */
+    (params: InspectMeasureParams): Result<{ readonly body_count: number; readonly bodies?: readonly { readonly name: string; readonly measures: Measures }[]; readonly offset?: number; readonly truncated?: boolean }>;
+  };
 }
 export interface ParametersOps extends NamespaceOps<"parameters"> {
   readonly change: Mutation<ParametersChangeParams>;

@@ -1,0 +1,12 @@
+{
+  "description": "Offset of an outline with a short line across a corner (solidcraft 6c157cd66c, 694dad64cd, 241d58d2cc, #32535): a 62 x 48 rectangle with its corner cut by 0.8 mm, offset 4.5 mm inward from a pick of the cut itself; the cut, which the sides' copies run over, is left out and the copy is four lines meeting at their crossing; an amend to 0.3 mm, where the cut would have room for a copy, refused; an amend to 4 mm, still run over, moving the copy; the ring extruded.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rectangle with its top right corner cut", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [62, 0], [62, 47.2], [61.2, 48], [0, 48]], "closed": true, "connect": false } } },
+    { "intent": "4.5 mm inside, picked by the cut: four lines", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.2"], "distance": 4.5, "side": [47, 6] } } },
+    { "intent": "0.3 mm, where the cut would have room for a copy", "call": { "op": "amend", "stepId": "$2", "params": { "distance": 0.3 } }, "refused": "BadParams" },
+    { "intent": "4 mm, the cut still run over", "call": { "op": "amend", "stepId": "$2", "params": { "distance": 4 } } },
+    { "intent": "done sketching", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the ring and its middle", "call": { "op": "solid.extrude", "params": { "distance": 5, "name": "Frame" } } }
+  ]
+}

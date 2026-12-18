@@ -69,3 +69,11 @@ export function featureList(snap: Snapshot): FeatureItem[] {
   }
   return out;
 }
+
+/** The bodies the features of `steps` made, as V on their Features rows shows and hides them (context_menu.rs
+ *  toggle_visibility, upstream dd4a40b25c, #31675: session.feature_bodies, a body standing for the feature that last
+ *  built it, as upstream's `feature`). Sketches have their own visibility and make no body. */
+export function bodiesMadeBy(snap: Pick<Snapshot, "state" | "steps">, steps: readonly string[]): string[] {
+  const features = new Set(steps.filter((id) => snap.steps.some((s) => s.stepId === id && s.command !== "sketch.create" && !s.retracted)));
+  return snap.state.bodies.filter((b) => features.has(b.step)).map((b) => b.name);
+}

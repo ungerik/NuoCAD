@@ -281,18 +281,19 @@ describe("the S box's sketch commands", () => {
 
 describe("a replay of the sketch packages' view state", () => {
   // Value: protects=the session track's display event carries the Projected Geometries switch (the sketches whose linked
-  // geometry is hidden), the construction drawing mode and the sketch the Sketch Report window shows, each recorded when
-  // it changes; a track without them (recorded before) still reads, one with them malformed is skipped; the replay
-  // bar names a dialog by its title; fails_when=switching one of the three leaves no event, or the bar prints
-  // "sketchPattern dialog"; why_new=TODOS.md P2 (Replays); seam=TrackRecorder, eventShapeOk, ReplayBar's outLabel.
-  it("records the Projected Geometries switch, the drawing mode and the Sketch Report window", async () => {
+  // geometry is hidden), the Sketch Grid switch (the sketches whose grid is hidden), the construction drawing mode and
+  // the sketch the Sketch Report window shows, each recorded when it changes; a track without them (recorded before)
+  // still reads, one with them malformed is skipped; the replay bar names a dialog by its title; fails_when=switching
+  // one of the four leaves no event (a hidden grid did: a replay showed it again), or the bar prints "sketchPattern
+  // dialog"; why_new=TODOS.md P2 (Replays); seam=TrackRecorder, eventShapeOk, ReplayBar's outLabel.
+  it("records the Projected Geometries and Sketch Grid switches, the drawing mode and the Sketch Report window", async () => {
     await sketchOnXY();
     const sketch = activeSketch()!.stepId;
     const rec = new TrackRecorder();
     rec.start();
     try {
       const display = () => rec.recorded().filter((e): e is Extract<TrackEvent, { kind: "display" }> => e.kind === "display").at(-1)!;
-      expect(display()).toMatchObject({ projected: [], construction: false, report: null });
+      expect(display()).toMatchObject({ projected: [], grid: [], construction: false, report: null });
       const n = rec.recorded().length;
       useStore.getState().toggleProjected(sketch);
       expect(rec.recorded().length).toBe(n + 1);
@@ -303,17 +304,21 @@ describe("a replay of the sketch packages' view state", () => {
       useStore.setState({ sketchReport: sketch });
       expect(rec.recorded().length).toBe(n + 3);
       expect(display().report).toBe(sketch);
+      useStore.getState().setSketchGrid(sketch, false);
+      expect(rec.recorded().length).toBe(n + 4);
+      expect(display().grid).toEqual([sketch]);
       expect(eventShapeOk(display())).toBe(true);
     } finally {
       rec.dispose();
       setDrawingLineType(0);
-      useStore.setState({ sketchReport: null });
+      useStore.setState({ sketchReport: null, hiddenGrid: new Set() });
     }
     const base = { rev: 0, t: 0, kind: "display", hidden: [], origin: true, theme: "dark", snap: true } as const;
     expect(eventShapeOk(base)).toBe(true);
     expect(eventShapeOk({ ...base, projected: [5] } as never)).toBe(false);
     expect(eventShapeOk({ ...base, construction: "yes" } as never)).toBe(false);
     expect(eventShapeOk({ ...base, report: 7 } as never)).toBe(false);
+    expect(eventShapeOk({ ...base, grid: [5] } as never)).toBe(false);
     expect(outLabel({ dialog: { rev: 0, t: 0, kind: "dialog", dialog: { kind: "offset", curves: [], mode: "one", distance: "2 mm", distance2: "2 mm", flip: false, chain: true } } })).toBe("the Offset dialog");
     expect(outLabel({ tool: { rev: 0, t: 0, kind: "tool", tool: "sketch.line" } })).toBe("Line");
     expect(outLabel({})).toBeNull();

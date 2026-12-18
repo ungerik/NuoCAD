@@ -16,15 +16,15 @@ import { copyThrough, entitiesOf, mirror, moveInPlace, rigid } from "../sketch/t
 import { followPatternSeeds, placePattern, type SketchPattern } from "../sketch/pattern.js";
 import { applyPattern, isPatternEdit, PATTERN_KEYS, type PatternMade } from "./sketchpattern.js";
 import { filletAt, prepareCorner } from "../sketch/corners.js";
-import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, type OffsetChain } from "../sketch/offset.js";
+import { applyOffset, cornerCurves, placeOffsets, pruneOffsets, refuseMovingCopies, refuseOffsetEnds, releaseCornerOffsets, releaseOffsetsFollowing, type OffsetChain } from "../sketch/offset.js";
 import { breakCurve, chamferCorner, cornerOf, extendCurve, extendPair, filletCorner, MAX_BREAK_POINTS, MAX_PATH_POINTS, trimCurve, trimPath, type TrimOutcome } from "../sketch/modify.js";
 import type { Solve, SolveReport } from "../sketch/solver.js";
 import { anchorsOf, breakLink, followAnchors, followLink, linksOf, pruneLinks, sketchAxisCurve, sketchAxisGeom, sketchAxisLine, sketchAxisOf } from "../sketch/link.js";
-import { isLinkCommand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
+import { isLinkCommand, isModelOperand, linkEdit, OPERAND_KEYS, projectOperands, type ReadRefs } from "./links.js";
 import { parseCrossing, placeCrossing } from "../sketch/crossing.js";
 import { constrainPolygon } from "../sketch/polygonConstraint.js";
 import { autoConstrain } from "../sketch/autoConstrain.js";
-import { edgeDimension } from "../sketch/edgeDimension.js";
+import { edgeDimension, settlePointSide } from "../sketch/edgeDimension.js";
 import { flipForNegative, flipsWhenNegative } from "../sketch/negativeDimension.js";
 import { ellipseMinorFromPoint, MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { endLeg, fitEndDirection, SPLINE_DEGREE, splineDefect } from "../sketch/spline.js";
@@ -180,7 +180,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.auto_constrain": ["tolerance", "angle_tolerance", "dimensions", "datum", "sketch"],
-  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "far", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
@@ -190,7 +190,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.trim.path": ["points", "sketch"],
   "sketch.break": ["curve", "at", "points", "sketch"],
   "sketch.extend": ["curve", "curves", "at", "sketch"],
-  "sketch.fillet": ["point", "points", "a", "b", "radius", "sketch"],
+  "sketch.fillet": ["point", "points", "a", "b", "radius", "at", "sketch"],
   "sketch.chamfer.equal_distance": ["point", "points", "a", "b", "distance", "sketch"],
   "sketch.chamfer.two_distance": ["point", "points", "a", "b", "distance", "distance2", "sketch"],
   "sketch.chamfer.distance_angle": ["point", "points", "a", "b", "distance", "angle", "sketch"],
@@ -746,6 +746,7 @@ export function adoptIds(m: SketchModel, edit: SketchEdit, prior: SketchDecision
   m.constraints = m.constraints.map((c) => (made.has(c.id) ? { ...c, id: id(c.id), kind: mapConstraintRefs(c.kind, id, id) } : c));
   if (m.patterns) m.patterns = m.patterns.map((x) => renamePattern(x, id));
   if (m.offsets) m.offsets = m.offsets.map((o) => ({ ...o, sources: o.sources.map((s) => ({ ...s, curve: id(s.curve) })), outputs: o.outputs.map(id), ...(o.roles ? { roles: o.roles.map((r) => ({ ...r, output: id(r.output), start: id(r.start), end: id(r.end) })) } : {}) }));
+  if (m.splits) m.splits = m.splits.map((x) => ({ ...x, curve: id(x.curve), pieces: x.pieces.map(id) }));
   recount([...[...made, ...mergedIds, ...reserved].map(id), ...linkIds]);
   const hold = (h: Hold | undefined): Hold | undefined =>
     h ? { points: h.points.map(id), radii: h.radii.map(id), ...(h.mover ? { mover: { points: h.mover.points.map(id), radii: h.mover.radii.map(id), lines: h.mover.lines.map(id) } } : {}) } : undefined;
@@ -1259,14 +1260,21 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
         return { created: created(), strict: true };
       }
       if (want === c.driven) return { created: created(), strict: false };
-      const kind = want ? c.kind : { ...c.kind, value: typed === undefined ? measureDimension(m, c.kind) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };
+      // A point that crossed the edge of a circle while its dimension only measured stays where it is once the dimension
+      // drives (upstream settle_point_side, 3cf72dd8a1).
+      const settled = want ? c.kind : settlePointSide(m, c.kind);
+      const kind = want ? c.kind : { ...settled, value: typed === undefined ? measureDimension(m, settled) : isAngle(c.kind) ? (typed * Math.PI) / 180 : typed };
       m.constraints[i] = { ...c, kind, driven: want };
       return want ? { created: created(), strict: false } : { created: created(), strict: true, constraint: id };
     }
     case "sketch.delete": {
       const ids = p["entities"];
       if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch entity ids");
-      deleteEntities(m, ids.map((id, i) => str(id, `entities[${i}]`)));
+      const named = ids.map((id, i) => str(id, `entities[${i}]`));
+      // A curve an offset follows can go: the offset is released and its copies stay as ordinary curves (upstream
+      // e0c81dbd39), before the curves go so the copies' dimension leaves with the offset.
+      releaseOffsetsFollowing(m, deletedCurves(m, named));
+      deleteEntities(m, named);
       pruneLinks(m);
       pruneOffsets(m);
       return { created: created(), strict: false };
@@ -1669,7 +1677,7 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
 
 /** The corners a fillet or chamfer takes (upstream corner_list): `point`, `a` and `b`, or `points` (each a point
  *  reference, {point} or {a, b}). */
-function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b?: string }[] {
+function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b?: string; at?: Vec2 }[] {
   const one = (v: unknown, what: string): { point?: string; a?: string; b?: string } => {
     if (typeof v === "string") return { point: v };
     if (v !== null && typeof v === "object" && !Array.isArray(v)) {
@@ -1685,7 +1693,8 @@ function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b
     return list.map((v, i) => one(v, `points[${i}]`));
   }
   if (p["point"] !== undefined) return [one(p["point"], "point")];
-  return [one({ a: p["a"], b: p["b"] }, "a and b")];
+  // `at` (sketch.fillet): the side of a whole circle kept when it is rounded with a line (corners.ts openCircleCorner).
+  return [{ ...one({ a: p["a"], b: p["b"] }, "a and b"), ...(p["at"] !== undefined ? { at: vec2(p["at"], "at") } : {}) }];
 }
 
 /** The most corners one fillet or chamfer takes. */
@@ -2298,8 +2307,11 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   let keepParallel: { line: string; to: string } | null = null;
   const reading = p["reading"];
   if (reading !== undefined && reading !== "direct" && reading !== "supplement") throw new RangeError("reading must be direct or supplement");
-  // To a circle's edge, or an arc's length (upstream #4064, #1803, #754).
-  const edge = edgeDimension(m, e0, e1, ty);
+  // To a circle's edge, or an arc's length (upstream #4064, #1803, #754); `far` takes a circle or arc to its far edge
+  // (#26202).
+  const far = farCircles(m, p, ents);
+  const taken = { farTaken: false };
+  const edge = edgeDimension(m, e0, e1, ty, { far, taken, ...(textAt ? { textAt } : {}) });
   if (edge) k = edge;
   else if (ty === "arc_length") throw new RangeError("arc_length needs an arc, alone or with one of its end points");
   else if (!e1 && "curve" in e0) {
@@ -2365,6 +2377,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else {
     throw new RangeError("cannot dimension that combination of entities");
   }
+  if (far.size && !taken.farTaken) throw new RangeError("`far` takes a circle or arc measured from a point, a line or another circle or arc");
   if (reading !== undefined && k.kind !== "angle") throw new RangeError("reading applies to an angle between two lines");
   const angle = k.kind === "angle" || k.kind === "line_angle";
   let value = k.value;
@@ -2430,6 +2443,24 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   };
 }
 
+/** What `far` must be, in upstream's words (schema/sketch_dimension.rs FAR_FORM). */
+export const FAR_FORM = "`far` must list the ids of circles or arcs among `entities`";
+
+/** Upstream dimension_result's `far` (#26202): ids from `entities` of circles or arcs to measure to their far edge, the
+ *  side that faces away from the other entity; each must be one of the entities and a circle or arc. */
+function farCircles(m: SketchModel, p: Record<string, unknown>, ents: readonly unknown[]): Set<string> {
+  const f = p["far"];
+  if (f === undefined || f === null) return new Set();
+  if (!Array.isArray(f) || !f.every((x) => typeof x === "string" || isModelOperand(x))) throw new RangeError(FAR_FORM);
+  // A model edge none of the entities names (one they name is by now the curve it projects to, links.ts farAsEntities).
+  if (f.some(isModelOperand)) throw new RangeError("`far` names an object, which is not one of the `entities`");
+  const stray = f.find((id) => !ents.includes(id));
+  if (stray !== undefined) throw new RangeError(`\`far\` names \`${stray}\`, which is not one of the \`entities\``);
+  const notRound = f.find((id) => !m.curves.some((c) => c.id === id && (c.type === "circle" || c.type === "arc")));
+  if (notRound !== undefined) throw new RangeError(`\`far\` names \`${notRound}\`, which is not a circle or arc`);
+  return new Set(f as string[]);
+}
+
 /** Refuses two entities no dimension rule took (an ellipse or a spline with a line, circle, arc or point) in upstream's
  *  words, the last arm of sketch.rs dimension_result, naming the pair in pick order. */
 function refusePair(m: SketchModel, e0: Ent, e1: Ent): never {
@@ -2449,7 +2480,9 @@ function dimensionType(p: Record<string, unknown>): string {
   if (UNPORTED_DIMENSION_TYPES.includes(ty)) throw new RangeError(`dimension type ${ty} is not ported`);
   const o = p["orientation"] === undefined ? undefined : str(p["orientation"], "orientation").toLowerCase();
   if ((ty === "distance" || ty === "auto") && (o === "horizontal" || o === "vertical")) return o;
-  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" ? "distance" : ty === "arclength" ? "arc_length" : ty;
+  // `aligned`, as orientation or as type, is the distance between them wherever the text is (c7ffca3d2a, #26398).
+  if ((ty === "distance" || ty === "auto") && o === "aligned") return "distance";
+  return ty === "distance_x" ? "horizontal" : ty === "distance_y" ? "vertical" : ty === "offset" || ty === "aligned" ? "distance" : ty === "arclength" ? "arc_length" : ty;
 }
 
 /** Whether `c` is the linked line of an origin axis ({axis}) or a sketch axis (`x` / `y`). */
@@ -2546,6 +2579,12 @@ export function midpointOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 |
 
 /** Upstream sketch_delete: curves (their own points go when no other curve uses them), points (the curves on them
  *  go too) and constraints; constraints that name anything removed go with it. The origin stays. */
+/** The curves a delete of `ids` takes away: those named and those on a named point. */
+function deletedCurves(m: SketchModel, ids: readonly string[]): Set<string> {
+  const named = new Set(ids);
+  return new Set(m.curves.filter((c) => named.has(c.id) || curvePoints(c).some((q) => named.has(q))).map((c) => c.id));
+}
+
 export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
   const curves = new Set<string>(), points = new Set<string>(), cons = new Set<string>();
   for (const id of ids) {

@@ -8,10 +8,12 @@ import { disabledReason, start } from "../src/ui/actions.js";
 import { combineCall, extrudeCall } from "../src/ui/dialogs/calls.js";
 import { pickBody, pickedBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
-import { featureFolder, featureList } from "../src/ui/shell/features.js";
+import { bodiesMadeBy, featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
-import { connected, mutated } from "./ui-support.js";
+import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
+import { previewLooks } from "../src/ui/viewport/previewLook.js";
+import { connected, mutated, standInKeys } from "./ui-support.js";
 
 /** Two overlapping boxes, A and B, as the UI's calls build them. */
 async function twoBoxes(): Promise<{ a: string; b: string }> {
@@ -133,5 +135,165 @@ describe("the Extrude dialog's Operation and Target Bodies", () => {
     const first = useStore.getState().snapshot!.steps.find((s) => s.command === "solid.extrude")!.stepId;
     await editFeature(first);
     expect(Object.keys((extrudeCall(dialog("extrude")) as Extract<OpCall, { op: "amend" }>).params).sort()).toEqual(["direction", "distance", "extent", "profiles"]);
+  });
+});
+
+describe("the Join preview", () => {
+  // Value: protects=upstream 0bec5dbbc6: an extrude's Join preview draws its target in its own colour with only the faces
+  // the extrude adds tinted (preview.rs tint_new), and Target Bodies are lit only while that input is being picked; a
+  // Combine's target is still drawn whole in the added colour; fails_when=the joined body is painted whole, its own faces
+  // are tinted, nothing is tinted, or the target stays lit while profiles are picked; why_new=solidcraft port at
+  // b01cd951; seam=the store's preview over an in-process runtime, previewLooks, bodyPicks pickedBodies.
+  it("tints only the added faces and lights the targets only while they are picked", async () => {
+    const { a: boxA, b: boxB } = await twoBoxes();
+    await mutated({ op: "sketch.create", params: { plane: { face: { step: boxA, role: "top" } } } }, "on A's top");
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [2, 2], p1: [6, 6] } }, "a boss");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    await start("solid.extrude");
+    useStore.getState().patchDialog({ operation: "join", targets: ["A"], distance: "5 mm" });
+    expect(pickedBodies(dialog("extrude"))).toEqual([]); // the profiles are being picked: the target is not lit
+    useStore.getState().patchDialog({ pickTargets: true });
+    expect(pickedBodies(dialog("extrude"))).toEqual([{ kind: "body", body: "A" }]);
+    useStore.getState().patchDialog({ pickTargets: false });
+
+    const call = extrudeCall(dialog("extrude")) as OpCall;
+    useStore.getState().requestPreview(call);
+    for (let i = 0; i < 200 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const preview = useStore.getState().preview!.snapshot;
+    const looks = previewLooks(useStore.getState().snapshot!.bodies, { bodies: preview.bodies, feature: preview.result.feature });
+    const a = looks.find((l) => l.view.name === "A")!;
+    expect(a.tint).toBe("normal");
+    // The boss's four walls and its top; A's own faces (its top now has a hole the boss fills) keep the body's colour.
+    expect(a.added!.map((k) => a.view.faces[k]!.ref?.role)).toEqual(["side:l1", "side:l2", "side:l3", "side:l4", "top"].map((r) => `${boxA}:${preview.result.feature}:${r}`));
+    expect(a.view.faces.length).toBe(11);
+    expect(looks.find((l) => l.view.name === "B")).toMatchObject({ tint: "normal" });
+    expect(looks.find((l) => l.view.name === "B")!.added).toBeUndefined(); // unchanged: the same mesh
+    // A Combine's target stays drawn whole in the added colour.
+    expect(previewLooks(useStore.getState().snapshot!.bodies, { bodies: preview.bodies, feature: preview.result.feature }, true).find((l) => l.view.name === "A")!.tint).toBe("preview_add");
+    useStore.getState().openDialog(null);
+
+    // A fillet's rounds are what it adds: B's other faces keep its colour.
+    useStore.getState().openDialog({ kind: "fillet", edges: [], radius: "1 mm" });
+    useStore.getState().requestPreview({ op: "solid.fillet", params: { edges: { all: boxB }, radius: 1 } });
+    for (let i = 0; i < 200 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const rounded = useStore.getState().preview!.snapshot;
+    const b = previewLooks(useStore.getState().snapshot!.bodies, { bodies: rounded.bodies, feature: rounded.result.feature }).find((l) => l.view.name === "B")!;
+    expect(b.tint).toBe("normal");
+    expect([b.added!.length, b.view.faces.length]).toEqual([20, 26]); // a round per edge and a patch per corner; the 6 sides stay
+    expect(b.added!.every((k) => b.view.faces[k]!.ref!.role!.startsWith(`${rounded.result.feature}:blend(`))).toBe(true);
+    useStore.getState().openDialog(null);
+  });
+});
+
+describe("V on a Features row", () => {
+  // Value: protects=upstream dd4a40b25c (#31675, context_menu.rs toggle_visibility): V on a selected feature row hides
+  // the bodies that feature made and shows them again, all hidden when any shows; a body a later feature rebuilt stands
+  // for that feature, as upstream's; a sketch row is not a feature row here; fails_when=V on a feature row does nothing,
+  // hides a body another feature made, or toggles each body apart; why_new=solidcraft port at b01cd951; seam=the keydown
+  // listener with stand-in events, features bodiesMadeBy.
+  it("hides and shows the bodies the selected features made", async () => {
+    const { a, b } = await twoBoxes();
+    const key = await standInKeys();
+    const s = () => useStore.getState();
+    const hidden = () => [...s().hiddenBodies].sort();
+    s().select({ kind: "feature", step: a });
+    key("v");
+    expect(hidden()).toEqual(["A"]);
+    key("v");
+    expect(hidden()).toEqual([]);
+    // Two rows, one body hidden: V hides both; again, shows both.
+    s().toggleBody("B");
+    s().select({ kind: "feature", step: b }, "toggle");
+    expect(bodiesMadeBy(s().snapshot!, [a, b])).toEqual(["A", "B"]);
+    key("v");
+    expect(hidden()).toEqual(["A", "B"]);
+    key("v");
+    expect(hidden()).toEqual([]);
+    // A body a later feature rebuilt (a fillet) is that feature's: V on the extrude's row leaves it.
+    const fillet = await mutated({ op: "solid.fillet", params: { edges: { all: b }, radius: 1 } }, "round B");
+    s().select({ kind: "feature", step: b });
+    key("v");
+    expect(hidden()).toEqual([]);
+    s().select({ kind: "feature", step: fillet.feature });
+    key("v");
+    expect(hidden()).toEqual(["B"]);
+    key("v");
+    // A sketch's step makes no body.
+    const sketch = s().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
+    expect(bodiesMadeBy(s().snapshot!, [sketch])).toEqual([]);
+    s().select(null);
+  });
+});
+
+describe("Cancel of a pick dialog", () => {
+  // Value: protects=upstream 787e78ab39, aff37b258d, e82b91ef5b (dialogs.rs take_preselection, restore_preselection):
+  // a pick dialog takes the selection into its inputs, and Cancel (its button, Esc, its ribbon button again) puts the
+  // picks back only while nothing changed: no newer selection, no step landed, no Undo or Redo (also when Redo returns
+  // to the same design), the same open sketch; OK keeps nothing back; fails_when=Cancel leaves the selection empty,
+  // restores picks over a newer selection or after an Undo, or OK puts the picks back; why_new=solidcraft port at
+  // b01cd951; seam=actions start, store cancelDialog, Toolbar endRunningCommand, an in-process runtime;
+  // no_claim=upstream's construction-window half of e82b91ef5b (NuoCAD has no construction planes).
+  it("restores the picks it took only when nothing changed meanwhile", async () => {
+    await twoBoxes();
+    const s = () => useStore.getState();
+    const a = { kind: "body", body: "A" } as const;
+    s().select(a);
+    await start("solid.combine");
+    expect([dialog("combine").target, s().selection]).toEqual(["A", []]);
+    s().cancelDialog();
+    expect([s().dialog, s().selection]).toEqual([null, [a]]);
+
+    // The ribbon button again cancels too.
+    await start("solid.combine");
+    expect(endRunningCommand("solid.combine", "button")).toBe(true);
+    expect([s().dialog, s().selection]).toEqual([null, [a]]);
+
+    // A newer selection wins.
+    await start("solid.combine");
+    s().select({ kind: "body", body: "B" });
+    s().cancelDialog();
+    expect(s().selection).toEqual([{ kind: "body", body: "B" }]);
+
+    // Undo meanwhile, or Undo and Redo back to the same design: the picks are not put back.
+    s().select(a);
+    await start("solid.combine");
+    await mutated({ op: "undo" }, "undo");
+    s().cancelDialog();
+    expect(s().selection).toEqual([]);
+    await mutated({ op: "redo" }, "redo");
+    s().select(a);
+    await start("solid.combine");
+    await mutated({ op: "undo" }, "undo");
+    await mutated({ op: "redo" }, "redo");
+    s().cancelDialog();
+    expect(s().selection).toEqual([]);
+
+    // OK: the dialog closes with what it took, nothing comes back.
+    s().select(a);
+    await start("solid.combine");
+    pickBody("B");
+    await mutated(combineCall(dialog("combine")) as OpCall, "join");
+    s().openDialog(null);
+    expect(s().selection).toEqual([]);
+    // Opened with nothing selected, Cancel leaves nothing selected.
+    await start("solid.combine");
+    s().cancelDialog();
+    expect(s().selection).toEqual([]);
+  });
+
+  // Value: protects=the sketch pick dialogs (Offset here) keep and restore sketch curves the same way;
+  // fails_when=Offset clears its picks for good on Cancel; why_new=solidcraft port at b01cd951; seam=actions start,
+  // store cancelDialog.
+  it("restores the sketch curves Offset took", async () => {
+    await connected();
+    const s = () => useStore.getState();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a circle");
+    const circle = s().snapshot!.sketches.at(-1)!.curves[0]!.id;
+    s().select({ kind: "skcurve", id: circle });
+    await start("sketch.offset");
+    expect([dialog("offset").curves, s().selection]).toEqual([[circle], []]);
+    s().cancelDialog();
+    expect(s().selection).toEqual([{ kind: "skcurve", id: circle }]);
   });
 });

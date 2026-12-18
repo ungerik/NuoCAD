@@ -23,6 +23,7 @@ export function NavBar({ mode, setMode }: { mode: StickyMode; setMode: (m: Stick
   const s = useStore.getState();
   const settings = useViewSettings();
   const sketchOpen = useStore((st) => st.snapshot?.state.activeSketch != null);
+  useStore((st) => st.hiddenGrid); // the Display menu's Grid shows the open sketch's
   // The projection the view is drawn with (lib.rs perspective_view): the button is lit by it, not by the setting.
   const drawnPerspective = useSyncedPerspective();
   const [open, setOpen] = useState<OpenMenu | null>(null);

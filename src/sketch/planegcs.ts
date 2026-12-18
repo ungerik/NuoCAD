@@ -11,11 +11,12 @@ import { SolverRestarting, type Determination, type Freedoms, type SketchSolver,
 import { len } from "./curves.js";
 import { ellipseEqualPrims, ellipsePrims, ellipseRadiusPrims, layoutFor, solvedEllipseRadius, type EllipseAim, type EllipseLayouts } from "./planegcs-ellipse.js";
 import { FREE_PASS, fitTurnAngles, smoothPrims, solveFollowingFitEnds, splineTangentPrims, type FitPass } from "./planegcs-freeform.js";
-import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms } from "./offset.js";
+import { offsetDetermination, offsetSolveTerms, solveFollowingSources, type OffsetSolveTerms, type SolvedOffset, type SolvedPiece } from "./offset.js";
 import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
 import { mirroredArcEnds } from "./planegcs-mirror.js";
 import { cycleClosingArcs } from "./planegcs-arcs.js";
+import { edgeSumPrims } from "./planegcs-edges.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -437,7 +438,8 @@ export class PlanegcsSolver implements SketchSolver {
     // Pattern copies nothing else refers to are placed after the solve (planegcs-pattern.ts).
     const plan = patternPlan(model, extra);
     const { out } = plan;
-    for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed });
+    // The copies of an offset the solve reads are unknowns, though the offset marks them fixed (offset.ts solvedOffsets).
+    for (const p of model.points) if (!out.has(p.id)) prims.push({ id: p.id, type: "point", x: p.pos[0], y: p.pos[1], fixed: p.fixed && !terms.freed.has(p.id) });
     // The arc closing a cycle about one centre is held without its end's radius, which the cycle already holds
     // (planegcs-arcs.ts).
     const closing = (built.closing ?? closingArcsOnce(model, terms))(out);
@@ -452,6 +454,7 @@ export class PlanegcsSolver implements SketchSolver {
     }
     prims.push(...plan.extra);
     for (const id of terms.heldRadii) prims.push(...pinRadius(model, L, `#offset.${id}`, curveById(model, id), radiusOf(model, curveById(model, id))));
+    terms.solved.forEach((o, k) => prims.push(...solvedOffsetPrims(model, o, `#offset-solve.${k}`)));
     checkSize(prims);
     const system = new this.mod.GcsSystem() as { dof: () => number };
     const gcs = new GcsWrapper(system as never);
@@ -464,6 +467,47 @@ export class PlanegcsSolver implements SketchSolver {
     }
     return { gcs, system, patternCopies: model.constraints.some((c) => c.kind.kind === "pattern_point" && !out.has(c.id)), points: prims.filter((x) => x.type === "point").length };
   }
+}
+
+/**
+ * The rows that keep a solved offset's copies one offset of their sources at its distance (upstream DrivenOffset::rows
+ * with the distance held, #32863), in planegcs's terms: a copy point at the distance from a source line is a
+ * `p2l_distance`; one on a source's normal at its end a `perpendicular_pppp` (a line) or a `point_on_line_ppp` through the
+ * centre (an arc). A copy arc keeps its source's centre and the gap between their radii; its ends are on its circle by its
+ * own rules, which stand for upstream's rows on an arc (upstream leaves an offset arc's own rules out of the solve). Where
+ * an arc runs on tangent into a line, the line's start is held by the arc's normal alone: the line at the distance there
+ * would hold it twice.
+ */
+function solvedOffsetPrims(m: SketchModel, o: SolvedOffset, tag: string): Primitive[] {
+  const prims: Primitive[] = [];
+  const n = o.pieces.length, gap = Math.abs(o.distance);
+  const signed = (x: SolvedPiece, q: string, id: string) => {
+    if (x.kind === "line") prims.push({ id, type: "p2l_distance", p_id: q, l_id: x.source, distance: gap });
+  };
+  const normal = (x: SolvedPiece, q: string, end: boolean, id: string) => {
+    const at = end ? x.to : x.from;
+    if (x.kind === "line") prims.push({ id, type: "perpendicular_pppp", l1p1_id: x.from, l1p2_id: x.to, l2p1_id: at, l2p2_id: q });
+    else prims.push({ id, type: "point_on_line_ppp", p_id: q, lp1_id: (curveById(m, x.source) as SketchArc).center, lp2_id: at });
+  };
+  o.pieces.forEach((piece, i) => {
+    const before = o.pieces[(i + n - 1) % n]!, t = `${tag}.${i}`;
+    if (piece.kind === "arc") {
+      const src = curveById(m, piece.source) as SketchArc, out = curveById(m, piece.output) as SketchArc;
+      prims.push({ id: `${t}.centre`, type: "p2p_coincident", p1_id: out.center, p2_id: src.center });
+      // Signed as the offset's distance: a forward arc's copy is `distance` inside it, a backward one's outside.
+      const [p1, p2] = piece.forward ? [out.id, src.id] : [src.id, out.id];
+      prims.push({ id: `${t}.radius`, type: "difference", param1: { o_id: p1, prop: "radius" }, param2: { o_id: p2, prop: "radius" }, difference: o.distance });
+    }
+    if (piece.join === "open") normal(piece, piece.start, false, `${t}.start`);
+    else if (piece.join === "corner") signed(before, piece.start, `${t}.start`);
+    else normal(before, piece.start, true, `${t}.start`);
+    if (!(piece.join === "smooth" && before.kind === "arc")) signed(piece, piece.start, `${t}.on`);
+    if (piece.openEnd) {
+      normal(piece, piece.end, true, `${t}.end`);
+      signed(piece, piece.end, `${t}.end-on`);
+    }
+  });
+  return prims;
 }
 
 /** How a system is built beyond the model: a fit point spline Tangent's turn pass (planegcs-freeform.ts), and the arcs
@@ -702,9 +746,10 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts,
     // The distances to a circle's edge (upstream #4064). planegcs reads c2ldistance as |d| − r, so a line cutting the
     // circle keeps its side by continuity, and the cut's reach is the negative gap; c2cdistance reads crossing circles as
     // apart, so an overlap is the negative gap too.
-    case "point_circle_distance": return pointCirclePrims(m, c as SketchConstraint & { kind: { kind: "point_circle_distance" } }, driving);
-    case "line_circle_distance": return one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
-    case "circle_distance": return one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
+    // A far edge (#26202) is a sum of the centres' separation and the radii (planegcs-edges.ts).
+    case "point_circle_distance": return edgeSumPrims(m, c, driving) ?? pointCirclePrims(m, c as SketchConstraint & { kind: { kind: "point_circle_distance" } }, driving);
+    case "line_circle_distance": return edgeSumPrims(m, c, driving) ?? one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
+    case "circle_distance": return edgeSumPrims(m, c, driving) ?? one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
     case "arc_length": return one({ type: "arc_length", a_id: k.curve, dist: k.value });
     case "angle": {
       if (!k.flip) return one({ type: "l2l_angle_ll", l1_id: k.a, l2_id: k.b, angle: k.value });

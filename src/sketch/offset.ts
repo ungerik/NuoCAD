@@ -17,7 +17,7 @@
 import type { Vec2 } from "../kernel/types.js";
 import type { SolveOptions, SolveReport } from "./solver.js";
 import { intersections, paramOn, type AnalyticShape } from "./shape.js";
-import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
+import { addArc, addCircle, addConstraint, addLine, addPoint, coincidentGroups, constraintRefs, curveById, curveEnds, curvePoints, fresh, dist, isDimension, MODEL_RANGE_MM, pointById, resolvePoint, sub, type SketchConstraint, type SketchCurve, type SketchModel } from "./model.js";
 
 /** A source curve of an offset and whether its chain walks it from its stored start to its end (an arc's stored start is
  *  where it begins counter-clockwise). */
@@ -91,6 +91,122 @@ export interface OffsetSolveTerms {
   /** Circles an offset made, whose radius the solve holds (upstream offset_circle_follows_source, #9264): the refresh
    *  sets it from the source after the solve. */
   readonly heldRadii: readonly string[];
+  /** The offsets whose copies the solve reads as unknowns, kept one offset of their sources (solvedOffsets). */
+  readonly solved: readonly SolvedOffset[];
+  /** Their copies' points, which the solve leaves free though the offset marks them fixed. */
+  readonly freed: ReadonlySet<string>;
+}
+
+/** How a piece of a solved offset meets the piece before it (upstream Join): its start is its own (an open chain's start),
+ *  or it starts where the piece before ends, their sources meeting at a corner or tangent. */
+export type SolvedJoin = "open" | "corner" | "smooth";
+
+/** One piece of a solved offset (upstream DrivenPiece): the source and its copy, the source's ends and the copy's ends the
+ *  way the chain runs. */
+export interface SolvedPiece {
+  readonly kind: "line" | "arc";
+  readonly source: string;
+  readonly output: string;
+  readonly forward: boolean;
+  readonly from: string;
+  readonly to: string;
+  readonly start: string;
+  readonly end: string;
+  readonly join: SolvedJoin;
+  /** Its end is its own, not the next piece's start. */
+  readonly openEnd: boolean;
+}
+
+/** An offset of lines and arcs whose copy a driving dimension of its own geometry reads (upstream DrivenOffset with
+ *  `held`, 4ebc50896c and 5224cf3bf0, #32863): its copies are unknowns of the solve, held one offset of their sources at
+ *  `distance` (signed as OffsetChain.distance), so the dimension moves the sources with them. */
+export interface SolvedOffset {
+  readonly distance: number;
+  readonly pieces: readonly SolvedPiece[];
+}
+
+/**
+ * Offset `o` as a solve reads it (upstream driven_offset): null unless each source is a line or an arc with its copy of
+ * the same kind. Joins are found where a piece starts on the point the piece before ends, smooth where their sources run
+ * on tangent. NuoCAD holds an offset arc's ends on its circle (its own centre, upstream #6569), so two arcs meeting
+ * tangent would be held there twice: such an offset is not read (null), its copies held as before.
+ */
+function solvedOffset(m: SketchModel, o: OffsetChain): SolvedOffset | null {
+  if (o.roles || o.sources.length !== o.outputs.length || !o.sources.length) return null;
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const pos = new Map(m.points.map((p) => [p.id, p.pos]));
+  const pieces: { -readonly [K in keyof SolvedPiece]: SolvedPiece[K] }[] = [];
+  for (const [i, s] of o.sources.entries()) {
+    const src = byId.get(s.curve), out = byId.get(o.outputs[i]!);
+    if (!src || !out) return null;
+    const order = (a: string, b: string): [string, string] => (s.forward ? [a, b] : [b, a]);
+    if (src.type === "line" && out.type === "line") {
+      const [from, to] = order(src.start, src.end);
+      pieces.push({ kind: "line", source: src.id, output: out.id, forward: s.forward, from, to, start: out.start, end: out.end, join: "open", openEnd: true });
+    } else if (src.type === "arc" && out.type === "arc") {
+      const [from, to] = order(src.start, src.end), [start, end] = order(out.start, out.end);
+      pieces.push({ kind: "arc", source: src.id, output: out.id, forward: s.forward, from, to, start, end, join: "open", openEnd: true });
+    } else return null;
+  }
+  // The source's direction at its start or end, the way the chain runs.
+  const tangent = (p: SolvedPiece, end: boolean): Vec2 | null => {
+    const a = pos.get(p.from), b = pos.get(p.to);
+    if (!a || !b) return null;
+    if (p.kind === "line") return unit(sub(b, a));
+    const c = byId.get(p.source) as Extract<SketchCurve, { type: "arc" }>, ctr = pos.get(c.center);
+    const r = ctr && unit(sub(end ? b : a, ctr));
+    if (!r) return null;
+    const t = perp(r);
+    return p.forward ? t : scale(t, -1);
+  };
+  const n = pieces.length;
+  for (let i = 0; i < n; i++) {
+    const h = i > 0 ? i - 1 : o.closed ? n - 1 : null;
+    if (h === null || h === i) continue;
+    const before = pieces[h]!, piece = pieces[i]!;
+    if (before.end !== piece.start) continue;
+    const u = tangent(before, true), v = tangent(piece, false);
+    const smooth = u !== null && v !== null && dot(u, v) > 0 && Math.abs(cross(u, v)) < 1e-6;
+    if (smooth && before.kind === "arc" && piece.kind === "arc") return null;
+    piece.join = smooth ? "smooth" : "corner";
+    before.openEnd = false;
+  }
+  return { distance: o.distance, pieces };
+}
+
+/**
+ * The offsets the solve reads (upstream driven_offsets for offset_is_dimensioned, 4ebc50896c and 5224cf3bf0, #32863):
+ * those of lines and arcs with a driving dimension of their own geometry, one that reads a copy and reads nothing but
+ * copies and sources of that offset (a side's length, the gap between two sides). Their copies are then unknowns kept one
+ * offset of their sources, so the dimension moves the sources with them; held in place, as an offset's copies otherwise
+ * are, they could only refuse it. A dimension that reads other geometry too (a free point to a side) moves that geometry
+ * and leaves the sources as drawn. NuoCAD has no driven offset distance (its dimension always drives), so the distance is
+ * always the one held.
+ */
+function solvedOffsets(m: SketchModel): SolvedOffset[] {
+  if (!m.offsets?.length || !m.constraints.length) return [];
+  const dims = m.constraints.filter((c) => !c.driven && isDimension(c.kind) && c.kind.kind !== "offset_distance");
+  if (!dims.length) return [];
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const out: SolvedOffset[] = [];
+  for (const o of m.offsets) {
+    if (o.roles) continue;
+    const outputs = new Set(o.outputs), own = new Set([...o.outputs, ...o.sources.map((s) => s.curve)]);
+    // The curves among `ids` with point `p` as an end (a line's or an arc's).
+    const endOf = (ids: ReadonlySet<string>, p: string) => [...ids].some((id) => {
+      const c = byId.get(id);
+      return (c?.type === "line" || c?.type === "arc") && (c.start === p || c.end === p);
+    });
+    const reads = (c: SketchConstraint) => {
+      const r = constraintRefs(c.kind);
+      const on = r.curves.some((x) => outputs.has(x)) || r.points.some((p) => endOf(outputs, p));
+      return on && r.curves.every((x) => own.has(x)) && r.points.every((p) => endOf(own, p));
+    };
+    if (!dims.some(reads)) continue;
+    const solved = solvedOffset(m, o);
+    if (solved) out.push(solved);
+  }
+  return out;
 }
 
 export function offsetSolveTerms(m: SketchModel): OffsetSolveTerms {
@@ -107,9 +223,14 @@ export function offsetSolveTerms(m: SketchModel): OffsetSolveTerms {
     const k = c.kind;
     if (k.kind === "offset_distance" || (k.kind === "parallel" && pairs.has(`${k.a}\u0000${k.b}`))) ignored.add(c.id);
   }
-  if (!m.offsets?.length) return { ignored, heldRadii: [] };
+  if (!m.offsets?.length) return { ignored, heldRadii: [], solved: [], freed: new Set() };
   const circles = new Set(m.curves.flatMap((c) => (c.type === "circle" ? [c.id] : [])));
-  return { ignored, heldRadii: m.offsets.flatMap((o) => o.outputs).filter((id) => circles.has(id)) };
+  const solved = solvedOffsets(m);
+  const byId = new Map(m.curves.map((c) => [c.id, c]));
+  const freed = new Set(solved.flatMap((o) => o.pieces.flatMap((p) => ownPoints(byId.get(p.output)))));
+  // A point another (held) offset still holds stays fixed.
+  for (const o of m.offsets) if (!solved.some((x) => x.pieces[0]?.output === o.outputs[0])) for (const id of o.outputs) for (const p of ownPoints(byId.get(id))) freed.delete(p);
+  return { ignored, heldRadii: m.offsets.flatMap((o) => o.outputs).filter((id) => circles.has(id)), solved, freed };
 }
 
 /** The points of the copies (an offset arc's own centre included): the refresh moves them after every solve, whatever
@@ -354,6 +475,7 @@ function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<
     } else bad();
   }
   if (!pieces.length) return;
+  refuseRoomForLeftOut(lk, o, outline, pieces, d);
   // Which way a piece runs at `p`: a line along itself, an arc anticlockwise round its centre when followed forward.
   const along = (i: number, p: Vec2): Vec2 => {
     const pc = pieces[i]!.shape, ccw = outline[i]!.ccw;
@@ -393,6 +515,45 @@ function planOffset(lk: Lookup, o: OffsetChain, d: number, writes: { point: Map<
       writes.point.set(pb, b);
     } else bad();
   });
+}
+
+/**
+ * A short line the offset left out when it was made (withoutOverrunLines), because the copies of the pieces beside it met
+ * before its own copy started, is still drawn between two sources that no longer touch (upstream refresh_analytic_offsets,
+ * 241d58d2cc, #32535). While it stays run over, the pieces beside it meet at their crossing as they did. Once its copy has
+ * room (a smaller distance, a longer line), that crossing lies outside the outline: the refresh is refused rather than draw
+ * the copy across the corner.
+ */
+function refuseRoomForLeftOut(lk: Lookup, o: OffsetChain, outline: readonly Outline[], pieces: readonly Piece[], d: number): void {
+  const n = pieces.length;
+  if (outline.length !== n) return;
+  for (let i = 0; i < (o.closed ? n : n - 1); i++) {
+    const j = (i + 1) % n;
+    const from = outline[i]!, to = outline[j]!;
+    // Where source `i` ends and source `j` starts, the way the chain runs.
+    const e = from.ccw === false ? from.a : from.b, s = to.ccw === false ? to.b : to.a;
+    if (dist(e, s) <= 1e-6) continue;
+    const u = unit(sub(s, e));
+    if (!u) continue;
+    const near = (id: string, q: Vec2) => {
+      const at = lk.points.get(id);
+      return at !== undefined && dist(at, q) <= 1e-6;
+    };
+    let drawn = false;
+    for (const c of lk.curves.values()) {
+      if (c.type === "line" && ((near(c.start, e) && near(c.end, s)) || (near(c.start, s) && near(c.end, e)))) {
+        drawn = true;
+        break;
+      }
+    }
+    if (!drawn) continue;
+    const shift = scale(perp(u), d), ca = add(e, shift), cb = add(s, shift);
+    const copy: AnalyticShape = { kind: "line", a: ca, b: cb };
+    const nearest = (shape: AnalyticShape, guess: Vec2): Vec2 | undefined => intersections(shape, copy).sort((p, q) => dist(p, guess) - dist(q, guess))[0];
+    const x = pieces[i]!, y = pieces[j]!;
+    const ja = nearest(x.shape, scale(add(x.b, ca), 0.5)), jb = nearest(y.shape, scale(add(y.a, cb), 0.5));
+    if (ja && jb && dot(sub(jb, ja), u) > 1e-7) fail("a short line this offset left out has room for a copy now: delete the offset and make it again to follow the whole outline");
+  }
 }
 
 /** The closed offset outline's pieces, each cut to its joints (upstream cut_to_joints). */
@@ -735,11 +896,66 @@ function fixPoint(m: SketchModel, id: string): void {
   if (i >= 0) m.points[i] = { ...m.points[i]!, fixed: true };
 }
 
+/** A new piece's carrier: a line, or an arc's whole circle (upstream piece_shape). */
+function newPieceShape(p: NewPiece): AnalyticShape {
+  return p.kind === "line" ? { kind: "line", a: p.a, b: p.b } : { kind: "round", c: p.c, r: p.r, start: 0, sweep: TAU };
+}
+
+/** Upstream TOL in sketch_modify.rs. */
+const OVERRUN_TOL = 1e-7;
+
+/**
+ * The walked chain without the straight pieces its offset at `d` has no room for (upstream without_overrun_lines,
+ * 6c157cd66c, #32535). A line whose two neighbours' copies meet before its own copy starts is overrun: a short line across
+ * a corner, offset inward by more than it reaches. Its neighbours then meet at their own crossing and the line has no copy,
+ * as a corner is trimmed back to the crossing. A line is left out only when both neighbours keep a copy of their own and
+ * those copies cross, so an outline too small for the distance as a whole keeps all its pieces and is refused as before.
+ * One line goes at a time, and what is left is looked at again.
+ */
+function withoutOverrunLines(m: SketchModel, walked: readonly Walk[], closed: boolean, d: number): Walk[] {
+  const order = [...walked];
+  for (;;) {
+    const n = order.length;
+    // A closed outline keeps three pieces, an open chain two.
+    if (n <= (closed ? 3 : 2)) break;
+    const made = order.map((w) => newPiece(m, w, d));
+    if (made.some((p) => p === null)) break;
+    const pieces = made as NewPiece[];
+    // Where the copies of pieces `i` and `j` meet, when they do.
+    const meet = (i: number, j: number): Vec2 | undefined => {
+      const x = pieces[i]!, y = pieces[j]!;
+      if (dist(x.b, y.a) < OVERRUN_TOL * 10) return x.b;
+      const guess = scale(add(x.b, y.a), 0.5);
+      return intersections(newPieceShape(x), newPieceShape(y)).sort((p, q) => dist(p, guess) - dist(q, guess))[0];
+    };
+    const before = (k: number) => (k > 0 ? k - 1 : closed ? n - 1 : null);
+    const after = (k: number) => (k + 1 < n ? k + 1 : closed ? 0 : null);
+    // Whether line `k`'s copy is run over: its joints come out reversed, or meet.
+    const overrun = (k: number): boolean => {
+      const p = pieces[k]!, i = before(k), j = after(k);
+      if (p.kind !== "line" || i === null || j === null) return false;
+      const ja = meet(i, k), jb = meet(k, j);
+      return ja !== undefined && jb !== undefined && dot(sub(jb, ja), sub(p.b, p.a)) <= OVERRUN_TOL * dist(p.a, p.b);
+    };
+    let gone = -1;
+    for (let k = 0; k < n && gone < 0; k++) {
+      const i = before(k), j = after(k);
+      if (i === null || j === null || i === j) continue;
+      if (overrun(k) && !overrun(i) && !overrun(j) && intersections(newPieceShape(pieces[i]!), newPieceShape(pieces[j]!)).length > 0) gone = k;
+    }
+    if (gone < 0) break;
+    order.splice(gone, 1);
+  }
+  return order;
+}
+
 /** Builds one side of a chain offset at the signed distance `d` (upstream offset_side): its copies, Parallel constraints
  *  from source lines to their copies, and the association. The corners start at the ends of the offset pieces; the
  *  refresh of this offset alone then puts them where the pieces meet, by the same rules as every later refresh, and
  *  refuses a shape it cannot take. Returns the copies. */
-function offsetSide(m: SketchModel, order: readonly Walk[], closed: boolean, d: number): string[] {
+function offsetSide(m: SketchModel, walked: readonly Walk[], closed: boolean, d: number): string[] {
+  // The lines the offset has no room for go first: the offset is of what is left (#32535).
+  const order = withoutOverrunLines(m, walked, closed, d);
   const pieces = order.map((w) => newPiece(m, w, d) ?? fail("the offset collapses an arc"));
   const n = pieces.length;
   const corners = closed ? pieces.map((pc) => pc.a) : [...pieces.map((pc) => pc.a), pieces[n - 1]!.b];
@@ -1113,9 +1329,29 @@ export function releaseCornerOffsets(m: SketchModel, curves: readonly string[]):
 }
 
 /**
- * After a delete (upstream prune_offsets_for_removed_curves): an offset whose copy lost a curve goes, its surviving copies
- * becoming ordinary curves with the points it held let go and its dimension removed. An offset whose source is gone
- * cannot follow it: the delete is refused, naming the copies to delete with it.
+ * Before a delete takes `removed` curves away (upstream release_offsets_following, e0c81dbd39 and 88d156f2de): each
+ * offset that follows one of them is released, its copies staying where they are as ordinary curves, with their distance
+ * dimension gone and the points it held let go, as when one of its own curves is deleted. Unlike Trim's release
+ * (releaseOffsets) nothing ties the copies to the sources that stay. Copies deleted in the same call lose their dimension
+ * too. Returns the released copies, sorted.
+ */
+export function releaseOffsetsFollowing(m: SketchModel, removed: ReadonlySet<string>): string[] {
+  if (!m.offsets?.length) return [];
+  const following = m.offsets.filter((o) => o.sources.some((s) => removed.has(s.curve)));
+  const released = new Set(following.flatMap((o) => [...o.outputs, ...(o.roles ?? []).map((r) => r.output)]));
+  if (!released.size) return [];
+  m.offsets = m.offsets.filter((o) => !following.includes(o));
+  m.constraints = m.constraints.filter((c) => !(c.kind.kind === "offset_distance" && released.has(c.kind.curve)));
+  unfixPoints(m, released);
+  if (!m.offsets.length) delete m.offsets;
+  return [...released].sort();
+}
+
+/**
+ * After a delete or a Trim (upstream prune_offsets_for_removed_curves): an offset whose copy lost a curve goes, its
+ * surviving copies becoming ordinary curves with the points it held let go and its dimension removed. An offset whose
+ * source is gone cannot follow it: a delete released it before (releaseOffsetsFollowing), so this refuses only a Trim
+ * that takes a whole source away, naming the copies to delete with it.
  */
 export function pruneOffsets(m: SketchModel): void {
   if (!m.offsets?.length) return;

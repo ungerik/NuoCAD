@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Offset Curve in a Face</title>
+  <path d="M4 34L32 18L60 34L32 50Z" fill="#e2e8ef"/>
+  <path d="M4 34L32 50L32 58L4 42Z" fill="#b8c3cf"/>
+  <path d="M60 34L32 50L32 58L60 42Z" fill="#8e9faf"/>
+  <path d="M4 34L32 18L60 34L60 42L32 58L4 42ZM4 34L32 50L60 34M32 50L32 58" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#34465b" stroke-width="2.55"/>
+  <path d="M4 34L32 50L60 34" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#34465b" stroke-width="4.25"/>
+  <path d="M15 32L32 42L49 32" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#236ead" stroke-width="4.25" stroke-dasharray="5 4"/>
+</svg>

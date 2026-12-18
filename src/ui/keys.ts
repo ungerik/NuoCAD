@@ -1,7 +1,7 @@
 // Global keys (ui-egui toolbar.rs:1376-1453, keymap.rs, navigation.rs:184-221): ignored while a text field has focus.
 // S opens the S box at the pointer; Shift+R repeats the last tool or dialog; Esc finishes the tool, else cancels the
-// dialog, else clears the selection, and a second Esc within ESCAPE_TWICE_MS finishes the open sketch (a blank one,
-// nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
+// dialog, else clears the selection, and with "Double Esc finishes the sketch" on (off by default) a second Esc within
+// ESCAPE_TWICE_MS finishes the open sketch (a blank one, nothing left in it, is taken away instead); Enter edits the selected feature outside a sketch; command keys start their command; arrows turn the view 15° (Shift 90°), and held
 // past a tap keep turning it at a steady rate (upstream #4090); Ctrl+arrows pan at once; an open menu keeps the arrows.
 // Ctrl+A selects all (selectAll.ts); Esc first ends a nav-bar mode. Ctrl+S saves (Ctrl+Shift+S: Save As), Ctrl+O opens and Ctrl+N starts a new design, Ctrl+, opens Preferences, from a text field too, before the
 // browser saves or opens a page; leaving the page asks first while the design has changes its file does not hold.
@@ -13,6 +13,7 @@ import { useDemos } from "./dialogs/demosState";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
+import { bodiesMadeBy } from "./shell/features";
 import { endRunningCommand } from "./shell/Toolbar";
 import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
@@ -145,10 +146,11 @@ export function installKeys(): () => void {
         if (useDimEdit.getState().id) return useDimEdit.setState({ id: null });
         // A quick second press in a sketch finishes it; not while a tool is still out (its first Esc only dropped its
         // pending points): this press puts it down, and the next quick one finishes (toolbar.rs shortcuts).
-        // Preferences › Sketch › "Double Esc finishes the sketch" off: Esc never leaves it (toolbar.rs, upstream 6f5894683).
+        // Preferences › Sketch › "Double Esc finishes the sketch" off (the default since upstream f44cc19ede): Esc never
+        // leaves it (toolbar.rs, upstream 6f5894683).
         if (!e.repeat && escapeTwice(e.timeStamp ?? performance.now()) && prefs().escape_twice_finishes_sketch && !s.tool && !s.dialog && s.snapshot?.state.activeSketch != null) return otherKey(), void escapeSketch();
         if (s.tool) return toolEscape();
-        if (s.dialog) return void (s.busy || s.openDialog(null)); // an applied edit in flight is not cancelled
+        if (s.dialog) return void (s.busy || s.cancelDialog()); // an applied edit in flight is not cancelled
         return s.select(null);
       case " ":
         // Space stops a replay (a demo) where it is, and plays it on; not on a focused button, which Space clicks, and not
@@ -197,11 +199,16 @@ export function installKeys(): () => void {
       }
       case "v":
       case "V": {
-        // Show/Hide the canvases picked (upstream's V); with none picked V is no key of NuoCAD's.
+        // Show/Hide the canvases picked (upstream's V), and the bodies the picked Features rows made (upstream dd4a40b25c,
+        // #31675): hidden all when any shows, else shown. With neither picked V is no key of NuoCAD's.
         const picked = selectedCanvases();
-        if (!picked.length || e.shiftKey) break;
+        const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
+        if ((!picked.length && !made.length) || e.shiftKey) break;
         e.preventDefault();
-        if (!e.repeat && !s.dialog) for (const c of picked) void setCanvasVisible(c.id, !c.visible);
+        if (e.repeat || s.dialog) return;
+        for (const c of picked) void setCanvasVisible(c.id, !c.visible);
+        const hide = made.some((b) => !s.hiddenBodies.has(b));
+        for (const b of made) if (s.hiddenBodies.has(b) !== hide) s.toggleBody(b);
         return;
       }
       case "Enter": {

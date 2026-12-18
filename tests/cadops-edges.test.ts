@@ -216,7 +216,7 @@ describe("pre-landing review fixes", () => {
       refused(ops.execute(id, null as never, meta(ops, "null params")), "BadParams");
     }
     // A read takes null params as absent ({}), as the MCP read tool may send them (PilotCadOps.read).
-    expect(must(ops.inspect.measure(null as never))).toEqual({ bodies: [] });
+    expect(must(ops.inspect.measure(null as never))).toEqual({ body_count: 0, bodies: [] });
     for (const plane of ["__proto__", "constructor", "toString"]) refused(ops.sketch.create({ plane }, meta(ops, "a prototype key as a plane")), "BadParams");
     const { extrude } = box(ops, { plane: "XY", p0: [0, 0], p1: [40, 30], distance: 20 });
     const other = box(ops, { plane: { origin: [100, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, p0: [0, 0], p1: [10, 10], distance: 5, name: "Other" }).extrude;

@@ -237,6 +237,7 @@ FACTS = [
     ("docs/cad-api.md", r"filtered by the ledger's `scope` block \((?P<scope>\d+) ids\)"),
     ("docs/cad-api.md", r"at the `(?P<pin>[0-9a-f]{8})` pin[^:]*: (?P<tools>\d+) tools \((?P<scope>\d+) catalogue"),
     ("ATTRIBUTION.md", r"^\| `docs/generated/[^\n]*?\| `(?P<pinfull>[0-9a-f]{40})`"),
+    ("ATTRIBUTION.md", r"^\| `src/ui/(?:generated/|assets/icons/svg/|theme\.ts`)[^\n]*?\| `(?P<pinfull>[0-9a-f]{40})`"),
 ]
 bad = 0
 for doc, pattern in FACTS:
@@ -250,6 +251,24 @@ for doc, pattern in FACTS:
         for name, got in m.groupdict().items():
             if want[name] and got != want[name]:
                 print(f"{doc}:{line}: says {name} {got}, the pin's snapshot, ledger or overlay say {want[name]} [E_STALE_PIN_FACT]"); bad += 1
+# The guide's §1 table gives each namespace's ids in scope: every "`ns` N" cell must match the overlay.
+guide = "docs/solidcraft-porting-guide.md"
+text = open(os.path.join(root, guide), encoding="utf-8").read()
+per_ns = {}
+for entry in load("docs/cad-catalogue.overlay.json")["entries"].values():
+    per_ns[entry["namespace"]] = per_ns.get(entry["namespace"], 0) + 1
+table = re.search(r"^\| Category \| Namespaces \(ids in scope\) \|\n(?:\|.*\n)+", text, re.M)
+if not table:
+    print(f"{guide}: the §1 namespace table (| Category | Namespaces (ids in scope) |) is gone; update it or this check [E_STALE_PIN_FACT]"); bad += 1
+else:
+    seen = set()
+    for m in re.finditer(r"`([a-z_]+)` (\d+)", table.group(0)):
+        ns, got = m.group(1), int(m.group(2)); seen.add(ns)
+        line = text.count("\n", 0, table.start() + m.start()) + 1
+        if per_ns.get(ns, 0) != got:
+            print(f"{guide}:{line}: the §1 table says `{ns}` {got}, the overlay has {per_ns.get(ns, 0)} ids in scope [E_STALE_PIN_FACT]"); bad += 1
+    for ns in sorted(set(per_ns) - seen):
+        print(f"{guide}: the §1 table has no row for `{ns}` ({per_ns[ns]} ids in scope) [E_STALE_PIN_FACT]"); bad += 1
 sys.exit(1 if bad else 0)
 PY
 if [ -s "$TMP/facts.err" ]; then cat "$TMP/facts.err" >&2; bad "the pin facts check crashed (traceback above) [E_PREREQ]"; fi

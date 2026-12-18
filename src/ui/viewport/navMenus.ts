@@ -5,6 +5,8 @@
 
 import { NOT_YET, type MenuItem } from "../shell/Menu";
 import { useViewSettings, VISUAL_STYLES, type ViewSettings, type VisualStyle } from "./viewSettings";
+import { useStore } from "../store";
+import { chooseSketchGrid, sketchGridShown } from "../sketch/grid";
 
 /** Why the projection controls are inert: a sketch is always drawn orthographic (nav.perspective.sketch, #2144). */
 export const PROJECTION_LOCKED = "Sketch editing uses orthographic view. Finish the sketch to switch perspective.";
@@ -36,6 +38,8 @@ export function styleMenuItems(s: ViewSettings, set: SetSettings = setStore): Me
 /** The View menu (display_menu): graphics, what the view shows, the projection, view options and the assistant. Rows
  *  stay open on a pick, showing the new state, as upstream's (close_on_pick false). */
 export function displayMenuItems(s: ViewSettings, sketchOpen: boolean, set: SetSettings = setStore): MenuItem[] {
+  const open = sketchOpen ? useStore.getState().snapshot?.state.activeSketch : null;
+  const sketchGrid = open ? sketchGridShown(open) : null;
   const projection = (perspective: boolean): MenuItem => ({
     label: perspective ? "Perspective" : "Orthographic",
     checked: s.perspective === perspective,
@@ -48,7 +52,8 @@ export function displayMenuItems(s: ViewSettings, sketchOpen: boolean, set: SetS
     { label: "Preset", disabled: `${NOT_YET} (ambient occlusion, display quality and supersampling)` },
     "sep",
     { heading: "Show" },
-    { label: "Grid", checked: s.showGrid, stay: true, run: () => set({ showGrid: !s.showGrid }) },
+    // In a sketch, the sketch's own grid, the choice kept for the next new sketch (lib.rs view.grid, upstream be9ecd4d0c).
+    sketchGrid !== null ? { label: "Grid", checked: sketchGrid, stay: true, run: () => chooseSketchGrid(!sketchGrid) } : { label: "Grid", checked: s.showGrid, stay: true, run: () => set({ showGrid: !s.showGrid }) },
     { label: "Ground shadow", disabled: NOT_YET },
     { label: "Ambient occlusion", disabled: NOT_YET },
     { label: "Origin axes across the whole view", disabled: NOT_YET },

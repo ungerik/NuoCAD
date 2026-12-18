@@ -38,6 +38,8 @@ command off the placeholder, not to be final.
 | `svg/model/overhang_analysis.svg` | `inspect.overhang` (Overhang) |
 | `svg/model/midsurface.svg` | `surface.midsurface`, `surface.midsurface_analyze` (Midsurface) |
 | `svg/model/wedge.svg` | `solid.wedge` (Wedge) |
+| `svg/model/face_offset_curve.svg` | `surface.offset_curve` (Offset Curve in a Face; its master became `face_offset_curve` at `b01cd951`) |
+| `svg/model/living_hinge.svg` | `solid.living_hinge` (Living Hinge, added at `b01cd951`) |
 | `svg/flat/review_mark.svg` | `view.review` (Review) |
 | `svg/flat/isolate.svg` | `view.isolate_others` (Show Isolated-Away Parts) |
 | `svg/flat/unisolate.svg` | `browser.unisolate` (Exit Isolation) |

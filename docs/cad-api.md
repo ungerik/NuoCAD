@@ -10,8 +10,8 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 ## 1. Catalogue-first
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
-*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1160 commands at the pin)
-filtered by the ledger's `scope` block (541 ids), with the overlay on top. From it are derived:
+*data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
+filtered by the ledger's `scope` block (551 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-five (`sketch`,
@@ -221,12 +221,14 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-17 with `--dry-run`
-at the `0d753a90` pin (no API key was available in the implementation session): 547 tools (541 catalogue
-+ 6 non-catalogue), 93 params schemas (84 authored, 9 generated from the command registry), 448 of 541 fell
-back to a draft from the params doc (758 params were opaque and carry only a description; every draft
-validates as JSON Schema), 619,044 bytes of serialised tool definitions (618,386 the same day before the
-`document.metadata*` schemas; 617,425 on 2026-12-16; 616,693 on 2026-12-14, before `surface.extrude`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-18 with `--dry-run`
+at the `b01cd951` pin (no API key was available in the implementation session): 557 tools (551 catalogue
++ 6 non-catalogue), 93 params schemas, 458 of 551 fell
+back to a draft from the params doc (800 params were opaque and carry only a description; every draft
+validates as JSON Schema), 637,816 bytes of serialised tool definitions (636,876 earlier the same day, before the `sketch.dimension` `far`
+row schema; 635,826 at the pin move, before the b01cd951 ports' longer profiles and `inspect.measure` descriptions; 635,168 the same day before the
+`document.metadata*` schemas joined this pin; 619,044 at `0d753a90` with them; 617,425 on 2026-12-16 at `0d753a90`, before
+this pin's 10 new in-scope ids and its longer params docs; 616,693 on 2026-12-14, before `surface.extrude`
 and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
 came into scope; 599,904 on 2026-12-13, before the later plan-scans ports' schemas; 598,927 that day before `canvas.to_sketch`
 took `regions`, `resolution` and `keep_small_contours`; 582,980 at this pin before the
@@ -339,6 +341,21 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 `distance` as the total thickness, split evenly about the sketch plane (upstream's default `total_distance`).
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
+
+- 2026-12-18, solidcraft `b01cd951` (following upstream 082ddf5740, e0e562c8c2, 3680647ea1 and c7ffca3d2a; the owner's
+  decision to port all of `far`, breaks allowed): `sketch.dimension` of a point and a circle or arc with `type` or
+  `orientation` horizontal or vertical measures along that axis, where it measured aligned whatever was asked; a
+  slot's two caps asked for along x or y measure their centres, where they measured the gap between the edges; and
+  `aligned` as `type` or `orientation` is the distance wherever the text lies. Replay reruns the step, so a saved
+  design with such a dimension now holds the distance along the axis.
+
+- 2026-12-18, solidcraft `b01cd951` (following upstream `select_profiles` and `default_extrude_profiles`; the owner's
+  decision to follow upstream): an extrude, emboss or surface extrude that names no profiles, or names `"all"`, takes
+  the profiles of what was drawn: curves a Project or an Include made are left out (an Intersect's count as drawn), and
+  count only when the drawn curves alone close nothing. A join over a projected outline and its inward offset so fills
+  the centre where it built the rim before, and its reply (made or amended) says how to pick the rim (upstream
+  1dd68b6210, 4ad76b754d, #32645). A sketch view's `material` marks the regions of the sketch that lie in what the default
+  takes. A saved design whose default extrude read a projected outline builds differently.
 
 - 2026-12-13, solidcraft `0d753a90` (following upstream #20489, refined by #24862; the owner's decision of 2026-12-13):
   a new point a drawing command places exactly on an existing point (`connect: true`, the default) is merged into it:
