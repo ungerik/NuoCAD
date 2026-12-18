@@ -1,0 +1,31 @@
+{
+  "description": "An extrude's default profiles are what was drawn (upstream default_extrude_profiles; owner decision 2026-12-18 to follow upstream): an 80 x 50 bracket, and on a sketch 10 mm up its outline projected with an offset 4 mm inside it. A join that names no profiles fills the centre (the drawn offset is the only drawn profile), and its reply says how to pick the rim (upstream 1dd68b6210, #32645); Edit Extrude picks the rim by a point between the loops, then sends the default back, which says so again (4ad76b754d). Then the same outline drawn on a second sketch under the bracket with its offset: the default nests the offset as a hole and joins the rim. On the centre's top a pad drawn beside a projected rectangle: \"all\" takes the pad alone. Undo, redo.",
+  "calls": [
+    { "intent": "the bracket's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "BaseSketch" } } },
+    { "intent": "the bracket's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.center", "params": { "center": [0, 0], "corner": [40, 25] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the bracket, 10 thick", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Bracket" } } },
+    { "intent": "a sketch on the bracket's top", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "RimSketch" } } },
+    { "intent": "the outline, projected", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "sketch": "BaseSketch", "curve": "l1" }, { "sketch": "BaseSketch", "curve": "l2" }, { "sketch": "BaseSketch", "curve": "l3" }, { "sketch": "BaseSketch", "curve": "l4" }] } } },
+    { "intent": "a wall 4 mm inside it", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["l1", "l2", "l3", "l4"], "distance": 4, "side": [0, 0] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "join by default: the centre, with the advice", "call": { "op": "solid.extrude", "params": { "sketch": "$4", "distance": 3, "operation": "join" } } },
+    { "intent": "the rim, picked between the loops", "call": { "op": "amend", "stepId": "$8", "params": { "profiles": [{ "point": [38, 0] }] } } },
+    { "intent": "back to the default", "call": { "op": "amend", "stepId": "$8", "params": { "profiles": null } } },
+    { "intent": "a second sketch, 3 mm under the bracket", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, -3], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "DrawnRim" } } },
+    { "intent": "the outline, drawn", "call": { "op": "sketch.edit", "command": "sketch.rectangle.center", "params": { "center": [0, 0], "corner": [40, 25] } } },
+    { "intent": "a wall 4 mm inside it", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["l1", "l2", "l3", "l4"], "distance": 4, "side": [0, 0] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "join by default: the drawn rim", "call": { "op": "solid.extrude", "params": { "sketch": "$11", "distance": 3, "operation": "join" } } },
+    { "intent": "a rectangle to project", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Marker" } } },
+    { "intent": "the rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-30, -10], "p1": [-10, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a pad's sketch on the centre's top", "call": { "op": "sketch.create", "params": { "plane": { "origin": [0, 0, 13], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] }, "name": "Pad" } } },
+    { "intent": "the rectangle, projected", "call": { "op": "sketch.edit", "command": "sketch.project", "params": { "refs": [{ "sketch": "Marker", "curve": "l1" }, { "sketch": "Marker", "curve": "l2" }, { "sketch": "Marker", "curve": "l3" }, { "sketch": "Marker", "curve": "l4" }] } } },
+    { "intent": "the pad, beside it", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [10, -10], "p1": [30, 10] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "every profile: the pad alone", "call": { "op": "solid.extrude", "params": { "sketch": "$19", "distance": 3, "profiles": "all", "operation": "join" } } },
+    { "intent": "undo the pad", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } }
+  ]
+}

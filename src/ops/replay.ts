@@ -27,7 +27,7 @@
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
@@ -46,6 +46,7 @@ import { sha256 } from "../util/sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
+import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
@@ -236,6 +237,8 @@ export class Replayer {
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
   private readonly freedomCache = new Map<string, Freedoms | null>();
   private readonly profileCache = new Map<string, ProfileResult>();
+  /** The self-crossing outlines of a sketch that bound several of the profiles "every profile" takes, by sketch content. */
+  private readonly crossingCache = new Map<string, ReturnType<typeof crossingRegions>>();
 
   /** The kernel's reads of a body (an edge's curve, a face, a section, an outline), cached per body: bodies are
    *  immutable, and a Project step reads its sources again on every replay. */
@@ -617,6 +620,17 @@ export class Replayer {
         const extent = spanned.span;
         const tool = () => this.kernel.extrude(selectProfiles(target.model, recorded), target.frame, extent);
         const shape = [step.stepId, extent, nested ? NESTED : (recorded ?? "all"), ctx.stepHash.get(target.stepId) ?? ""];
+        // Upstream crossing_loop_notes (f29a1ae335, #29849): an extrude of every profile says when an outline of its sketch
+        // crosses itself. Read from the sketch as it stands on every replay, outside the memo, so it comes and goes with
+        // the crossing and names the sketch and the feature as they are called now.
+        const noted = (built: { result: StepResult }): { result: StepResult } => {
+          if (built.result.status !== "ok") return built;
+          const loops = this.crossings(target);
+          // Every profile: "all", or the default rule where nothing nests (upstream stores All then).
+          if (!loops.length || !(recorded === undefined || recorded === "all" || (nested && nestedMaterial(takenProfiles(target.model, this.profiles(target))) === null))) return built;
+          const notes = loops.map((l) => crossingNote(sketchNameOf(ctx, folded, target.stepId), extrudeNameOf(folded, step.stepId), "extrudes", l));
+          return { result: { ...built.result, warning: [built.result.warning, ...notes].filter(Boolean).join("; ") } };
+        };
         // A join with nothing to join makes a new body, as a new extrude does.
         if (!scope || (operation === "join" && !scope.targets.length)) {
           // Names are minted when the op is appended and amends are validated, so the fallback only serves a log
@@ -624,10 +638,10 @@ export class Replayer {
           const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
           const holder = ctx.bodies.get(name);
           if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
-          return this.buildBody(step, ctx, hash(shape), name, step.stepId, tool);
+          return noted(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
         }
         const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
-        return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named));
+        return noted(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
       }
       case "solid.combine": {
         const operation = p["operation"] ?? "join";
@@ -680,7 +694,11 @@ export class Replayer {
         const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
         const holder = ctx.bodies.get(name);
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
-        const curves = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+        // A Break or Trim of a listed curve after this step lists every piece (upstream follow_split_curve, 53fceb367d); a
+        // cut before it made the curves the step picked from.
+        const at = ctx.order.get(step.stepId) ?? Infinity;
+        const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+        const curves = followSplits(listed, target.model.splits, (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at);
         // Picks are checked when the step lands (curvesError); an edit of the sketch since may have deleted a picked curve
         // or made it construction geometry, which sweeps nothing.
         const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
@@ -927,6 +945,8 @@ export class Replayer {
     } catch (e) {
       return failed(describe(e), e instanceof NotPorted ? "not_ported" : undefined);
     }
+    // The cuts this step made are its own: a feature follows the pieces of a cut that ran after it (followSplits).
+    if (target.model.splits?.some((x) => x.step === undefined)) target.model.splits = target.model.splits.map((x) => (x.step === undefined ? { ...x, step: step.stepId } : x));
     if (freedRec) placeFreed(target.model, freedRec);
     else if (freedIds) ctx.decided.set(step.stepId, { freed: freedAt(target.model, freedIds) });
     let report: SolveReport;
@@ -1311,6 +1331,17 @@ export class Replayer {
 
   /** The profiles of a sketch as it is now, cached by its chain hash (tracing circles is costly, and every snapshot shows
    *  every sketch). A sketch the tracer throws on has none, with the reason. */
+  /** profiles.ts crossingRegions of the sketch as it stands, cached by its hash as its profiles are. */
+  crossings(sk: Readonly<SketchState>): ReturnType<typeof crossingRegions> {
+    let found = this.crossingCache.get(sk.hash);
+    if (!found) {
+      found = crossingRegions(sk.model, this.profiles(sk));
+      this.crossingCache.set(sk.hash, found);
+      if (this.crossingCache.size > DISPLAY_CACHE_LIMIT) this.crossingCache.delete(this.crossingCache.keys().next().value!);
+    }
+    return found;
+  }
+
   profiles(sk: Readonly<SketchState>): ProfileResult {
     let found = this.profileCache.get(sk.hash);
     if (found) {
@@ -2441,7 +2472,8 @@ export function onPathOf(folded: Folded): Set<string> {
 /**
  * The profiles an extrude builds from (upstream ProfileSel): all of them by default, NESTED (upstream
  * default_extrude_profiles, #5172: every profile, except that a loop inside another is its hole and a loop inside that
- * hole is material again; profiles.ts nestedMaterial, whose regions the sketch view marks `material`), or `profiles` as indices into
+ * hole is material again; profiles.ts nestedMaterial, whose regions the sketch view marks `material`), both over the
+ * drawn geometry only (profiles.ts takenProfiles: a projected outline counts when nothing drawn closes), or `profiles` as indices into
  * the sketch's profile list, `{curves: [ids]}` picks (the profile whose outer loop is made of these curves or pieces of
  * them: profiles.ts profileByCurves) or `{point: [x, y]}` picks (the innermost profile whose material holds the point).
  * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile.
@@ -2449,8 +2481,13 @@ export function onPathOf(folded: Folded): Set<string> {
 export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const found = findProfiles(model);
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
-  if (sel === undefined || sel === "all") return [...found.profiles];
-  if (sel === NESTED) return nestedMaterial(found.profiles) ?? [...found.profiles];
+  // "All" means what was drawn (upstream select_profiles, default_extrude_profiles): projected reference geometry counts
+  // only when the drawn curves alone make no profile.
+  if (sel === undefined || sel === "all") return [...takenProfiles(model, found)];
+  if (sel === NESTED) {
+    const taken = takenProfiles(model, found);
+    return nestedMaterial(taken) ?? [...taken];
+  }
   if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices, {curves: [ids]} or {point: [x, y]} picks");
   const outers = found.profiles.map(outerCurves);
   let shapes: RegionOutline[] | undefined;
@@ -2479,6 +2516,18 @@ export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const twice = picked.findIndex((p, i) => picked.indexOf(p) !== i);
   if (twice >= 0) throw new RangeError(`profiles[${twice}] picks profile ${found.profiles.indexOf(picked[twice]!)} again`);
   return picked;
+}
+
+/** A sketch's name as the timeline shows it: the one its sketch.create step was given, else Sketch<n> by its place among
+ *  the sketches on the path (cadops.ts inspectOf, src/ui/shell/features.ts sketchNames). */
+function sketchNameOf(ctx: Ctx, folded: Folded, stepId: string): string {
+  const name = folded.steps.find((s) => s.stepId === stepId)?.params["name"];
+  return typeof name === "string" ? name : `Sketch${[...ctx.sketches.keys()].indexOf(stepId) + 1}`;
+}
+
+/** An extrude's name as the timeline shows it: Extrude<n>, numbered among the extrudes on the path (features.ts). */
+function extrudeNameOf(folded: Folded, stepId: string): string {
+  return `Extrude${folded.steps.filter((s) => s.command === "solid.extrude" && !folded.retracted.has(s.stepId)).findIndex((s) => s.stepId === stepId) + 1}`;
 }
 
 /** A `{point: [x, y]}` pick's point, when `x` is one (two finite numbers; cadops.ts refuses any other key with it). */
@@ -2583,8 +2632,9 @@ function extentError(p: Record<string, unknown>): string | null {
 
 function serialiseSketch(m: SketchModel): unknown {
   // The pattern records too: a step can change a pattern's settings alone, and a cache keyed without them would restore
-  // the old ones (absent for a sketch with none, so its key is as it always was).
-  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}) };
+  // the old ones (absent for a sketch with none, so its key is as it always was). The splits likewise: a finish's memo
+  // restores the model, and the surface extrudes after it read which cuts came after them from it.
+  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.splits?.length ? { splits: m.splits } : {}) };
 }
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,

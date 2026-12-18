@@ -34,8 +34,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
    *  keystroke would grow the file by its whole text each time). */
   | { readonly kind: "properties"; readonly open: boolean; readonly applied?: Readonly<Record<string, string>> }
   /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
-   *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
-  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
+   *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. `grid`
+   *  (sketches whose Sketch Grid is hidden) came with the b01cd951 port; a track recorded before has none. */
+  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null; readonly grid?: readonly string[] }
   | { readonly kind: "refused"; readonly text: string }
   /** What a demo says about the step it is about to make (its calls file's `say`): a replay shows it while that step
    *  plays. */
@@ -115,6 +116,15 @@ export function dialogFields(d: Dialog): [string, string][] {
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
         : [["Quantity", `${d.count} × ${d.count2}`], ["Spacing", `${d.spacing}, ${d.spacing2}`], ["Entities", String(d.entities.length)]];
+    case "sketchMove":
+      return [
+        ["X Distance", d.x],
+        ["Y Distance", d.y],
+        ["Angle", d.angle],
+        ...(d.center ? ([["Center", "point" in d.center ? d.center.point : `(${d.center.at[0]}, ${d.center.at[1]})`]] as [string, string][]) : []),
+        ...(d.copy ? ([["Create Copy", "yes"]] as [string, string][]) : []),
+        ["Entities", String(d.entities.length)],
+      ];
     case "offset":
       return [
         ["Distance", d.distance],
@@ -164,7 +174,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
 export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", sketchMove: "Move/Copy", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -237,7 +247,8 @@ export function eventShapeOk(e: TrackEvent): boolean {
       return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
         && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
         && (x["construction"] === undefined || typeof x["construction"] === "boolean")
-        && (x["report"] === undefined || x["report"] === null || str(x["report"]));
+        && (x["report"] === undefined || x["report"] === null || str(x["report"]))
+        && (x["grid"] === undefined || (list(x["grid"]) && (x["grid"] as unknown[]).every(str)));
     case "refused":
     case "caption":
       return str(x["text"]);
@@ -311,6 +322,17 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["input"] === 0 || d["input"] === 1 || d["input"] === 2)
         && ["centered", "centered2", "flip", "flip2"].every((k) => typeof d[k] === "boolean")
         && (d["editing"] === undefined || str(d["editing"]));
+    case "sketchMove": {
+      const c = d["center"];
+      const center = c === null || (obj(c) && ((str(c["point"]) && Object.keys(c).length === 1) || (list(c["at"]) && (c["at"] as unknown[]).length === 2 && (c["at"] as unknown[]).every(num) && Object.keys(c).length === 1)));
+      return list(d["entities"]) && (d["entities"] as unknown[]).every((e) => str(e) && (e as string).length <= 200) && center
+        && ["from", "to"].every((k) => d[k] === null || str(d[k]))
+        && [0, 1, 2, 3].includes(d["input"] as number)
+        && ["x", "y", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && typeof d["copy"] === "boolean" && typeof d["anchor"] === "boolean"
+        && (d["anchorText"] === null || (list(d["anchorText"]) && (d["anchorText"] as unknown[]).length === 2 && (d["anchorText"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
+        && [0, 1, 2].includes(d["field"] as number);
+    }
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:
@@ -397,7 +419,7 @@ export class TrackRecorder {
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
       if (n.propertiesGen !== p.propertiesGen) this.push({ kind: "properties", open: n.properties !== null, ...(n.properties === null && n.propertiesApplied ? { applied: n.propertiesApplied } : {}) });
-      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
+      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.hiddenGrid !== p.hiddenGrid || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.
       if (n.status !== p.status && n.status?.error && !FILE_MESSAGE.test(n.status.text)) this.push({ kind: "refused", text: n.status.text });
@@ -495,7 +517,7 @@ export class TrackRecorder {
 
 /** The display settings a track records, as the store and the drawing mode stand. */
 function displayOf(s: ReturnType<typeof useStore.getState>): EventBody {
-  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport };
+  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport, grid: [...s.hiddenGrid] };
 }
 
 /** The app's recorder. */

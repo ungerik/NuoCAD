@@ -1,5 +1,5 @@
 {
-  "description": "Fillets and chamfers of corners sketch.fillet took no corner from before (package 6, at solidcraft 578451de): two lines that share no end rounded where they meet, a line and an arc drawn to meet at a point rounded, two separate lines chamfered where they meet, and a rectangle's four corners filleted with half its short side, which takes the short sides away; the slot it leaves is extruded.",
+  "description": "Fillets and chamfers of corners sketch.fillet took no corner from before (package 6, at solidcraft 578451de): two lines that share no end rounded where they meet, a line and an arc drawn to meet at a point rounded, two separate lines chamfered where they meet, and a rectangle's four corners filleted with half its short side, which takes the short sides away; the slot it leaves is extruded. Then (b01cd951) a whole circle and a line rounded where they cross, `at` keeping the upper side of one and the lower side of another (the line named first there), and a line tangent to a third circle refused.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "a line stopping short", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [10, 0]], "connect": false, "infer": false } } },
@@ -14,6 +14,17 @@
     { "intent": "a 20 x 10 rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [80, 0], "p1": [100, 10] } } },
     { "intent": "round all four corners with half the short side", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "points": [{ "a": "$10.created.curves.0", "b": "$10.created.curves.1" }, { "a": "$10.created.curves.1", "b": "$10.created.curves.2" }, { "a": "$10.created.curves.2", "b": "$10.created.curves.3" }, { "a": "$10.created.curves.3", "b": "$10.created.curves.0" }], "radius": 5 } } },
     { "intent": "finish", "call": { "op": "sketch.finish", "params": {} } },
-    { "intent": "extrude the slot", "call": { "op": "solid.extrude", "params": { "distance": 4, "profiles": [{ "point": [90, 5] }] } } }
+    { "intent": "extrude the slot", "call": { "op": "solid.extrude", "params": { "distance": 4, "profiles": [{ "point": [90, 5] }] } } },
+    { "intent": "a sketch for a circle and a line", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Hook" } } },
+    { "intent": "a circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, -60], "radius": 10 } } },
+    { "intent": "a line from inside it out", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[5, -60], [20, -60]], "connect": false, "infer": false } } },
+    { "intent": "round where they cross, keeping the circle's upper side", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "a": "$15.created.curves.0", "b": "$16.created.curves.0", "at": [0, -50], "radius": 2 } } },
+    { "intent": "a second circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [40, -60], "radius": 10 } } },
+    { "intent": "a line from its edge out", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[50, -60], [65, -60]], "connect": false, "infer": false } } },
+    { "intent": "round them keeping the lower side, the line named first", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "a": "$19.created.curves.0", "b": "$18.created.curves.0", "at": [40, -70], "radius": 2 } } },
+    { "intent": "a third circle", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [80, -60], "radius": 10 } } },
+    { "intent": "a line tangent to it", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[60, -50], [100, -50]], "connect": false, "infer": false } } },
+    { "intent": "a tangent line has no corner to round", "call": { "op": "sketch.edit", "command": "sketch.fillet", "params": { "a": "$21.created.curves.0", "b": "$22.created.curves.0", "radius": 2 } }, "refused": "BadParams" },
+    { "intent": "finish", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }

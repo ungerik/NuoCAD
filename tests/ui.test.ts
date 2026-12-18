@@ -7,10 +7,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { OWN_COMMANDS } from "../src/ops/own-commands.js";
+import { setPref } from "../src/ui/prefs.js";
 import { BY_ID, COMMAND_HELP, COMMANDS, IMPLEMENTED, label as commandLabel, matchScore, panelCommands, promoted, searchCommands, SKETCH_PANELS, SOLID_PANELS } from "../src/ui/commands.js";
 import { extrudeCall, filletCall } from "../src/ui/dialogs/calls.js";
 import { editPatternDialog, newPatternDialog, patternCall, pickIntoPattern, quantityLimit, stepCount, type PatternDialogState } from "../src/ui/dialogs/pattern.js";
@@ -32,7 +33,7 @@ import { arcThrough, pickSketch, profileAt, standalonePoints } from "../src/ui/s
 import { arcExtension, dimensionText, glyphDeletion, glyphEntities, glyphGroup, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs } from "../src/ui/sketch/annotate.js";
 import { activeSketch, snapCurves, commitDimension, endTool, enterBoxes, hint, offeredMidpoint, place, preselectionCall, projector, resetToolPending, setBox, setDimensionText, startTool, toolClick, toolEscape, toolMove, toolPress, toSketch, trimDragCancel, trimDragTo, useTool } from "../src/ui/sketch/tools.js";
 import { circle3Outline, polygonOutline, rectangle3Outline, roundedOutline, slotCentres, slotOutline, slotWidthAt, tangentArcOutline, tangentArcStartsAt } from "../src/ui/sketch/outlines.js";
-import { previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
+import { midpointRings, pickedOn, previewPolylines } from "../src/ui/sketch/ToolOverlay.js";
 import { closesSpline, ellipseOutline, splinePreview } from "../src/ui/sketch/splineTool.js";
 import { MAX_PATH_POINTS } from "../src/sketch/modify.js";
 import { dragCall, dragCancel, dragMove, dragPress, dragRelease, dragSnapAt, useDragSnap } from "../src/ui/sketch/drag.js";
@@ -513,9 +514,9 @@ describe("command model", () => {
     expect(promoted("SOLID", "CREATE").map((c) => c.id)).toEqual(["sketch.create", "solid.extrude", "solid.revolve", "solid.sweep"]);
     expect(promoted("SKETCH", "CREATE").map((c) => c.id)).toContain("sketch.rectangle.two_point");
     expect(promoted("SKETCH", "FINISH SKETCH").map((c) => c.id)).toEqual(["sketch.finish", "sketch.cancel"]);
-    // The in-scope ids of the vendored registry at 0d753a90, canvas.* (canvas.decal since 2026-12-14) included, and
+    // The in-scope ids of the vendored registry at b01cd951, canvas.* (canvas.decal since 2026-12-14) included, and
     // NuoCAD's own (src/ops/own-commands.ts).
-    expect(COMMANDS.length).toBe(541 + OWN_COMMANDS.length);
+    expect(COMMANDS.length).toBe(551 + OWN_COMMANDS.length);
   });
 
   // Value: protects=implemented commands with a ribbon place sit on a drawn panel (OLD_PLACES keeps Project, Intersect,
@@ -1541,6 +1542,43 @@ describe("app state and sketch tools", () => {
   // or dimensionPicks passed the suite), the offered ring (2026-10-25 design review); seam=an in-process runtime;
   // no_claim=the rings the overlay draws (offeredMidpoint decides which), and the line-to-circle gap itself (not ported,
   // so both orders end in its refusal).
+  // Value: protects=upstream b6f1641750 (#31937): while a value is typed into the Dimension tool, its picks are lit on the
+  // sketch as the typed value's preview leaves it (the line's midpoint ring and the draft), not where the line was;
+  // nothing typed, the committed sketch; fails_when=the ring stays at the old midpoint while the sketch is drawn at the
+  // typed value; why_new=solidcraft port at b01cd951; seam=toolClick, setDimensionText, the store's preview, pickedOn,
+  // midpointRings; no_claim=the SVG drawing itself (no DOM lane).
+  it("lights the Dimension tool's picks where a typed value puts them", async () => {
+    // Scaled about the sketch origin, the line's middle moves with the typed value (about its middle it would stay).
+    setPref("first_dimension_scales_about_origin", true);
+    onTestFinished(() => setPref("first_dimension_scales_about_origin", false));
+    await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [20, 0]], connect: false } }, "a base");
+    const sk = () => activeSketch()!;
+    const m1 = projector(sk())([10, 0])!;
+    startTool("sketch.dimension");
+    toolMove(m1.x, m1.y, { ctrl: false, alt: false, shift: false });
+    await toolClick(m1.x, m1.y, false);
+    expect(useTool.getState()).toMatchObject({ picks: ["l1"], midSnap: "mid:l1", dim: { text: "20" } });
+    const rings = () => midpointRings("sketch.dimension", useTool.getState(), pickedOn(sk(), useTool.getState().dim, useStore.getState().preview?.snapshot.sketches)).picked;
+    expect(rings()).toEqual([[10, 0]]);
+    setDimensionText("60");
+    for (let i = 0; i < 200 && !useStore.getState().preview; i++) await new Promise((r) => setTimeout(r, 2));
+    const ends = (k: SketchView) => {
+      const l = k.curves.find((c) => c.id === "l1") as Extract<SketchView["curves"][number], { type: "line" }>;
+      return [l.start, l.end].map((id) => k.points.find((p) => p.id === id)!.pos);
+    };
+    const [a, b] = ends(useStore.getState().preview!.snapshot.sketches.find((k) => k.stepId === sk().stepId)!);
+    expect(Math.hypot(b![0] - a![0], b![1] - a![1])).toBeCloseTo(60, 6); // the preview has the line at 60 mm
+    const [ring] = rings();
+    expect(ring![0]).toBeCloseTo((a![0] + b![0]) / 2, 6);
+    expect(ring![1]).toBeCloseTo((a![1] + b![1]) / 2, 6);
+    expect(ring![0]).toBeCloseTo(30, 6); // moved off the committed midpoint
+    expect(ends(sk())).toEqual([[0, 0], [20, 0]]); // the design still has it at 20 mm
+    toolEscape();
+    endTool();
+  });
+
   it("dimensions between line midpoints", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
@@ -2005,6 +2043,11 @@ describe("app state and sketch tools", () => {
     for (let i = 0; i < 40 && (useStore.getState().busy || i < 4); i++) await new Promise((r) => setTimeout(r, 2));
   };
   const sketching = () => useStore.getState().snapshot!.state.activeSketch !== null;
+  /** Turns "Double Esc finishes the sketch" on for one test (off by default since upstream f44cc19ede). */
+  const doubleEscFinishes = () => {
+    setPref("escape_twice_finishes_sketch", true);
+    onTestFinished(() => setPref("escape_twice_finishes_sketch", false));
+  };
 
   // Value: protects=upstream #3950 (ported at e94900933daf): a second Esc within 0.4 s finishes the open sketch, keeping
   // it, also when the first press put a tool down; presses further apart, another key between them, or a pair outside a
@@ -2015,6 +2058,7 @@ describe("app state and sketch tools", () => {
   it("finishes a sketch on a quick double Esc and takes a blank one away", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "a line");
     key("Escape", 1000), key("Escape", 1600); // apart
@@ -2776,6 +2820,7 @@ describe("app state and sketch tools", () => {
   it("finishes, not discards, a sketch whose first entity is still landing on a quick double Esc", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
     void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [30, 10]] } }, "its first line");
     expect(useStore.getState().busy).toBe(true);
@@ -2794,6 +2839,7 @@ describe("app state and sketch tools", () => {
   it("takes a blank sketch away on a quick double Esc when its queued first edit is refused", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
     void useStore.getState().mutate({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, 0], [0, 0]] } }, "a zero-length line, refused");
     key("Escape", 1000), key("Escape", 1100);
@@ -2813,6 +2859,7 @@ describe("app state and sketch tools", () => {
   it("finishes a sketch once on two quick Esc pairs, and takes away one whose entities were deleted", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a blank sketch");
     const errors = () => useStore.getState().messages.filter((m) => m.error).length;
     const before = errors();
@@ -2846,6 +2893,7 @@ describe("app state and sketch tools", () => {
   it("takes a blank sketch away whatever builds on it, and keeps Enter out of an open sketch", async () => {
     await connected();
     const key = await standInKeys();
+    doubleEscFinishes();
     const sk = await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     const disc = await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a disc");
     const fin = await mutated({ op: "sketch.finish", params: {} }, "done");
@@ -4041,22 +4089,15 @@ describe("the corner tools and the rounded rectangle", () => {
   });
 });
 
-describe("Mirror and Move in the app", () => {
-  // Value: protects=Mirror sends the selection with the line clicked, and Move sends the selection with the move between
-  // its two clicks; both refuse with a message when nothing is selected; fails_when=the tool sends the line among the
-  // entities, an empty selection, or the wrong translation; why_new=the tools are new; seam=an in-process runtime;
-  // no_claim=selecting by box.
-  it("mirrors the selection about the clicked line and moves it between two clicks", async () => {
+describe("Mirror in the app", () => {
+  // Value: protects=Mirror sends the selection with the line clicked, and refuses with a message when nothing is
+  // selected; fails_when=the tool sends the line among the entities, or an empty selection; why_new=the tool is new;
+  // seam=an in-process runtime; no_claim=selecting by box. (Move is a dialog now: tests/ui-sketch-move.test.ts.)
+  it("mirrors the selection about the clicked line", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -10], [0, 10]] } }, "a mirror line");
-    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [8, 0], radius: 2 } }, "a hole");
-    startTool("sketch.move");
-    useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
-    await place({ pos: [8, 0] });
-    await place({ pos: [8, 6] });
-    const c1 = activeSketch()!.curves.find((c) => c.id === "c1") as { center: string };
-    expect(activeSketch()!.points.find((p) => p.id === c1.center)!.pos[1]).toBeCloseTo(6, 6);
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [8, 6], radius: 2 } }, "a hole");
     startTool("sketch.mirror");
     useStore.getState().select(null);
     const line = projector(activeSketch()!)([0, 3])!;
@@ -4638,7 +4679,7 @@ describe("the session track", () => {
   });
 
   // Value: protects=the player shows each revision's recorded display settings (hidden bodies, the origin, the Projected
-  // Geometries switch, the construction drawing mode, the Sketch Report window), a track older than a field shows its
+  // Geometries and Sketch Grid switches, the construction drawing mode, the Sketch Report window), a track older than a field shows its
   // default, a revision before the track's first display event shows the person's own, and the person's own settings
   // come back when the replay ends (also one ended while it begins) without the recorder taking them for a change;
   // fails_when=applyTrack ignores the display event (TODOS "Sketch: what the 2026-11-22 round left": replaying them
@@ -4657,32 +4698,35 @@ describe("the session track", () => {
     await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
     const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
     // The person's own: the origin hidden, a body name hidden, nothing else.
-    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), sketchReport: null };
+    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), hiddenGrid: new Set<string>(), sketchReport: null };
     useStore.setState(own);
     recorder.start();
     const recorded = recorder.text("op-first")?.text;
     setPace({ mode: "fast" });
     expect(await startReplay()).toBe(true);
-    const d = (rev: number, over: Record<string, unknown>) => ({ rev, t: rev, kind: "display" as const, hidden: [], origin: true, theme: "dark", snap: true, projected: [], construction: false, report: null, ...over });
+    const d = (rev: number, over: Record<string, unknown>) => ({ rev, t: rev, kind: "display" as const, hidden: [], origin: true, theme: "dark", snap: true, projected: [], construction: false, report: null, grid: [], ...over });
     useStore.getState().setReplayTrack([
       d(0, {}),
-      d(2, { origin: false, projected: [sketch], construction: true, report: sketch }),
+      d(2, { origin: false, projected: [sketch], construction: true, report: sketch, grid: [sketch] }),
       d(4, { hidden: ["Body1"] }),
     ], true);
     expect(useStore.getState().showOrigin).toBe(true); // revision 0's
     await seek(2);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: sketch });
     expect([...useStore.getState().hiddenProjected]).toEqual([sketch]);
+    expect([...useStore.getState().hiddenGrid]).toEqual([sketch]);
     expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
     expect(drawingLineType()).toBe(1);
     await seek(4);
     expect(useStore.getState()).toMatchObject({ showOrigin: true, sketchReport: null });
     expect([...useStore.getState().hiddenBodies]).toEqual(["Body1"]);
     expect([...useStore.getState().hiddenProjected]).toEqual([]);
+    expect([...useStore.getState().hiddenGrid]).toEqual([]);
     // A track older than the newer fields: their defaults.
-    useStore.getState().setReplayTrack([{ rev: 0, t: 0, kind: "display", hidden: [], origin: false, theme: "dark", snap: true }], true);
+    useStore.getState().setReplayTrack([d(0, { grid: [sketch] }), { rev: 1, t: 1, kind: "display", hidden: [], origin: false, theme: "dark", snap: true }], true);
     await seek(2);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
+    expect([...useStore.getState().hiddenGrid]).toEqual([]);
     expect(drawingLineType()).toBe(0);
     // A revision before the track's first display event shows the person's own settings, not the later recorded ones.
     useStore.getState().setReplayTrack([d(3, { hidden: ["Body1"], report: sketch })], true);

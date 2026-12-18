@@ -2,7 +2,8 @@
 // src/ops/commands/ builds a SketchView without importing cadops.ts at run time).
 
 import type { Vec2 } from "../kernel/types.js";
-import { loopPolyline, namingPicks, nestedMaterial, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { defaultMaterial, loopPolyline, namingPicks, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import type { SketchModel } from "../sketch/model.js";
 import type { SketchView } from "./cadops.js";
 import type { Replayer, ReplayState } from "./replay.js";
 
@@ -11,12 +12,12 @@ import type { Replayer, ReplayState } from "./replay.js";
  *  regions), kept per profile result: the replayer caches that by the sketch's hash, so a sketch that did not change
  *  costs nothing on the next snapshot or preview. */
 const profileViews = new WeakMap<ProfileResult, { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null }>();
-export function profileViewParts(found: ProfileResult): { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null } {
+export function profileViewParts(found: ProfileResult, model: SketchModel): { shapes: RegionOutline[]; picks: ProfilePick[]; material: ReadonlySet<Profile> | null } {
   let parts = profileViews.get(found);
   if (!parts) {
     const shapes = found.profiles.map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline), area: p.area }));
-    const material = nestedMaterial(found.profiles);
-    parts = { shapes, picks: namingPicks(found.profiles, shapes), material: material && new Set(material) };
+    // `found` is cached by the sketch's hash, so it stands for one model's content.
+    parts = { shapes, picks: namingPicks(found.profiles, shapes), material: defaultMaterial(model, found) };
     profileViews.set(found, parts);
   }
   return parts;
@@ -25,7 +26,7 @@ export function profileViewParts(found: ProfileResult): { shapes: RegionOutline[
 export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermined = true): SketchView[] {
   return [...state.sketches.values()].map((s) => {
     const found = replayer.profiles(s);
-    const { shapes, picks, material } = profileViewParts(found);
+    const { shapes, picks, material } = profileViewParts(found, s.model);
     const determined = withDetermined && s.stepId === state.openSketch ? replayer.determined(s.model) : null;
     return {
       stepId: s.stepId,

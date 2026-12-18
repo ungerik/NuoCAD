@@ -22,13 +22,14 @@ import { EXPORT_DXF_KEYS, exportDxf, exportDxfOptions, exportGateError, type Exp
 import { insertDrawingParamsError, insertDrawingReply, insertDrawingWarnings, type InsertDrawingCommand } from "./svgops.js";
 import type { DrawingBounds, DrawingBoundsParams } from "./commands/sketch.drawing_bounds.js";
 import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
+import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
-import { findProfiles, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
+import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
@@ -38,7 +39,7 @@ import { BODY_MAKERS, NESTED, pointPick, edgeDecision, extrudeMayName, onPathOf,
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
-import { isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
+import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { canonical } from "../util/json.js";
@@ -214,8 +215,8 @@ export interface ProfileView {
   /** The pick that names this profile alone (profiles.ts namingPicks): its curves where no other region has the same,
    *  else a point inside it. The UI's Extrude dialog keeps and sends these. */
   readonly pick: ProfilePick;
-  /** Whether an extrude naming no profiles takes it (the default rule, profiles.ts nestedMaterial: a loop inside another
-   *  is its hole, a loop inside that hole material again). */
+  /** Whether an extrude naming no profiles takes it (the default rule, profiles.ts defaultMaterial: the drawn curves'
+   *  profiles, a loop inside another its hole and a loop inside that hole material again). */
   readonly material: boolean;
   readonly area: number;
 }
@@ -318,7 +319,7 @@ export interface SketchEditParams {
   "sketch.constraint.fix": { entity?: string; entities?: string[]; fixed?: boolean; sketch?: string };
   /** `a`, `b`: two points or two curves; `line`: the symmetry line, or `point` (also a point id as `line`). */
   "sketch.constraint.symmetry": { a: Operand; b: Operand; line?: Operand; point?: Operand; sketch?: string };
-  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; sketch?: string };
+  "sketch.dimension": { entities: Operand[]; type?: "auto" | "distance" | "horizontal" | "vertical" | "distance_x" | "distance_y" | "offset" | "aligned" | "length" | "radius" | "diameter" | "angle" | "arc_length"; orientation?: "horizontal" | "vertical" | "aligned"; value?: number; text_at?: [number, number]; driven?: boolean; scale_sketch?: boolean; scale_about_origin?: boolean; reading?: "direct" | "supplement"; if_redundant?: "driven"; far?: Operand[]; sketch?: string };
   "sketch.draw.dimensioned": { command: "sketch.line" | "sketch.line.midpoint" | "sketch.rectangle.two_point" | "sketch.rectangle.center" | "sketch.rectangle.three_point" | "sketch.circle.center" | "sketch.circle.two_point" | "sketch.circle.three_point" | "sketch.arc.center_point" | "sketch.slot.center_to_center" | "sketch.slot.overall" | "sketch.slot.center_point" | "sketch.polygon.inscribed" | "sketch.polygon.circumscribed" | "sketch.polygon.edge" | "sketch.ellipse"; params: Record<string, unknown>; dimensions: Record<string, number>; sketch?: string };
   "sketch.construction": { curves: string[]; value?: boolean; sketch?: string };
   /** `constraint`: a dimension's id; `driven`: true makes it a reference, false drives the sketch at the value it
@@ -343,7 +344,7 @@ export interface SketchEditParams {
    *  nearest the meeting point). The reply's `moved` names the point at the stop. */
   "sketch.extend": { curve: string; at: [number, number]; sketch?: string } | { curves: [string, string]; at?: [[number, number], [number, number]]; sketch?: string };
   /** A corner of two lines: `point`, `a` and `b`, or `points` (each a point id, {point} or {a, b}), rounded alike. */
-  "sketch.fillet": CornerParams & { radius: number };
+  "sketch.fillet": CornerParams & { radius: number; at?: [number, number] };
   "sketch.chamfer.equal_distance": CornerParams & { distance: number };
   /** `distance` along the corner's first line, `distance2` along the second. */
   "sketch.chamfer.two_distance": CornerParams & { distance: number; distance2: number };
@@ -439,6 +440,15 @@ export type HistoryLine = HistoryEntry & {
   readonly local?: string;
 };
 
+/** A change Undo would take back or Redo bring back next (the app bar's tooltips name it, upstream a9de4af40e): the log
+ *  entry the head is on, or the one a redo moves it to (a change of several entries: its last), and the command of the
+ *  step it makes, amends or retracts (null for a resolution). */
+export interface HistoryStepView {
+  readonly kind: "op" | "amend" | "retract" | "resolution";
+  readonly command: string | null;
+  readonly intent: string;
+}
+
 /** The most entries one history read lists. */
 export const MAX_HISTORY = 500;
 
@@ -528,7 +538,11 @@ export interface CadOps {
     fillet(params: { edges: EntityRef[] | { all: string }; radius: number }, meta: Meta): Result<OpResult>;
   };
   readonly inspect: {
-    measure(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }>;
+    /** count_only answers { body_count } alone; limit or offset page the bodies (upstream 711a833fe1). */
+    measure(params: MeasureParams & { count_only: true }): Result<MeasuredCount>;
+    measure(params: MeasureParams & { count_only?: false }): Result<MeasuredBodies>;
+    // A flag known only at run time: either answer.
+    measure(params: MeasureParams): Result<MeasuredBodies | MeasuredCount>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -590,7 +604,7 @@ const KEYS = {
   "solid.engrave": ["sketch", "curves", "tool", "targets", "face"],
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
-  "inspect.measure": ["body"],
+  "inspect.measure": ["body", "count_only", "limit", "offset"],
   "sketch.export_dxf": EXPORT_DXF_KEYS,
   "edit.undo": [],
   "edit.redo": [],
@@ -1156,7 +1170,7 @@ export class PilotCadOps implements CadOps {
   };
 
   readonly inspect = {
-    measure: (params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> => this.read("inspect.measure", params) as Result<{ bodies: { name: string; measures: Measures }[] }>,
+    measure: ((params: MeasureParams) => this.read("inspect.measure", params)) as CadOps["inspect"]["measure"],
   };
 
   readonly file = {
@@ -1680,16 +1694,20 @@ export class PilotCadOps implements CadOps {
   }
 
   /** inspect.measure with the checks it had before the registry (its definition sets ownChecks). */
-  private measureRead(params: { body?: string }): Result<{ bodies: { name: string; measures: Measures }[] }> {
+  private measureRead(params: MeasureParams): Result<MeasuredBodies | MeasuredCount> {
     const bad = paramsError("inspect.measure", params);
     if (bad) return fail(bad);
-    const out: { name: string; measures: Measures }[] = [];
-    for (const [name, b] of this.state.bodies) {
-      if (params.body && params.body !== name) continue;
-      out.push({ name, measures: structuredClone(this.replayer.measure(b.body)) });
-    }
-    if (params.body && out.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
-    return ok({ bodies: out });
+    const matching = [...this.state.bodies].filter(([name]) => !params.body || params.body === name);
+    if (params.body && matching.length === 0) return fail(badParams("inspect.measure", "/body", `one of ${[...this.state.bodies.keys()].join(", ") || "(no bodies)"}`, params.body));
+    // Upstream 711a833fe1: count_only counts the matching bodies, measuring none; limit and offset measure one page of
+    // them and add offset and truncated. body_count is always the number matching, as upstream's reply gives it.
+    if (params.count_only === true) return ok({ body_count: matching.length });
+    const paged = params.limit !== undefined || params.offset !== undefined;
+    const offset = params.offset ?? 0;
+    const start = Math.min(offset, matching.length);
+    const end = params.limit === undefined ? matching.length : Math.min(start + params.limit, matching.length);
+    const bodies = matching.slice(start, end).map(([name, b]) => ({ name, measures: structuredClone(this.replayer.measure(b.body)) }));
+    return ok(paged ? { body_count: matching.length, bodies, offset, truncated: end < matching.length } : { body_count: matching.length, bodies });
   }
 
   /** sketch.export_dxf with the checks it had before the registry (its definition sets ownChecks). */
@@ -1981,6 +1999,23 @@ export class PilotCadOps implements CadOps {
       };
     });
     return { revision: this.log.revision, head: this.log.head, entries, omitted: after.length - shown.length };
+  }
+
+  /** What Undo and Redo would change next, for the app bar's tooltips (upstream a9de4af40e names the next step). */
+  nextUndoRedo(): { readonly undo: HistoryStepView | null; readonly redo: HistoryStepView | null } {
+    const all = this.log.all();
+    const commandOf = (stepId: string): string | null => {
+      for (const e of all) if (e.entry.kind === "op" && e.entry.stepId === stepId) return e.entry.command;
+      return null;
+    };
+    const view = (i: number | undefined): HistoryStepView | null => {
+      const x = i === undefined || i < 0 ? undefined : all[i]?.entry;
+      if (!x || x.kind === "head") return null;
+      if (x.kind === "op") return { kind: "op", command: x.command, intent: x.intent };
+      if (x.kind === "resolution") return { kind: "resolution", command: null, intent: x.intent };
+      return { kind: x.kind, command: commandOf(x.stepId), intent: x.intent };
+    };
+    return { undo: view(this.log.head), redo: view(this.log.redoTarget()) };
   }
 
   /** The log itself, for tests. */
@@ -2554,7 +2589,8 @@ export class PilotCadOps implements CadOps {
       if (o.index !== undefined) (out["entities"] as unknown[])[o.index] = v;
       else out[o.key] = v;
     }
-    return ok(out);
+    // A model edge in `far` is recorded as its entity is (03376f9a2a).
+    return ok(farAsEntities(id, p, out));
   }
 
   /** The step that opened the open sketch's session: its sketch.create, or the last sketch.edit on the path. */
@@ -2826,7 +2862,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
-   *  NESTED, the default rule (profiles.ts nestedMaterial: nested loops are holes), which replay runs again on the sketch as it
+   *  NESTED, the default rule (profiles.ts nestedMaterial over takenProfiles: nested loops of the drawn curves are holes), which replay runs again on the sketch as it
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
@@ -3482,6 +3518,16 @@ export class PilotCadOps implements CadOps {
       : { status: "ok" };
     const warnings: string[] = [];
     if (step?.warning) warnings.push(step.warning);
+    // Upstream append_extrude_advice (1dd68b6210, 4ad76b754d, #32645): a join that names no profiles takes what was drawn,
+    // so over a projected outline and its inward offset it fills the centre; its reply, made or amended, says how to
+    // pick the rim.
+    if (entry.kind === "op" || entry.kind === "amend") {
+      const made = folded.steps.find((s) => s.stepId === feature);
+      if (made?.command === "solid.extrude" && made.decided?.["profiles"] === NESTED && made.params["operation"] === "join") {
+        const sk = state.sketches.get(String(made.params["sketch"]));
+        if (sk && hasProjectedRim(sk.model, this.replayer.profiles(sk))) warnings.push(PROJECTED_RIM_ADVICE);
+      }
+    }
     for (const c of state.conflicts) if (c.ownerStep !== feature) warnings.push(`open conflict ${c.conflictKey}: ${brief(c.phrase)}`);
     for (const s of state.steps) {
       if (s.stepId === feature) continue;
@@ -3885,7 +3931,14 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       );
     }
     case "inspect.measure":
-      return optionalString(id, p, "body");
+      // Upstream read_limit and read_offset (711a833fe1): whole numbers, limit at least 1; null is absent there, refused here
+      // as every NuoCAD key refuses null.
+      return (
+        optionalString(id, p, "body") ??
+        (p["count_only"] === undefined || typeof p["count_only"] === "boolean" ? null : badParams(id, "/count_only", "true or false", p["count_only"])) ??
+        (p["limit"] === undefined || (Number.isSafeInteger(p["limit"]) && (p["limit"] as number) >= 1) ? null : badParams(id, "/limit", "a whole number of at least 1", p["limit"])) ??
+        (p["offset"] === undefined || (Number.isSafeInteger(p["offset"]) && (p["offset"] as number) >= 0) ? null : badParams(id, "/offset", "a whole number of at least 0", p["offset"]))
+      );
     case "sketch.export_dxf":
       return null; // dxfops.ts checks its params
     case "sketch.inspect":
@@ -4124,6 +4177,9 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       // A negative distance flips to the other side (upstream #17503); the edit refuses it for a length or radius.
       if (p["value"] !== undefined && typeof p["value"] !== "number") return badParams(id, "/value", "a number in mm, negative for a distance on the other side (degrees for an angle; expressions are not ported yet)", p["value"]);
       if (p["text_at"] !== undefined && !inRangeVec(p["text_at"], 2)) return badParams(id, "/text_at", "[x, y] in mm", p["text_at"]);
+      // Upstream #26202: the circles or arcs among `entities` measured to their far edge.
+      const far = p["far"];
+      if (far !== undefined && far !== null && !(Array.isArray(far) && far.length <= 2 && far.every((x) => (typeof x === "string" && x.length >= 1 && x.length <= 200) || isModelOperand(x)))) return badParams(id, "/far", "the ids of circles or arcs among `entities`, or a model edge as `entities` names it", far);
       return optionalString(id, p, "type") ?? optionalString(id, p, "orientation") ?? oneOf(id, p, "reading", ["direct", "supplement"]) ?? oneOf(id, p, "if_redundant", ["driven"]) ?? flags("driven", "scale_sketch", "scale_about_origin");
     }
     case "sketch.draw.dimensioned": {
@@ -4153,7 +4209,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (at !== undefined && !(Array.isArray(at) && at.length === 2 && at.every((q) => inRangeVec(q, 2)))) return badParams(id, "/at", `with \`curves\`, \`at\` is one point per curve: [[x,y],[x,y]] in mm within ±${MODEL_RANGE_MM}`, at);
       return null;
     }
-    case "sketch.fillet": return corners() ?? length("radius");
+    // `at` picks the side of a whole circle kept when it is rounded with a line (with a and b; upstream ignores it otherwise).
+    case "sketch.fillet": return corners() ?? length("radius") ?? (p["at"] === undefined ? null : vec("at"));
     case "sketch.chamfer.equal_distance": return corners() ?? length("distance");
     case "sketch.chamfer.two_distance": return corners() ?? length("distance") ?? length("distance2");
     case "sketch.chamfer.distance_angle": return corners() ?? length("distance") ?? (typeof p["angle"] === "number" && p["angle"] > 0 && p["angle"] < 180 ? null : badParams(id, "/angle", "degrees between 0 and 180", p["angle"]));
@@ -4298,6 +4355,10 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
   });
   return rebound ? meant : recorded;
 }
+
+/** What a default join over a projected outline and its inward offset says (upstream append_extrude_advice's words). */
+export const PROJECTED_RIM_ADVICE =
+  'Join filled the area inside the offset. The projected outline is reference geometry. To join the rim instead, set `profiles` to `[{"point":[x,y]}]` with a point between the two loops.';
 
 /** An extrude's recorded region: `{curves: [ids]}`. */
 function isCurvesPick(x: unknown): boolean {

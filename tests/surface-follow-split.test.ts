@@ -1,0 +1,90 @@
+// A surface extrude along a curve that a later Break or Trim cuts follows every piece (upstream 53fceb367d at
+// b01cd9515700, its features_along_a_curve_follow_every_piece_of_a_break_or_trim test, the surface extrude row): a 30 mm
+// line `a` (NuoCAD: l1) crossed by construction lines at x = 10 and 20, swept 10 mm. Break keeps the whole wall (300 mm²);
+// Trim of the middle leaves two thirds of it in two pieces (200 mm²). Undo, redo and a fresh replay agree.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { replayLog } from "../src/ops/player.js";
+import { followSplits } from "../src/sketch/modify.js";
+import { expectClose, kernel, meta, must, solver } from "./support.js";
+
+/** Upstream's Path sketch and the wall swept from its line. */
+function wall(): { ops: PilotCadOps; sketch: string; sheet: string } {
+  const ops = new PilotCadOps(kernel, solver);
+  const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
+  must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
+  for (const x of [10, 20]) must(ops.sketch.line({ points: [[x, -5], [x, 5]], construction: true }, meta(ops, `a construction line at x = ${x}`)));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  const sheet = must(ops.surface.extrude({ curves: ["l1"], distance: 10, name: "B" }, meta(ops, "a wall along the line"))).feature;
+  return { ops, sketch, sheet };
+}
+
+const area = (ops: PilotCadOps) => must(ops.inspect.measure({ body: "B" })).bodies[0]!.measures.area_mm2;
+const walls = (ops: PilotCadOps, sheet: string) => ops.getState().steps.find((s) => s.stepId === sheet)!.topology!.faces.map((f) => f.role);
+
+describe("surface.extrude follows a Break or Trim of a listed curve", () => {
+  // Value: protects=Break and Trim of a curve a surface extrude lists put every piece in its list (upstream
+  // follow_split_curve), so the wall keeps its whole run; undo, redo and a replay from the log agree;
+  // fails_when=the extrude keeps only the piece that keeps the id (the wall halves after a Break, as before this port),
+  // or a replay forgets which cut came after the extrude; why_new=53fceb367d; seam=none (PilotCadOps as an agent calls
+  // it); no_claim=sweeps, pipes and thin extrudes (not ported in NuoCAD).
+  const cuts = [
+    ["break", "sketch.break", { curve: "l1", at: [15, 0] }, 1, ["side:l1", "side:l4", "side:l5"]],
+    ["trim", "sketch.trim", { curve: "l1", at: [15, 0] }, 2 / 3, ["side:l1", "side:l5"]],
+    ["trim along a path", "sketch.trim.path", { points: [[15, -2], [15, 2]] }, 2 / 3, ["side:l1", "side:l5"]],
+  ] as const;
+  for (const [how, cut, params, share, sides] of cuts) {
+    it(`${how}: the wall follows every piece`, () => {
+      const { ops, sketch, sheet } = wall();
+      const whole = area(ops);
+      expectClose(whole, 300, 1e-9);
+      must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+      must(ops.execute(cut, structuredClone(params) as Record<string, unknown>, meta(ops, `${how} the line in the middle`)));
+      must(ops.sketch.finish({}, meta(ops, "done again")));
+      // Break cuts at both construction lines (three pieces); Trim takes the middle piece (l4) away. l2 and l3 are the
+      // construction lines.
+      expect(walls(ops, sheet)).toEqual(sides);
+      expectClose(area(ops), whole * share, 1e-6);
+      // One undo takes the finish back, the next the cut; redo brings both.
+      must(ops.undo(meta(ops, "the finish back")));
+      must(ops.undo(meta(ops, "the cut back")));
+      must(ops.undo(meta(ops, "the edit back")));
+      expectClose(area(ops), whole, 1e-9);
+      expect(walls(ops, sheet)).toEqual(["side:l1"]);
+      for (let i = 0; i < 3; i++) must(ops.redo(meta(ops, "again")));
+      expectClose(area(ops), whole * share, 1e-6);
+      const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+      expectClose(area(fresh), whole * share, 1e-6);
+    });
+  }
+
+  // Value: protects=a cut before the extrude landed is not followed: the extrude picked from the pieces it made;
+  // fails_when=every cut in the sketch's history is spliced in, so a wall picked along one piece grows over the others;
+  // why_new=NuoCAD replays the sketch whole, so the cuts carry the step that made them; seam=none.
+  it("does not follow a cut made before the extrude", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch")));
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line")));
+    must(ops.sketch.line({ points: [[10, -5], [10, 5]], construction: true }, meta(ops, "a construction line")));
+    must(ops.sketch.break({ curve: "l1", at: [5, 0] }, meta(ops, "break it at the construction line")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.surface.extrude({ curves: ["l1"], distance: 10, name: "B" }, meta(ops, "a wall along the first piece")));
+    expectClose(area(ops), 100, 1e-9);
+  });
+
+  // Value: protects=the splice itself: in place, in the order the cuts ran, a piece listed already not twice (an amend
+  // that named it); fails_when=pieces are appended at the end or a later cut of a piece is lost; why_new=followSplits is
+  // new; seam=none.
+  it("splices pieces in place, in the order the cuts ran", () => {
+    const splits = [
+      { curve: "l1", pieces: ["l1", "l5"], step: "b" },
+      { curve: "l5", pieces: ["l5", "l7"], step: "c" },
+      { curve: "l1", pieces: ["l1", "l9"], step: "d" },
+      { curve: "l2", pieces: ["l2", "l3"], step: "a" },
+    ];
+    expect(followSplits(["l0", "l1", "l2"], splits, (s) => s.step !== "a")).toEqual(["l0", "l1", "l9", "l5", "l7", "l2"]);
+    expect(followSplits(["l1", "l5"], splits.slice(0, 1), () => true)).toEqual(["l1", "l5"]);
+    expect(followSplits(["l1"], undefined, () => true)).toEqual(["l1"]);
+  });
+});

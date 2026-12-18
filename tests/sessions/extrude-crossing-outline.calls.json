@@ -1,0 +1,17 @@
+{
+  "description": "An extrude of every profile and an outline that comes to cross itself (upstream f29a1ae335, #29849): upstream's notched block, a 40 x 30 outline with a 20 x 20 notch, its sides dimensioned and extruded 10 mm by default. The notch wall's dimension amended to 35 mm runs it past the bottom line, so the one loop bounds two regions and the extrude takes both and warns (the outline of `Profile` crosses itself, `l1` and `l4` cross); back to 20 mm the loop is simple and the warning goes. Undo, redo.",
+  "calls": [
+    { "intent": "the profile's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Profile" } } },
+    { "intent": "the notched outline", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 0], [40, 0], [40, 30], [20, 30], [20, 10], [0, 10]], "closed": true, "infer": true } } },
+    { "intent": "40 wide", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["l1"], "value": 40 } } },
+    { "intent": "30 high", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["l2"], "value": 30 } } },
+    { "intent": "the top 20", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["l3"], "value": 20 } } },
+    { "intent": "the notch wall 20", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["l4"], "value": 20 } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block, every profile", "call": { "op": "solid.extrude", "params": { "sketch": "$0", "distance": 10, "name": "Block" } } },
+    { "intent": "the wall past the bottom: the outline crosses itself", "call": { "op": "amend", "stepId": "$5", "params": { "value": 35 } } },
+    { "intent": "back to 20: simple again", "call": { "op": "amend", "stepId": "$5", "params": { "value": 20 } } },
+    { "intent": "undo", "call": { "op": "undo" } },
+    { "intent": "redo", "call": { "op": "redo" } }
+  ]
+}

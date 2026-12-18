@@ -99,10 +99,10 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
   });
 
   // Value: protects=upstream's `arclength` spelling (any case) dimensions an arc's length, and a slot's two caps measure
-  // centre to centre only with type auto or distance (edgeDimension's slotCaps guard), the edge gap otherwise;
-  // fails_when=arclength falls through to auto (a radius), or horizontal on caps gives the slot's length;
-  // why_new=neither arm had a test; seam=none; no_claim=whether upstream reads horizontal on caps as an axis distance.
-  it("reads arclength as an arc's length, and a slot's caps centre to centre with type auto or distance only", () => {
+  // centre to centre with type auto or distance, and along x with horizontal (082ddf5740; edgeDimension's slotCaps guard);
+  // fails_when=arclength falls through to auto (a radius), or horizontal on caps gives the gap between their edges;
+  // why_new=neither arm had a test; seam=none.
+  it("reads arclength as an arc's length, and a slot's caps centre to centre, along x with horizontal", () => {
     const ops = open();
     must(ops.sketch.arcCenterPoint({ center: [0, 0], start: [10, 0], end: [0, 10] }, meta(ops, "a quarter arc")));
     for (const type of ["arclength", "ArcLength"]) {
@@ -119,9 +119,10 @@ describe("sketch.dimension's orientation and type offset (sketch.rs:3686-3692)",
       expect(last(slot).kind, type).toMatchObject({ kind: "distance" });
       expect((last(slot).kind as { value: number }).value).toBeCloseTo(Math.hypot(20, 10), 9);
     }
+    // Horizontal: the centres' distance along x (upstream a_slots_caps_dimension_along_x_or_y, 082ddf5740).
     must(slot.sketch.dimension({ entities: caps, type: "horizontal", driven: true } as never, meta(slot, "horizontal")));
-    expect(last(slot).kind).toMatchObject({ kind: "circle_distance" });
-    expect((last(slot).kind as { value: number }).value).toBeCloseTo(Math.hypot(20, 10) - 4, 9);
+    expect(last(slot).kind).toMatchObject({ kind: "distance_x" });
+    expect((last(slot).kind as { value: number }).value).toBeCloseTo(20, 9);
   });
 });
 
@@ -160,17 +161,21 @@ describe("what sketch.dimension refuses, named as it is", () => {
     }
   });
 
-  // Value: protects=a line or point and a circle measure to the circle's edge whatever the type, and a point at an arc's
-  // end its length, as upstream's arms for them take no type (sketch.rs dimension_result: LineCircleDistance,
+  // Value: protects=a line and a circle measure to the circle's edge whatever the type (a point and a circle along x or y
+  // as horizontal or vertical says, since 3680647ea1), and a point at an arc's end its length, as upstream's arms for them
+  // take no type (sketch.rs dimension_result: LineCircleDistance,
   // PointCircleDistance, ArcLength); fails_when=NuoCAD's refusal "type horizontal does not apply" comes back;
   // why_new=the owner's 2026-11-22 decision to follow upstream; seam=edgeDimension; no_claim=a slot's caps, which take
-  // the centre distance with auto or distance only, as upstream's.
+  // the centre distance with auto, distance, horizontal or vertical, as upstream's.
   it("measures a line or point to a circle's edge whatever the type, as upstream", () => {
     const { ops, line, circle, pt } = mixed();
     must(ops.sketch.dimension({ entities: [line, circle], type: "horizontal" }, meta(ops, "line to circle")));
     expect(last(ops).kind).toMatchObject({ kind: "line_circle_distance", value: 75 });
+    // A point and a circle take horizontal or vertical since 3680647ea1: along y, 50 − 5.
     must(ops.sketch.dimension({ entities: [pt, circle], type: "vertical", driven: true }, meta(ops, "point to circle")));
-    expect(last(ops).kind.kind).toBe("point_circle_distance");
+    expect(last(ops).kind).toMatchObject({ kind: "point_circle_distance", axis: "vertical" });
+    expect((last(ops).kind as { value: number }).value).toBeCloseTo(45, 9);
+    must(ops.sketch.dimension({ entities: [pt, circle], type: "distance", driven: true }, meta(ops, "point to circle aligned")));
     expect((last(ops).kind as { value: number }).value).toBeCloseTo(Math.hypot(50, 50) - 5, 9);
     must(ops.sketch.arcCenterPoint({ center: [-50, 0], start: [-40, 0], end: [-50, 10] }, meta(ops, "a quarter arc")));
     const arc = view(ops).curves.find((c) => c.type === "arc")!.id;

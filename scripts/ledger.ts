@@ -100,7 +100,10 @@ function findAll(specs: string[]): Unit[] {
   return [...new Set(specs.map(find))];
 }
 function appendNote(u: Unit, head: string, note: string): void {
-  const entry = `${head.slice(0, 12)}: ${note.trim()}`;
+  // A note given with its own "<sha12>: " prefix keeps one, not two.
+  const sha = head.slice(0, 12);
+  const text = note.trim();
+  const entry = `${sha}: ${text.startsWith(`${sha}:`) ? text.slice(sha.length + 1).trim() : text}`;
   u.notes = u.notes ? `${u.notes.replace(/[;\s]+$/, "")}; ${entry}` : entry;
 }
 // An exclusive lock for the check-and-rename; a lock whose process is gone is taken over.

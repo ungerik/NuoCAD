@@ -5,6 +5,8 @@
 import { useRef, useState } from "react";
 import { version } from "../../../package.json";
 import { disabledReason, start } from "../actions";
+import { BY_ID } from "../commands";
+import type { HistoryStepView } from "../../ops/cadops";
 import { Icon } from "../icons/Icon";
 import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
@@ -27,11 +29,24 @@ function Brand() {
   );
 }
 
+/** The Undo or Redo button's tooltip (toolbar.rs model_history_tip, upstream a9de4af40e): `base`, then on a line of its
+ *  own the change the button would take back or bring back, named by its command's label as the timeline's commands
+ *  name it (an amend is upstream's Edit Feature, a retract its Delete). `base` alone when there is none, or when the
+ *  change has no label (a conflict's resolution, a command the catalogue does not name): an unnamed action is not
+ *  guessed. */
+export function historyTip(base: string, next: HistoryStepView | null | undefined): string {
+  const id = next?.kind === "op" ? next.command : next?.kind === "amend" ? "timeline.edit" : next?.kind === "retract" ? "timeline.delete" : null;
+  const name = id ? BY_ID.get(id)?.label?.trim() : undefined;
+  return name ? `${base}\n${name}` : base;
+}
+
 export function AppBar() {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[]; anchor: Element } | null>(null);
   // The open design's, not the replay's prefix (which may be the empty design).
   const revision = useStore(openRevision);
   useStore((s) => s.snapshot); // undo/redo enabled state follows the document
+  // A replay shows a prefix: its history is not what the buttons would change.
+  const next = useStore((s) => (s.replay ? undefined : s.snapshot?.undoRedo));
   const doc = useStore((s) => s.doc);
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
@@ -78,10 +93,10 @@ export function AppBar() {
       <button ref={fileOpen} className={`file ${menu && menu.anchor === fileOpen.current ? "open" : ""}`} {...opens(fileOpen.current)} onClick={(e) => open(e, fileItems)}>
         File
       </button>
-      <button className="iconbtn" style={{ left: 172 }} title="Undo (Ctrl+Z)" disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
+      <button className="iconbtn" style={{ left: 172 }} title={historyTip("Undo (Ctrl+Z)", next?.undo)} disabled={Boolean(disabledReason("edit.undo"))} onClick={() => void start("edit.undo")}>
         <Icon id="undo" size={16} dark />
       </button>
-      <button className="iconbtn" style={{ left: 202 }} title="Redo (Ctrl+Y)" disabled={Boolean(disabledReason("edit.redo")) || revision === 0} onClick={() => void start("edit.redo")}>
+      <button className="iconbtn" style={{ left: 202 }} title={historyTip("Redo (Ctrl+Y)", next?.redo)} disabled={Boolean(disabledReason("edit.redo")) || revision === 0} onClick={() => void start("edit.redo")}>
         <Icon id="redo" size={16} dark />
       </button>
       <div className="tabs" style={{ left: 240 }}>

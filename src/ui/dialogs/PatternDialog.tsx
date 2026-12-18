@@ -11,7 +11,7 @@ import { Frame, useApply } from "./Dialogs";
 import { patternCall, quantityLimit, stepCount, type PatternDialogState } from "./pattern";
 import { MAX_PATTERN_INSTANCES } from "../../sketch/pattern";
 
-function Input({ text, active, filled, onActivate, onClear, title }: { text: string; active: boolean; filled: boolean; onActivate: () => void; onClear?: () => void; title: string }) {
+export function Input({ text, active, filled, onActivate, onClear, title }: { text: string; active: boolean; filled: boolean; onActivate: () => void; onClear?: () => void; title: string }) {
   return (
     <div
       className={`chip ${filled ? "filled" : ""} ${active ? "active" : ""}`}

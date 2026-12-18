@@ -226,7 +226,32 @@ export function projectOperands(command: string, p: Record<string, unknown>, m: 
     if (o.index !== undefined) (out["entities"] as unknown[])[o.index] = v;
     else out[o.key] = v;
   });
-  return out;
+  return farAsEntities(command, p, out);
+}
+
+/** Whether two params values are the same JSON (object keys in any order). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((x, i) => sameJson(x, (b as unknown[])[i]));
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => k in b && sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/**
+ * sketch.dimension's `far` with each model edge in it written as `entities` writes it replaced by what that entity of
+ * `out` became, by its place in the `entities` asked (upstream dimension_result, 03376f9a2a): the projected curve, or its
+ * named reference. A model edge in `far` that is none of the entities is left for the dimension to refuse.
+ */
+export function farAsEntities(command: string, asked: Record<string, unknown>, out: Record<string, unknown>): Record<string, unknown> {
+  const far = asked["far"], ents = asked["entities"];
+  if (command !== "sketch.dimension" || !Array.isArray(far) || !Array.isArray(ents) || !far.some(isModelOperand)) return out;
+  const mapped = far.map((f) => {
+    if (!isModelOperand(f)) return f;
+    const i = ents.findIndex((e) => sameJson(e, f));
+    return i < 0 ? f : (out["entities"] as unknown[])[i];
+  });
+  return { ...out, far: mapped };
 }
 
 /** The step reference a resolution answers for `r`, when it names a step at all (a sketch's curve or point counts as

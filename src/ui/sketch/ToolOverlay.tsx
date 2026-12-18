@@ -72,7 +72,6 @@ export function previewPolylines(cmd: string, pts: readonly P2[], e: P2 | null, 
       const c = slotCentres(cmd, pts[0]!, pts[1]!, w);
       return c ? some(slotOutline(c[0], c[1], w)) : [];
     }
-    case "sketch.move": return [[a, e]];
     case "sketch.ellipse": return pts.length === 1 ? [[a, e]] : some(ellipseOutline(pts[0]!, pts[1]!, e));
     case "sketch.line.midpoint": return [[[2 * a[0] - e[0], 2 * a[1] - e[1]], e]];
     case "sketch.arc.tangent": return ctx.sketch && ctx.startRef ? some(tangentArcOutline(ctx.sketch, ctx.startRef, e)) : [];
@@ -106,6 +105,13 @@ export function midpointRings(cmd: string | null, st: Pick<ToolState, "picks" | 
     return m ? [m] : [];
   });
   return { offered: offeredMidpoint(st)?.at ?? null, picked };
+}
+
+/** The open sketch the Dimension tool's picks are lit on: while a value is typed, as its preview leaves it (upstream
+ *  b6f1641750, tools.rs preview from dim_view preview_world: the picked line's highlight stayed where the line was while
+ *  the sketch was drawn at the typed value), else as it is. */
+export function pickedOn(sk: SketchView, dim: LiveDimension | null, previewed: readonly SketchView[] | undefined): SketchView {
+  return (dim?.typed && previewed?.find((k) => k.stepId === sk.stepId)) || sk;
 }
 
 /** The tool state the preview draws from: the pointer and the hovered curve only for the tools whose preview follows them
@@ -269,6 +275,7 @@ export function ToolOverlay() {
   const cmd = useStore((s) => s.tool);
   const st = useTool();
   useStore((s) => s.snapshot);
+  const preview = useStore((s) => s.preview);
   const sk = activeSketch();
   if (!cmd || !sk || !st.cursorPx) return null;
   const scr = projector(sk);
@@ -280,7 +287,8 @@ export function ToolOverlay() {
   const ring = st.hover?.label ? 6 : 3;
   // The Dimension tool's draft, drawn by the sketch overlay: the ring stays off its text, so it never covers the value
   // being placed (pointer_ring_shown), and a pinned value box sits over it.
-  const draft = st.dim ? draftView(st.dim, scr, pixelSize(camera.get())) : null;
+  const lit = pickedOn(sk, st.dim, preview?.snapshot.sketches);
+  const draft = st.dim ? draftView(st.dim, scr, pixelSize(camera.get()), lit === sk ? undefined : lit) : null;
   const ringShown = e !== null && !(draft && overDraft(draft, cursor));
   // Line exactly horizontal or vertical: "H"/"V" 12 px off the segment's midpoint (tools.rs:885-895).
   let hv: React.ReactNode = null;
@@ -321,7 +329,7 @@ export function ToolOverlay() {
     });
   }
   const dim = st.dim;
-  const rings = midpointRings(cmd, st, sk);
+  const rings = midpointRings(cmd, st, lit);
   const mids = rings.picked.map(at);
   const offered = rings.offered ? at(rings.offered) : null;
   return (

@@ -1,5 +1,5 @@
 {
-  "description": "STL export (file.save_mesh, a read: it lands nothing) between the steps of a part: a plain block saved as a 12-facet binary STL; its vertical edges rounded and a pin added as a second body; the pin alone as ASCII in inches; both bodies at Fine quality and at a chord of 0.05 mm; both as a 3MF in centimetres; a chord out of range and a body that does not exist refused.",
+  "description": "STL export (file.save_mesh, a read: it lands nothing) between the steps of a part: a plain block saved as a 12-facet binary STL; its vertical edges rounded and a pin added as a second body; the pin alone as ASCII in inches; both bodies at Fine quality and at a chord of 0.05 mm; both as a 3MF in centimetres; a chord out of range and a body that does not exist refused. Between them inspect.measure counts the bodies (count_only) and pages them one at a time (limit, offset), a limit of 0 refused.",
   "calls": [
     { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
@@ -12,6 +12,10 @@
     { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "the pin", "call": { "op": "solid.extrude", "params": { "distance": 30, "name": "Pin" } } },
     { "intent": "the pin alone as ASCII in inches", "read": "file.save_mesh", "params": { "bodies": ["Pin"], "ascii": true, "units": "in", "name": "pin" }, "expect": { "format": "StlAscii", "units": "in", "name": "pin", "encoding": "text", "bodies": [{ "name": "Pin" }] } },
+    { "intent": "how many bodies there are, measuring none", "read": "inspect.measure", "params": { "count_only": true }, "expect": { "body_count": 2 } },
+    { "intent": "the second page of one body", "read": "inspect.measure", "params": { "limit": 1, "offset": 1 }, "expect": { "body_count": 2, "offset": 1, "truncated": false, "bodies": [{ "name": "Pin" }] } },
+    { "intent": "the first page of one body, more to follow", "read": "inspect.measure", "params": { "limit": 1 }, "expect": { "body_count": 2, "offset": 0, "truncated": true, "bodies": [{ "name": "Block" }] } },
+    { "intent": "a page of no bodies", "read": "inspect.measure", "params": { "limit": 0 }, "refused": "BadParams" },
     { "intent": "both bodies at Fine quality", "read": "file.save_mesh", "params": { "quality": "fine" }, "expect": { "format": "StlBinary", "name": "design", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
     { "intent": "both bodies at a 0.05 mm chord", "read": "file.save_mesh", "params": { "chord": 0.05 }, "expect": { "bodies": [{ "name": "Block", "chord": 0.05 }, { "name": "Pin", "chord": 0.05 }] } },
     { "intent": "both bodies as a 3MF in centimetres", "read": "file.save_mesh", "params": { "format": "3mf", "units": "cm", "name": "bracket" }, "expect": { "format": "ThreeMf", "units": "cm", "name": "bracket", "encoding": "base64", "bodies": [{ "name": "Block" }, { "name": "Pin" }], "warnings": [] } },

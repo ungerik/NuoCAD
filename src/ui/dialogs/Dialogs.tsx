@@ -14,10 +14,12 @@ import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCa
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
+import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
+import { chooseSketchGrid } from "../sketch/grid";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
@@ -81,7 +83,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
   const titleId = useId();
   useDialogFocus(ref);
   // Cancel waits too: closing while an applied edit is in flight would say it was cancelled, and it lands anyway.
-  const cancel = () => void (useStore.getState().busy || (win ? win.cancel() : useStore.getState().openDialog(null)));
+  const cancel = () => void (useStore.getState().busy || (win ? win.cancel() : useStore.getState().cancelDialog()));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (win && !ref.current?.contains(e.target as Node)) return;
@@ -779,6 +781,7 @@ export function SketchPalette() {
   const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
   const projectedHidden = useStore((s) => (active ? s.hiddenProjected.has(active) : false));
+  const gridShown = useStore((s) => (active ? !s.hiddenGrid.has(active) : true));
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
@@ -795,9 +798,9 @@ export function SketchPalette() {
           Projected Geometries
           <input type="checkbox" checked={!projectedHidden} onChange={() => useStore.getState().toggleProjected(active)} />
         </label>
-        <label title="hiding the grid is ignored upstream too (viewport.rs:750)">
+        <label title="the open sketch's grid; a new sketch starts with the choice made last">
           Sketch Grid
-          <input type="checkbox" checked disabled />
+          <input type="checkbox" checked={gridShown} onChange={(e) => chooseSketchGrid(e.target.checked)} />
         </label>
         <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
           Look At
@@ -870,6 +873,7 @@ export function DialogDock() {
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;
     case "sketchPattern": return <PatternDialog key={gen} d={d} />;
+    case "sketchMove": return <SketchMoveDialog key={gen} d={d} />;
     case "offset": return <OffsetDialog key={gen} d={d} />;
     case "insertSvg": return <InsertSvgDialog key={gen} d={d} />;
     case "insertCanvas": return <InsertCanvasDialog key={gen} d={d} />;

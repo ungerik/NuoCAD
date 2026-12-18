@@ -1,11 +1,12 @@
 // A sketch as DXF text (upstream crates/engine/src/cmd/sketch_import.rs export_dxf and crates/io's writers at 578451de).
 // By default every drawn (non-construction) curve as an R12 LINE, ARC or CIRCLE on layer 0, in millimetres. `units`
 // scales the geometry and names the unit ($INSUNITS); `layer` names the one layer; `layers: "roles"` puts outer
-// outlines on OUTLINE and holes on CUT. `join` writes each profile's closed loops as one LWPOLYLINE with arc bulges
-// (AutoCAD 2000, as LWPOLYLINE needs), and the curves no profile uses as lines, arcs and circles beside them.
+// outlines on OUTLINE and holes on CUT. `join` writes the closed loops of every other nesting level's profiles (upstream
+// drawn_profiles, 834ee53b8f), each as one LWPOLYLINE with arc bulges (AutoCAD 2000, as LWPOLYLINE needs), and the
+// curves no profile uses as lines, arcs and circles beside them.
 // NuoCAD's core writes no files: the text is returned and the app saves it.
 
-import type { ProfileLoop, Vec2 } from "../kernel/types.js";
+import type { Profile, ProfileLoop, Vec2 } from "../kernel/types.js";
 import { arcAngles, dist, pointById, type SketchModel } from "./model.js";
 import { findProfiles } from "./profiles.js";
 import { freePolyline } from "./profiles-freeform.js";
@@ -115,6 +116,59 @@ function loopPolyline(loop: ProfileLoop, k: number): Shape {
   return { kind: "lwpolyline", verts, closed: true };
 }
 
+/** A loop's enclosed area, its arcs' and circles' exactly (upstream signed_area().abs()). */
+function loopArea(l: ProfileLoop): number {
+  let a = 0;
+  for (const s of l.segments) {
+    if (s.kind === "circle") return Math.PI * s.r * s.r;
+    if (s.kind === "bezier") {
+      const poly = freePolyline({ pieces: s.pieces, ...(s.weights ? { weights: s.weights } : {}), closed: false }, 0, s.pieces.length);
+      poly[0] = s.from;
+      poly[poly.length - 1] = s.to;
+      for (let i = 1; i < poly.length; i++) a += (poly[i - 1]![0] * poly[i]![1] - poly[i]![0] * poly[i - 1]![1]) / 2;
+      continue;
+    }
+    a += (s.from[0] * s.to[1] - s.to[0] * s.from[1]) / 2;
+    if (s.kind === "arc") {
+      // The circular segment between the chord and the arc, on the side the arc turns to.
+      const r = dist(s.from, s.center);
+      let sweep = Math.atan2(s.to[1] - s.center[1], s.to[0] - s.center[0]) - Math.atan2(s.from[1] - s.center[1], s.from[0] - s.center[0]);
+      if (s.ccw) while (sweep <= 0) sweep += 2 * Math.PI;
+      else while (sweep >= 0) sweep -= 2 * Math.PI;
+      a += Math.sign(sweep) * ((r * r) / 2) * (Math.abs(sweep) - Math.sin(Math.abs(sweep)));
+    }
+  }
+  return Math.abs(a);
+}
+
+/** Which profiles the joined DXF draws, and whether each sits inside a hole (upstream drawn_profiles, 834ee53b8f). A
+ *  profile that fills another's hole is that hole's inside, and the hole already draws its edge; one that fills a hole
+ *  within that is a part again, with holes of its own. So every other level is drawn, which writes each edge of nested
+ *  outlines once and leaves none out. A hole is matched by its curves and its area: the curves alone do not tell, as two
+ *  crossing circles in a rectangle name the hole round both, the lens and each crescent alike. */
+export function drawnProfiles(profiles: readonly Profile[]): { profile: Profile; inHole: boolean }[] {
+  const ids = (l: ProfileLoop) => l.segments.map((s) => s.curveId);
+  const holes = new Map<string, [number, number][]>();
+  profiles.forEach((p, i) => {
+    for (const h of p.holes) {
+      const key = sortedKey(ids(h));
+      holes.set(key, [...(holes.get(key) ?? []), [loopArea(h), i]]);
+    }
+  });
+  const parents = profiles.map((p) => {
+    const area = loopArea(p.outer);
+    return holes.get(sortedKey(ids(p.outer)))?.find(([a]) => Math.abs(a - area) <= 1e-6 * Math.max(area, 1))?.[1] ?? null;
+  });
+  const out: { profile: Profile; inHole: boolean }[] = [];
+  profiles.forEach((profile, i) => {
+    // Bounded by the number of profiles, so that no parent chain can loop.
+    let depth = 0;
+    for (let at = parents[i]; at !== null && at !== undefined && depth < profiles.length; at = parents[at]) depth++;
+    if (depth % 2 === 0) out.push({ profile, inHole: depth > 0 });
+  });
+  return out;
+}
+
 /** The sketch `m` as DXF text (upstream export_dxf). */
 export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
   const [insunits, k] = unitsOf(opts.units);
@@ -125,7 +179,8 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
   if (found.error) throw new DxfProfileError(found.error);
   const profiles = found.profiles;
   const ids = (l: ProfileLoop) => l.segments.map((s) => s.curveId);
-  // A profile whose outline is another's hole is that hole's fill (a disc inside a ring): not an outline of the part.
+  // A profile whose outline is another's hole is that hole's fill (a disc inside a ring): not an outline of the part
+  // (the curves alone, as upstream's export without `join` still decides).
   const holeKeys = new Set(profiles.flatMap((p) => p.holes.map((h) => sortedKey(ids(h)))));
   if (!opts.join) {
     const cut = new Set<string>(), outline = new Set<string>();
@@ -144,25 +199,12 @@ export function sketchDxf(m: SketchModel, opts: DxfOptions = {}): DxfExport {
     for (const h of p.holes) for (const id of ids(h)) cutIds.add(id);
   }
   const entities: Entity[] = [];
-  // Each loop once: the outlines of the part and their holes, then the holes of a hole's fill (a disc inside a ring
-  // inside a ring), which no outline names.
-  // A loop is the same loop when its pieces are (two half discs share their curves but not their pieces).
-  const r6 = (p: Vec2) => `${Math.round(p[0] * 1e6)},${Math.round(p[1] * 1e6)}`;
-  const pieceKey = (sg: ProfileLoop["segments"][number]) =>
-    sg.kind === "circle" ? `c:${sg.curveId}:${r6(sg.center)}:${Math.round(sg.r * 1e6)}` : `${sg.kind}:${sg.curveId}:${[r6(sg.from), r6(sg.to)].sort().join("|")}${sg.kind === "arc" ? `:${r6(sg.mid)}` : ""}`;
-  const written = new Set<string>();
-  const loop = (l: ProfileLoop, layer: string) => {
-    const key = l.segments.map(pieceKey).sort().join("\u0000");
-    if (written.has(key)) return;
-    written.add(key);
-    entities.push({ layer, shape: loopPolyline(l, k) });
-  };
-  for (const p of profiles) {
-    if (holeKeys.has(sortedKey(ids(p.outer)))) continue;
-    loop(p.outer, roles ? "OUTLINE" : base);
-    for (const h of p.holes) loop(h, roles ? "CUT" : base);
+  // Every other nesting level, each drawn profile's outline and its holes (upstream drawn_profiles, 834ee53b8f): a part
+  // standing in a hole is cut out, as the same curve is without `join`.
+  for (const { profile: p, inHole } of drawnProfiles(profiles)) {
+    entities.push({ layer: roles ? (inHole ? "CUT" : "OUTLINE") : base, shape: loopPolyline(p.outer, k) });
+    for (const h of p.holes) entities.push({ layer: roles ? "CUT" : base, shape: loopPolyline(h, k) });
   }
-  for (const p of profiles) for (const h of p.holes) loop(h, roles ? "CUT" : base);
   // The curves no profile uses at all, as LINE, ARC and CIRCLE. A curve some piece of which bounds a profile is written
   // only as those pieces, in the loops: the rest of it (a line running on past a corner) is left out, as upstream's
   // export_dxf leaves it.

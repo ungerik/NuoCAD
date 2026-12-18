@@ -108,17 +108,17 @@ describe("refusals name what refuses", () => {
     must(ops.sketch.fillet({ a: "l1", b: "a1", radius: 1 }, meta(ops, "round them")));
   });
 
-  // Value: protects=Fillet's own refusal (cornerOf's tool "fillet", rethrown when roundCorner finds no corner) says a
-  // fillet takes two lines or arcs, and Chamfer names a circle without pointing at Fillet; fails_when=the shared "fillets
-  // and chamfers" text or chamfer's wording comes back for a fillet; why_new=only the chamfer arm was tested; seam=none;
-  // no_claim=which corners roundCorner rounds.
-  it("a fillet of a line and a circle says what a fillet rounds; a chamfer names the circle and no Fillet", () => {
+  // Value: protects=Fillet of a whole circle and a line that never reach it says they do not meet (corners.ts
+  // openCircleCorner, upstream sketch_modify.rs's "the circle and the other curve do not meet"), and Chamfer names a
+  // circle without pointing at Fillet; fails_when=the shared "fillets and chamfers" text or chamfer's wording comes back
+  // for a fillet; why_new=only the chamfer arm was tested; seam=none; no_claim=which corners roundCorner rounds.
+  it("a fillet of a line and a circle that do not meet says so; a chamfer names the circle and no Fillet", () => {
     const ops = open();
     must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "a line")));
     must(ops.sketch.circleCenter({ center: [20, 0], radius: 3 }, meta(ops, "a circle")));
     const entries = ops.entries().length;
     const fillet = refused(ops.sketch.fillet({ a: "l1", b: "c1", radius: 1 }, meta(ops, "round them")), "BadParams").what;
-    expect(fillet).toContain("a fillet rounds a corner where two lines or arcs meet at an end");
+    expect(fillet).toContain("the circle and the other curve do not meet: there is no corner to round");
     expect(fillet).not.toMatch(/fillets and chamfers|a chamfer/);
     const chamfer = refused(ops.sketch.chamferEqualDistance({ a: "l1", b: "c1", distance: 1 }, meta(ops, "chamfer them")), "BadParams").what;
     expect(chamfer).toContain("a chamfer cuts a corner of two lines, and c1 is a circle");

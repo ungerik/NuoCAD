@@ -1,0 +1,20 @@
+{
+  "description": "A driving dimension on an offset's copy (solidcraft 4ebc50896c, 5224cf3bf0, #32863): a 65 x 94 rectangle offset 4 inside, its height dimension deleted; the copy's upright side dimensioned 80, the rectangle following to 88 high; the dimension amended to 70; a second height refused; undo, redo; a free point dimensioned from the copy's top moving while the rectangle keeps its size; the ring extruded.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "a rectangle about the origin", "call": { "op": "sketch.edit", "command": "sketch.rectangle.center", "params": { "center": [0, 0], "corner": [32.5, 47] } } },
+    { "intent": "65 wide", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "value": 65 } } },
+    { "intent": "94 high", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.1"], "value": 94 } } },
+    { "intent": "4 mm inside", "call": { "op": "sketch.edit", "command": "sketch.offset", "params": { "curves": ["$1.created.curves.0", "$1.created.curves.1", "$1.created.curves.2", "$1.created.curves.3"], "distance": 4, "side": [0, 0] } } },
+    { "intent": "the height free", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$3.created.dimensions.0"] } } },
+    { "intent": "the inner upright 80: the rectangle 88 high", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$4.created.curves.1"], "value": 80 } } },
+    { "intent": "70 instead", "call": { "op": "amend", "stepId": "$6", "params": { "value": 70 } } },
+    { "intent": "a second height is one too many", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.1"], "value": 90 } }, "refused": "BadParams" },
+    { "intent": "back to 80", "call": { "op": "undo" } },
+    { "intent": "70 again", "call": { "op": "redo" } },
+    { "intent": "a point above", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [0, 80] } } },
+    { "intent": "40 from the inner top: the point moves, not the rectangle", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$11.created.points.0", "$4.created.curves.2"], "value": 40 } } },
+    { "intent": "done sketching", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the frame", "call": { "op": "solid.extrude", "params": { "distance": 5, "name": "Frame" } } }
+  ]
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Living Hinge</title>
+  <path d="M4 30L32 14L60 30L32 46Z" fill="#e2e8ef"/>
+  <path d="M4 30L32 46L32 52L4 36Z" fill="#b8c3cf"/>
+  <path d="M60 30L32 46L32 52L60 36Z" fill="#8e9faf"/>
+  <path d="M4 30L32 14L60 30L60 36L32 52L4 36ZM4 30L32 46L60 30M32 46L32 52" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#34465b" stroke-width="2.55"/>
+  <path d="M17 24L28 30M33 27L44 33M19 30L30 36M35 33L46 39M14 30L23 35M37 22L46 27" fill="none" stroke-linecap="round" stroke="#236ead" stroke-width="3.4"/>
+</svg>

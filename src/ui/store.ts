@@ -19,6 +19,7 @@ import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
+import type { SketchMoveDialogState } from "./dialogs/sketchMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
@@ -187,6 +188,8 @@ export type Dialog =
    *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
   | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" }
   | PatternDialogState
+  /** Move/Copy Sketch Entities (dialogs/sketchMove.ts). */
+  | SketchMoveDialogState
   /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
    *  distances as typed, Flip and Chain. */
   | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean }
@@ -295,6 +298,8 @@ export interface AppState {
   /** Sketches whose linked reference geometry is hidden (the palette's Projected Geometries, sketch_palette.rs): view
    *  state, kept out of the log as a body's eye is. */
   readonly hiddenProjected: ReadonlySet<string>;
+  /** Sketches whose grid is hidden while open (the Sketch Palette's Sketch Grid, sketch/grid.ts). */
+  readonly hiddenGrid: ReadonlySet<string>;
   readonly sbox: { readonly x: number; readonly y: number } | null;
   /** How many menus are open (each registers itself while mounted): the view keys are theirs meanwhile. */
   readonly menus: number;
@@ -317,7 +322,12 @@ export interface AppState {
   select(sel: Sel | null, mode?: "replace" | "toggle"): void;
   setHover(sel: Sel | null): void;
   setTool(tool: string | null): void;
-  openDialog(d: Dialog | null): void;
+  /** Opens `d` (closes the dialog: null). `takeSelection`: `d` is a pick dialog whose inputs the selection filled, so the
+   *  selection is cleared and kept for its Cancel (cancelDialog). */
+  openDialog(d: Dialog | null, takeSelection?: boolean): void;
+  /** Cancel of the open dialog: closes it, and puts back the selection it took when it opened, as long as nothing
+   *  changed meanwhile (dialogs.rs restore_preselection, upstream 787e78ab39, aff37b258d, e82b91ef5b). */
+  cancelDialog(): void;
   patchDialog(patch: Partial<Dialog>): void;
   setDialogError(e: string | null): void;
   /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied`, what OK applied, when its OK landed a
@@ -328,6 +338,8 @@ export interface AppState {
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
   toggleProjected(sketch: string): void;
+  /** Shows or hides `sketch`'s grid while it is open (sketch/grid.ts chooses it and keeps the choice). */
+  setSketchGrid(sketch: string, shown: boolean): void;
   setShowOrigin(v: boolean): void;
   openSBox(at: { x: number; y: number } | null): void;
   /** An open menu takes the view keys (`menus` + 1) until the returned release, which counts once. */
@@ -376,6 +388,10 @@ const clients = new WeakMap<Transport, RuntimeClient>();
 /** The mutation queue: each waits for the one before it to answer. */
 let queue: Promise<unknown> = Promise.resolve();
 let queued = 0;
+/** The selection the open pick dialog took when it opened (dialogs.rs Preselection), with the dialog it belongs to and
+ *  the design it named: Cancel puts it back only while the design's revision (which every landed step, Undo and Redo
+ *  included, moves) and the open sketch are those, and nothing newer was selected. Any other closing drops it. */
+let preselection: { readonly gen: number; readonly items: readonly Sel[]; readonly revision: number | undefined; readonly sketch: string | null } | null = null;
 /** Coalesced previews: one in flight, the latest request waits (no debounce, like ui-egui preview.rs:297-335). */
 let previewInFlight = false;
 let previewPending: OpCall | null | undefined;
@@ -513,6 +529,7 @@ export const useStore = create<AppState>()((set, get) => {
     showOrigin: true,
     hiddenBodies: new Set(),
     hiddenProjected: new Set(),
+    hiddenGrid: new Set(),
     sbox: null,
     menus: 0,
     recent: [],
@@ -631,12 +648,27 @@ export const useStore = create<AppState>()((set, get) => {
       set({ tool });
     },
 
-    openDialog(d) {
+    openDialog(d, takeSelection = false) {
       // A replay is view-only: Measure opens, a dialog that would change the design does not.
       if (d && d.kind !== "measure" && get().replay) return get().say(REPLAYING, true);
       previewPending = undefined;
       runPreview(null);
-      set({ dialog: d, dialogGen: get().dialogGen + 1, dialogError: null, tool: d ? null : get().tool, hover: null });
+      const s = get();
+      const gen = s.dialogGen + 1;
+      // While a pick dialog is open, its inputs alone show what the command will use (dialogs.rs take_preselection).
+      const taken = d && takeSelection && s.selection.length > 0;
+      preselection = taken ? { gen, items: s.selection, revision: s.snapshot?.state.revision, sketch: s.snapshot?.state.activeSketch ?? null } : null;
+      set({ dialog: d, dialogGen: gen, dialogError: null, tool: d ? null : s.tool, hover: null, ...(taken ? { selection: [] } : {}) });
+    },
+
+    cancelDialog() {
+      const saved = preselection;
+      const gen = get().dialogGen;
+      get().openDialog(null);
+      const s = get();
+      // A newer selection wins; a step landed, undone or redone meanwhile may number faces and edges anew.
+      if (!saved || saved.gen !== gen || s.selection.length > 0 || s.replay || s.snapshot?.state.revision !== saved.revision || (s.snapshot?.state.activeSketch ?? null) !== saved.sketch) return;
+      set({ selection: saved.items });
     },
 
     patchDialog(patch) {
@@ -685,6 +717,14 @@ export const useStore = create<AppState>()((set, get) => {
       if (next.has(sketch)) next.delete(sketch);
       else next.add(sketch);
       set({ hiddenProjected: next });
+    },
+
+    setSketchGrid(sketch, shown) {
+      if (get().hiddenGrid.has(sketch) !== shown) return;
+      const next = new Set(get().hiddenGrid);
+      if (shown) next.delete(sketch);
+      else next.add(sketch);
+      set({ hiddenGrid: next });
     },
 
     setShowOrigin(v) {
@@ -738,7 +778,7 @@ export const useStore = create<AppState>()((set, get) => {
         }
         get().openDialog(null);
         get().openProperties(null);
-        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), meshes: new Map(), sketchReport: null });
+        set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
       };
