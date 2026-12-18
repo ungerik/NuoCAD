@@ -169,6 +169,19 @@ describe("Save as mesh", () => {
     expect(record.files).toEqual([{ name: "Bracket.3mf", bytes: saved[0]!.bytes.length, sha256: sha256Bytes(saved[0]!.bytes) }]);
   });
 
+  // Value: protects=the status line says what the 3MF writer changed in the title (the design's name here), after the
+  // export record; fails_when=the warning is lost between file.save_mesh and the status; why_new=owner, 2026-12-18 (3MF
+  // text fidelity); seam=a FileIO stand-in; no_claim=the writer's rules (tests/stl-export.test.ts).
+  it("says what the 3MF writer changed in the title", async () => {
+    await blockAndPin();
+    useStore.getState().setDoc({ name: "Brac\u0001ket\u200b", savedRevision: 0, project: null, handle: null });
+    disk();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "3mf", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    const r = await saveMeshExport(d, await made(d, ["Block", "Pin"]));
+    expect(r?.text).toMatch(/\(export record x1, kept with the design when it is saved\); Title: U\+0001 written as U\+FFFD \(XML cannot hold it\); U\+200B left out \(invisible\)$/);
+    expect(r?.error).toBe(false);
+  });
+
   // Value: protects=One per body writes a zip of one STL per body, each the export of that body alone, and the record
   // hashes the zip and every member; fails_when=the members are not the single-body exports, or the record lists the zip
   // alone; why_new=the dialog's Files row; seam=fflate's zip; no_claim=how a slicer opens a zip.

@@ -1,5 +1,5 @@
 {
-  "description": "STL export (file.save_mesh, a read: it lands nothing) between the steps of a part: a plain block saved as a 12-facet binary STL; its vertical edges rounded and a pin added as a second body; the pin alone as ASCII in inches; both bodies at Fine quality and at a chord of 0.05 mm; both as a 3MF in centimetres; a chord out of range and a body that does not exist refused.",
+  "description": "STL export (file.save_mesh, a read: it lands nothing) between the steps of a part: a plain block saved as a 12-facet binary STL; its vertical edges rounded and a pin added as a second body; the pin alone as ASCII in inches; both bodies at Fine quality and at a chord of 0.05 mm; both as a 3MF in centimetres; a 3MF whose title holds a line break, a control character and a zero-width space, with its warnings; a chord out of range and a body that does not exist refused.",
   "calls": [
     { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
@@ -15,6 +15,7 @@
     { "intent": "both bodies at Fine quality", "read": "file.save_mesh", "params": { "quality": "fine" }, "expect": { "format": "StlBinary", "name": "design", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
     { "intent": "both bodies at a 0.05 mm chord", "read": "file.save_mesh", "params": { "chord": 0.05 }, "expect": { "bodies": [{ "name": "Block", "chord": 0.05 }, { "name": "Pin", "chord": 0.05 }] } },
     { "intent": "both bodies as a 3MF in centimetres", "read": "file.save_mesh", "params": { "format": "3mf", "units": "cm", "name": "bracket" }, "expect": { "format": "ThreeMf", "units": "cm", "name": "bracket", "encoding": "base64", "bodies": [{ "name": "Block" }, { "name": "Pin" }] } },
+    { "intent": "a 3MF titled with a line break, a control character and a zero-width space: the line break kept, the control written as U+FFFD, the space left out, each named in warnings", "read": "file.save_mesh", "params": { "format": "3mf", "name": "bracket\r\nrev\u0001 2\u200b" }, "expect": { "format": "ThreeMf", "name": "bracket\r\nrev\ufffd 2", "warnings": ["Title: U+0001 written as U+FFFD (XML cannot hold it); U+200B left out (invisible)"] } },
     { "intent": "ASCII is an STL choice, not a 3MF one", "read": "file.save_mesh", "params": { "format": "3mf", "ascii": true }, "refused": "BadParams" },
     { "intent": "a chord finer than 1 µm", "read": "file.save_mesh", "params": { "chord": 0.0001 }, "refused": "BadParams" },
     { "intent": "a body that does not exist", "read": "file.save_mesh", "params": { "bodies": ["Lid"] }, "refused": "UnresolvedReference" }

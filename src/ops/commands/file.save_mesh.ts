@@ -14,6 +14,8 @@
 // - `ascii: true` with 3MF is refused (upstream ignores `ascii` unless the format is STL).
 // - Export is refused while a step does not build (docs/design.md, the failure table), and a body whose mesh is not
 //   closed is refused (docs/plans/2026-12-07-surfaces.md), with upstream's warning as the reason; upstream writes it.
+// - A 3MF's title and object names are cleaned and escaped so they read back as written (src/ops/threemf.ts xmlText),
+//   and `warnings` names each text that changed; upstream drops control characters without a word.
 // - `ascii` is read whenever the format is STL; upstream's save_mesh reads it only with `format: stl` given (with no
 //   path extension to go by, an absent format is STL here).
 
@@ -24,6 +26,7 @@ import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
 import { asciiWord, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
 import { write3mf } from "../threemf.js";
+import { cleanText } from "../unicode.js";
 
 const ID = "file.save_mesh";
 
@@ -81,6 +84,7 @@ const result = object({
   bytes: integer("the file's size in bytes"),
   triangles: integer("how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"),
   bodies: array(object({ name: text(), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm") })),
+  warnings: array(string("a text the file holds changed: characters XML cannot hold written as U+FFFD, invisible ones left out (3MF only)")),
 });
 
 export type SaveMeshParams = Infer<typeof params>;
@@ -145,10 +149,10 @@ export const fileSaveMesh = defineCommand({
     }
     const named = p.name ?? (names.length === 1 ? names[0]! : "design");
     if (threeMf) {
-      const { bytes, triangles } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, named);
+      const { bytes, triangles, warnings } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, named);
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-      return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies });
+      return ok({ format: "ThreeMf" as const, units, name: cleanText(named).text, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings });
     }
     const solid = asciiWord(named);
     const ascii = p.ascii === true;
@@ -156,10 +160,10 @@ export const fileSaveMesh = defineCommand({
       // ASCII: one byte per character.
       const { text: stl, triangles } = stlAscii(meshes, solid, units);
       if (!triangles) return fail(kernelFailed(ID, "STL export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-      return ok({ format: "StlAscii" as const, units, name: solid, encoding: "text" as const, data: stl, bytes: stl.length, triangles, bodies });
+      return ok({ format: "StlAscii" as const, units, name: solid, encoding: "text" as const, data: stl, bytes: stl.length, triangles, bodies, warnings: [] });
     }
     const { bytes, triangles } = stlBinary(meshes, solid, units);
     if (!triangles) return fail(kernelFailed(ID, "STL export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-    return ok({ format: "StlBinary" as const, units, name: solid, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles, bodies });
+    return ok({ format: "StlBinary" as const, units, name: solid, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles, bodies, warnings: [] });
   },
 });

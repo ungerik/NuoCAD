@@ -3432,6 +3432,15 @@
               "x-kind": "object"
             },
             "x-kind": "array"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text",
+              "description": "a text the file holds changed: characters XML cannot hold written as U+FFFD, invisible ones left out (3MF only)"
+            },
+            "x-kind": "array"
           }
         },
         "required": [
@@ -3442,7 +3451,8 @@
           "data",
           "bytes",
           "triangles",
-          "bodies"
+          "bodies",
+          "warnings"
         ],
         "x-kind": "object"
       },

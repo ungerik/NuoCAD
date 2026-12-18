@@ -211,6 +211,8 @@ export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promis
   });
   const members: EvidenceFile[] | undefined = made.parts.length > 1 ? made.parts.map((p) => evidenceFile(p.name, p.bytes)) : undefined;
   const rec = recordExport("file.save_mesh", made.params, made.revision, saved.design, [evidenceFile(written, made.file.bytes, members)]);
+  // What the 3MF writer changed in a title or a name (file.save_mesh warnings), once each.
+  const changed = [...new Set(made.parts.flatMap((p) => p.result.warnings))].map((w) => `; ${w}`).join("");
   const what = `${written}: ${made.triangles.toLocaleString("en")} triangles, ${sizeText(made.file.bytes.length)}, 1 unit = 1 ${d.units}`;
-  return "error" in rec ? { text: `Saved ${what}; ${rec.error}`, error: true } : { text: `Saved ${what} (export record ${rec.id}, kept with the design when it is saved)`, error: false };
+  return "error" in rec ? { text: `Saved ${what}; ${rec.error}${changed}`, error: true } : { text: `Saved ${what} (export record ${rec.id}, kept with the design when it is saved)${changed}`, error: false };
 }
