@@ -173,10 +173,12 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
     const A = bodyOf(a).body, B = bodyOf(b).body;
     let touching: boolean;
     let distance: number | undefined;
+    let inside = false;
     try {
       const d = doc.replayer.distanceBetween(A, B);
       if (!Number.isFinite(d.distance)) throw new KernelFailure("distance", "the kernel gave no finite distance", `${a} and ${b}`);
       touching = d.inner || d.distance <= 1e-6;
+      inside = d.inner;
       distance = d.inner ? 0 : d.distance;
     } catch (e) {
       if (!(e instanceof KernelFailure)) throw e;
@@ -211,6 +213,12 @@ export function interference(p: InterferenceParams, doc: ReadContext, declared?:
     // least), so a contact's numerical sliver does not.
     const m = boxOf(a);
     const size = Math.max(Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]), 1);
+    if ((shared && !Number.isFinite(shared.volume_mm3)) || (!shared && inside)) {
+      // The kernel gave no volume for the shared part, or found one body inside the other and no intersection.
+      unchecked.push({ a, b, reason: shared ? "not checked: the kernel gave no finite volume for the overlap" : "not checked: one body lies inside the other, but their intersection came out empty", distance_mm: distance, a_part: ROOT, b_part: ROOT });
+      notCheckedCount++;
+      continue;
+    }
     if (!shared || !(shared.volume_mm3 > 0)) continue;
     if (!(shared.volume_mm3 > 1e-9 * size ** 3)) {
       below++;

@@ -2293,7 +2293,8 @@ export class Replayer {
       const r = this.kernel.boolean("intersect", { body: a, faceRoles: [] }, [{ body: b, faceRoles: [] }]);
       if (!r.body) return null;
       const m = this.kernel.measure(r.body);
-      return { volume_mm3: m.volume_mm3 ?? 0, area_mm2: m.area_mm2, bbox: m.bbox, center: m.center_of_mass ?? [(m.bbox.min[0] + m.bbox.max[0]) / 2, (m.bbox.min[1] + m.bbox.max[1]) / 2, (m.bbox.min[2] + m.bbox.max[2]) / 2] };
+      // A shared part the kernel gives no volume for (open, not closed) is not "none": NaN, which no check reads as clear.
+      return { volume_mm3: m.volume_mm3 ?? NaN, area_mm2: m.area_mm2, bbox: m.bbox, center: m.center_of_mass ?? [(m.bbox.min[0] + m.bbox.max[0]) / 2, (m.bbox.min[1] + m.bbox.max[1]) / 2, (m.bbox.min[2] + m.bbox.max[2]) / 2] };
     });
   }
 

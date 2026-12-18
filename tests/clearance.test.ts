@@ -402,3 +402,19 @@ describe("clearance, after review", () => {
     expectClose(r.nearest["__proto__"]![0]!.distance_mm, 2);
   });
 });
+
+describe("clearance, after the second review", () => {
+  // Value: protects=a pair the kernel finds one inside the other but whose intersection comes out empty, or whose shared
+  // part has no volume, is not checked: neither answer is evidence of clearance; fails_when=an empty intersection or a
+  // missing volume reads as "shares nothing" and the gap as 0 (a pass); why_new=native review of the fixes; seam=
+  // measurePair, Replayer.overlapOf; no_claim=which booleans give such answers (stubbed here).
+  it("is unknown when containment and the intersection disagree, or the shared part has no volume", () => {
+    const inner = (): BodyDistance => ({ distance: 0, from: [5, 5, 5], to: [5, 5, 5], inner: true });
+    const empty = stubReads(inner);
+    expect(measureGap(empty.state, empty.reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, overlap_mm3: null, unknown: expect.stringMatching(/intersection came out empty/) });
+    const box10 = { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 };
+    const noVolume = stubReads(inner);
+    noVolume.reads.overlapOf = () => ({ volume_mm3: NaN, area_mm2: 0, bbox: box10, center: [5, 5, 5] });
+    expect(measureGap(noVolume.state, noVolume.reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, unknown: "the kernel gave no finite volume for the overlap" });
+  });
+});

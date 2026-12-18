@@ -664,11 +664,11 @@ export class ReplicadKernel implements GeometryKernel {
       };
       const x = pick(a, aFaces, "first", shift), y = pick(b, bFaces, "second");
       if (aFaces || bFaces) return one(x, y, false);
-      // OCCT tells one solid inside another (InnerSolution) only between two solids: a body a disjoint join left as a
-      // compound of solids would read the gap to its nearest wall instead. So solid by solid, the nearest pair counting.
+      // OCCT tells one solid inside another (InnerSolution) only between two solids: a body a boolean left as a compound
+      // (of one solid, as every cut and join answers, or of several after a disjoint join) would read the gap to its
+      // nearest wall instead. So solid by solid, the nearest pair counting; a side without a solid (a sheet) as it is.
       const xs = explore(x as Occ, "TopAbs_SOLID"), ys = explore(y as Occ, "TopAbs_SOLID");
       try {
-        if (xs.length <= 1 && ys.length <= 1) return one(x, y, true);
         let best: BodyDistance | undefined;
         for (const sx of xs.length ? xs : [x]) {
           for (const sy of ys.length ? ys : [y]) {

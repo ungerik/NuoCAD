@@ -546,3 +546,22 @@ describe("requirements and contacts, amends after review", () => {
     expect(must(ops.assembly.intendedContactList())).toMatchObject({ contacts: [{ a: { body: "Base" }, b: { body: "C" }, reason: "press fit" }] });
   });
 });
+
+describe("requirements, after the second review", () => {
+  // Value: protects=a body inside another is an overlap after a cut of the outer one, which leaves it a compound of one
+  // solid (every cut and join answers a compound); fails_when=kernel.distance hands a one-solid compound to OCCT as it
+  // is, which reads the gap to the nearest wall instead of containment; why_new=native review of the fixes (C1 covered
+  // only compounds of several solids); seam=kernel.distance, solid by solid; no_claim=sheets (measured as they are).
+  it("sees a body inside another after a cut made the outer one a compound of one solid", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [0, 0], p1: [40, 30], distance: 40, extent: "symmetric", name: "A" });
+    box(ops, { p0: [10, 10], p1: [15, 15], distance: 10, name: "B" });
+    box(ops, { p0: [35, 25], p1: [45, 35], distance: 40, extent: "symmetric", name: "Corner" });
+    const apart = verdict(must(ops.requirement.noOverlap({ prose: "B stays out of A", a: "A", b: "B" }, meta(ops, "no overlap"))));
+    must(ops.solid.combine({ target: "A", tools: ["Corner"], operation: "cut" }, meta(ops, "cut a corner off A")));
+    expect(statusOf(ops, apart.step).status).toBe("fail");
+    expectClose(statusOf(ops, apart.step).overlap_mm3!, 5 * 5 * 10);
+    const r = must(ops.read("inspect.interference", { bodies: ["A", "B"] })) as InterferenceResult;
+    expect(r.count).toBe(1);
+  });
+});

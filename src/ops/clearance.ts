@@ -65,6 +65,8 @@ export function measurePair(rp: PairReads, a: Body, b: Body, minVolume: number, 
     throw e;
   }
   if (shared && !Number.isFinite(shared.volume_mm3)) return { overlap: null, distance: d.inner ? null : clamped(d, tolerance), unchecked: "the kernel gave no finite volume for the overlap" };
+  // One inside the other, yet nothing shared: the kernel's two answers disagree, so neither is evidence.
+  if (!shared && d.inner) return { overlap: null, distance: null, unchecked: "one body lies inside the other, but their intersection came out empty" };
   if (shared && shared.volume_mm3 >= minVolume && shared.volume_mm3 > 0) return { overlap: shared, distance: null, unchecked: null };
   if (shared && shared.volume_mm3 > 0) return { overlap: shared, distance: { distance: 0, from: shared.center, to: shared.center, inner: false }, unchecked: null };
   return { overlap: null, distance: clamped(d, tolerance), unchecked: null };

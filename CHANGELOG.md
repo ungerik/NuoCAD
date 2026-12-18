@@ -103,9 +103,9 @@ intended contacts, `pairs_below_threshold` and the Interference dialog. The plan
   above 0 but at or below the threshold, left out of `count`.
 - **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
   first body moved by `shift`). Whole bodies are measured solid by solid, so a body inside another is seen also when
-  the outer one is a compound of solids (after a join with a body apart from it).
+  the outer one is a compound (as every cut and join leaves it, of one solid or of several).
 - **No pass on doubtful evidence**: a distance or volume the kernel gives as NaN or infinite is no measurement (unknown,
-  or not checked); a directional gap adds the travel a contact found a hair apart still needs, and is unknown when that
+  or not checked), and so is a shared part without a volume or a body inside another whose intersection comes out empty; a directional gap adds the travel a contact found a hair apart still needs, and is unknown when that
   is more than 1e-4 mm; `inspect.gap` is unknown where a kernel failure made a requirement unknown (it answered
   Internal); only a Combine that built marks an overlap intended; a pair the nearest pass of `inspect.clearance` cannot
   measure is listed in `unchecked`. A face named by `{step, role}` is matched by its centre and the kernel's normal
