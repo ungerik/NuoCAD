@@ -27,7 +27,7 @@
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
 import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
-import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
+import { findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
 import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
@@ -2472,7 +2472,8 @@ export function resolveFrame(plane: unknown): Frame | null {
 /**
  * The profiles an extrude builds from (upstream ProfileSel): all of them by default, NESTED (upstream
  * default_extrude_profiles, #5172: every profile, except that a loop inside another is its hole and a loop inside that
- * hole is material again; profiles.ts nestedMaterial, whose regions the sketch view marks `material`), or `profiles` as indices into
+ * hole is material again; profiles.ts nestedMaterial, whose regions the sketch view marks `material`), both over the
+ * drawn geometry only (profiles.ts takenProfiles: a projected outline counts when nothing drawn closes), or `profiles` as indices into
  * the sketch's profile list, `{curves: [ids]}` picks (the profile whose outer loop is made of these curves or pieces of
  * them: profiles.ts profileByCurves) or `{point: [x, y]}` picks (the innermost profile whose material holds the point).
  * Throws when the sketch has none, a pick matches none or several, or two picks name the same profile.
@@ -2480,8 +2481,13 @@ export function resolveFrame(plane: unknown): Frame | null {
 export function selectProfiles(model: SketchModel, sel: unknown): Profile[] {
   const found = findProfiles(model);
   if (!found.profiles.length) throw new RangeError(found.error ?? "the sketch has no closed profile");
-  if (sel === undefined || sel === "all") return [...found.profiles];
-  if (sel === NESTED) return nestedMaterial(found.profiles) ?? [...found.profiles];
+  // "All" means what was drawn (upstream select_profiles, default_extrude_profiles): projected reference geometry counts
+  // only when the drawn curves alone make no profile.
+  if (sel === undefined || sel === "all") return [...takenProfiles(model, found)];
+  if (sel === NESTED) {
+    const taken = takenProfiles(model, found);
+    return nestedMaterial(taken) ?? [...taken];
+  }
   if (!Array.isArray(sel) || !sel.length) throw new RangeError("profiles must be \"all\", a list of indices, {curves: [ids]} or {point: [x, y]} picks");
   const outers = found.profiles.map(outerCurves);
   let shapes: RegionOutline[] | undefined;

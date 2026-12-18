@@ -341,6 +341,14 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-18, solidcraft `b01cd951` (following upstream `select_profiles` and `default_extrude_profiles`; the owner's
+  decision to follow upstream): an extrude, emboss or surface extrude that names no profiles, or names `"all"`, takes
+  the profiles of what was drawn: curves a Project or an Include made are left out (an Intersect's count as drawn), and
+  count only when the drawn curves alone close nothing. A join over a projected outline and its inward offset so fills
+  the centre where it built the rim before, and its reply (made or amended) says how to pick the rim (upstream
+  1dd68b6210, 4ad76b754d, #32645). A sketch view's `material` marks the regions of the sketch that lie in what the default
+  takes. A saved design whose default extrude read a projected outline builds differently.
+
 - 2026-12-13, solidcraft `0d753a90` (following upstream #20489, refined by #24862; the owner's decision of 2026-12-13):
   a new point a drawing command places exactly on an existing point (`connect: true`, the default) is merged into it:
   the new curve is built on the existing point, and no Coincident ties them. Where either point is the origin, fixed

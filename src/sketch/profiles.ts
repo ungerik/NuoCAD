@@ -665,6 +665,83 @@ function sameLoop(a: { loop: ProfileLoop; area: number }, b: { loop: ProfileLoop
   return a.loop.segments.every((x) => b.loop.segments.some((y) => same(x, y)));
 }
 
+/**
+ * The profiles of the drawn geometry only (upstream find_drawn_profiles): reference curves a Project or an Include made
+ * are left out, an Intersect's section curves count as drawn. `found` (the sketch's own profiles) when the sketch has no
+ * such reference curve.
+ */
+export function drawnProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
+  const sections = new Set((m.links ?? []).filter((l) => l.kind === "intersect").map((l) => l.id));
+  const reference = (c: SketchCurve) => c.link !== undefined && !sections.has(c.link);
+  if (!m.curves.some((c) => !c.construction && reference(c))) return found.profiles;
+  return findProfiles({ ...m, curves: m.curves.map((c) => (reference(c) ? { ...c, construction: true } : c)) }).profiles;
+}
+
+/**
+ * What "every profile" means (upstream select_profiles' All): the profiles of what was drawn (drawnProfiles), so
+ * projected reference geometry (a face's outline) counts only when the drawn curves alone make no profile. `found`'s own
+ * list when nothing is left out.
+ */
+export function takenProfiles(m: SketchModel, found: ProfileResult): readonly Profile[] {
+  const drawn = drawnProfiles(m, found);
+  return drawn.length ? drawn : found.profiles;
+}
+
+/**
+ * The profiles of `found` an extrude naming no profiles takes (the sketch view's `material`): the default rule
+ * (nestedMaterial) over takenProfiles. Where projected curves are left out the default's regions are the drawn
+ * geometry's, so a profile of `found` counts when its material lies in one of them. Null when that is every profile.
+ */
+export function defaultMaterial(m: SketchModel, found: ProfileResult): ReadonlySet<Profile> | null {
+  const taken = takenProfiles(m, found);
+  const nested = nestedMaterial(taken);
+  if (taken === found.profiles) return nested && new Set(nested);
+  const regions = (nested ?? taken).map((p) => ({ outer: loopPolyline(p.outer), holes: p.holes.map(loopPolyline) }));
+  const material = found.profiles.filter((p) => {
+    const q = interiorPoint(loopPolyline(p.outer), p.holes.map(loopPolyline));
+    return q !== null && regions.some((r) => inside(q, r.outer) && !r.holes.some((h) => inside(q, h)));
+  });
+  return material.length === found.profiles.length ? null : new Set(material);
+}
+
+/** A loop's curves, each once and sorted, when the loop runs along each of them whole (from one of its ends to the
+ *  other, or a whole circle), as upstream's whole_curve_boundaries certifies; null when a curve is cut or free-form. */
+function wholeCurves(m: SketchModel, l: ProfileLoop): string[] | null {
+  const ids: string[] = [];
+  for (const s of l.segments) {
+    const c = m.curves.find((x) => x.id === s.curveId);
+    if (!c || ids.includes(s.curveId)) return null;
+    if (s.kind === "line" || s.kind === "arc") {
+      if (c.type !== s.kind) return null;
+      const a = pointById(m, c.start).pos, b = pointById(m, c.end).pos;
+      const at = (p: Vec2, q: Vec2) => dist(p, q) <= 1e-6;
+      if (!((at(s.from, a) && at(s.to, b)) || (at(s.from, b) && at(s.to, a)))) return null;
+    } else if (s.kind !== "circle") return null;
+    ids.push(s.curveId);
+  }
+  return ids.sort();
+}
+
+/**
+ * A projected outline and its inward offset (upstream has_projected_rim, 1dd68b6210, #32645): the sketch has exactly two
+ * profiles, a rim and its centre; the rim's outer loop is projected curves, whole, and its one hole is a closed offset
+ * of them, whole. A separate projection, an outward offset or a pad drawn on a face is no rim.
+ */
+export function hasProjectedRim(m: SketchModel, found: ProfileResult): boolean {
+  const offsets = m.offsets ?? [], links = m.links ?? [];
+  if (!offsets.length || !links.length || found.profiles.length !== 2) return false;
+  const rim = found.profiles.find((p) => p.holes.length);
+  if (!rim || rim.holes.length !== 1) return false;
+  const outer = wholeCurves(m, rim.outer), inner = wholeCurves(m, rim.holes[0]!);
+  if (!outer || !inner) return false;
+  const projections = new Set(links.filter((l) => l.kind === "project").map((l) => l.id));
+  const projected = m.curves.filter((c) => c.link !== undefined && projections.has(c.link) && outer.includes(c.id)).length;
+  return (
+    projected === outer.length &&
+    offsets.some((o) => o.closed && o.sources.length === outer.length && o.outputs.length === inner.length && o.sources.every((x) => outer.includes(x.curve)) && o.outputs.every((id) => inner.includes(id)))
+  );
+}
+
 /** Profiles past this many are taken whole, as upstream's default_extrude_profiles takes them. */
 const NESTING_LIMIT = 10_000;
 

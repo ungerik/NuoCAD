@@ -28,7 +28,7 @@ import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKerne
 import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
-import { findProfiles, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
+import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
 import { drawnProfileRegions } from "../sketch/linkRegions.js";
 import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
@@ -211,8 +211,8 @@ export interface ProfileView {
   /** The pick that names this profile alone (profiles.ts namingPicks): its curves where no other region has the same,
    *  else a point inside it. The UI's Extrude dialog keeps and sends these. */
   readonly pick: ProfilePick;
-  /** Whether an extrude naming no profiles takes it (the default rule, profiles.ts nestedMaterial: a loop inside another
-   *  is its hole, a loop inside that hole material again). */
+  /** Whether an extrude naming no profiles takes it (the default rule, profiles.ts defaultMaterial: the drawn curves'
+   *  profiles, a loop inside another its hole and a loop inside that hole material again). */
   readonly material: boolean;
   readonly area: number;
 }
@@ -2816,7 +2816,7 @@ export class PilotCadOps implements CadOps {
   }
 
   /** What an extrude's index picks mean now (replay.ts profileDecision), for its entry; an extrude that names none records
-   *  NESTED, the default rule (profiles.ts nestedMaterial: nested loops are holes), which replay runs again on the sketch as it
+   *  NESTED, the default rule (profiles.ts nestedMaterial over takenProfiles: nested loops of the drawn curves are holes), which replay runs again on the sketch as it
    *  then stands: an outline Edit Sketch rounds keeps its body, and a loop drawn inside a region becomes its hole. */
   private extrudeDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
@@ -3472,6 +3472,16 @@ export class PilotCadOps implements CadOps {
       : { status: "ok" };
     const warnings: string[] = [];
     if (step?.warning) warnings.push(step.warning);
+    // Upstream append_extrude_advice (1dd68b6210, 4ad76b754d, #32645): a join that names no profiles takes what was drawn,
+    // so over a projected outline and its inward offset it fills the centre; its reply, made or amended, says how to
+    // pick the rim.
+    if (entry.kind === "op" || entry.kind === "amend") {
+      const made = folded.steps.find((s) => s.stepId === feature);
+      if (made?.command === "solid.extrude" && made.decided?.["profiles"] === NESTED && made.params["operation"] === "join") {
+        const sk = state.sketches.get(String(made.params["sketch"]));
+        if (sk && hasProjectedRim(sk.model, this.replayer.profiles(sk))) warnings.push(PROJECTED_RIM_ADVICE);
+      }
+    }
     for (const c of state.conflicts) if (c.ownerStep !== feature) warnings.push(`open conflict ${c.conflictKey}: ${brief(c.phrase)}`);
     for (const s of state.steps) {
       if (s.stepId === feature) continue;
@@ -4288,6 +4298,10 @@ export function recordedPicks(s: FoldedStep, resolutions?: Folded["resolutions"]
   });
   return rebound ? meant : recorded;
 }
+
+/** What a default join over a projected outline and its inward offset says (upstream append_extrude_advice's words). */
+export const PROJECTED_RIM_ADVICE =
+  'Join filled the area inside the offset. The projected outline is reference geometry. To join the rim instead, set `profiles` to `[{"point":[x,y]}]` with a point between the two loops.';
 
 /** An extrude's recorded region: `{curves: [ids]}`. */
 function isCurvesPick(x: unknown): boolean {

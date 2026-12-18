@@ -13123,7 +13123,7 @@
                 "material": {
                   "type": "boolean",
                   "x-kind": "flag",
-                  "description": "stage 1: an extrude naming no profiles takes it (a loop inside another is its hole)"
+                  "description": "stage 1: an extrude naming no profiles takes it (the drawn curves' profiles, a loop inside another its hole)"
                 },
                 "pick": {
                   "anyOf": [
@@ -17100,7 +17100,7 @@
       "batchable": true,
       "supportedVariants": [
         "sketch (a finished sketch's step id; defaults to the last finished sketch)",
-        "profiles: omitted (every profile, a loop inside another its hole), \"all\", or picks by index, {curves} or {point}, as solid.extrude takes them",
+        "profiles: omitted (every drawn profile, a loop inside another its hole), \"all\" (every drawn profile), or picks by index, {curves} or {point}, as solid.extrude takes them",
         "depth (number, mm)",
         "mode: emboss|deboss (default emboss: raised and joined; deboss: sunk and cut)",
         "targets (body names, recorded by the step that made each; default every body before the step; with face, only the face's body)",
@@ -17140,7 +17140,7 @@
             "description": "the finished sketch whose profiles are embossed, by its step id; defaults to the last finished sketch"
           },
           "profiles": {
-            "description": "the profiles to emboss: by default every profile, a loop inside another being its hole; \"all\" for every profile; or picks by index, by the curves of a profile's outer loop or by a point inside it, as solid.extrude takes them",
+            "description": "the profiles to emboss: by default every profile of the drawn curves (projected reference curves count only when nothing drawn closes), a loop inside another being its hole; \"all\" for every such profile; or picks by index, by the curves of a profile's outer loop or by a point inside it, as solid.extrude takes them",
             "oneOf": [
               {
                 "const": "all"
@@ -17306,7 +17306,7 @@
         "distance2 or through_all2 (upstream Two Sides: the second side runs the other way from the first; a negative distance2 turns it to the first side's way)",
         "taper and taper2 (upstream's draft angle in degrees, positive growing the profile toward the far end; each side of a symmetric or two-sided extrude drafted from the sketch's plane, taper2 defaulting to taper; walls of lines, arcs and circles)",
         "sketch (defaults to the last finished sketch)",
-        "profiles: omitted (every profile, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172), \"all\" (every profile), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
+        "profiles: omitted (every profile of the drawn curves, except that a loop inside another is its hole and a loop inside that hole is material again: upstream #5172; curves a Project or an Include made count only when nothing drawn closes, upstream default_extrude_profiles, and a join over a projected outline and its inward offset fills the centre and says how to pick the rim, #32645), \"all\" (every profile of the drawn curves), or a list of profile indices (each once, below the sketch's profile count; upstream #5023), {curves: [ids]} picks (the profile whose outer loop is made of exactly these curves, or pieces of them where other curves cut them; several matches fail the step) or {point: [x, y]} picks (the innermost profile whose material holds the point)",
         "name",
         "operation: new|join|cut|intersect (upstream extrude_from)",
         "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
@@ -17453,7 +17453,7 @@
             "description": "the second side's draft angle in degrees; only with distance2; defaults to taper"
           },
           "profiles": {
-            "description": "the profiles to extrude, fused into one body: by default every profile, a loop inside another being its hole and a loop inside that hole material again; \"all\" for every profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
+            "description": "the profiles to extrude, fused into one body: by default every profile of the drawn curves (projected reference curves count only when nothing drawn closes), a loop inside another being its hole and a loop inside that hole material again; \"all\" for every such profile; or picks by index into the sketch's profile list (each once, below its profile count: refused otherwise), by the curves of a profile's outer loop (pieces of curves that others cut count as the curve; where two regions have the same curves, exact repeats decide, else pick by a point) or by a point inside the profile; a pick that names no profile or several, or a second pick of one, fails the step; index and point picks are recorded by their curves when those name one region each",
             "oneOf": [
               {
                 "const": "all"
@@ -18301,7 +18301,7 @@
         "direction: positive|negative",
         "sketch (defaults to the last finished sketch)",
         "curves: open or closed chains of sketch curves meeting end to end (upstream curve_chains)",
-        "profiles: \"all\" (the default when no curves are given: every profile, shared sides merged), or index, {curves: [ids]} and {point: [x, y]} picks as solid.extrude",
+        "profiles: \"all\" (the default when no curves are given: every profile of the drawn curves, shared sides merged), or index, {curves: [ids]} and {point: [x, y]} picks as solid.extrude",
         "name (a surface body: walls only, no caps; each wall faces the curve's direction crossed with the sketch normal)"
       ],
       "rejectedModes": [
@@ -18354,7 +18354,7 @@
             "description": "sketch curve ids (not construction geometry), chained end to end where their ends meet within 1e-6 mm (turned round where they must be): each chain, open or closed, sweeps one run of walls. With profiles, both are swept"
           },
           "profiles": {
-            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile, the sides two regions share merged away (upstream merge_regions); \"all\" for every profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
+            "description": "the profiles whose boundaries to sweep: by default (when no curves are given) every profile of the drawn curves (projected reference curves count only when nothing drawn closes), the sides two regions share merged away (upstream merge_regions); \"all\" for every such profile; or picks by index into the sketch's profile list, by the curves of a profile's outer loop or by a point inside the profile, as solid.extrude takes them; index and point picks are recorded by their curves when those name one region each. Outer loops sweep counter-clockwise and holes clockwise, so the walls face out of the material",
             "oneOf": [
               {
                 "const": "all"

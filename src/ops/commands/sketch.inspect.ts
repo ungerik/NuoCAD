@@ -49,7 +49,7 @@ const profileSchema = object({
   centroid_sketch: point2("its area centroid, holes taken out"),
   curves: array(text(), {}, "the curves of its outer loop, each once, in loop order"),
   holes: array(array(text()), {}, "the curves of each hole's loop"),
-  material: flag("stage 1: an extrude naming no profiles takes it (a loop inside another is its hole)"),
+  material: flag("stage 1: an extrude naming no profiles takes it (the drawn curves' profiles, a loop inside another its hole)"),
   pick: union([object({ curves: array(text()) }), object({ point: point2() })], "{curves} or {point}", "stage 1: the pick that names this profile alone"),
 });
 const end = object({ point: text(), curve: text() });
@@ -129,7 +129,7 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
   const freedoms = determined ? doc.replayer.freedoms(m) : null;
   const redundant = new Set(sk.report.redundant);
   const found = doc.replayer.profiles(sk);
-  const { picks, material } = profileViewParts(found);
+  const { picks, material } = profileViewParts(found, m);
   const ends = looseEnds(m);
   const base = report as unknown as SketchInspected;
   return {

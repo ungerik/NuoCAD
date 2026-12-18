@@ -58,8 +58,8 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
-/** The regions an extrude without profiles takes on the sketch, by their picks: every profile, except that a loop
- *  inside another is its hole (the sketch view's `material`, as replay builds the default). */
+/** The regions an extrude without profiles takes on the sketch, by their picks: every profile of the drawn curves,
+ *  except that a loop inside another is its hole (the sketch view's `material`, as replay builds the default). */
 export function defaultRegions(snap: Snapshot, sketch: string | null): ProfilePick[] {
   const sk = snap.sketches.find((k) => k.stepId === sketch);
   return sk ? sk.profiles.filter((p) => p.material).map((p) => p.pick) : [];
