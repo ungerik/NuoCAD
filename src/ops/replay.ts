@@ -313,7 +313,9 @@ export class Replayer {
     return this.readsMade;
   }
 
-  replay(folded: Folded): ReplayState {
+  /** `keep`: the requirements' verdicts to carry instead of evaluating them (a preview or a trial keeps the committed
+   *  ones, so requirements settle when the change lands, never per frame of a drag). */
+  replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
     const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [] };
@@ -380,7 +382,7 @@ export class Replayer {
     const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts };
     // Requirements are evaluated against the end of the path, after every step (requirements.ts).
     const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
-    return { ...state, requirements: hasRequirements ? evaluateRequirements(state, folded, this) : [] };
+    return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
-import { directionalGap, measureGap, type GapReads } from "../src/ops/clearance.js";
+import { directionalGap, GAP_STEPS, measureGap, type GapReads } from "../src/ops/clearance.js";
 import type { ReplayState } from "../src/ops/replay.js";
 import type { Body, Vec3 } from "../src/kernel/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -229,6 +229,51 @@ describe("inspect.gap", () => {
     const hit = directionalGap(ahead.distance, { a: { min: [0, 0, 0], max: [10, 10, 10] }, b: { min: [2, 2, 13], max: [8, 8, 20] } }, [0, 0, 1]);
     expect(hit).toMatchObject({ gap: 3 });
     expect(ahead.calls()).toBe(2);
+  });
+
+  // Value: protects=a grazing walk (b ahead, a sliding past it at a hair's distance) that has not touched within GAP_STEPS
+  // exact distances is unknown, never the distance walked; fails_when=the loop's end returns {gap: t}, or the cap is lost
+  // and the walk runs on; why_new=plan audit of R1b (the cap had no test); seam=none; no_claim=how small a hair the kernel
+  // measures.
+  it("is unknown, never a gap, when a grazing walk does not settle within GAP_STEPS steps", () => {
+    let calls = 0;
+    const graze = (shift: Vec3) => {
+      calls++;
+      return { distance: 1e-3, from: [0, 0, 10 + shift[2]] as Vec3, to: [0, 0, 10.001 + shift[2]] as Vec3, inner: false };
+    };
+    // b reaches 90 mm past a's top, so the walk (1 µm a step, 1.024 mm in all) never passes it.
+    const r = directionalGap(graze, { a: { min: [0, 0, 0], max: [10, 10, 10] }, b: { min: [0, 0, 10.001], max: [10, 10, 100] } }, [0, 0, 1]);
+    expect(r).toEqual({ unknown: expect.stringMatching(new RegExp(`did not settle within ${GAP_STEPS} steps`)) });
+    expect(calls).toBe(GAP_STEPS);
+  });
+
+  // Value: protects=`along: {normal}` is the named face's outward normal as built: a sloped face gives a diagonal, and the
+  // direction turns when an amend tilts the face (the reference keeps its role); fails_when=the normal is a world axis,
+  // points inward (nothing ahead), or is read once and kept after the amend; why_new=plan audit of R1b (only axis-aligned
+  // faces were tested); seam=none; no_claim=curved faces (unknown by design).
+  it("takes a sloped face's outward normal as the direction, and turns it when the slope is amended", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    // On XZ a sketch's y runs along world -z. The wedge: x ≥ 0, z ≥ 0, x + z ≤ 10; the block: x 10..20, z 10..20.
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the wedge's section")));
+    const tri = must(ops.sketch.line({ points: [[0, 0], [10, 0], [0, -10]], closed: true }, meta(ops, "a right triangle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const wedge = must(ops.solid.extrude({ distance: 10, name: "Wedge" }, meta(ops, "the wedge")));
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the block's section")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, -10], p1: [20, -20] }, meta(ops, "beyond the slope")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, name: "Block" }, meta(ops, "the block")));
+    const slope = ops.getState().steps.find((s) => s.stepId === wedge.feature)!.topology!.faces.find((f) => Math.abs(f.center[0] - 5) < 1e-6 && Math.abs(f.center[2] - 5) < 1e-6)!.role;
+    const along = { normal: { step: wedge.feature, role: slope } };
+    // Along the slope's normal (1, 0, 1)/√2 the slope meets the block's near edge after 5√2; straight up it takes 10.
+    const g = gap(ops, { a: "Wedge", b: "Block", along });
+    expectClose(g.along!, [Math.SQRT1_2, 0, Math.SQRT1_2]);
+    expectClose(g.gap_mm!, 5 * Math.SQRT2);
+    expectClose(gap(ops, { a: "Wedge", b: "Block", along: "z" }).gap_mm!, 10, 1e-5);
+    // The apex raised to z 20: the slope 2x + z = 20, its normal (2, 0, 1)/√5; it meets the block's edge (10, 10) after 2√5.
+    must(ops.amend(tri.feature, { points: [[0, 0], [10, 0], [0, -20]] }, meta(ops, "a steeper slope")));
+    const turned = gap(ops, { a: "Wedge", b: "Block", along });
+    expectClose(turned.along!, [2 / Math.sqrt(5), 0, 1 / Math.sqrt(5)]);
+    expectClose(turned.gap_mm!, 2 * Math.sqrt(5));
   });
 
   // Value: protects=a shared volume at the noise of a touching pair's boolean is contact (a gap of 0), not an overlap, for

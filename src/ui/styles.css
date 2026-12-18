@@ -222,7 +222,9 @@ input, select, textarea { font: inherit; }
 .cmdline input { width: 520px; height: 20px; background: transparent; border: none; color: var(--text); outline: none; font-size: 13px; }
 .cmdline:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
 .cmdline input::placeholder { color: var(--text_dim); }
-.cmdline .reqs { color: var(--error); font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.cmdline .reqs { color: var(--error); font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; background: none; border: 0; padding: 0; font-family: inherit; }
+.cmdline .reqs:hover { text-decoration: underline; }
+.cmdline .reqs:focus-visible { outline: 2px solid var(--error); outline-offset: 2px; }
 .cmdline .log { color: var(--text_dim); font-size: 11.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---- timeline, 40 h (timeline.rs:251-508) --------------------------------------------------------------------- */

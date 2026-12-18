@@ -117,6 +117,37 @@ describe("nuocadTools over a runtime in process", () => {
     expect(again.structured).toMatchObject({ revision: 1, operationId: "op-1" });
     expect(runtime.ops.getState().steps).toHaveLength(1);
   });
+
+  // Value: protects=the retract tool carries `weaken` to the runtime: an agent retracts a requirement that is not met only
+  // with why, and the log keeps the reason; fails_when=the handler or its input schema drops `weaken`, so a failing
+  // requirement can never be retracted through MCP; why_new=the retract tool gained `weaken` (R4 of
+  // docs/plans/2026-12-16-clearance-requirements.md); seam=none; no_claim=amend's `weaken` (a param of the amend itself).
+  it("retracts a requirement that is not met only with weaken, and keeps the reason", async () => {
+    const runtime = await loadCadRuntime();
+    const ctx = toolContext(runtime);
+    const tools = nuocadTools();
+    await buildBox(tools, ctx);
+    const steps: [string, Record<string, unknown>][] = [
+      ["sketch.create", { plane: "XY" }],
+      ["sketch.rectangle.two_point", { p0: [42, 0], p1: [60, 30] }],
+      ["sketch.finish", {}],
+      ["solid.extrude", { distance: 20, name: "Pin" }],
+      // 2 mm apart, 5 required: the requirement fails.
+      ["requirement.clearance", { prose: "the pin clears the box", a: "Box", b: "Pin", min_mm: 5 }],
+    ];
+    for (const [id, params] of steps) {
+      const r = await callTool(tools, "execute", { id, params, intent: id, expected_revision: ctx.revision }, ctx);
+      expect(r.isError, r.text).toBeUndefined();
+    }
+    const req = runtime.ops.getState().requirement_rows![0]!;
+    expect(req.status).toBe("fail");
+    const bare = await callTool(tools, "retract", { step_id: req.step, intent: "away", expected_revision: ctx.revision }, ctx);
+    expect(bare).toMatchObject({ isError: true, structured: { error: { code: "BadParams", context: { pointer: "/weaken" } } } });
+    const why = await callTool(tools, "retract", { step_id: req.step, weaken: { reason: "the pin moves in the next revision" }, intent: "away, with why", expected_revision: ctx.revision }, ctx);
+    expect(why.isError, why.text).toBeUndefined();
+    expect(runtime.ops.getState().requirement_rows).toBeUndefined();
+    expect(runtime.ops.entries().at(-1)!.entry).toMatchObject({ kind: "retract", stepId: req.step, weaken: { reason: "the pin moves in the next revision", while: "fail" } });
+  });
 });
 
 describe("picking, changing and extending the tools", () => {

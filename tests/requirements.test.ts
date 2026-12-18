@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
-import type { RequirementVerdict } from "../src/ops/requirements.js";
+import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
+import { MAX_PROSE } from "../src/ops/requirement-params.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. B: x 42..60, 2 mm past A. */
@@ -161,6 +162,49 @@ describe("requirements, surfaced", () => {
     expect(back.warnings.join("\n")).not.toMatch(/requirement/);
   });
 
+  // Value: protects=requirement_conflict and requirement_unknown: a Combine that consumes a body the requirement names, and
+  // a step that stops building, each say so in the edit's own notices, changed and warnings, and a conflict holds an
+  // export back as a failure does; fails_when=only `fail` raises a notice, or the gate lets a conflict through;
+  // why_new=plan audit of R5 (only requirement_failed had a test); seam=none; no_claim=the notices' wording beyond the code.
+  it("reports a requirement that conflicts or turns unknown in the edit's notices, changed and warnings", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    const joined = must(ops.solid.combine({ target: "C", tools: ["B"] }, meta(ops, "join B into C")));
+    expect(joined.notices).toContainEqual(expect.objectContaining({ code: "requirement_conflict", entities: [r.feature] }));
+    expect(joined.changed?.requirements).toEqual([{ step: r.feature, before: "pass", after: "conflict" }]);
+    expect(joined.warnings.join("\n")).toMatch(new RegExp(`requirement ${r.feature} conflicts: .*${PROSE}`));
+    expect(refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled").context).toMatchObject({ reason: "requirements_not_met", requirements: [{ step: r.feature, status: "conflict" }] });
+    must(ops.amend(r.feature, { b: "C" }, meta(ops, "the joined body now")));
+    // A fillet on the consumed tool does not build: nothing measured on the design is evidence now.
+    const broken = must(ops.solid.fillet({ edges: [{ step: b.extrude.feature, role: "side:l1|side:l2" }], radius: 1 }, meta(ops, "round the tool")));
+    expect(broken.notices).toContainEqual(expect.objectContaining({ code: "requirement_unknown", entities: [r.feature] }));
+    expect((broken.notices ?? []).map((n) => n.code)).not.toContain("requirement_failed");
+    expect(broken.changed?.requirements).toEqual([{ step: r.feature, before: "pass", after: "unknown" }]);
+    expect(broken.warnings.join("\n")).toMatch(new RegExp(`requirement ${r.feature} is unknown: .*did not build`));
+  });
+
+  // Value: protects=an undo of the requirement entry itself takes it out of requirement.list, get_state and the export
+  // warning, reported as gone in `changed`; a redo brings it back with its bodies; fails_when=an undone requirement is
+  // still evaluated (an export keeps asking for proceed), or a redo loses it; why_new=plan audit of R3 (undo was tested
+  // only on an edit under a requirement); seam=none; no_claim=undo past several requirements at once.
+  it("undoes the requirement itself, out of the list, the state and the export warning, and redoes it", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 3 });
+    expect(verdict(r).status).toBe("fail");
+    const undone = must(ops.edit.undo(meta(ops, "no such requirement after all")));
+    expect(undone.changed?.requirements).toEqual([{ step: r.feature, before: "fail" }]);
+    expect(listed(ops)).toMatchObject({ requirements: [], counts: { pass: 0, fail: 0, conflict: 0, unknown: 0, inert: 0 } });
+    const s = ops.getState();
+    expect(s.requirements).toBeUndefined();
+    expect(s.requirement_rows).toBeUndefined();
+    expect(must(ops.file.saveMesh({ bodies: ["A"] })).requirements_unmet).toBeUndefined();
+    const redone = must(ops.edit.redo(meta(ops, "it stands after all")));
+    expect(redone.changed?.requirements).toEqual([{ step: r.feature, after: "fail" }]);
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "fail", a: { body: "A" }, b: { body: "B" } });
+    expect(refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled").context).toMatchObject({ reason: "requirements_not_met" });
+  });
+
   // Value: protects=the export warning (Q3, revised 2026-12-18: warn and ask, never refuse): with a requirement not met,
   // file.save_mesh and sketch.export_dxf write nothing and answer requirements_not_met with the list, and with
   // proceed: true they export and name the unmet requirements in the result; a passing or inert requirement never warns;
@@ -254,6 +298,89 @@ describe("requirements, at the edges", () => {
     const { ops, b } = design();
     expect(refused(ops.retract(b.extrude.feature, meta(ops, "away"), { reason: "not needed" }), "BadParams").context).toMatchObject({ pointer: "/weaken" });
     expect(ops.getState().bodies.map((x) => x.name).sort()).toEqual(["A", "B"]);
+  });
+
+  // Value: protects=a requirement is moved to another body without a reason only when its body is gone from the design (a
+  // conflict), never while a step does not build and the body is merely missing for now; fails_when=the rebinding
+  // exemption reads "no body by that maker" as gone, so a broken step lets an agent rebind a failing requirement silently;
+  // why_new=review of R4 (the red team's rebinding finding); seam=none; no_claim=which steps can fail after they land.
+  it("refuses to rebind a requirement without a reason while a step does not build", () => {
+    const { ops, b } = design();
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    const r = clearanceReq(ops, { min_mm: 1 });
+    // B's outline taken away: its extrude does not build, so B is missing until the outline comes back.
+    must(ops.retract(b.rect.feature, meta(ops, "B's outline away")));
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "unknown", why: expect.stringMatching(/did not build/) });
+    expect(refused(ops.amend(r.feature, { b: "C" }, meta(ops, "rebind, no reason")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+    must(ops.amend(r.feature, { b: "C", weaken: { reason: "C is the part now" } }, meta(ops, "rebind with why")));
+    expect(listed(ops, { history: true }).requirements[0]!.weakened![0]).toMatchObject({ reason: "C is the part now", while: "unknown" });
+  });
+
+  // Value: protects=each way an amend can loosen a clearance requirement is named, and a tighter amend is not; fails_when=
+  // one comparison in loosens is inverted or dropped, so that loosening passes without a reason; why_new=review of R4 (only
+  // a lower min_mm and a new direction were tested); seam=none (loosens is what amendRequirement calls); no_claim=the
+  // refusal around it (the amend tests above).
+  it.each([
+    [{ min_mm: 1 }, { min_mm: 0.5 }, "min_mm 1 → 0.5"],
+    [{ min_mm: 1, max_mm: 2.5 }, { min_mm: 1, max_mm: 3 }, "max_mm 2.5 → 3"],
+    [{ min_mm: 1, max_mm: 2.5 }, { min_mm: 1 }, "max_mm 2.5 → none"],
+    [{ min_mm: 1, allowances: [{ label: "tolerance", mm: 0.2 }] }, { min_mm: 1 }, "allowances 0.2 → 0 mm"],
+    [{ min_mm: 1 }, { min_mm: 1, a_faces: [{ step: "s", role: "top" }] }, "a_faces narrowed or changed"],
+    [{ min_mm: 1, b_faces: [{ step: "s", role: "top" }] }, { min_mm: 1, b_faces: [{ step: "s", role: "side:l1" }] }, "b_faces narrowed or changed"],
+    [{ min_mm: 1 }, { min_mm: 1, along: "z" }, "a direction instead of the shortest gap"],
+    [{ min_mm: 1, along: "z" }, { min_mm: 1, along: "x" }, "another direction"],
+    [{ min_mm: 1, max_mm: 3, allowances: [{ label: "t", mm: 0.1 }] }, { min_mm: 1.5, max_mm: 2, allowances: [{ label: "t", mm: 0.3 }] }, null],
+  ])("names the loosening from %o to %o", (before, after, named) => {
+    expect(loosens("requirement.clearance", before, after, { a: "m1", b: "m2" }, { a: "m1", b: "m2" })).toBe(named);
+  });
+
+  // Value: protects=moving a requirement to another body is a loosening, unless the body it named is gone; fails_when=the
+  // maker comparison or the gone exemption is inverted; why_new=review of R4; seam=none; no_claim=what counts as gone
+  // (the rebinding test below).
+  it("names a move to other bodies, but not one in place of a body that is gone", () => {
+    expect(loosens("requirement.no_overlap", {}, {}, { a: "m1", b: "m2" }, { a: "m3", b: "m2" })).toBe("other bodies");
+    expect(loosens("requirement.no_overlap", {}, {}, { a: "m1", b: "m2" }, { a: "m3", b: "m2" }, (m) => m === "m1")).toBeNull();
+  });
+
+  // Value: protects=weaken is refused on an amend that loosens nothing, as on the retract of a step that is no requirement,
+  // so no reason is dropped unsaid; fails_when=the reason is accepted and never kept; why_new=review of R4; seam=none;
+  // no_claim=none beyond protects.
+  it("refuses weaken on an amend that loosens nothing", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    expect(refused(ops.amend(r.feature, { min_mm: 1.5, weaken: { reason: "tighter" } }, meta(ops, "tighter, with why")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+    must(ops.amend(r.feature, { min_mm: 1.5 }, meta(ops, "tighter")));
+    expect(listed(ops, { history: true }).requirements[0]!.weakened ?? []).toEqual([]);
+  });
+
+  // Value: protects=a preview (a widget drag) keeps the committed requirement verdicts and the edit re-checks them when it
+  // lands, so requirements settle on release, not per frame (plan, "Statuses on replay"); fails_when=every preview
+  // evaluates every requirement again (exact distances and booleans per frame); why_new=review of R3 (owner decision
+  // 2026-12-18: skip in previews); seam=none; no_claim=how long a preview takes.
+  it("keeps the committed verdicts in a preview, and checks them when the edit lands", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    const p = must(ops.preview((m) => ops.amend(b.rect.feature, { p0: [41, 0] }, m)));
+    expect(p.result.warnings ?? []).not.toContainEqual(expect.stringMatching(/^requirement /));
+    expect(statusOf(ops, r.feature).status).toBe("pass");
+    const landed = must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    expect(landed.warnings).toContainEqual(expect.stringMatching(/^requirement .* fails/));
+    expect(statusOf(ops, r.feature).status).toBe("fail");
+  });
+
+  // Value: protects=the reason a weakening keeps is bounded like the requirement's prose (MAX_PROSE characters, no other
+  // keys), on an amend and on a retract; fails_when=weaken skips the schema check and an agent writes any size of text into
+  // the log; why_new=review of R4 (the red team's unbounded reason); seam=none; no_claim=the MCP tool's own schema.
+  it("refuses a weakening reason longer than MAX_PROSE, or with other keys", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    const long = "x".repeat(MAX_PROSE + 1);
+    expect(refused(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: long } }, meta(ops, "too long")), "BadParams").context).toMatchObject({ pointer: "/params/weaken/reason" });
+    expect(refused(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: "ok", by: "me" } }, meta(ops, "another key")), "BadParams").context).toMatchObject({ pointer: expect.stringMatching(/^\/params\/weaken/) });
+    expect(refused(ops.retract(r.feature, meta(ops, "too long"), { reason: long }), "BadParams").context).toMatchObject({ pointer: "/weaken/reason" });
+    expect(statusOf(ops, r.feature).status).toBe("fail");
+    must(ops.retract(r.feature, meta(ops, "with a short why"), { reason: "x".repeat(MAX_PROSE) }));
   });
 
   // Value: protects=a step that builds no geometry (a design property) leaves the requirements' verdicts as measured when

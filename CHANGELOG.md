@@ -46,10 +46,11 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   and redo work on it as on a step; it builds no geometry and has no timeline row. `requirement.clearance` (two bodies,
   or chosen faces of each by `{step, role}`, at least `min_mm` apart after `allowances`, optionally at most `max_mm`,
   optionally `along` a direction), `requirement.no_overlap` and `requirement.rationale` (prose only, inert) land one;
-  `requirement.list` reads them. Every replay evaluates each against the end of the path: `pass`, `fail`, `conflict` (a
-  body or face it names is gone, with why), `unknown` (not measurable, or a step on the path does not build) or
-  `inert`; never a pass on missing evidence (a step that builds no geometry, a design property or an intended contact,
-  does not count). Bodies are bound by the steps that made them, so a rename keeps them. Two bodies that share no more
+  `requirement.list` reads them. Every replay that lands evaluates each against the end of the path: `pass`, `fail`,
+  `conflict` (a body or face it names is gone, with why), `unknown` (not measurable, or a step on the path does not
+  build) or `inert`; never a pass on missing evidence (a step that builds no geometry, a design property or an intended
+  contact, does not count). A preview (a widget drag) keeps the committed verdicts, so requirements settle when the
+  edit lands, not per frame. Bodies are bound by the steps that made them, so a rename keeps them. Two bodies that share no more
   than 1e-9 of the larger one's box diagonal cubed only touch (inspect.interference's threshold), so a contact's
   numerical sliver fails neither check. A requirement or an intended contact made while a sketch is open does not keep
   Cancel Sketch from taking the sketch away.
@@ -57,7 +58,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   maximum, smaller allowances, faces narrowed, a direction, other bodies) is refused without `weaken: {reason}`;
   `requirement.list` with `history` shows each loosening, its reason and the status the requirement had ("weakened while
   failing"). Retracting a requirement that is not met needs the reason too (`retract`'s new `weaken`, kept in the
-  retract entry; the MCP retract tool takes it); `weaken` on the retract of any other step is refused.
+  retract entry; the MCP retract tool takes it); `weaken` on the retract of any other step is refused, and so is
+  `weaken` on an amend that loosens nothing. A reason is at most 2000 characters, as a requirement's prose. Moving a
+  requirement to another body needs no reason only when the body it named is gone from the design (a conflict); while a
+  step does not build, the body is only missing for now and the move needs one.
 - **Requirements are reported where an edit lands**: notices `requirement_failed`, `requirement_unknown` and
   `requirement_conflict` name each requirement that moved into that status; `changed.requirements` lists the moves;
   `warnings` has a line for every requirement not met; `get_state` carries the counts (`requirements`) and a row per

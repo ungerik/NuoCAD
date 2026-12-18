@@ -62,7 +62,7 @@ import { isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, ty
 import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
-import { CONTACT_PARAMS, isContactCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
+import { CONTACT_PARAMS, isContactCommand, MAX_CONTACTS, REQUIREMENT_KEYS, REQUIREMENT_PARAMS, weakenSchema, type ContactCommand, type RequirementCommand } from "./requirement-params.js";
 import { checkOf, commandOf, commandOf as requirementCommand, contactInfo, requirementCounts, requirementRow, requirementsGate, unmetRequirements, loosens, nameOfMaker, type ContactInfo, type RequirementRow, type RequirementVerdict, type UnmetRequirement } from "./requirements.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
 import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
@@ -1384,10 +1384,18 @@ export class PilotCadOps implements CadOps {
     if (bad) return fail({ ...bad, what: `amend: ${bad.what}` });
     const makers = this.requirementMakers(command, merged, { decided: step.decided as Record<string, unknown> | undefined, params: step.params });
     if (!makers.ok) return makers;
-    const loosened = loosens(command, step.params, merged, step.decided as { a?: unknown; b?: unknown } | undefined, makers.value, (m) => nameOfMaker(this.state, m) === null);
-    const reason = weaken !== null && typeof weaken === "object" && typeof (weaken as { reason?: unknown }).reason === "string" ? (weaken as { reason: string }).reason.trim() : "";
-    if (weaken !== undefined && weaken !== null && reason === "") return fail(badParams("amend", "/params/weaken", "{reason}: why the limit may be looser, not blank", weaken));
+    if (weaken !== undefined && weaken !== null) {
+      const f = weakenSchema.check(weaken, "/params/weaken");
+      if (f) return fail(badParams("amend", f.pointer, f.expected, f.got));
+    }
     const verdict = this.state.requirements.find((v) => v.step === stepId);
+    // A side's body counts as gone (moved without a reason) only when the design no longer has it: while a step does not
+    // build the requirement is unknown and the body may only be missing for now.
+    const gone = (m: string) => verdict?.status !== "unknown" && nameOfMaker(this.state, m) === null;
+    const loosened = loosens(command, step.params, merged, step.decided as { a?: unknown; b?: unknown } | undefined, makers.value, gone);
+    const reason = weaken !== null && typeof weaken === "object" && typeof (weaken as { reason?: unknown }).reason === "string" ? (weaken as { reason: string }).reason.trim() : "";
+    // A reason is kept only with a loosening: one sent with an amend that loosens nothing would be dropped unsaid.
+    if (!loosened && weaken !== undefined && weaken !== null) return fail(badParams("amend", "/params/weaken", "absent: weaken explains a loosening, and this amend loosens nothing", weaken));
     if (loosened && reason === "") {
       return fail(badParams("amend", "/params/weaken", `{reason}: this amend loosens the requirement (${loosened})${verdict && verdict.status !== "pass" && verdict.status !== "inert" ? `, which is ${verdict.status} now` : ""}; say why, and the requirement's history keeps it`, undefined));
     }
@@ -2066,8 +2074,11 @@ export class PilotCadOps implements CadOps {
       if (this.liveRequirement(stepId)) {
         const v = this.state.requirements.find((x) => x.step === stepId);
         const unmet = v !== undefined && v.status !== "pass" && v.status !== "inert";
+        if (weaken !== undefined) {
+          const f = weakenSchema.check(weaken, "/weaken");
+          if (f) return fail(badParams("retract", f.pointer, f.expected, f.got));
+        }
         const reason = typeof weaken?.reason === "string" ? weaken.reason.trim() : "";
-        if (weaken !== undefined && reason === "") return fail(badParams("retract", "/weaken", "{reason}: why the requirement may go, not blank", weaken));
         if (unmet && reason === "") return fail(badParams("retract", "/weaken", `{reason}: requirement ${stepId} is ${v.status} (${v.why ?? "not met"}); retracting it hides that, so say why`, undefined));
         return this.appendEntry({ kind: "retract", stepId, ...(reason ? { weaken: { reason, while: v?.status ?? "unknown" } } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
       }
@@ -3777,7 +3788,8 @@ export class PilotCadOps implements CadOps {
     const prior = this.state;
     const rec = log.append(entry);
     const folded = log.fold();
-    const state = this.replayer.replay(folded);
+    // A draft (a preview, or a commit's trial) keeps the committed requirement verdicts: they are evaluated when the change lands.
+    const state = this.replayer.replay(folded, this.draft ? this.state.requirements : undefined);
     if (this.draft) this.draft.state = state;
     else {
       this.folded = folded;
