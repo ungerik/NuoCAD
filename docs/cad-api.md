@@ -171,6 +171,10 @@ An engrave (`solid.engrave`, 2026-12-13) cuts as an extrude's cut does: the groo
 the tool's solid of revolution leaves where a curve starts, ends or turns a sharp corner are named by that place
 (`l1.start:wall`, `l1.end:floor`; where two curves meet, the first one's end; `s1.p2:wall` at a sharp joint inside a
 spline).
+A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` with a single revolved tool per hole
+site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
+`csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
+sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -223,9 +227,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-18 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 557 tools (551 catalogue
-+ 6 non-catalogue), 93 params schemas, 458 of 551 fell
-back to a draft from the params doc (800 params were opaque and carry only a description; every draft
-validates as JSON Schema), 637,288 bytes of serialised tool definitions (637,816 before `engine.script_types` and
++ 6 non-catalogue), 94 authored params schemas, 457 of 551 fell
+back to a draft from the params doc (776 params were opaque and carry only a description; every draft
+validates as JSON Schema), 638,777 bytes of serialised tool definitions (637,288 before `solid.hole`'s
+authored schema; 637,816 before `engine.script_types` and
 `model.select` were classed read-only and `file.export_face_dxf` file-io; 636,876 earlier the same day, before the
 `sketch.dimension` `far` row schema; 635,826 at the pin move, before the b01cd951 ports' longer profiles and
 `inspect.measure` descriptions; 635,168 the same day before the
