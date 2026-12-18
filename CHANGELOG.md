@@ -4,6 +4,31 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketch.sweep read for planar linkage motion checks, step L6 (2026-12-18)
+
+NuoCAD's own command (not a solidcraft port; upstream has `joint.drive` and `joint.sweep`, which are not ported), so the
+solidcraft pin is unchanged. Step L6 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (owner's decision 37).
+
+- **`sketch.sweep`** (`src/sketch/sweep.ts`, `src/ops/commands/sketch.sweep.ts`, typed `ops.sketch.sweep`): a read-only
+  registry command marked `own: true` (`CommandDef.own`; listed in `scripts/port-docs-allowlist.txt`, absent from the
+  upstream catalogue overlay). Writes no log entry and mutates no sketch.
+  - Takes a sketch (step id or name, default the open sketch), one driving dimension id (`dimension`), a range (`from`,
+    `to`, forward, reverse or equal), `step` or `steps` (default 36; mutually exclusive), `refine` (default `0.001`),
+    and optional `points` (point ids or curve endpoints). Parameter names (`from`, `to`, `step`, `refine`) follow
+    upstream's `joint.sweep` where they mean the same thing.
+  - Starts from the sketch's solved pose (walking continuously to `from` to stay on the sketch's assembly branch),
+    continues each sample from the previous sample's solution, and uses adaptive step-halving refinement near failing
+    samples and dead-zone re-entries so singularities (such as an over-centre lock) are refined before reporting a
+    failure.
+  - Answers per-sample solve status (`dof` or `conflicting`) and requested `points` `[x, y]` paths, `solvable_ranges`,
+    `stopped_at`, `first_failure`, `solved_all`, and `refinements` (`failure`, `recovery`, `entry` with subdivision
+    counts and brackets).
+  - Checks the 2D sketch linkage only; does not detect bodies colliding or spatial 3D motion (stated in its summary and
+    `rejected` modes).
+- **Tests:** `tests/sketch-sweep.test.ts` (closed-form four-bar linkage, full-turn dead-zone re-entry, Grashof
+  crank-rocker, leg-driven and actuator-driven over-centre retracts, singularity recovery refinement, read-only and
+  validation checks), `tests/hostile-params.test.ts`, and recorded session `sketch-sweep`.
+
 ## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
 
 Not a port iteration, so the solidcraft pin is unchanged. Designs, recorded sessions and exports come out bit for bit as

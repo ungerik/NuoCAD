@@ -4,14 +4,14 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, the rest not built.
+`file.save_mesh`) built 2026-12-16, L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, the rest not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
 NuoCAD's own.
 
 Part libraries were added 2026-12-01 ("Decisions (owner, 2026-12-01)", "Part libraries" under
-"Design", steps K4 and L1 to L6); none of it is built.
+"Design", steps K4 and L1 to L6); L6 (`sketch.sweep`) is built (2026-12-18), the rest is not built.
 
 The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`. Its steps
 name the steps of this plan they wait for; this plan does not track where Studio stands. A change
@@ -946,7 +946,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **L3** | Entries made from designs: NuoCAD's builder for a kind whose body is a design with parameters; assembly entries with slots, inner parts as owned steps of their own libraries, interfaces passed outward, poses, the libraries an entry uses, a slot whose library is missing; `partlib.save_entry` and the user's library | L2 | L |
 | **L4** | NuoCAD's general libraries, fasteners first: upstream's families and tables as records, the screw families as records of one kind with the head form a value (decision 36), `parts.library`, `parts.insert`, `parts.resize` and `parts.seats` answered from them, and `partlib.fasten`, the choice of fasteners for a mated interface | L2 | M |
 | **L5** | The bill of materials: `assembly.bom`, `component.metadata` and `component.metadata.set`, with a record's part number and description as its component's metadata | L1 | S |
-| **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (decision 37) | nothing | S |
+| **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (decision 37). **Done** 2026-12-18 (`sketch.sweep`, NuoCAD's own registry read in `src/ops/commands/sketch.sweep.ts`, solver in `src/sketch/sweep.ts`): drives one driving dimension on a copy through `[from, to]` by `step` or `steps`, continuing each sample from the last solution, with adaptive step-halving refinement (`refine`) near failures and dead-zone re-entries, reporting per-sample status and named point paths, solvable sub-ranges, `stopped_at`, `first_failure` and `refinements`; checks the 2D linkage only (no collision detection or 3D motion). Verified against closed-form four-bar and over-centre retract geometry (`tests/sketch-sweep.test.ts`, session `sketch-sweep`) | nothing | S |
 
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.
@@ -1010,7 +1010,7 @@ external commands in the one registry, and the change report of its steps.
   mated interface, and a swap to a larger thread replaces them (L4). The bill of materials lists
   them on one row with their count and part number (L5).
 - A four-bar sketch driven through its range reports the angle at which it stops solving, and an
-  over-centre linkage reaches its lock (L6, if built).
+  over-centre linkage reaches its lock (L6, **done** 2026-12-18: `sketch.sweep`, `tests/sketch-sweep.test.ts`, session `sketch-sweep`).
 - `scripts/test.sh` replays a recorded session for each of the above.
 - On every release tag, CI checks the published package: a fresh npm project with only Node
   installs the released NuoCAD package and builds the plate of `tests/sessions/plate.nuocad`.
