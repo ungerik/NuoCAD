@@ -14,6 +14,7 @@ import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCa
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
 import { PatternDialog } from "./PatternDialog";
+import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
 import { SaveMeshDialog } from "./SaveMeshDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
@@ -870,6 +871,7 @@ export function DialogDock() {
     case "redefine": return <RedefineDialog key={gen} d={d} />;
     case "intersect": return <IntersectDialog key={gen} d={d} />;
     case "sketchPattern": return <PatternDialog key={gen} d={d} />;
+    case "sketchMove": return <SketchMoveDialog key={gen} d={d} />;
     case "offset": return <OffsetDialog key={gen} d={d} />;
     case "insertSvg": return <InsertSvgDialog key={gen} d={d} />;
     case "insertCanvas": return <InsertCanvasDialog key={gen} d={d} />;

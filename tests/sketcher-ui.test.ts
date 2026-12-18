@@ -767,9 +767,9 @@ describe("a Line chain and Undo", () => {
 
 describe("starting a drawing tool", () => {
   // Value: protects=upstream c1aa8e43d (#17440): a drawing tool starts with nothing selected, so X then switches the
-  // drawing mode instead of the curve picked before; Move keeps its selection; fails_when=Construction after starting
-  // the Line tool converts the old selection; why_new=package 7 (sketch-tool UI triage); seam=start.
-  it("clears the selection, except for Move", async () => {
+  // drawing mode instead of the curve picked before; Move takes its selection into its dialog; fails_when=Construction
+  // after starting the Line tool converts the old selection; why_new=package 7 (sketch-tool UI triage); seam=start.
+  it("clears the selection, and Move takes it", async () => {
     await sketchOnXY();
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 10], radius: 5 } }, "a circle");
     useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
@@ -782,7 +782,8 @@ describe("starting a drawing tool", () => {
     endTool();
     useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
     await start("sketch.move");
-    expect(useStore.getState().selection).toEqual([{ kind: "skcurve", id: "c1" }]);
+    // Move opens its dialog with the selection as its Entities (sketch_modify_ui.rs start).
+    expect(useStore.getState().dialog).toMatchObject({ kind: "sketchMove", entities: ["c1"] });
   });
 });
 

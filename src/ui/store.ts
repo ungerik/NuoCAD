@@ -19,6 +19,7 @@ import type { Project } from "../project/container";
 import { label } from "./commands";
 import { applyTheme, type ThemeName } from "./theme";
 import type { PatternDialogState } from "./dialogs/pattern";
+import type { SketchMoveDialogState } from "./dialogs/sketchMove";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
@@ -187,6 +188,8 @@ export type Dialog =
    *  faces: "keep" the way it did (the core picks the turn, #12705), "plane" the new plane's own side, or a turn about x or y. */
   | { readonly kind: "redefine"; readonly sketch: string; readonly plane: unknown; readonly planeLabel: string | null; readonly flip: "keep" | "plane" | "x" | "y" }
   | PatternDialogState
+  /** Move/Copy Sketch Entities (dialogs/sketchMove.ts). */
+  | SketchMoveDialogState
   /** sketch.offset (sketch_modify_ui.rs Mod::Offset): the curves picked, Direction (One Side, Two Sides, Symmetric), the
    *  distances as typed, Flip and Chain. */
   | { readonly kind: "offset"; readonly curves: readonly string[]; readonly mode: "one" | "two" | "symmetric"; readonly distance: string; readonly distance2: string; readonly flip: boolean; readonly chain: boolean }

@@ -24,6 +24,8 @@ import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../sketch/geom";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
+import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";
+import { moveDialogPicks } from "../dialogs/sketchMove";
 import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
@@ -511,7 +513,7 @@ export function Viewport() {
   const sketches = (preview?.snapshot.sketches ?? snap?.sketches ?? []).filter((k) => k.stepId === snap?.state.activeSketch || k.stepId === dialogSketch || (k.finished && !consumed.has(k.stepId)));
   // How the open sketch's curves are lit (hover, selection, a tool's picks) and the Extrude dialog's profiles.
   const sketchLit = useMemo((): SketchLit => {
-    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
+    const selected = new Set([...selection.flatMap((x) => (x.kind === "skcurve" ? [x.id] : [])), ...toolPicks, ...patternDialogPicks(dialog), ...moveDialogPicks(dialog), ...(dialog?.kind === "offset" ? dialog.curves : [])]);
     const h = toolHit?.kind === "curve" ? toolHit.id : hover?.kind === "skcurve" ? hover.id : null;
     return { hover: h, selected };
   }, [selection, toolPicks, toolHit, hover, dialog]);
@@ -617,6 +619,7 @@ export function Viewport() {
       if (id) return s.setHover(null);
     }
     const sk = activeSketch();
+    if (sk && s.dialog?.kind === "sketchMove") return s.setHover(sketchMoveHover(sk, x, y));
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
       const hit = sketchSelAt(sk, x, y, { midpoints: !s.dialog });
@@ -724,6 +727,8 @@ export function Viewport() {
       const sk = activeSketch();
       // A pattern dialog takes clicks in the sketch into its active input.
       if (sk && dlg?.kind === "sketchPattern") return patternDialogClick(sk, sketchSelAt(sk, x, y, { midpoints: false }));
+      // So does Move/Copy (sketch/moveDialog.ts).
+      if (sk && dlg?.kind === "sketchMove") return sketchMoveClick(sk, x, y);
       // The Offset dialog takes sketch curves: a click on one adds or removes it.
       if (sk && dlg?.kind === "offset") {
         const hit = sketchSelAt(sk, x, y, { midpoints: false });

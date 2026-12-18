@@ -10,6 +10,7 @@ import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
 import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
+import { newMoveDialog } from "./dialogs/sketchMove";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -21,7 +22,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -170,8 +171,8 @@ export async function start(id: string): Promise<void> {
       return;
     }
     // A drawing tool starts with nothing selected, so Construction then switches the drawing mode instead of the
-    // curves picked before (upstream c1aa8e43d, #17440). Move works on the selection, so it keeps it.
-    if (TOOLS[id]!.kind === "draw" && id !== "sketch.move" && s.selection.length) s.select(null);
+    // curves picked before (upstream c1aa8e43d, #17440).
+    if (TOOLS[id]!.kind === "draw" && s.selection.length) s.select(null);
     startTool(id);
     return;
   }
@@ -279,6 +280,13 @@ export async function start(id: string): Promise<void> {
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
       s.select(null);
       s.openDialog(newPatternDialog(id, entities));
+      return;
+    }
+    case "sketch.move": {
+      // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities.
+      const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
+      s.select(null);
+      s.openDialog(newMoveDialog(entities));
       return;
     }
     case "sketch.offset": {

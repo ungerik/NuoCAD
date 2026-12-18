@@ -1,0 +1,174 @@
+// Move/Copy Sketch Entities in the app (src/ui/dialogs/sketchMove.ts, SketchMoveDialog.tsx, sketch/moveDialog.ts,
+// ported from ui-egui sketch_modify_ui.rs Mod::Move at solidcraft b01cd951): the dialog Move opens on the selection,
+// clicks in the sketch filling its inputs, the call it sends, and the moves a person makes in it checked against the
+// recorded session tests/sessions/sketch-move-copy.calls.json, which replays them.
+
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { OpResult, SketchView } from "../src/ops/cadops.js";
+import type { OpCall } from "../src/runtime/protocol.js";
+import type { CallsFile, RecordedCall } from "../src/runtime/record.js";
+import { start } from "../src/ui/actions.js";
+import { exactLength, moveCall, newMoveDialog, pickIntoMove, placed, poseOf, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
+import { sketchMoveClick } from "../src/ui/sketch/moveDialog.js";
+import { activeSketch } from "../src/ui/sketch/tools.js";
+import { useStore } from "../src/ui/store.js";
+import { connected, mutated, screenOf, sketchOnXY } from "./ui-support.js";
+
+const SESSION = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "sessions/sketch-move-copy.calls.json"), "utf8")) as CallsFile & { calls: readonly RecordedCall[] };
+
+function dialog(): SketchMoveDialogState {
+  const d = useStore.getState().dialog;
+  if (d?.kind !== "sketchMove") throw new Error(`no Move/Copy dialog open (${d?.kind ?? "none"})`);
+  return d;
+}
+
+/** A click on the sketch point at `p` (sketch coordinates), as the viewport sends it. */
+function clickAt(p: readonly [number, number]): void {
+  const s = screenOf(p);
+  sketchMoveClick(activeSketch()!, s.x, s.y);
+}
+
+/** The id of the open sketch's point at `p`. */
+function pointAt(p: readonly [number, number]): string {
+  const q = activeSketch()!.points.find((x) => Math.hypot(x.pos[0] - p[0], x.pos[1] - p[1]) < 1e-6);
+  if (!q) throw new Error(`no point at ${p}`);
+  return q.id;
+}
+
+const posOf = (sk: SketchView, id: string) => sk.points.find((q) => q.id === id)!.pos;
+
+describe("the Move/Copy dialog", () => {
+  // Value: protects=upstream's Move/Copy window (sketch_modify_ui.rs start, rows): Move opens a dialog on the
+  // selection, with Center the next input to fill, and with nothing selected Entities; fails_when=Move starts the old
+  // two-click tool, keeps the selection lit beside the dialog's own picks, or opens on Center with no entities;
+  // seam=actions.ts start.
+  it("opens on the selection", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 10], radius: 5 } }, "a circle");
+    useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
+    await start("sketch.move");
+    expect(useStore.getState().tool).toBeNull();
+    expect(dialog()).toMatchObject({ entities: ["c1"], input: 1, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, center: null });
+    expect(useStore.getState().selection).toEqual([]);
+    useStore.getState().openDialog(null);
+    await start("sketch.move");
+    expect(dialog()).toMatchObject({ entities: [], input: 0 });
+  });
+
+  // Value: protects=the call the dialog sends (sketch_modify_ui.rs commands, Mod::Move): the move always, the turn with
+  // the pivot the handles show (the middle of the entities, or the Center point by its id), copy only when asked, and
+  // the refusals while nothing is picked, a field does not read or nothing moves; fails_when=a turn goes about the
+  // sketch origin, an empty field refuses, or a still move is sent; seam=sketchMove.ts moveCall.
+  it("sends the move, the turn about the pivot and Create Copy", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    const sk = activeSketch()!;
+    const d = newMoveDialog(["l1", "l2", "l3", "l4"]);
+    expect(moveCall({ ...d, entities: [] }, sk)).toBe("Select the sketch curves or points to move first");
+    expect(moveCall(d, sk)).toBe("Type a distance or an angle to move by");
+    expect(moveCall({ ...d, x: "five" }, sk)).toMatch(/^X Distance must be a length/);
+    expect(moveCall({ ...d, angle: "a lot" }, sk)).toMatch(/^Angle must be a number of degrees/);
+    expect(moveCall({ ...d, x: "5", y: "" }, sk)).toEqual({ op: "sketch.edit", command: "sketch.move", params: { entities: ["l1", "l2", "l3", "l4"], translate: [5, 0] } });
+    expect(moveCall({ ...d, angle: "90 deg", copy: true }, sk)).toEqual({ op: "sketch.edit", command: "sketch.move", params: { entities: ["l1", "l2", "l3", "l4"], translate: [0, 0], angle: 90, center: [10, 5], copy: true } });
+    expect(moveCall({ ...d, angle: "-30", center: { point: "p1" } }, sk)).toMatchObject({ params: { angle: -30, center: "p1" } });
+  });
+
+  // Value: protects=the pose's anchor rule (sketch_move_ui.rs Pose::with_anchor, 7e99baf300): a new pivot changes the
+  // move so that nothing staged moves, whatever the turn; fails_when=a Center picked after a turn swings the staged
+  // geometry about the new point; seam=sketchMove.ts withAnchor.
+  it("keeps the staged geometry when the pivot moves", () => {
+    const p: Pose = { c: [3, -2], t: [7, 4], a: 37 };
+    const q = withAnchor(p, [-5, 11]);
+    expect(q.a).toBe(37);
+    expect(q.c[0] + q.t[0]).toBeCloseTo(-5, 12);
+    expect(q.c[1] + q.t[1]).toBeCloseTo(11, 12);
+    for (const r of [[0, 0], [12, -3], [-8, 20]] as const) {
+      const [a, b] = [placed(p, r), placed(q, r)];
+      expect(b[0]).toBeCloseTo(a[0], 9);
+      expect(b[1]).toBeCloseTo(a[1], 9);
+    }
+    // With no turn the pivot is free: the move stays.
+    expect(withAnchor({ c: [1, 1], t: [2, 3], a: 0 }, [10, 10]).t).toEqual([2, 3]);
+  });
+
+  // Value: protects=clicks into the active input (dialogs.rs selection inputs): Entities toggling a curve, Center, From
+  // and To taking points only, From going on to To, and From and To filling X and Y Distance with their difference
+  // (refresh_move, point_to_point); fails_when=a curve is taken as Center, From does not move on, or the distances are
+  // To's position rather than the move; seam=sketchMove.ts pickIntoMove, moveDialog.ts sketchMoveClick.
+  it("takes clicks into its active input", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "a rectangle");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [30, 5], radius: 3 } }, "a circle");
+    await start("sketch.move");
+    clickAt([33, 5]); // on the circle
+    expect(dialog().entities).toEqual(["c1"]);
+    clickAt([10, 0]); // the bottom line
+    expect(dialog().entities).toEqual(["c1", "l1"]);
+    clickAt([10, 0]);
+    expect(dialog().entities).toEqual(["c1"]);
+    const sk = activeSketch()!;
+    expect(pickIntoMove({ ...dialog(), input: 1 }, sk, { kind: "skcurve", id: "l1" })).toBe("Center: pick a sketch point (an end, a centre, the origin or a point)");
+    useStore.getState().patchDialog({ input: 2 });
+    clickAt([30, 5]);
+    expect(dialog()).toMatchObject({ from: "c1.center", input: 3 });
+    clickAt([20, 10]);
+    expect(dialog()).toMatchObject({ to: pointAt([20, 10]), x: "-10 mm", y: "5 mm" });
+    expect(exactLength(0.1 + 0.2)).toBe("0.3 mm");
+  });
+
+  // Value: protects=the whole flow a person has with the dialog, each move it makes being what the recorded session
+  // replays: From and To moving a circle onto a corner, and a copy turned a quarter about a Center picked first;
+  // fails_when=the dialog sends another call than the session holds, or the geometry is not where the dialog staged it;
+  // seam=sketchMove.ts moveCall.
+  it("moves and copies as the recorded session sketch-move-copy replays", async () => {
+    await connected();
+    const results: OpResult[] = [];
+    const resolve = (v: unknown): unknown => {
+      if (typeof v === "string" && /^\$\d+/.test(v)) {
+        const [head, ...rest] = v.slice(1).split(".");
+        let x: unknown = results[Number(head)];
+        for (const k of rest) x = (x as Record<string, unknown>)[k];
+        return x;
+      }
+      if (Array.isArray(v)) return v.map(resolve);
+      if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)]));
+      return v;
+    };
+    const play = async (i: number) => (results[i] = await mutated(resolve(SESSION.calls[i]!.call) as OpCall, SESSION.calls[i]!.intent));
+    /** OK on the open dialog: its call must be call `i` of the session. */
+    const ok = async (i: number) => {
+      const call = moveCall(dialog(), activeSketch()!);
+      expect(call).toEqual(resolve(SESSION.calls[i]!.call));
+      results[i] = await mutated(call as OpCall, SESSION.calls[i]!.intent);
+      useStore.getState().openDialog(null);
+    };
+
+    for (const i of [0, 1, 2]) await play(i);
+    useStore.setState({ selection: [{ kind: "skcurve", id: "c1" }] });
+    await start("sketch.move");
+    useStore.getState().patchDialog({ input: 2 });
+    clickAt([30, 5]);
+    clickAt([20, 10]);
+    await ok(3);
+    expect(posOf(activeSketch()!, "c1.center")).toEqual([20, 10]);
+
+    await start("sketch.move");
+    for (const p of [[10, 0], [20, 5], [10, 10], [0, 5]] as const) clickAt(p);
+    expect(dialog().entities).toEqual(["l1", "l2", "l3", "l4"]);
+    useStore.getState().patchDialog({ input: 1 });
+    clickAt([20, 10]); // the rectangle's corner, under the circle's centre: the point nearer the pointer wins
+    expect(dialog().center).toEqual({ point: pointAt([20, 10]) });
+    useStore.getState().patchDialog({ angle: "90", copy: true });
+    expect(poseOf(dialog(), activeSketch()!)).toEqual({ c: [20, 10], t: [0, 0], a: 90 });
+    await ok(4);
+    const sk = activeSketch()!;
+    expect(sk.curves).toHaveLength(9);
+    const copies = sk.points.filter((q) => ["p5", "p6", "p7", "p8"].includes(q.id)).map((q) => q.pos.map((v) => Math.round(v * 1e9) / 1e9 + 0));
+    // A quarter turn counter-clockwise about (20, 10) takes the 20 × 10 rectangle to x 20…30, y -10…10.
+    expect(copies.sort()).toEqual([[20, -10], [20, 10], [30, -10], [30, 10]].sort());
+    for (const i of [5, 6]) await play(i);
+    expect(results.length).toBe(SESSION.calls.length);
+  });
+});

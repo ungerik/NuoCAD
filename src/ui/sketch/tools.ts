@@ -85,15 +85,14 @@ export const TOOLS: Readonly<Record<string, ToolKind>> = {
   "sketch.chamfer.two_distance": { kind: "corner" },
   "sketch.chamfer.distance_angle": { kind: "corner" },
   "sketch.rectangle.rounded": { kind: "draw", n: 2 },
-  // The selection, mirrored about the line clicked; moved from the first click to the second.
+  // The selection, mirrored about the line clicked.
   "sketch.mirror": { kind: "at" },
-  "sketch.move": { kind: "draw", n: 2 },
   // A click on model geometry, another sketch's curve or point, or an origin plane (sketch_tools.rs Mode::ModelRef).
   "sketch.project": { kind: "reference" },
   "sketch.include_3d": { kind: "reference" },
 };
 
-/** The open sketch's selected curves and points, as Mirror and Move take them. */
+/** The open sketch's selected curves and points, as Mirror takes them. */
 function selectedEntities(): string[] {
   return useStore.getState().selection.flatMap((q) => ((q.kind === "skcurve" || q.kind === "skpoint") && "id" in q && q.id !== "origin" ? [q.id as string] : []));
 }
@@ -142,7 +141,6 @@ export function hint(id: string): string {
     case "sketch.constraint.midpoint": return "MidPoint: pick a point and a line, or two lines to centre the second on the first";
     case "sketch.trim": return "Trim: click the piece of a curve to remove, or drag across the pieces to remove";
     case "sketch.mirror": return "Mirror: select the entities first (with no tool, a double-click picks a curve's chain), or click circles, points and closed regions to add them; then click the mirror line";
-    case "sketch.move": return "Move: select the entities first, then click where to move from and where to";
     case "sketch.fillet": return "Fillet: click the corners, or a corner's two lines or arcs, type the radius, Enter";
     case "sketch.chamfer.equal_distance":
     case "sketch.chamfer.two_distance":
@@ -964,7 +962,7 @@ async function edit(call: OpCall, intent: string): Promise<OpResult | null> {
 /** Geometry and typed values are committed as one step (tools.rs draw): sketch.draw.dimensioned when a box is typed. */
 async function draw(cmd: string, params: Record<string, unknown>, boxes: readonly DimBox[], intent: string): Promise<OpResult | null> {
   // In Construction mode the curves are drawn as construction geometry in the drawing's own step, so one Undo takes the
-  // whole drawing away (sketch_palette.rs apply_mode); a command without curves (Move, Point) takes no line type.
+  // whole drawing away (sketch_palette.rs apply_mode); a command without curves (Point) takes no line type.
   if (drawingLineType() === 1 && (SKETCH_EDIT_KEYS as Record<string, readonly string[]>)[cmd]?.includes("construction")) params = { ...params, construction: true };
   const dims = dimensionsOf(boxes);
   const text = Object.entries(dims).map(([k, v]) => `${k} ${k === "angle" || k === "sweep" ? `${v}°` : `${v} mm`}`).join(", ");
@@ -983,16 +981,6 @@ async function runShape(cmd: string, p: readonly Pt[], boxes: readonly DimBox[])
       params = { p0: xy(p[0]!), p1: xy(p[1]!) };
       intent = `a ${formatLength(Math.abs(p[1]!.pos[0] - p[0]!.pos[0]))} × ${formatLength(Math.abs(p[1]!.pos[1] - p[0]!.pos[1]))} rectangle`;
       break;
-    case "sketch.move": {
-      const entities = selectedEntities();
-      if (!entities.length) {
-        useStore.getState().say("Move: select the entities to move first", true);
-        return false;
-      }
-      params = { entities, translate: [p[1]!.pos[0] - p[0]!.pos[0], p[1]!.pos[1] - p[0]!.pos[1]] };
-      intent = `move ${entities.join(", ")} by ${formatLength(d(0, 1))}`;
-      break;
-    }
     case "sketch.rectangle.rounded": {
       const radius = lockedValue(boxes, "Radius") ?? roundedRadius(p[0]!.pos, p[1]!.pos);
       params = { p0: xy(p[0]!), p1: xy(p[1]!), radius };

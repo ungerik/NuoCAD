@@ -4041,22 +4041,15 @@ describe("the corner tools and the rounded rectangle", () => {
   });
 });
 
-describe("Mirror and Move in the app", () => {
-  // Value: protects=Mirror sends the selection with the line clicked, and Move sends the selection with the move between
-  // its two clicks; both refuse with a message when nothing is selected; fails_when=the tool sends the line among the
-  // entities, an empty selection, or the wrong translation; why_new=the tools are new; seam=an in-process runtime;
-  // no_claim=selecting by box.
-  it("mirrors the selection about the clicked line and moves it between two clicks", async () => {
+describe("Mirror in the app", () => {
+  // Value: protects=Mirror sends the selection with the line clicked, and refuses with a message when nothing is
+  // selected; fails_when=the tool sends the line among the entities, or an empty selection; why_new=the tool is new;
+  // seam=an in-process runtime; no_claim=selecting by box. (Move is a dialog now: tests/ui-sketch-move.test.ts.)
+  it("mirrors the selection about the clicked line", async () => {
     await connected();
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[0, -10], [0, 10]] } }, "a mirror line");
-    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [8, 0], radius: 2 } }, "a hole");
-    startTool("sketch.move");
-    useStore.getState().select({ kind: "skcurve", id: "c1" } as never);
-    await place({ pos: [8, 0] });
-    await place({ pos: [8, 6] });
-    const c1 = activeSketch()!.curves.find((c) => c.id === "c1") as { center: string };
-    expect(activeSketch()!.points.find((p) => p.id === c1.center)!.pos[1]).toBeCloseTo(6, 6);
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [8, 6], radius: 2 } }, "a hole");
     startTool("sketch.mirror");
     useStore.getState().select(null);
     const line = projector(activeSketch()!)([0, 3])!;

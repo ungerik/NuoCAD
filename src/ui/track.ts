@@ -115,6 +115,15 @@ export function dialogFields(d: Dialog): [string, string][] {
       return d.command === "sketch.pattern.circular"
         ? [["Quantity", d.count], ["Total angle", d.angle], ["Entities", String(d.entities.length)]]
         : [["Quantity", `${d.count} × ${d.count2}`], ["Spacing", `${d.spacing}, ${d.spacing2}`], ["Entities", String(d.entities.length)]];
+    case "sketchMove":
+      return [
+        ["X Distance", d.x],
+        ["Y Distance", d.y],
+        ["Angle", d.angle],
+        ...(d.center ? ([["Center", "point" in d.center ? d.center.point : `(${d.center.at[0]}, ${d.center.at[1]})`]] as [string, string][]) : []),
+        ...(d.copy ? ([["Create Copy", "yes"]] as [string, string][]) : []),
+        ["Entities", String(d.entities.length)],
+      ];
     case "offset":
       return [
         ["Distance", d.distance],
@@ -164,7 +173,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
 export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", sketchMove: "Move/Copy", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -311,6 +320,15 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["input"] === 0 || d["input"] === 1 || d["input"] === 2)
         && ["centered", "centered2", "flip", "flip2"].every((k) => typeof d[k] === "boolean")
         && (d["editing"] === undefined || str(d["editing"]));
+    case "sketchMove": {
+      const c = d["center"];
+      const center = c === null || (obj(c) && ((str(c["point"]) && Object.keys(c).length === 1) || (list(c["at"]) && (c["at"] as unknown[]).length === 2 && (c["at"] as unknown[]).every(num) && Object.keys(c).length === 1)));
+      return list(d["entities"]) && (d["entities"] as unknown[]).every((e) => str(e) && (e as string).length <= 200) && center
+        && ["from", "to"].every((k) => d[k] === null || str(d[k]))
+        && [0, 1, 2, 3].includes(d["input"] as number)
+        && ["x", "y", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && typeof d["copy"] === "boolean";
+    }
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:
