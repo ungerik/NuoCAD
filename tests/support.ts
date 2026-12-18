@@ -64,7 +64,7 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
 
 /** The kernel's calls a fake kernel built around the real one passes through: what a projection or a section asks, a
  *  boolean, and the kernel calls no fake stands in for (among them extrudeSheet, thicken and openEdges). */
-export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets" | "distance" | "translate" | "faceSurfaces" | "facesAt" | "faceSlab" | "wrap" | "sweep" | "revolve" | "extrudeSheet" | "thicken" | "openEdges"> {
+export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets" | "distance" | "faceSurfaces" | "facesAt" | "faceSlab" | "wrap" | "sweep" | "revolve" | "extrudeSheet" | "thicken" | "openEdges"> {
   return {
     edgeCurve: k.edgeCurve.bind(k),
     faceInside: k.faceInside.bind(k),
@@ -74,7 +74,6 @@ export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" |
     boolean: k.boolean.bind(k),
     meets: k.meets.bind(k),
     distance: k.distance.bind(k),
-    translate: k.translate.bind(k),
     faceSurfaces: k.faceSurfaces.bind(k),
     facesAt: k.facesAt.bind(k),
     faceSlab: k.faceSlab.bind(k),

@@ -48,12 +48,16 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   optionally `along` a direction), `requirement.no_overlap` and `requirement.rationale` (prose only, inert) land one;
   `requirement.list` reads them. Every replay evaluates each against the end of the path: `pass`, `fail`, `conflict` (a
   body or face it names is gone, with why), `unknown` (not measurable, or a step on the path does not build) or
-  `inert`; never a pass on missing evidence. Bodies are bound by the steps that made them, so a rename keeps them.
+  `inert`; never a pass on missing evidence (a step that builds no geometry, a design property or an intended contact,
+  does not count). Bodies are bound by the steps that made them, so a rename keeps them. Two bodies that share no more
+  than 1e-9 of the larger one's box diagonal cubed only touch (inspect.interference's threshold), so a contact's
+  numerical sliver fails neither check. A requirement or an intended contact made while a sketch is open does not keep
+  Cancel Sketch from taking the sketch away.
 - **Limits are not weakened silently**: an amend that loosens a requirement (a lower minimum, a higher or dropped
   maximum, smaller allowances, faces narrowed, a direction, other bodies) is refused without `weaken: {reason}`;
   `requirement.list` with `history` shows each loosening, its reason and the status the requirement had ("weakened while
   failing"). Retracting a requirement that is not met needs the reason too (`retract`'s new `weaken`, kept in the
-  retract entry; the MCP retract tool takes it).
+  retract entry; the MCP retract tool takes it); `weaken` on the retract of any other step is refused.
 - **Requirements are reported where an edit lands**: notices `requirement_failed`, `requirement_unknown` and
   `requirement_conflict` name each requirement that moved into that status; `changed.requirements` lists the moves;
   `warnings` has a line for every requirement not met; `get_state` carries the counts (`requirements`) and a row per
@@ -87,7 +91,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 - **`inspect.interference`** gains `pairs_below_threshold` (upstream #32798 at `b01cd951`): pairs that share a volume
   above 0 but at or below the threshold, left out of `count`.
 - **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
-  first body moved by `shift`) and `translate(body, v)`.
+  first body moved by `shift`).
 - **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.
 
 ## Unreleased: one home for shared helpers, less repeated work (2026-12-18)

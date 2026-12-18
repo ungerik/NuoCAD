@@ -1328,7 +1328,10 @@ export class PilotCadOps implements CadOps {
       if (!Array.isArray(faces) || !this.state.bodies.has(name)) continue;
       for (const [i, ref] of (faces as { step: string; role: string }[]).entries()) {
         const r = this.replayer.faceIndexOn(this.state, name, ref);
-        if ("error" in r) return { ...unresolvedReference(ref, ref.step, r.candidates), context: { pointer: `/${k}_faces/${i}`, ref, candidates: r.candidates } };
+        if ("error" in r) {
+          const e = unresolvedReference(ref, ref.step, r.candidates);
+          return { ...e, what: `${e.what} on ${name}: ${r.error}`, context: { pointer: `/${k}_faces/${i}`, ref, candidates: r.candidates } };
+        }
       }
     }
     const along = p["along"] as { normal?: { step: string; role: string } } | undefined;
@@ -1336,7 +1339,8 @@ export class PilotCadOps implements CadOps {
       const on = [String(p["a"]), String(p["b"])].filter((n) => this.state.bodies.has(n)).map((n) => this.replayer.faceIndexOn(this.state, n, along.normal!));
       if (on.length && !on.some((r) => "index" in r)) {
         const r = on[0] as { error: string; candidates: readonly string[] };
-        return { ...unresolvedReference(along.normal, along.normal.step, r.candidates), context: { pointer: "/along/normal", ref: along.normal, candidates: r.candidates } };
+        const e = unresolvedReference(along.normal, along.normal.step, r.candidates);
+        return { ...e, what: `${e.what}: ${r.error}`, context: { pointer: "/along/normal", ref: along.normal, candidates: r.candidates } };
       }
     }
     return null;
@@ -2069,6 +2073,8 @@ export class PilotCadOps implements CadOps {
       }
       const target = this.liveStep("retract", stepId);
       if (!target.ok) return target;
+      // Only a requirement's retract keeps a reason: one sent with another step would be dropped unsaid.
+      if (weaken !== undefined) return fail(badParams("retract", "/weaken", `absent: weaken is for a retract of a requirement, and step ${stepId} is a ${target.value.command} step`, weaken));
       const locked = this.ownedLock("retract", stepId);
       if (locked) return fail(locked);
       if (REGISTRY.get(target.value.command)?.build) return this.retractExtension(stepId, meta);
@@ -2901,8 +2907,10 @@ export class PilotCadOps implements CadOps {
     const path = this.log.path();
     const since = path.slice(path.findIndex((e) => e.entry.kind === "op" && e.entry.stepId === opener) + 1);
     // A design property step concerns no sketch (it builds nothing): one set while the sketch was open stays when the
-    // cancel retracts the opener, as upstream keeps the properties outside the timeline.
-    const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && !(e.entry.kind === "op" && isMetadataCommand(e.entry.command))));
+    // cancel retracts the opener, as upstream keeps the properties outside the timeline. So do a requirement and an
+    // intended contact, with their amends and retracts: they build nothing and have no timeline row.
+    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command)).map((s) => s.stepId)]);
+    const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && e.entry.kind !== "requirement" && !inert.has(e.entry.stepId) && !(e.entry.kind === "op" && isMetadataCommand(e.entry.command))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
 
@@ -3188,12 +3196,12 @@ export class PilotCadOps implements CadOps {
     return this.state.steps.find((s) => s.stepId === stepId)?.topology?.edges;
   }
 
-  /** A step amend and retract may target: on the path and not retracted. */
   /** The requirement `stepId` names, when it is one on the path and not retracted. */
   private liveRequirement(stepId: string) {
     return this.folded.requirements?.find((r) => r.stepId === stepId && !this.folded.retracted.has(stepId));
   }
 
+  /** A step amend and retract may target: on the path and not retracted. */
   private liveStep(id: string, stepId: string): Result<StepResult> {
     const step = this.state.steps.find((s) => s.stepId === stepId);
     if (!step) return fail(badParams(id, "/stepId", "a step on the path", stepId));

@@ -59,6 +59,17 @@ export function measurePair(rp: PairReads, a: Body, b: Body, minVolume: number, 
   return { overlap: null, distance: clamped(d, tolerance), unchecked: null };
 }
 
+/** The largest volume two bodies may share and still only touch, as a requirement judges it (upstream interference's
+ *  threshold, #32798): 1e-9 of the larger body's box diagonal cubed, a 1 mm diagonal at least. The boolean of two
+ *  touching bodies (flush curved faces, cylinders along a line) leaves a sliver of numerical noise below it. */
+export function sliverVolume(rp: Pick<PairReads, "measure">, a: Body, b: Body): number {
+  const diagonal = (x: Body) => {
+    const { min, max } = rp.measure(x).bbox;
+    return Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  };
+  return 1e-9 * Math.max(diagonal(a), diagonal(b), 1) ** 3;
+}
+
 /** Whether two boxes, each grown by `grow` mm on every side, meet. */
 export function boxesMeet(a: { readonly min: Vec3; readonly max: Vec3 }, b: { readonly min: Vec3; readonly max: Vec3 }, grow: number): boolean {
   for (let k = 0; k < 3; k++) if (a.min[k]! - grow > b.max[k]! + grow || b.min[k]! - grow > a.max[k]! + grow) return false;
@@ -122,6 +133,9 @@ export function directionalGap(
   const reach = along(boxes.b).hi - along(boxes.a).lo;
   const notAhead = { unknown: "nothing of b lies ahead of a along the direction: a moves past it without touching" };
   if (!(reach > 0)) return notAhead;
+  // Seen along the direction, a's box sweeps a prism: a b whose box lies outside it is never met. Two bodies side by side
+  // a hair apart would otherwise walk by that hair up to GAP_STEPS exact distances, on every replay.
+  if (!shadowsMeet(boxes.a, boxes.b, dir)) return notAhead;
   let t = 0;
   for (let k = 0; k < GAP_STEPS; k++) {
     const d = distance([dir[0] * t, dir[1] * t, dir[2] * t]);
@@ -130,6 +144,28 @@ export function directionalGap(
     if (t > reach + GAP_CONTACT_MM) return notAhead;
   }
   return { unknown: `the gap along the direction did not settle within ${GAP_STEPS} steps (a slides past b at a very small distance)` };
+}
+
+/** Whether the shadows of two boxes on the plane normal to the unit vector `dir` meet (each shadow taken as the 2D box
+ *  around its corners' projections, so a miss is certain; a meet may be a near miss). */
+function shadowsMeet(a: { readonly min: Vec3; readonly max: Vec3 }, b: { readonly min: Vec3; readonly max: Vec3 }, dir: Vec3): boolean {
+  // Two unit vectors normal to dir and to each other: u from the world axis least along dir.
+  const k = Math.abs(dir[0]) <= Math.abs(dir[1]) && Math.abs(dir[0]) <= Math.abs(dir[2]) ? 0 : Math.abs(dir[1]) <= Math.abs(dir[2]) ? 1 : 2;
+  const e: Vec3 = [k === 0 ? 1 : 0, k === 1 ? 1 : 0, k === 2 ? 1 : 0];
+  const cross = (p: Vec3, q: Vec3): Vec3 => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const u0 = cross(dir, e), n = Math.hypot(u0[0], u0[1], u0[2]);
+  const u: Vec3 = [u0[0] / n, u0[1] / n, u0[2] / n], v = cross(dir, u);
+  const shadow = (box: { readonly min: Vec3; readonly max: Vec3 }) => {
+    const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+    for (const x of [box.min[0], box.max[0]]) for (const y of [box.min[1], box.max[1]]) for (const z of [box.min[2], box.max[2]]) {
+      const pu = x * u[0] + y * u[1] + z * u[2], pv = x * v[0] + y * v[1] + z * v[2];
+      lo[0] = Math.min(lo[0]!, pu), hi[0] = Math.max(hi[0]!, pu), lo[1] = Math.min(lo[1]!, pv), hi[1] = Math.max(hi[1]!, pv);
+    }
+    return { lo, hi };
+  };
+  const sa = shadow(a), sb = shadow(b);
+  for (let i = 0; i < 2; i++) if (sa.lo[i]! > sb.hi[i]! + GAP_CONTACT_MM || sb.lo[i]! > sa.hi[i]! + GAP_CONTACT_MM) return false;
+  return true;
 }
 
 /** One side of a gap: a body by name, narrowed to some of its faces by `{step, role}`. */
@@ -188,10 +224,10 @@ export function measureGap(state: ReplayState, rp: GapReads, a: GapOperand, b: G
   const aFaces = indices(a, "a"), bFaces = indices(b, "b");
   if (aFaces && !Array.isArray(aFaces)) return { ...out, lost: aFaces };
   if (bFaces && !Array.isArray(bFaces)) return { ...out, lost: bFaces };
-  // The whole bodies overlap: no gap, whichever faces were named.
-  const pair = measurePair(rp, A, B, 0, GAP_CONTACT_MM);
+  // The whole bodies overlap: no gap, whichever faces were named. A sliver below sliverVolume is contact (a gap of 0).
+  const pair = measurePair(rp, A, B, sliverVolume(rp, A, B), GAP_CONTACT_MM);
   if (pair.unchecked) return { ...out, unknown: pair.unchecked };
-  if (pair.overlap && pair.overlap.volume_mm3 > 0) return { ...out, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0 };
+  if (pair.overlap && pair.distance === null) return { ...out, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0 };
   let shortest: BodyDistance;
   try {
     shortest = rp.distanceBetween(A, B, aFaces, bFaces);

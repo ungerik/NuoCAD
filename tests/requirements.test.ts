@@ -219,3 +219,54 @@ describe("assembly.intended_contact", () => {
     expect((must(ops.inspect.interference()) as InterferenceResult).interferences.find((h) => h.b === "C")!.intent).toBe("unintended");
   });
 });
+
+describe("requirements, at the edges", () => {
+  // Value: protects=a face reference is bound only on the body its step built: a step that built another body is named
+  // as such; fails_when=the step's faces are matched on the wrong body (a face of A bound by B's step) or the refusal
+  // blames a later step; why_new=review of R3 (faceIndexOn fell back to any single-body step's topology);
+  // seam=Replayer.faceIndexOn; no_claim=faces after a boolean (a step that changed several bodies).
+  it("refuses a face whose step built the other body", () => {
+    const { ops, b } = design();
+    const e = refused(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", min_mm: 1, a_faces: [{ step: b.extrude.feature, role: "top" }] }, meta(ops, "B's face on A")), "UnresolvedReference");
+    expect(e.what).toMatch(/did not build A/);
+    expect(e.context).toMatchObject({ pointer: "/a_faces/0" });
+  });
+
+  // Value: protects=a requirement and an intended contact build nothing, so neither blocks Cancel Sketch, and both stay
+  // after it; fails_when=cancelBlocker counts them as "something outside the sketch changed"; why_new=review of R3/R4;
+  // seam=PilotCadOps.cancelBlocker; no_claim=a body edit while the sketch is open (still blocks).
+  it("lets a sketch opened before a requirement or an intended contact be cancelled", () => {
+    const { ops } = design();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r = must(ops.requirement.noOverlap({ prose: "A and B stay apart", a: "A", b: "B" }, meta(ops, "no overlap")));
+    must(ops.amend(r.feature, { prose: "A and B stay apart, always" }, meta(ops, "say it better")));
+    must(ops.assembly.intendedContactAdd({ a: "A", b: "B", reason: "they may touch" }, meta(ops, "meant")));
+    must(ops.sketch.cancel({}, meta(ops, "never mind the sketch")));
+    expect(ops.getState().activeSketch).toBeNull();
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "pass", prose: "A and B stay apart, always" });
+    expect(must(ops.assembly.intendedContactList())).toMatchObject({ contacts: [{ reason: "they may touch" }] });
+  });
+
+  // Value: protects=a retract keeps `weaken` only for a requirement: sent with another step it is refused, not dropped
+  // unsaid; fails_when=the extrude is retracted and the reason lost; why_new=review of R4; seam=PilotCadOps.retract;
+  // no_claim=none beyond protects.
+  it("refuses weaken on the retract of a step that is no requirement", () => {
+    const { ops, b } = design();
+    expect(refused(ops.retract(b.extrude.feature, meta(ops, "away"), { reason: "not needed" }), "BadParams").context).toMatchObject({ pointer: "/weaken" });
+    expect(ops.getState().bodies.map((x) => x.name).sort()).toEqual(["A", "B"]);
+  });
+
+  // Value: protects=a step that builds no geometry (a design property) leaves the requirements' verdicts as measured when
+  // it fails; fails_when=every requirement turns unknown (and every export asks for proceed) over a property step;
+  // why_new=review of R3 (broken skipped only intended contacts); seam=evaluateRequirements; no_claim=how a property step
+  // comes to fail (its params are checked when it lands and when a file opens).
+  it("keeps verdicts when a design property step does not apply", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    const op = ops.entries().find((e) => e.entry.kind === "op")!.entry;
+    const bad = { ...op, stepId: "m-bad", command: "document.metadata.set", params: { values: 7 } } as typeof op;
+    const fresh = PilotCadOps.fromEntries(kernel, solver, [...ops.entries().map((e) => e.entry), bad]);
+    expect(fresh.getState().steps.find((s) => s.stepId === "m-bad")!.status).toBe("failed");
+    expect(statusOf(fresh, r.feature).status).toBe("pass");
+  });
+});

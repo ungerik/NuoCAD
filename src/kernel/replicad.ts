@@ -668,16 +668,6 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  translate(body: Body, v: Vec3): Body {
-    refuseIfTrapped("translate");
-    try {
-      const moved = (body as ReplicadBody).shape.clone().translate([v[0], v[1], v[2]]) as Shape3D;
-      return { __brand: "Body", shape: moved } as ReplicadBody;
-    } catch (e) {
-      throw explain("translate", e, `a body moved by ${JSON.stringify(v)}`);
-    }
-  }
-
   extrudeSheet(chains: readonly SegmentChain[], frame: Frame, extent: Extent): { body: Body; topology: Topology } {
     refuseIfTrapped("extrudeSheet");
     const segments = chains.flat();

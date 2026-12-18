@@ -16,7 +16,7 @@ import { recordExport, saveExport, type FileAccept } from "./file";
 import { prefs, setPrefs, type Prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
 import { errorText } from "../util/error";
-import { isUnmet, type RequirementRow } from "../ops/requirements";
+import { isUnmet, requirementRow, type RequirementRow, type RequirementVerdict } from "../ops/requirements";
 
 /** The time a per-body zip gives its members: 1980-01-01 in local time, made when the zip is, as fflate writes the
  *  zip's DOS time from local fields; so the same export gives the same bytes in every time zone (as write3mf's). */
@@ -169,7 +169,12 @@ export async function runMeshExport(d: SaveMeshState, bodies: readonly string[],
   const triangles = parts.reduce((n, p) => n + p.result.triangles, 0);
   // The params the export ran with; a zip's parts each ran with one of the bodies, named after it.
   const all = { ...params, bodies: [...bodies], ...(groups.length === 1 ? { name: groups[0]!.length === 1 ? groups[0]![0]! : design } : {}) };
-  const requirements = s.snapshot?.state.requirement_rows ?? [];
+  // The requirements as they stand at the revision the file was meshed at (not the snapshot this call began with: an
+  // edit may land in between), so the evidence record says what the file went out with.
+  const listed = await s.read("requirement.list", {});
+  if (!listed.ok) return { error: listed.error.what };
+  if (listed.revision !== revision) return { error: "the design changed while it was being saved; save again" };
+  const requirements = (listed.value as { requirements: RequirementVerdict[] }).requirements.map(requirementRow);
   if (parts.length === 1) return { key, file: { name: parts[0]!.name, bytes: parts[0]!.bytes, type: TYPES[d.format] }, parts, params: all, revision: revision ?? 0, triangles, requirements };
   // One file per body; two bodies whose names make one file name are told apart by a number.
   const entries: Record<string, Uint8Array> = {};

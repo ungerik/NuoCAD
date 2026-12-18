@@ -327,6 +327,11 @@ describe("exports with requirements not met", () => {
     const req = await failing();
     const { saved } = disk();
     const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "stl", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: false };
+    // Value (extended): protects=the record's requirements are read at the revision the file was meshed at, not taken
+    // from the snapshot the export began with; fails_when=a snapshot behind the design (an edit landing mid-export) puts
+    // its rows in the record; why_new=review of R5; seam=runMeshExport; no_claim=none beyond protects.
+    const st = useStore.getState().snapshot!;
+    useStore.setState({ snapshot: { ...st, state: { ...st.state, requirement_rows: [] } } });
     const m = await made(d, ["Block"]);
     expect(m.requirements).toMatchObject([{ step: req, status: "fail", prose: "the pin clears the block" }]);
     expect((await saveMeshExport(d, m))?.error).toBe(false);

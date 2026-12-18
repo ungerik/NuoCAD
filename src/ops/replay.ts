@@ -2323,7 +2323,8 @@ export class Replayer {
     if (!b) return { error: `${name} is no body`, candidates: [] };
     const s = state.steps.find((x) => x.stepId === ref.step);
     if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
-    const topology = s.bodies?.find((x) => x.maker === b.maker)?.topology ?? (s.bodies ? undefined : s.topology);
+    // A step that changed one body names only that body's faces: the step's maker must be this body's.
+    const topology = s.bodies ? s.bodies.find((x) => x.maker === b.maker)?.topology : state.makerOf.get(ref.step) === b.maker ? s.topology : undefined;
     if (!topology) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
     const info = topology.faces.find((f) => f.role === ref.role);
     const candidates = topology.faces.map((f) => f.role);

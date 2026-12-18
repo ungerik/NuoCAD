@@ -5,10 +5,17 @@
 // (assembly.intended_contact.add and .remove), and, NuoCAD's own, made a requirement (requirement.clearance) that every
 // later change is checked against. Kept apart from the React dialog so the rows and calls are tested without a DOM.
 
+import { MAX_INTENT_CHARS } from "../log/document";
 import type { ClearanceResult } from "../ops/commands/inspect.clearance";
 import { isUnmet, type RequirementRow, type RequirementVerdict } from "../ops/requirements";
 import { askUser } from "./file";
 import { useStore, type InterferenceState, type Overlay } from "./store";
+
+/** A mutation's intent built from text the person typed (a requirement's prose may be twice the log's limit on an
+ *  intent): cut to fit MAX_INTENT_CHARS, so a long prose never makes the change itself refused. */
+export function intentOf(text: string): string {
+  return text.length <= MAX_INTENT_CHARS ? text : `${text.slice(0, MAX_INTENT_CHARS - 1)}…`;
+}
 
 /** A fresh dialog on `bodies` (the bodies selected when it opened; none: every body). */
 export function newInterferenceDialog(bodies: readonly string[]): InterferenceState {
@@ -145,12 +152,12 @@ export async function markPair(d: InterferenceState, pair: ListedPair): Promise<
   const s = useStore.getState();
   if (pair.intended) {
     if (!pair.intended.saved) return { text: "this pair is not saved as intended, so there is nothing to unmark", error: true };
-    const r = await s.mutate({ op: "execute", id: "assembly.intended_contact.remove", params: { a: pair.intended.saved.a, b: pair.intended.saved.b } }, `${pair.label} is not meant to meet after all`);
+    const r = await s.mutate({ op: "execute", id: "assembly.intended_contact.remove", params: { a: pair.intended.saved.a, b: pair.intended.saved.b } }, intentOf(`${pair.label} is not meant to meet after all`));
     return r.ok ? { text: `Unmarked: ${pair.label}`, error: false } : { text: r.error.what, error: true };
   }
   const reason = d.reason.trim();
   if (!reason) return { text: "say why the pair is meant to meet", error: true };
-  const r = await s.mutate({ op: "execute", id: "assembly.intended_contact.add", params: { a: pair.a, b: pair.b, reason } }, `${pair.label} is meant to meet: ${reason}`);
+  const r = await s.mutate({ op: "execute", id: "assembly.intended_contact.add", params: { a: pair.a, b: pair.b, reason } }, intentOf(`${pair.label} is meant to meet: ${reason}`));
   return r.ok ? { text: `Saved as intended: ${pair.label}`, error: false } : { text: r.error.what, error: true };
 }
 
@@ -158,7 +165,7 @@ export async function markPair(d: InterferenceState, pair: ListedPair): Promise<
 export async function makeRequirement(d: InterferenceState, pair: ListedPair | null): Promise<{ text: string; error: boolean }> {
   const params = requirementParams(d, pair);
   if (typeof params === "string") return { text: params, error: true };
-  const r = await useStore.getState().mutate({ op: "execute", id: "requirement.clearance", params }, `requirement: ${params["prose"] as string}`);
+  const r = await useStore.getState().mutate({ op: "execute", id: "requirement.clearance", params }, intentOf(`requirement: ${params["prose"] as string}`));
   if (!r.ok) return { text: r.error.what, error: true };
   const v = r.result.requirement;
   return { text: `Requirement made: ${params["prose"] as string} (${v ? statusText(v.status) : "checked on every change"})`, error: v ? v.status !== "pass" : false };
@@ -208,7 +215,7 @@ export async function removeRequirement(row: RequirementRow): Promise<void> {
     if (!reason.trim()) return s.say("Remove requirement: a requirement not met is removed only with why", true);
     weaken = { reason: reason.trim() };
   }
-  const r = await s.mutate({ op: "retract", stepId: row.step, ...(weaken ? { weaken } : {}) }, `remove the requirement: ${row.prose}`);
+  const r = await s.mutate({ op: "retract", stepId: row.step, ...(weaken ? { weaken } : {}) }, intentOf(`remove the requirement: ${row.prose}`));
   if (r.ok) s.say(`Removed the requirement: ${row.prose}`);
   else s.say(r.error.what, true);
 }

@@ -21,7 +21,8 @@
 import { KernelFailure, type Vec3 } from "../kernel/types.js";
 import type { ErrorBase } from "./errors.js";
 import type { Folded, FoldedStep, RequirementCheck } from "../log/document.js";
-import { GAP_CONTACT_MM, measureGap, measurePair, type Along, type GapReads, type PairSide } from "./clearance.js";
+import { GAP_CONTACT_MM, measureGap, measurePair, sliverVolume, type Along, type GapReads, type PairSide } from "./clearance.js";
+import { isMetadataCommand } from "./metadata.js";
 import type { ReplayState } from "./replay.js";
 import { isContactCommand, type FaceRef, type RequirementCommand } from "./requirement-params.js";
 
@@ -219,7 +220,8 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
   const out: RequirementVerdict[] = [];
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
-  const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command));
+  // Steps that build no geometry (intended contacts, design properties) leave the design as the log says when they fail.
+  const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command));
   const onPath = new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
   for (const req of folded.requirements ?? []) {
     if (folded.retracted.has(req.stepId)) continue;
@@ -260,13 +262,15 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
     if (step.command === "requirement.no_overlap") {
       let pair;
       try {
-        pair = measurePair(rp, state.bodies.get(an)!.body, state.bodies.get(bn)!.body, 0, GAP_CONTACT_MM);
+        const A = state.bodies.get(an)!.body, B = state.bodies.get(bn)!.body;
+        // Touching is allowed: a shared sliver below sliverVolume is the boolean's noise at the contact, not an overlap.
+        pair = measurePair(rp, A, B, sliverVolume(rp, A, B), GAP_CONTACT_MM);
       } catch (e) {
         if (!(e instanceof KernelFailure)) throw e;
         pair = { overlap: null, distance: null, unchecked: `the pair could not be measured: ${e.detail}` };
       }
       if (pair.unchecked) v = verdict({ status: "unknown", why: pair.unchecked });
-      else if (pair.overlap && pair.overlap.volume_mm3 > 0) v = verdict({ status: "fail", why: `${an} and ${bn} overlap by ${round(pair.overlap.volume_mm3)} mm³`, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0, from: pair.overlap.center as Vec3, to: pair.overlap.center as Vec3 });
+      else if (pair.overlap && pair.distance === null) v = verdict({ status: "fail", why: `${an} and ${bn} overlap by ${round(pair.overlap.volume_mm3)} mm³`, overlap_mm3: pair.overlap.volume_mm3, shortest_mm: 0, from: pair.overlap.center as Vec3, to: pair.overlap.center as Vec3 });
       else {
         const dist = pair.distance?.distance ?? 0;
         v = verdict({ status: "pass", why: null, measured: "shortest_3d", nominal_mm: dist, worst_mm: dist, margin_mm: dist, shortest_mm: dist, from: pair.distance?.from ?? null, to: pair.distance?.to ?? null });

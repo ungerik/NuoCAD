@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
+import { MAX_INTENT_CHARS } from "../src/log/document.js";
 import { setFileIO } from "../src/ui/file.js";
 import { chosenPair, focusRequirement, interferenceCsv, interferenceGroups, interferenceParams, listedPairs, makeRequirement, markPair, newInterferenceDialog, parseMm, removeRequirement, requirementParams, runInterference } from "../src/ui/interference.js";
 import { useStore, type InterferenceState } from "../src/ui/store.js";
@@ -168,5 +169,17 @@ describe("Interference dialog", () => {
     await removeRequirement(rows[0]!);
     expect(useStore.getState().snapshot!.state.requirement_rows ?? []).toEqual([]);
     expect(shown(CommandLine)).not.toContain("not met");
+
+    // Value (extended): protects=a prose longer than an entry's intent may be (MAX_INTENT_CHARS) still makes and removes a
+    // requirement: the intent is cut, the prose kept whole; fails_when=the change is refused at /intent; why_new=review of
+    // R6; seam=intentOf; no_claim=where the cut falls.
+    const long = `the pin clears the plate ${"because the lid flexes ".repeat(60)}`.trim();
+    expect(long.length).toBeGreaterThan(MAX_INTENT_CHARS);
+    expect((await makeRequirement({ ...d, prose: long }, pair)).text).toMatch(/^Requirement made: the pin clears the plate because/);
+    const row = useStore.getState().snapshot!.state.requirement_rows![0]!;
+    expect(row.prose).toBe(long);
+    answer = "the plate goes";
+    await removeRequirement(row);
+    expect(useStore.getState().snapshot!.state.requirement_rows ?? []).toEqual([]);
   });
 });

@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
 import type { GapResult } from "../src/ops/commands/inspect.gap.js";
+import { directionalGap, measureGap, type GapReads } from "../src/ops/clearance.js";
+import type { ReplayState } from "../src/ops/replay.js";
+import type { Body, Vec3 } from "../src/kernel/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 /** A: 40 × 30 × 20 from the origin. B: 18 wide, 2 mm past A in x (x 42..60). C: overlaps A by 5 × 30 × 20 (x 35..50,
@@ -118,8 +121,8 @@ describe("inspect.clearance", () => {
     // A's top (z 20, x 0..40) and B's bottom (z 0, x 42..60): 2 across and 20 down.
     expectClose(kernel.distance(a, b, [top], [bottom]).distance, Math.hypot(2, 20));
     expect(() => kernel.distance(a, b, [99])).toThrow(/has no face 99/);
-    const moved = kernel.translate(b, [-1, 0, 0]);
-    expectClose(kernel.distance(a, moved).distance, 1);
+    // `shift` measures a moved: 1 mm toward B leaves 1 mm.
+    expectClose(kernel.distance(a, b, undefined, undefined, [1, 0, 0]).distance, 1);
   });
 
   // Value: protects=NuoCAD's `evidence`: each overlap carries the shared volume's triangles, inside the overlap's box, for
@@ -202,5 +205,51 @@ describe("inspect.gap", () => {
     expect(pinned.gap_mm).toBeNull();
     expectClose(pinned.overlap_mm3!, 3 * 3 * 10);
     refused(ops.read("inspect.gap", { a: "Chip", b: "Chip" }), "BadParams");
+  });
+
+  // Value: protects=a body beside the other, out of its path, is unknown at once: the walk would otherwise step by the
+  // sideways hair up to GAP_STEPS exact distances on every replay; one in the path is still walked; fails_when=the box
+  // shadows are not compared before the walk, or compared so that a body ahead is missed; why_new=review of R1b;
+  // seam=directionalGap; no_claim=bodies whose boxes' shadows meet but whose shapes do not (still walked).
+  it("gives up at once on a body beside the path, and still walks to one ahead", () => {
+    const counted = (gapAt: (t: number) => number) => {
+      let calls = 0;
+      const distance = (shift: Vec3) => {
+        calls++;
+        const d = Math.max(0, gapAt(shift[2]));
+        return { distance: d, from: [0, 0, 10 + shift[2]] as Vec3, to: [0, 0, 10 + shift[2] + d] as Vec3, inner: false };
+      };
+      return { distance, calls: () => calls };
+    };
+    const a = { min: [0, 0, 0] as Vec3, max: [10, 10, 100] as Vec3 };
+    const beside = counted(() => 0.05);
+    expect(directionalGap(beside.distance, { a, b: { min: [10.05, 0, 0], max: [20, 10, 100] } }, [0, 0, 1])).toMatchObject({ unknown: expect.stringMatching(/nothing of b lies ahead/) });
+    expect(beside.calls()).toBe(0);
+    const ahead = counted((t) => 3 - t);
+    const hit = directionalGap(ahead.distance, { a: { min: [0, 0, 0], max: [10, 10, 10] }, b: { min: [2, 2, 13], max: [8, 8, 20] } }, [0, 0, 1]);
+    expect(hit).toMatchObject({ gap: 3 });
+    expect(ahead.calls()).toBe(2);
+  });
+
+  // Value: protects=a shared volume at the noise of a touching pair's boolean is contact (a gap of 0), not an overlap, for
+  // a requirement and inspect.gap; a real one is an overlap; fails_when=any volume above 0 fails a clearance or no_overlap
+  // requirement; why_new=review of R3 (requirements measured with a minimum volume of 0); seam=measureGap, sliverVolume;
+  // no_claim=OCCT's own slivers (stubbed here, as their size is the kernel's).
+  it("counts a sliver of shared volume as contact and more as an overlap", () => {
+    const box10 = { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 };
+    const reads = (volume: number): GapReads => ({
+      distanceBetween: () => ({ distance: 0, from: [10, 5, 5], to: [10, 5, 5], inner: false }),
+      overlapOf: () => ({ volume_mm3: volume, area_mm2: 0, bbox: box10, center: [10, 5, 5] }),
+      measure: () => ({ closed: true, volume_mm3: 1000, area_mm2: 600, center_of_mass: [5, 5, 5], bbox: box10, faces: 6, edges: 12 }),
+      facesNamedAt: () => [],
+      gapAlong: () => ({ unknown: "not used" }),
+      faceIndexOn: () => ({ error: "not used", candidates: [] }),
+      faceNormal: () => null,
+    });
+    const body = {} as Body;
+    const state = { bodies: new Map([["A", { body, step: "a", maker: "a" }], ["B", { body, step: "b", maker: "b" }]]) } as unknown as ReplayState;
+    // The threshold: 1e-9 × (the box diagonal, 17.3 mm)³ ≈ 5.2e-6 mm³.
+    expect(measureGap(state, reads(1e-10), { name: "A" }, { name: "B" })).toMatchObject({ overlap_mm3: null, nominal_mm: 0 });
+    expect(measureGap(state, reads(0.5), { name: "A" }, { name: "B" })).toMatchObject({ overlap_mm3: 0.5, nominal_mm: null });
   });
 });

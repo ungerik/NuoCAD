@@ -274,8 +274,6 @@ export interface GeometryKernel {
    *  the whole body. `shift` measures `a` moved by that vector (the closest points then lie on the moved `a`), without
    *  keeping the moved copy. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
   distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance;
-  /** A copy of `body` moved by `v` mm. */
-  translate(body: Body, v: Vec3): Body;
   /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,
    *  no caps (upstream extrude_sheet). Each face faces the curve's direction crossed with the frame's normal, so out of a
    *  profile traced counter-clockwise. Roles: `side:<curveId>` per wall; an edge two walls share `<roleA>|<roleB>`, a
