@@ -4,6 +4,54 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: sketch.dimension far, ports from b01cd951 (2026-12-18)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). On 2026-12-18 the owner chose all of
+upstream's `far`, over aligned `far` only or leaving it refused. It came in four commits, each with its tests and with
+entries in the `sketch-dimension-far` session; the `sketch.dimension` ledger row names every upstream commit. What
+is left is in `TODOS.md` "Upstream changes found at b01cd951" (`sketch.dimension` leftovers).
+
+- **`far` to a circle's far edge** (#26202: 237676043c, 9bfa358fe2, merge 31530cc318, with 4bc4242de2 and
+  06e3e48fe1):
+  - `sketch.dimension` takes `far: [ids]`: the circles or arcs among `entities` whose far edge it measures to.
+  - From a line it reads |d| + r (`line_circle_distance` `far`).
+  - Between two circles or arcs it reads the far edge of each one named (`circle_distance` `circles` `overall`,
+    `far_a` or `far_b`), and a slot's two caps, both far, give its overall length. A driven `far_a` or `far_b`
+    reads a distance once the circles nest.
+  - Where `far` means nothing it is refused in upstream's words.
+  - planegcs has no sum constraint, so a gap is a chain of `difference` constraints over the radii of helper
+    circles (`src/sketch/planegcs-edges.ts`).
+  - The Dimension tool names a circle in `far` when its pick lies past the side facing the other pick
+    (`FAR_HALF_MARGIN` 0.25). A click that only places the text keeps the edges.
+- **`far` from a point, and circles along x or y** (082ddf5740, e0e562c8c2, 3680647ea1, 3cf72dd8a1, c7ffca3d2a):
+  - A point takes `far`, the edge across the centre, from inside the circle too.
+  - A point and a circle, and two circles, measure along x or y (`axis`) when `type` or `orientation` asks. With
+    auto orientation, `text_at` decides by upstream's `circles_axis` and its current `linear_axis` rule (a tenth
+    past the ends). Two points still use the older `autoOrientation` (TODOS.md).
+  - With auto, a far edge inside the other circle's reach along the axis stays aligned, and so do near edges that
+    would cross or nest along it. A slot's caps along x or y measure their centres.
+  - A quarter turn swaps the axis; any other rotation removes the dimension.
+  - `toggle_driven` holds a point that crossed the edge on the side where it now lies (`settlePointSide`).
+  - `aligned` as `type` or `orientation` is the distance wherever the text is (#26398).
+  - The Dimension tool picks the clicked edge along the axis by its side of the centre, and from a point it sends
+    the axis the text chose as `orientation`.
+  - **Breaking (`docs/cad-api.md` lists it):** a point and a circle with `type` horizontal or vertical now measure
+    along that axis (they measured aligned); a slot's caps with horizontal or vertical measure their centres along
+    it (they measured the gap between the edges).
+- **`far` names a body's round edge as `entities` does** (03376f9a2a, c48b7e39b7):
+  - A model edge in `far` is written as in `entities` (`{edge: {step, role}}`, bound by step id, so it survives
+    renames). It stands for the entity at its place there, projected once (`farAsEntities` in `src/ops/links.ts`).
+  - A model edge that none of the entities names is refused.
+  - A reference made by `if_redundant` keeps the far edge.
+  - The Dimension tool forgets where its picks were clicked when it ends or is cancelled.
+- **Follow-ups up to the pin:**
+  - bdc855078f (circles level across the axis open the right way; a free radius changes between fixed centres)
+    already holds with NuoCAD's signed separation. Tests pin it.
+  - 53e60edac1 (the tool's clicks on body edges) waits for a Dimension tool that picks model edges.
+- **Tests:** `tests/sketch-dimension-far.test.ts` (upstream's oracle values), the clicks in
+  `tests/ui-sketch-constraints.test.ts`, the changed expectations in `tests/sketch-dimension-inputs.test.ts`, and
+  the session `sketch-dimension-far`.
+
 ## Unreleased: ports from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). The port candidates and the 10

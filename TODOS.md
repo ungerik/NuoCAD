@@ -434,12 +434,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** The `b01cd951` pin move (CHANGELOG "pin moved to b01cd951") recorded a decision for every change to a
   ported unit; each row's `notes` names the upstream commit. The port round that followed (CHANGELOG "ports from
   b01cd951") took the offset, DXF, extrude-profile, Break/Trim, circle-line fillet and `inspect.measure` items and
-  all 10 UI PORT commits. What is left:
-  - **`sketch.dimension` `far` (M-L, owner question):** NuoCAD has no `far` at all. It needs upstream's whole #26202
-    (237676043c, 9bfa358fe2, 31530cc318; planegcs has no sum primitive, so a radius added to a distance needs
-    helper geometry), the x/y circle variants (082ddf5740, e0e562c8c2, 3680647ea1, 3cf72dd8a1), then the model-edge
-    form (03376f9a2a, c48b7e39b7). Options: all of it at once; aligned `far` for point, line and circle only; or
-    leave it refused.
+  all 10 UI PORT commits; `sketch.dimension` `far` with the x/y circle dimensions followed (CHANGELOG
+  "sketch.dimension far"). What is left:
+  - **`sketch.dimension` leftovers:** two points (and a line) still choose their axis by NuoCAD's older
+    `autoOrientation`, where circles now use upstream's `linear_axis` (a tenth past the ends, the pull seen from the
+    end passed); moving the points to it changes where existing text reads horizontal or vertical (S; ask the owner
+    whether recorded dimensions may change). The Dimension tool picks only the open sketch's entities, so upstream's
+    clicks on a body's round edge (03376f9a2a, 53e60edac1) wait for the tool to pick model edges.
   - **Offset leftovers:** a driving dimension on an offset whose arcs meet tangent stays refused (NuoCAD keeps an
     offset arc's own arc rules in the solve, so the joint would be held twice); upstream's
     `offset_pinned_point_curve` (Fix and drag of a solved offset's points) waits on the #28023 Fix guard in the
@@ -464,7 +465,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
     `parameters.group.*` (4), `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
-- **Effort:** `far` M-L; the rest S each. **Priority:** P2. **Depends on:** the owner questions named above.
+- **Effort:** S each. **Priority:** P2. **Depends on:** the owner questions named above.
 
 ## P2 — Upstream changes found at 0d753a90, not ported yet
 
@@ -478,8 +479,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (4312e960f7, #30249); `sketch.intersect` counts a lone linked point as present only when it reads the same
     bodies (#30183, `geometryPresent` in `src/sketch/link.ts`); a picked loop whose curves were all deleted is
     left out with a warning at replay (#31105, `selectProfiles`); Perpendicular of a line and a circle or arc
-    holds the line through the centre (#29416); `sketch.dimension` `aligned` means distance (#26398) and a length
-    set to 0 and back parts its ends (89b2d13699); Fix refuses to release an offset-pinned point (#28023); model
+    holds the line through the centre (#29416); a `sketch.dimension` length set to 0 and back parts its ends
+    (89b2d13699; `aligned` meaning distance, #26398, came with `far`); Fix refuses to release an offset-pinned point (#28023); model
     operands for `equal.curves`, `horizontal_vertical.points` and `curvature` a/b; `sketch.offset`
     `construction` (#29333); Move keeps a held point and moves the rest (#24823); Mirror about an origin or
     construction axis (6634b6e282); Trim of a whole source releases a line-and-arc offset (#26522); the conflict
@@ -490,7 +491,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     (equal or parallel) came with e0c7fe50d0 (#20489); a Coincident on a point already at a line's Midpoint reports
     that Midpoint (#20489); the Coincident tool's UI says when two points merged (the reply's `merged`).
   - **Medium (M each):** a curve pick matched by its loop order (#30310, with the twin-region item above);
-    `sketch.dimension` `far` and x/y circle dimensions (#26202); the conflict probe (75d880c685); Midpoint
+    the conflict probe (75d880c685); Midpoint
     shifts a dimensioned slot whole (#26218); tangent at the touch point on splines, conics and ellipses
     (3c271adf90); Break reuses held points (#30180, with #18811); the Extend rewrite (#25266, #25534) and
     extending splines and conics; fillet of crossing circles (#2379), T-junctions (#28556), spent lines

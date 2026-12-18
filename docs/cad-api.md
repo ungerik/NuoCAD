@@ -342,6 +342,13 @@ every build after a WebAssembly trap, undo as a head entry over every entry kind
 
 Draft-contract breaks, each an owner decision recorded in the ledger row's `notes`:
 
+- 2026-12-18, solidcraft `b01cd951` (following upstream 082ddf5740, e0e562c8c2, 3680647ea1 and c7ffca3d2a; the owner's
+  decision to port all of `far`, breaks allowed): `sketch.dimension` of a point and a circle or arc with `type` or
+  `orientation` horizontal or vertical measures along that axis, where it measured aligned whatever was asked; a
+  slot's two caps asked for along x or y measure their centres, where they measured the gap between the edges; and
+  `aligned` as `type` or `orientation` is the distance wherever the text lies. Replay reruns the step, so a saved
+  design with such a dimension now holds the distance along the axis.
+
 - 2026-12-18, solidcraft `b01cd951` (following upstream `select_profiles` and `default_extrude_profiles`; the owner's
   decision to follow upstream): an extrude, emboss or surface extrude that names no profiles, or names `"all"`, takes
   the profiles of what was drawn: curves a Project or an Include made are left out (an Intersect's count as drawn), and
