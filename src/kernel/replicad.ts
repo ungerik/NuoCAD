@@ -46,6 +46,7 @@ import {
   type Body,
   type BooleanOperation,
   type BooleanResult,
+  type BodyDistance,
   type RoledBody,
   type FilletNames,
   type EdgeCurve,
@@ -619,6 +620,57 @@ export class ReplicadKernel implements GeometryKernel {
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("meets", e, "two bodies");
+    }
+  }
+
+  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
+    refuseIfTrapped("distance");
+    const o = getOC() as unknown as OcBoolean;
+    const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}`;
+    const made: unknown[] = [];
+    try {
+      // Only the faces asked for, as one compound: the rest of the body takes no part.
+      const pick = (body: Body, faces: readonly number[] | undefined, which: string) => {
+        const shape = (body as ReplicadBody).shape;
+        if (!faces) return shape.wrapped;
+        const all = shape.faces;
+        const bad = faces.find((k) => !Number.isInteger(k) || k < 0 || k >= all.length);
+        if (bad !== undefined || !faces.length) {
+          free(...all);
+          throw new KernelFailure("distance", bad === undefined ? `no face of the ${which} body to measure from` : `the ${which} body has no face ${bad}`, summary);
+        }
+        const compound = makeCompound(faces.map((k) => all[k]!) as never);
+        made.push(compound, ...all);
+        return (compound as unknown as { wrapped: unknown }).wrapped;
+      };
+      const d = new o.BRepExtrema_DistShapeShape(pick(a, aFaces, "first"), pick(b, bFaces, "second"));
+      try {
+        if (!d.IsDone() || d.NbSolution() < 1) throw new KernelFailure("distance", "the kernel could not measure the distance between the bodies", summary);
+        const p1 = d.PointOnShape1(1), p2 = d.PointOnShape2(1);
+        try {
+          const inner = !aFaces && !bFaces && d.InnerSolution();
+          return { distance: inner ? 0 : d.Value(), from: [p1.X(), p1.Y(), p1.Z()], to: [p2.X(), p2.Y(), p2.Z()], inner };
+        } finally {
+          p1.delete(), p2.delete();
+        }
+      } finally {
+        d.delete();
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("distance", e, summary);
+    } finally {
+      free(...made);
+    }
+  }
+
+  translate(body: Body, v: Vec3): Body {
+    refuseIfTrapped("translate");
+    try {
+      const moved = (body as ReplicadBody).shape.clone().translate([v[0], v[1], v[2]]) as Shape3D;
+      return { __brand: "Body", shape: moved } as ReplicadBody;
+    } catch (e) {
+      throw explain("translate", e, `a body moved by ${JSON.stringify(v)}`);
     }
   }
 
@@ -1933,9 +1985,15 @@ interface OcBoolean {
   BRepAlgoAPI_Common: new () => OcBooleanBuilder;
   NCollection_List_TopoDS_Shape: new (from?: unknown) => OcShapeList;
   BRepCheck_Analyzer: new (s: unknown, geom?: boolean) => { IsValid(): boolean; delete(): void };
-  BRepExtrema_DistShapeShape: new (a: unknown, b: unknown) => { IsDone(): boolean; Value(): number; InnerSolution(): boolean; delete(): void };
+  BRepExtrema_DistShapeShape: new (a: unknown, b: unknown) => { IsDone(): boolean; Value(): number; InnerSolution(): boolean; NbSolution(): number; PointOnShape1(n: number): OcPnt; PointOnShape2(n: number): OcPnt; delete(): void };
   TopAbs_ShapeEnum: { TopAbs_SOLID: unknown };
   TopExp_Explorer: new (s: unknown, kind: unknown, avoid?: unknown) => { More(): boolean; Next(): void; delete(): void };
+}
+interface OcPnt {
+  X(): number;
+  Y(): number;
+  Z(): number;
+  delete(): void;
 }
 interface OcShapeList {
   Append(s: unknown): unknown;

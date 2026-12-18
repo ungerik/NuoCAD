@@ -165,9 +165,11 @@ describe("read(id, params)", () => {
     bracket(ops);
     for (const d of DEFINITIONS.filter((x) => x.effects === "read-only")) {
       // A read with a required param (sketch.drawing_bounds' text) refuses {} as it refuses absent params.
-      const empty = ops.read(d.id, {});
-      expect(ops.read(d.id), d.id).toEqual(empty);
-      expect(ops.read(d.id, null), d.id).toEqual(empty);
+      // A read that times itself (inspect.clearance's ms) is compared without its timings.
+      const untimed = (r: ReturnType<typeof ops.read>) => (r.ok && r.value && typeof r.value === "object" && "ms" in r.value ? { ...r, value: { ...r.value, ms: 0, elapsed_ms: 0 } } : r);
+      const empty = untimed(ops.read(d.id, {}));
+      expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
+      expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
       // file.save_mesh needs a body, and the bracket is a sketch: it refuses {} as it refuses absent params.
       if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh") must(empty);
     }

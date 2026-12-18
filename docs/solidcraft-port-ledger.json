@@ -1747,11 +1747,11 @@
       "id": "inspect.clearance",
       "kind": "command",
       "source": "crates/engine/src/cmd/clearance.rs:31",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.clearance.ts#inspect.clearance",
+      "status": "ported",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0d753a903ace: 2026-12-18: a registry read as clearance.rs: upstream's params, defaults, refusals and result fields; every pair whose grown boxes meet is measured on the exact faces (no mesh pruning); skip_within, envelopes and ignore_thread_engagement are taken and change nothing (no components, envelopes or threads yet); a_side and b_side (NuoCAD's) name the maker step and the faces at the closest point. Tests: tests/clearance.test.ts, session tests/sessions/clearance"
     },
     {
       "id": "inspect.colored_components",

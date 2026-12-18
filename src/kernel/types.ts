@@ -240,6 +240,15 @@ export class KernelFailure extends Error {
  *  `from` (a circle alone is one), else open. */
 export type SegmentChain = readonly ProfileSegment[];
 
+/** The shortest distance between two bodies (or chosen faces of each), with a closest point on each: `from` on the first,
+ *  `to` on the second. `inner`: one solid lies inside the other (OCCT's inner solution), so they overlap at distance 0. */
+export interface BodyDistance {
+  readonly distance: number;
+  readonly from: Vec3;
+  readonly to: Vec3;
+  readonly inner: boolean;
+}
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
@@ -260,6 +269,12 @@ export interface GeometryKernel {
   /** Whether two bodies touch or overlap (their distance is within the kernel's tolerance, or one lies inside the
    *  other). */
   meets(a: Body, b: Body): boolean;
+  /** The shortest distance between `a` and `b` on their exact faces and edges (OCCT BRepExtrema_DistShapeShape), or between
+   *  only the faces of each listed by index (`aFaces`, `bFaces`: the body's own face order); a list that is absent means
+   *  the whole body. A KernelFailure when the kernel cannot measure it or a face index is not on the body. */
+  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance;
+  /** A copy of `body` moved by `v` mm. */
+  translate(body: Body, v: Vec3): Body;
   /** Chains of sketch segments, open or closed, swept straight along the frame's normal into a surface body: walls only,
    *  no caps (upstream extrude_sheet). Each face faces the curve's direction crossed with the frame's normal, so out of a
    *  profile traced counter-clockwise. Roles: `side:<curveId>` per wall; an edge two walls share `<roleA>|<roleB>`, a

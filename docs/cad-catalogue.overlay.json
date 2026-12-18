@@ -3826,12 +3826,802 @@
       "namespace": "inspect",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "bodies, against, pairs (which pairs are checked)",
+        "clearance (mm), min_volume (mm³), tolerance (mm), nearest (n)",
+        "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)",
+        "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point"
+      ],
+      "rejectedModes": [
+        "mesh bodies (none exist in NuoCAD yet)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 20000,
+                "x-kind": "array",
+                "description": "the bodies to check, by name (default: every body but those in `against`)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "against": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 20000,
+                "x-kind": "array",
+                "description": "only pairs with one body in `bodies` and the other here"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "pairs": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "x-kind": "text"
+                    }
+                  ],
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": false,
+                  "x-kind": "tuple"
+                },
+                "maxItems": 100000,
+                "x-kind": "array",
+                "description": "exactly these pairs, [[body_a, body_b], …], not with `bodies` or `against`; a body paired with itself is refused, a pair listed twice or in both orders is checked once"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "clearance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "mm (default 0): report pairs closer than this",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "min_volume": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "mm³ (default 0.01): smaller overlaps count as contact",
+                "minimum": 0,
+                "maximum": 1.7976931348623157e+308
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "mm (default 1e-6): a gap below it is contact, 0",
+                "minimum": 0,
+                "maximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "nearest": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "n: each body of `bodies` gets its n nearest others",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "skip_within": {
+            "anyOf": [
+              {
+                "enum": [
+                  "occurrence",
+                  "component"
+                ],
+                "x-kind": "one-of",
+                "description": "pairs of bodies of one occurrence or one placed component are skipped; every body sits at the root until components are ported, so nothing is"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "envelopes": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "component envelopes checked instead of the bodies inside them; NuoCAD has no component envelopes yet, so it changes nothing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "ignore_thread_engagement": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "leave a threaded part seated in a tapped hole of its own thread out of overlaps and near; NuoCAD has no library threads yet, so it changes nothing"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "overlaps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "volume_mm3": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the shared part's surface area"
+                },
+                "bbox": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    "max": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "x-kind": "object"
+                },
+                "center": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the shared part's centre of mass"
+                },
+                "a_side": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made the body: its identity through renames"
+                    },
+                    "faces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step that last built the body"
+                          },
+                          "role": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the face's role in that step's topology"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "the faces at the point (two or three at an edge or a corner; none for an overlap's centre, inside both bodies)"
+                    },
+                    "at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "the point"
+                    }
+                  },
+                  "required": [
+                    "maker",
+                    "faces",
+                    "at"
+                  ],
+                  "x-kind": "object"
+                },
+                "b_side": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made the body: its identity through renames"
+                    },
+                    "faces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step that last built the body"
+                          },
+                          "role": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the face's role in that step's topology"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "the faces at the point (two or three at an edge or a corner; none for an overlap's centre, inside both bodies)"
+                    },
+                    "at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "the point"
+                    }
+                  },
+                  "required": [
+                    "maker",
+                    "faces",
+                    "at"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "volume_mm3",
+                "area_mm2",
+                "bbox",
+                "center",
+                "a_side",
+                "b_side"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "near": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "distance_mm": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "from": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the closest point on a"
+                },
+                "to": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "point3",
+                  "description": "the closest point on b"
+                },
+                "overlap_mm3": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "a contact's shared volume below min_volume"
+                },
+                "a_side": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made the body: its identity through renames"
+                    },
+                    "faces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step that last built the body"
+                          },
+                          "role": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the face's role in that step's topology"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "the faces at the point (two or three at an edge or a corner; none for an overlap's centre, inside both bodies)"
+                    },
+                    "at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "the point"
+                    }
+                  },
+                  "required": [
+                    "maker",
+                    "faces",
+                    "at"
+                  ],
+                  "x-kind": "object"
+                },
+                "b_side": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "maker": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the step that made the body: its identity through renames"
+                    },
+                    "faces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "step": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the step that last built the body"
+                          },
+                          "role": {
+                            "type": "string",
+                            "x-kind": "text",
+                            "description": "the face's role in that step's topology"
+                          }
+                        },
+                        "required": [
+                          "step",
+                          "role"
+                        ],
+                        "x-kind": "object"
+                      },
+                      "x-kind": "array",
+                      "description": "the faces at the point (two or three at an edge or a corner; none for an overlap's centre, inside both bodies)"
+                    },
+                    "at": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "the point"
+                    }
+                  },
+                  "required": [
+                    "maker",
+                    "faces",
+                    "at"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "distance_mm",
+                "from",
+                "to",
+                "a_side",
+                "b_side"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "nearest first"
+          },
+          "thread_engagements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {},
+              "x-kind": "object"
+            },
+            "maxItems": 0,
+            "x-kind": "array",
+            "description": "always empty: NuoCAD has no library threads"
+          },
+          "thread_hand_mismatches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {},
+              "x-kind": "object"
+            },
+            "maxItems": 0,
+            "x-kind": "array",
+            "description": "always empty: NuoCAD has no library threads"
+          },
+          "nearest": {
+            "type": "object",
+            "x-kind": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "distance_mm": {
+                    "type": "number",
+                    "x-kind": "number"
+                  }
+                },
+                "required": [
+                  "body",
+                  "distance_mm"
+                ],
+                "x-kind": "object"
+              },
+              "x-kind": "array"
+            },
+            "description": "by body: its nearest others, nearest first (0 for a pair that overlaps); pairs in unchecked are left out"
+          },
+          "unchecked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "b": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "distance_mm": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "the distance, when it could be measured"
+                }
+              },
+              "required": [
+                "a",
+                "b",
+                "reason"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "pairs whose overlap or distance could not be worked out, with the reason"
+          },
+          "unchecked_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "non-zero: the check is incomplete"
+          },
+          "bodies": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the bodies checked"
+          },
+          "pairs_checked": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "pairs_reused": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "of those, measured by an earlier call: neither body changed since"
+          },
+          "pairs_pruned": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "ruled out by their boxes"
+          },
+          "pairs_tested": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "truncated": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "ms": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "elapsed_ms": {
+            "type": "number",
+            "x-kind": "number"
+          },
+          "note": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "one body in `bodies` and no `against`: no pair, nothing checked"
+          },
+          "param_warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "overlaps",
+          "near",
+          "thread_engagements",
+          "thread_hand_mismatches",
+          "nearest",
+          "unchecked",
+          "unchecked_count",
+          "bodies",
+          "pairs_checked",
+          "pairs_reused",
+          "pairs_pruned",
+          "pairs_tested",
+          "truncated",
+          "ms",
+          "elapsed_ms",
+          "param_warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "inspect.colored_components": {
       "canonicalId": "inspect.colored_components",

@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -113,6 +113,14 @@ export interface StepResult {
    *  curve's pieces in its place (followSplits); what an edit dialog shows as picked. Absent when that is its list. */
   readonly followed?: readonly string[];
   readonly memoHit: boolean;
+}
+
+/** What two closed bodies share: the intersection's volume, surface area, bounding box and centre of mass. */
+export interface SharedVolume {
+  readonly volume_mm3: number;
+  readonly area_mm2: number;
+  readonly bbox: { readonly min: Vec3; readonly max: Vec3 };
+  readonly center: Vec3;
 }
 
 export interface ReplayState {
@@ -235,6 +243,8 @@ export class Replayer {
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
+  /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
+  private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
@@ -2236,6 +2246,64 @@ export class Replayer {
    *  does not mesh closed is refused (a KernelFailure, GeometryKernel.tessellate). */
   printMesh(body: Body, tolerance: number): PrintTessellation {
     return this.kernel.tessellate(body, "print", tolerance);
+  }
+
+  /** The shortest distance between two bodies, or chosen faces of each (by index), on their exact faces: cached per pair
+   *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
+  distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
+    return this.pairRead(a, b, `distance\u0000${JSON.stringify([aFaces ?? null, bFaces ?? null])}`, () => this.kernel.distance(a, b, aFaces, bFaces));
+  }
+
+  /** The volume two closed bodies share (their intersection, measured): its volume, surface area, bounding box and centre
+   *  of mass; null when they share none. Cached per pair of bodies. A KernelFailure when the intersection fails. */
+  overlapOf(a: Body, b: Body): SharedVolume | null {
+    return this.pairRead(a, b, "overlap", () => {
+      const r = this.kernel.boolean("intersect", { body: a, faceRoles: [] }, [{ body: b, faceRoles: [] }]);
+      if (!r.body) return null;
+      const m = this.kernel.measure(r.body);
+      return { volume_mm3: m.volume_mm3 ?? 0, area_mm2: m.area_mm2, bbox: m.bbox, center: m.center_of_mass ?? [(m.bbox.min[0] + m.bbox.max[0]) / 2, (m.bbox.min[1] + m.bbox.max[1]) / 2, (m.bbox.min[2] + m.bbox.max[2]) / 2] };
+    });
+  }
+
+  /** Whether `pairRead` would answer from its cache (inspect.clearance's pairs_reused). */
+  pairKnown(a: Body, b: Body, key: string): boolean {
+    return this.pairCache.get(a)?.get(b)?.has(key) ?? false;
+  }
+
+  /** One read of a pair of bodies, cached by the two bodies and `key`; a KernelFailure is cached too (the same bodies fail
+   *  the same way) and thrown again. */
+  pairRead<R>(a: Body, b: Body, key: string, f: () => R): R {
+    let inner = this.pairCache.get(a);
+    if (!inner) this.pairCache.set(a, (inner = new WeakMap()));
+    let m = inner.get(b);
+    if (!m) inner.set(b, (m = new Map()));
+    if (!m.has(key)) {
+      try {
+        m.set(key, { value: f() });
+      } catch (e) {
+        if (!(e instanceof KernelFailure)) throw e;
+        m.set(key, { failure: e });
+      }
+    }
+    const got = m.get(key) as { value?: R; failure?: KernelFailure };
+    if (got.failure) throw got.failure;
+    return structuredClone(got.value) as R;
+  }
+
+  /** The faces of body `name` that hold `at`, named as a reference names them: the step that last built the body and the
+   *  role its topology gives the face (as faceAtPoint names a pick). A face its step's topology does not name is left
+   *  out. */
+  facesNamedAt(state: ReplayState, name: string, at: Vec3): { step: string; role: string }[] {
+    const b = state.bodies.get(name);
+    if (!b) return [];
+    const s = state.steps.find((x) => x.stepId === b.step);
+    const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
+    const faces = this.kernel.topology(b.body).faces;
+    return this.reads.facesAt(b.body, at).flatMap((index) => {
+      const c = faces[index]?.center;
+      const named = c && topology?.faces.find((f) => Math.hypot(f.center[0] - c[0], f.center[1] - c[1], f.center[2] - c[2]) <= 1e-6);
+      return named ? [{ step: b.step, role: named.role }] : [];
+    });
   }
 
   measure(body: Body): Measures {

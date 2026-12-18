@@ -52,6 +52,7 @@ import { constraintRows } from "./rows.js";
 import { bodyChanges, diffStates, type Changed } from "./changed.js";
 import { noticesOf, type Notice } from "./notices.js";
 import { REGISTRY } from "./commands/index.js";
+import type { ClearanceParams, ClearanceResult } from "./commands/inspect.clearance.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
@@ -543,6 +544,8 @@ export interface CadOps {
     measure(params: MeasureParams & { count_only?: false }): Result<MeasuredBodies>;
     // A flag known only at run time: either answer.
     measure(params: MeasureParams): Result<MeasuredBodies | MeasuredCount>;
+    /** inspect.clearance, a read (src/ops/commands/inspect.clearance.ts): overlaps, near pairs and nearest neighbours. */
+    clearance(params?: ClearanceParams): Result<ClearanceResult>;
   };
   readonly file: {
     /** file.save_mesh, a read (src/ops/commands/file.save_mesh.ts): the bodies as an STL file, no log entry. */
@@ -1180,6 +1183,7 @@ export class PilotCadOps implements CadOps {
 
   readonly inspect = {
     measure: ((params: MeasureParams) => this.read("inspect.measure", params)) as CadOps["inspect"]["measure"],
+    clearance: (params: ClearanceParams = {}): Result<ClearanceResult> => this.read("inspect.clearance", params) as Result<ClearanceResult>,
   };
 
   readonly file = {

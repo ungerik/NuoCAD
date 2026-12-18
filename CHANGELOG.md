@@ -4,6 +4,27 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: clearance, interference and requirements at 0d753a90 (2026-12-18)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` (the ledger pin, unchanged). The plan is
+`docs/plans/2026-12-16-clearance-requirements.md`.
+
+- **`inspect.clearance`** (upstream `crates/engine/src/cmd/clearance.rs` and `crates/engine/src/schema/clearance.rs` at
+  `0d753a90`; `src/ops/clearance.ts`, `src/ops/commands/inspect.clearance.ts`): which bodies overlap and by how much (the
+  shared part's volume, area, box and centre), which come closer than `clearance` and where (the closest points), and each
+  body's `nearest` others, as upstream's. `bodies`, `against` and `pairs` choose the pairs, `min_volume` and `tolerance`
+  tell an overlap from contact; upstream's limits and refusals. Differences from upstream:
+  - Every pair whose boxes, grown by half the clearance each, meet is measured on the exact faces (the kernel's new
+    `distance`, OCCT BRepExtrema_DistShapeShape, and an intersect for the overlap); upstream rules pairs out by their
+    display meshes first, so `exact` is never false here.
+  - `skip_within`, `envelopes` and `ignore_thread_engagement` are taken with upstream's meaning and change nothing:
+    every body sits at the root, and there are no envelopes, library threads or mesh bodies yet.
+  - A name that is no body is UnresolvedReference listing the bodies, at its pointer.
+  - Each near pair and overlap has `a_side` and `b_side`: the body's maker step and the faces at the closest point as
+    `{step, role}`, so a requirement can name them.
+- **Kernel**: `distance(a, b, aFaces?, bFaces?)` (the closest points too, optionally between chosen faces) and
+  `translate(body, v)`.
+
 ## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
 
 Not a port iteration, so the solidcraft pin is unchanged. Designs, recorded sessions and exports come out bit for bit as

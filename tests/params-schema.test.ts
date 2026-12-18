@@ -86,7 +86,8 @@ describe("the overlay's paramsSchema", () => {
       return bad ? [bad] : [];
     });
     expect(misfits).toEqual([]);
-  });
+    // It records the whole corpus (about 50 s alone): past the 60 s default when the suite runs it beside the others.
+  }, 240_000);
 
   it("takes every call the oracle cases make", () => {
     const sent: { id: string; params: unknown }[] = [];
