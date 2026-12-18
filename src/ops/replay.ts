@@ -35,7 +35,8 @@ import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPS
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
 import { isLinkCommand, LinkConflict, LinkSkipped, NotPorted, parseLinkRef, readLink, rebound, refEntity, stepLinkKind, stepRefs, type LinkRef, type LinkWorld, type ReadRefs } from "./links.js";
-import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef } from "./sketchplane.js";
+import { faceFrame, flipAxis, flipFrame, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { inferWrap, layOnWall, NOT_FITTING, onFrame, placeProfiles, planWrap, rectangleProfile, ringOnAxis, tangentWalls, wallBounds, WallNotPorted, wallTouching, type WrapPlan } from "./emboss.js";
 import { curvePieces, facePolygons, frameOnPlane, grooveWidth, mm, onFacePolygons, pathSamples, splitBezier, tightBend, toolError, toolSection, toolStops, type EngraveTool, type PathPiece } from "./engrave.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
@@ -46,12 +47,6 @@ import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
-
-export const NAMED_FRAMES: Record<string, Frame> = {
-  XY: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
-  XZ: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, -1], normal: [0, 1, 0] },
-  YZ: { origin: [0, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] },
-};
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
@@ -2433,42 +2428,6 @@ export function onPathOf(folded: Folded): Set<string> {
   return new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
 }
 
-/** An edge reference: exactly `{step, role}` or `{step, index}` (a non-negative integer); any other key is refused. */
-export function isEdgeRef(r: unknown): r is EntityRef {
-  if (r === null || typeof r !== "object" || Array.isArray(r)) return false;
-  const o = r as Record<string, unknown>;
-  if (typeof o["step"] !== "string" || Object.keys(o).some((k) => k !== "step" && k !== "role" && k !== "index")) return false;
-  if (o["role"] !== undefined) return typeof o["role"] === "string" && o["index"] === undefined;
-  return Number.isInteger(o["index"]) && (o["index"] as number) >= 0;
-}
-
-/** Fillet edges: a non-empty list of edge references, or `{all: <step>}` (one reference naming the body's step); null otherwise. */
-export function parseFilletEdges(edges: unknown): { refs: EntityRef[]; all: boolean } | null {
-  if (Array.isArray(edges)) return edges.length > 0 && edges.every(isEdgeRef) ? { refs: edges as EntityRef[], all: false } : null;
-  if (edges !== null && typeof edges === "object" && Object.keys(edges).length === 1 && typeof (edges as { all?: unknown }).all === "string") return { refs: [{ step: (edges as { all: string }).all }], all: true };
-  return null;
-}
-
-/** A named plane, or `{origin?, x_dir, y_dir}` with non-zero perpendicular axes (normalised here); null otherwise. */
-export function resolveFrame(plane: unknown): Frame | null {
-  if (typeof plane === "string") return Object.hasOwn(NAMED_FRAMES, plane) ? NAMED_FRAMES[plane]! : null;
-  if (typeof plane === "object" && plane !== null) {
-    const o = plane as Record<string, unknown>;
-    const origin = o["origin"] === undefined ? ([0, 0, 0] as Vec3) : asVec3(o["origin"]);
-    const x = asVec3(o["x_dir"]), y = asVec3(o["y_dir"]);
-    if (!origin || !x || !y) return null;
-    const lx = Math.hypot(...x), ly = Math.hypot(...y);
-    // An axis whose length overflows would normalise to zero and slip past the checks below.
-    if (!(lx > 1e-9) || !(ly > 1e-9) || !Number.isFinite(lx) || !Number.isFinite(ly)) return null;
-    const xDir: Vec3 = [x[0] / lx, x[1] / lx, x[2] / lx], yDir: Vec3 = [y[0] / ly, y[1] / ly, y[2] / ly];
-    // Parallel axes are the extreme case of non-perpendicular ones.
-    if (Math.abs(xDir[0] * yDir[0] + xDir[1] * yDir[1] + xDir[2] * yDir[2]) > 1e-6) return null;
-    const normal: Vec3 = [xDir[1] * yDir[2] - xDir[2] * yDir[1], xDir[2] * yDir[0] - xDir[0] * yDir[2], xDir[0] * yDir[1] - xDir[1] * yDir[0]];
-    return { origin, xDir, yDir, normal };
-  }
-  return null;
-}
-
 /**
  * The profiles an extrude builds from (upstream ProfileSel): all of them by default, NESTED (upstream
  * default_extrude_profiles, #5172: every profile, except that a loop inside another is its hole and a loop inside that
@@ -2610,10 +2569,6 @@ function extentError(p: Record<string, unknown>): string | null {
   if (!["distance2", "to_offset", "taper", "taper2"].every(num)) return "distance2, to_offset, taper and taper2 must be finite numbers";
   if (p["distance2"] !== undefined && Math.abs(p["distance2"] as number) < MIN_LENGTH_MM) return `distance2 must be at least ${MIN_LENGTH_MM} mm either way`;
   return null;
-}
-
-function asVec3(v: unknown): Vec3 | null {
-  return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? [v[0], v[1], v[2]] : null;
 }
 
 function serialiseSketch(m: SketchModel): unknown {

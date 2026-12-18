@@ -19,7 +19,7 @@ import { lookAtOpenedSketch } from "../viewTurns";
 import { featureFolder, sketchNames } from "./features";
 import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/profiles";
 import type { Vec2 } from "../../kernel/types";
-import { parseFilletEdges } from "../../ops/replay";
+import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
 import { extrudeDirection, extrudeExtentFields } from "../dialogs/calls";
 

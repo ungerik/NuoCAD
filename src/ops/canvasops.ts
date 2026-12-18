@@ -20,8 +20,7 @@ import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
 import { MAX_ID_CHARS } from "../log/document.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { badParams, type ErrorBase } from "./errors.js";
-import { NAMED_FRAMES, resolveFrame } from "./replay.js";
-import { parseFacePlane } from "./sketchplane.js";
+import { NAMED_FRAMES, parseFacePlane, resolveFrame } from "./sketchplane.js";
 import type { EntityRef } from "../log/document.js";
 import { CANVAS_ASSET, canvasFrame, MAX_CANVAS_NUMBER, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, originPlaneName, straightenTurn, toLocal, wrapAngle, type CanvasAnchor, type CanvasState, type ImageFormat } from "./canvas.js";
 

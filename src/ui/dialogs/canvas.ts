@@ -32,7 +32,7 @@ import type { Frame, Vec2, Vec3 } from "../../kernel/types";
 import { canvasFrame, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, toLocal, type CanvasView, type ImageFormat } from "../../ops/canvas";
 import { DEFAULT_CANVAS_OPACITY, DEFAULT_CANVAS_WIDTH, DEFAULT_DECAL_OPACITY, MAX_TRACE_REGIONS } from "../../ops/canvasops";
 import { DEFAULT_TRACE_TOLERANCE, type TracePlacement } from "../../ops/canvasTrace";
-import { NAMED_FRAMES } from "../../ops/replay";
+import { NAMED_FRAMES } from "../../ops/sketchplane";
 import { faceFrame } from "../../ops/sketchplane";
 import type { OpCall } from "../../runtime/protocol";
 import { MODEL_RANGE_MM } from "../../sketch/model";
