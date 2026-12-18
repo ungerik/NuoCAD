@@ -168,8 +168,8 @@ describe("read(id, params)", () => {
       const empty = ops.read(d.id, {});
       expect(ops.read(d.id), d.id).toEqual(empty);
       expect(ops.read(d.id, null), d.id).toEqual(empty);
-      // file.save_mesh needs a body, and the bracket is a sketch: it refuses {} as it refuses absent params.
-      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh") must(empty);
+      // file.save_mesh needs a body, and sketch.drawing_bounds / sketch.sweep have required params: each refuses {} as absent.
+      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh" && d.id !== "sketch.sweep") must(empty);
     }
   });
 });
@@ -213,7 +213,16 @@ describe("the catalogue overlay", () => {
   // file; no_claim=that --check fails on a hand edit (scripts/tests/run.sh asserts that).
   it("carries the generated fields of every definition", () => {
     const overlay = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/cad-catalogue.overlay.json"), "utf8")) as { entries: Record<string, Record<string, unknown>> };
+    const upstream = fs.readFileSync(path.join(ROOT, "docs/generated/solidcraft-commands.json"), "utf8");
+    const allowed = fs.readFileSync(path.join(ROOT, "scripts/port-docs-allowlist.txt"), "utf8").split("\n").map((l) => l.split(" ")[0]);
     for (const d of DEFINITIONS) {
+      if (d.own) {
+        // NuoCAD's own registry command: not in upstream's extracted list or overlay, allowed in docs.
+        expect(overlay.entries[d.id], d.id).toBeUndefined();
+        expect(upstream, d.id).not.toContain(`"${d.id}"`);
+        expect(allowed, d.id).toContain(d.id);
+        continue;
+      }
       expect(overlay.entries[d.id], d.id).toMatchObject({
         effects: d.effects,
         registry: true,

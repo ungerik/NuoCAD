@@ -48,9 +48,14 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
 stage 2.
 
-**NuoCAD's own commands** (`solid.engrave`, 2026-12-13): ids upstream does not have are not in the overlay. They are
-implemented as the other mutating commands are, and `src/ops/own-commands.ts` holds the sentence, the params' JSON
-Schema and the toolbar place each has; `describe_command` shows them (the guide, §4 rule 11).
+**NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `sketch.sweep`, 2026-12-18): ids upstream does not have are not
+in the overlay. Mutating own commands not yet in the registry (`solid.engrave`) carry their sentence, params JSON Schema
+and toolbar place in `src/ops/own-commands.ts`; registry own commands (`sketch.sweep`, marked `own: true` on `CommandDef`
+in `src/ops/commands/sketch.sweep.ts`) publish their schemas and summary straight from the registry. Both are listed in
+`scripts/port-docs-allowlist.txt` and shown by `describe_command` (the guide, §4 rule 11). `sketch.sweep` is a read that
+drives one driving dimension of a 2D sketch through `[from, to]` on a copy, starting each sample from the previous
+solution and refining near failures (for planar linkages such as four-bars and over-centre retracts); it checks the
+sketch's constraints only and does not detect bodies colliding or 3D motion.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
@@ -82,7 +87,7 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `document.metadata` through `read(id, params)` or
+Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `document.metadata` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
