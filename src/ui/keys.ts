@@ -13,6 +13,7 @@ import { useDemos } from "./dialogs/demosState";
 import { useExporting } from "./exporting";
 import { prefs } from "./prefs";
 import { editFeature } from "./shell/Browser";
+import { bodiesMadeBy } from "./shell/features";
 import { endRunningCommand } from "./shell/Toolbar";
 import { dropPendingDimensionEdit, useDimEdit } from "./sketch/SketchOverlay";
 import { resetToolPending, shiftChanged, toolEscape, undoSplinePoint } from "./sketch/tools";
@@ -198,11 +199,16 @@ export function installKeys(): () => void {
       }
       case "v":
       case "V": {
-        // Show/Hide the canvases picked (upstream's V); with none picked V is no key of NuoCAD's.
+        // Show/Hide the canvases picked (upstream's V), and the bodies the picked Features rows made (upstream dd4a40b25c,
+        // #31675): hidden all when any shows, else shown. With neither picked V is no key of NuoCAD's.
         const picked = selectedCanvases();
-        if (!picked.length || e.shiftKey) break;
+        const made = s.snapshot ? bodiesMadeBy(s.snapshot, s.selection.flatMap((x) => (x.kind === "feature" ? [x.step] : []))) : [];
+        if ((!picked.length && !made.length) || e.shiftKey) break;
         e.preventDefault();
-        if (!e.repeat && !s.dialog) for (const c of picked) void setCanvasVisible(c.id, !c.visible);
+        if (e.repeat || s.dialog) return;
+        for (const c of picked) void setCanvasVisible(c.id, !c.visible);
+        const hide = made.some((b) => !s.hiddenBodies.has(b));
+        for (const b of made) if (s.hiddenBodies.has(b) !== hide) s.toggleBody(b);
         return;
       }
       case "Enter": {

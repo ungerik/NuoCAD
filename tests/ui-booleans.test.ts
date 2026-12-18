@@ -8,12 +8,12 @@ import { disabledReason, start } from "../src/ui/actions.js";
 import { combineCall, extrudeCall } from "../src/ui/dialogs/calls.js";
 import { pickBody, pickedBodies } from "../src/ui/dialogs/bodyPicks.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
-import { featureFolder, featureList } from "../src/ui/shell/features.js";
+import { bodiesMadeBy, featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import { endRunningCommand } from "../src/ui/shell/Toolbar.js";
 import { previewLooks } from "../src/ui/viewport/previewLook.js";
-import { connected, mutated } from "./ui-support.js";
+import { connected, mutated, standInKeys } from "./ui-support.js";
 
 /** Two overlapping boxes, A and B, as the UI's calls build them. */
 async function twoBoxes(): Promise<{ a: string; b: string }> {
@@ -182,6 +182,46 @@ describe("the Join preview", () => {
     expect([b.added!.length, b.view.faces.length]).toEqual([20, 26]); // a round per edge and a patch per corner; the 6 sides stay
     expect(b.added!.every((k) => b.view.faces[k]!.ref!.role!.startsWith(`${rounded.result.feature}:blend(`))).toBe(true);
     useStore.getState().openDialog(null);
+  });
+});
+
+describe("V on a Features row", () => {
+  // Value: protects=upstream dd4a40b25c (#31675, context_menu.rs toggle_visibility): V on a selected feature row hides
+  // the bodies that feature made and shows them again, all hidden when any shows; a body a later feature rebuilt stands
+  // for that feature, as upstream's; a sketch row is not a feature row here; fails_when=V on a feature row does nothing,
+  // hides a body another feature made, or toggles each body apart; why_new=solidcraft port at b01cd951; seam=the keydown
+  // listener with stand-in events, features bodiesMadeBy.
+  it("hides and shows the bodies the selected features made", async () => {
+    const { a, b } = await twoBoxes();
+    const key = await standInKeys();
+    const s = () => useStore.getState();
+    const hidden = () => [...s().hiddenBodies].sort();
+    s().select({ kind: "feature", step: a });
+    key("v");
+    expect(hidden()).toEqual(["A"]);
+    key("v");
+    expect(hidden()).toEqual([]);
+    // Two rows, one body hidden: V hides both; again, shows both.
+    s().toggleBody("B");
+    s().select({ kind: "feature", step: b }, "toggle");
+    expect(bodiesMadeBy(s().snapshot!, [a, b])).toEqual(["A", "B"]);
+    key("v");
+    expect(hidden()).toEqual(["A", "B"]);
+    key("v");
+    expect(hidden()).toEqual([]);
+    // A body a later feature rebuilt (a fillet) is that feature's: V on the extrude's row leaves it.
+    const fillet = await mutated({ op: "solid.fillet", params: { edges: { all: b }, radius: 1 } }, "round B");
+    s().select({ kind: "feature", step: b });
+    key("v");
+    expect(hidden()).toEqual([]);
+    s().select({ kind: "feature", step: fillet.feature });
+    key("v");
+    expect(hidden()).toEqual(["B"]);
+    key("v");
+    // A sketch's step makes no body.
+    const sketch = s().snapshot!.steps.find((x) => x.command === "sketch.create")!.stepId;
+    expect(bodiesMadeBy(s().snapshot!, [sketch])).toEqual([]);
+    s().select(null);
   });
 });
 
