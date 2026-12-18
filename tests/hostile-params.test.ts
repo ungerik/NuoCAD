@@ -14,7 +14,7 @@ import type { ErrorCode, Result } from "../src/ops/errors.js";
 import { agentCall } from "./agent-call.js";
 import { SKETCH_EDIT_KEYS } from "../src/ops/sketchops.js";
 import { box, kernel, must, solver } from "./support.js";
-import { sha256Bytes } from "../src/ops/sha256.js";
+import { sha256Bytes } from "../src/util/sha256.js";
 import { shapes } from "./image-fixtures.js";
 import { OWN_BY_ID } from "../src/ops/own-commands.js";
 

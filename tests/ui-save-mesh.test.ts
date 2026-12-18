@@ -15,7 +15,7 @@ import { DEFAULT_PREFS, prefs, restorePrefs } from "../src/ui/prefs.js";
 import { useStore } from "../src/ui/store.js";
 import { evidenceOf, EVIDENCE_INDEX } from "../src/project/evidence.js";
 import { newProject, readProject } from "../src/project/container.js";
-import { sha256Bytes } from "../src/ops/sha256.js";
+import { sha256Bytes } from "../src/util/sha256.js";
 import { binaryStlBytes } from "../src/ops/stl.js";
 import { connected, mutated } from "./ui-support.js";
 

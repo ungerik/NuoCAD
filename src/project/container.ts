@@ -14,7 +14,7 @@
 // directory is read here (fflate only inflates), so every bound is checked before a byte is expanded.
 
 import { Inflate, zipSync, type Zippable } from "fflate";
-import { sha256Bytes } from "../ops/sha256.js";
+import { sha256Bytes } from "../util/sha256.js";
 
 /** The extension a saved project gets. */
 export const PROJECT_EXTENSION = ".nuocad";

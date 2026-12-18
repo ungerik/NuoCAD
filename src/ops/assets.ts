@@ -5,7 +5,7 @@
 // names no asset is saved as its log alone, as before.
 
 import { badParams, type ErrorBase, type Result } from "./errors.js";
-import { sha256Bytes } from "./sha256.js";
+import { sha256Bytes } from "../util/sha256.js";
 import { canvasImage, type ImageFormat } from "./canvas.js";
 
 /** An asset's name as the project file stores it (container.ts reads and hash-checks it). */

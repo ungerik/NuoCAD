@@ -14,7 +14,7 @@
 // project file"; README, "Exports are reads, and leave evidence"). The index is append-only too: a record is added after the lines
 // already there, which are kept as they are, and an index this app cannot read (a newer schema) is never written.
 
-import { sha256Bytes } from "../ops/sha256.js";
+import { sha256Bytes } from "../util/sha256.js";
 import type { Project } from "./container.js";
 
 export const EVIDENCE_INDEX = "evidence.jsonl";

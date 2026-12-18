@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { addEvidence, evidenceFile, evidenceOf, EVIDENCE_INDEX, findEvidence, MAX_EVIDENCE } from "../src/project/evidence.js";
 import { newProject, readProject, writeProject, type Project } from "../src/project/container.js";
-import { sha256Bytes } from "../src/ops/sha256.js";
+import { sha256Bytes } from "../src/util/sha256.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const indexText = (p: Project) => new TextDecoder().decode(p.files.get(EVIDENCE_INDEX)!);
