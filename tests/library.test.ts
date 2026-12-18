@@ -331,7 +331,8 @@ describe("the entries a host loads without a DOM", () => {
     const { files, packages } = closure("src/lib/mcp.ts");
     expect([...packages].filter((p) => p.startsWith("@modelcontextprotocol") || p.startsWith("replicad") || p.startsWith("@salusoft89"))).toEqual([]);
     const outside = [...files].map((f) => path.relative(ROOT, f)).filter((f) => !f.startsWith("src/mcp/") && !f.startsWith("src/lib/"));
-    expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts"]);
+    // src/util modules are leaves with no imports.
+    expect(outside.sort()).toEqual(["src/ops/errors.ts", "src/ops/ids.ts", "src/util/error.ts", "src/util/json.ts"]);
   });
 
   for (const entry of ["src/lib/index.ts", "src/lib/sdk.ts", "src/lib/worker.ts", "src/lib/mcp.ts", "src/lib/mcp-server.ts", "src/lib/nuocad-mcp.ts", "src/lib/nuocad-bridge.ts"]) {
