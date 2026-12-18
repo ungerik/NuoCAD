@@ -66,17 +66,17 @@ variants. In scope:
 | Category | Namespaces (ids in scope) |
 |---|---|
 | Sketch: every primitive, construction lines, constraints, modify, 3D sketches, DXF/SVG/airfoil import and export | `sketch` 163 |
-| Solid: every primitive and operation, alignment, bodies and faces | `solid` 46, `body` 7, `face` 1, `model` 6 |
-| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 25 |
-| Construction and parameters | `construct` 25, `parameters` 14, `expr` 1 |
+| Solid: every primitive and operation, alignment, bodies and faces | `solid` 47, `body` 7, `face` 1, `model` 7 |
+| Surfaces: zero-thickness bodies, and `surface.thicken`, which makes a solid of one (owner, 2026-12-07) | `surface` 26 |
+| Construction and parameters | `construct` 25, `parameters` 18, `expr` 1 |
 | Components and occurrences (the base of assemblies and extensions) | `component` 40, `occurrence` 9 |
 | Materials (physical: density and engineering cards) | `material` 8 |
 | Mesh bodies | `mesh` 3 |
-| Selection | `select` 11, `selection` 2 |
+| Selection | `select` 12, `selection` 2 |
 | History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
 | View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
 | Inspect and analysis | `inspect` 41 |
-| Files, recovery and part metadata | `file` 20, `doc` 5, `document` 7, `engine` 2 |
+| Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:

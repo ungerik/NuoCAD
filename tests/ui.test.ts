@@ -4679,7 +4679,7 @@ describe("the session track", () => {
   });
 
   // Value: protects=the player shows each revision's recorded display settings (hidden bodies, the origin, the Projected
-  // Geometries switch, the construction drawing mode, the Sketch Report window), a track older than a field shows its
+  // Geometries and Sketch Grid switches, the construction drawing mode, the Sketch Report window), a track older than a field shows its
   // default, a revision before the track's first display event shows the person's own, and the person's own settings
   // come back when the replay ends (also one ended while it begins) without the recorder taking them for a change;
   // fails_when=applyTrack ignores the display event (TODOS "Sketch: what the 2026-11-22 round left": replaying them
@@ -4698,32 +4698,35 @@ describe("the session track", () => {
     await mutated({ op: "solid.extrude", params: { distance: 5 } }, "plate thickness");
     const sketch = useStore.getState().snapshot!.sketches[0]!.stepId;
     // The person's own: the origin hidden, a body name hidden, nothing else.
-    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), sketchReport: null };
+    const own = { hiddenBodies: new Set(["Elsewhere"]), showOrigin: false, hiddenProjected: new Set<string>(), hiddenGrid: new Set<string>(), sketchReport: null };
     useStore.setState(own);
     recorder.start();
     const recorded = recorder.text("op-first")?.text;
     setPace({ mode: "fast" });
     expect(await startReplay()).toBe(true);
-    const d = (rev: number, over: Record<string, unknown>) => ({ rev, t: rev, kind: "display" as const, hidden: [], origin: true, theme: "dark", snap: true, projected: [], construction: false, report: null, ...over });
+    const d = (rev: number, over: Record<string, unknown>) => ({ rev, t: rev, kind: "display" as const, hidden: [], origin: true, theme: "dark", snap: true, projected: [], construction: false, report: null, grid: [], ...over });
     useStore.getState().setReplayTrack([
       d(0, {}),
-      d(2, { origin: false, projected: [sketch], construction: true, report: sketch }),
+      d(2, { origin: false, projected: [sketch], construction: true, report: sketch, grid: [sketch] }),
       d(4, { hidden: ["Body1"] }),
     ], true);
     expect(useStore.getState().showOrigin).toBe(true); // revision 0's
     await seek(2);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: sketch });
     expect([...useStore.getState().hiddenProjected]).toEqual([sketch]);
+    expect([...useStore.getState().hiddenGrid]).toEqual([sketch]);
     expect(useStore.getState().snapshot!.state.activeSketch).toBe(sketch);
     expect(drawingLineType()).toBe(1);
     await seek(4);
     expect(useStore.getState()).toMatchObject({ showOrigin: true, sketchReport: null });
     expect([...useStore.getState().hiddenBodies]).toEqual(["Body1"]);
     expect([...useStore.getState().hiddenProjected]).toEqual([]);
+    expect([...useStore.getState().hiddenGrid]).toEqual([]);
     // A track older than the newer fields: their defaults.
-    useStore.getState().setReplayTrack([{ rev: 0, t: 0, kind: "display", hidden: [], origin: false, theme: "dark", snap: true }], true);
+    useStore.getState().setReplayTrack([d(0, { grid: [sketch] }), { rev: 1, t: 1, kind: "display", hidden: [], origin: false, theme: "dark", snap: true }], true);
     await seek(2);
     expect(useStore.getState()).toMatchObject({ showOrigin: false, sketchReport: null });
+    expect([...useStore.getState().hiddenGrid]).toEqual([]);
     expect(drawingLineType()).toBe(0);
     // A revision before the track's first display event shows the person's own settings, not the later recorded ones.
     useStore.getState().setReplayTrack([d(3, { hidden: ["Body1"], report: sketch })], true);

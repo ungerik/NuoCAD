@@ -34,8 +34,9 @@ export type TrackEvent = { readonly rev: number; /** ms since the track started 
    *  keystroke would grow the file by its whole text each time). */
   | { readonly kind: "properties"; readonly open: boolean; readonly applied?: Readonly<Record<string, string>> }
   /** `projected` (sketches whose linked geometry is hidden), `construction` (the drawing mode) and `report` (the sketch
-   *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. */
-  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null }
+   *  the Sketch Report window shows) came with the sketch packages: a track recorded before has none of them. `grid`
+   *  (sketches whose Sketch Grid is hidden) came with the b01cd951 port; a track recorded before has none. */
+  | { readonly kind: "display"; readonly hidden: readonly string[]; readonly origin: boolean; readonly theme: string; readonly snap: boolean; readonly projected?: readonly string[]; readonly construction?: boolean; readonly report?: string | null; readonly grid?: readonly string[] }
   | { readonly kind: "refused"; readonly text: string }
   /** What a demo says about the step it is about to make (its calls file's `say`): a replay shows it while that step
    *  plays. */
@@ -246,7 +247,8 @@ export function eventShapeOk(e: TrackEvent): boolean {
       return Array.isArray(x["hidden"]) && (x["hidden"] as unknown[]).every(str) && typeof x["origin"] === "boolean" && str(x["theme"]) && typeof x["snap"] === "boolean"
         && (x["projected"] === undefined || (list(x["projected"]) && (x["projected"] as unknown[]).every(str)))
         && (x["construction"] === undefined || typeof x["construction"] === "boolean")
-        && (x["report"] === undefined || x["report"] === null || str(x["report"]));
+        && (x["report"] === undefined || x["report"] === null || str(x["report"]))
+        && (x["grid"] === undefined || (list(x["grid"]) && (x["grid"] as unknown[]).every(str)));
     case "refused":
     case "caption":
       return str(x["text"]);
@@ -417,7 +419,7 @@ export class TrackRecorder {
       if (n.tab !== p.tab) this.push({ kind: "tab", tab: n.tab });
       if (n.dialog !== p.dialog) this.push({ kind: "dialog", dialog: n.dialog });
       if (n.propertiesGen !== p.propertiesGen) this.push({ kind: "properties", open: n.properties !== null, ...(n.properties === null && n.propertiesApplied ? { applied: n.propertiesApplied } : {}) });
-      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
+      if (n.hiddenBodies !== p.hiddenBodies || n.showOrigin !== p.showOrigin || n.theme !== p.theme || n.snap !== p.snap || n.hiddenProjected !== p.hiddenProjected || n.hiddenGrid !== p.hiddenGrid || n.sketchReport !== p.sketchReport) this.push(displayOf(n));
       // A file command's message names files (another design that would not open): it stays out of a track that is
       // saved into this design's file and shared with it.
       if (n.status !== p.status && n.status?.error && !FILE_MESSAGE.test(n.status.text)) this.push({ kind: "refused", text: n.status.text });
@@ -515,7 +517,7 @@ export class TrackRecorder {
 
 /** The display settings a track records, as the store and the drawing mode stand. */
 function displayOf(s: ReturnType<typeof useStore.getState>): EventBody {
-  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport };
+  return { kind: "display", hidden: [...s.hiddenBodies], origin: s.showOrigin, theme: s.theme, snap: s.snap, projected: [...s.hiddenProjected], construction: drawingLineType() === 1, report: s.sketchReport, grid: [...s.hiddenGrid] };
 }
 
 /** The app's recorder. */

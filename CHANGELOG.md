@@ -130,9 +130,13 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
     voice-note listener's default V key catches the press first, as it did for canvases.
   - The Sketch Grid checkbox works and its choice is remembered for new sketches (`sketch_grid_hidden`), and an open
     sketch's grid is no longer always drawn (be9ecd4d0c; new `src/ui/sketch/grid.ts`). Each sketch's choice lasts
-    for the session: NuoCAD has no `sketch.options`.
+    for the session: NuoCAD has no `sketch.options`. The session track's display event records the hidden grids
+    (`grid`, absent in older tracks: none hidden), so a replay keeps a hidden grid hidden.
   - Tests: `tests/preferences.test.ts`, `tests/ui-booleans.test.ts`, new `tests/ui-history-tips.test.ts`,
     `tests/ui.test.ts`, `tests/ui-view-settings.test.ts`.
+- **Attribution:** `ATTRIBUTION.md` has rows for the files this port adapted or re-implemented, and
+  `src/sketch/dxf3d.ts` carries the guide §2.2 header. `scripts/check-port-docs.sh` now checks the pin of the vendored
+  icon and generated UI rows and the porting guide's §1 namespace counts against the overlay.
 - **Tool definitions:** 637,816 bytes in `docs/cad-api.md` (635,826 at the pin move), from the longer profiles, the
   `inspect.measure` descriptions and the `sketch.dimension` `far` row schema.
 
