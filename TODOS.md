@@ -158,6 +158,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   occurrences for the occurrence extension.
 - **Done (2026-12-18):** R0 (the plan, design.md), R1 (`inspect.clearance`), R1b (`inspect.gap`), R2 (`inspect.interference`), R3 (the `requirement` entry, its evaluation, `requirement.*`), R4 (the weakening guard; `assembly.intended_contact.*`), R5 (notices, `changed`, `warnings`, the `get_state` summary, the export warning with `proceed`), R6 (the Interference dialog with Make requirement, the Requirements folder, the overlay, the not-met count).
 
+## P2 — The clearance calculations as MCP tools of their own (owner, 2026-12-18)
+
+- **What:** Offer the clearance calculations this branch built as MCP tools an agent finds without looking them up:
+  `inspect.clearance` (overlaps, near pairs, each body's nearest), `inspect.gap` (the shortest gap between two bodies
+  or faces, or the travel along a direction before they touch) and `inspect.interference` (shared volumes and their
+  intent), each with its own name, description and params schema in the tool list.
+- **Why:** The owner wants them available as MCP tools. Today an agent reaches them only through the generic tools:
+  `list_commands` or `describe_command` to find them, then `read` with the command's id (tests/mcp.test.ts).
+- **Cons:** It goes against the decision of 2026-11-21 ("a few generic MCP tools instead of one per command", the
+  agent-interface entry above), and every tool in the list costs tokens on every call (`docs/cad-api.md`'s budget).
+  Ways to square it: a short list of promoted tools beside the generic ones, chosen by the exposure-policy eval
+  ("Exposure-policy eval: typed tools vs execute+catalogue" below), or a better `list_commands` summary for them.
+- **Context:** The calculations are `src/ops/clearance.ts` (measurePair, measureGap, directionalGap) over the kernel's
+  `distance`; the MCP tools are `src/mcp/tools.ts`. Requirements use the same calculations on every replay.
+- **Effort:** CC S for the tools themselves, once the exposure question is settled. **Priority:** P2. **Depends on:**
+  the owner's choice between promoted tools and the generic `read`.
+
 ## P1 — Feature demos (the construction-replay plan's next part)
 
 - **What:** "Feature demos" in `docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5). One scripted demo per feature group in `demos/` (sketch drawing, constraints, sketch modify, offset and patterns, curves, reference geometry, solid features, booleans, history), recorded from a calls file with a caption per step and a generated session track (pointer, tool, dialog card); Help › Demos… plays one over the construction replay with the viewport free to orbit; **Take over**, at the end or mid-replay, opens it as an unsaved design whose undo walks back through the demo. Every demo also runs through the recorded-session checks of `tests/sessions.test.ts`.
