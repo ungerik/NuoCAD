@@ -239,6 +239,13 @@ function circleAndFreePoint(at: [number, number]): { ops: PilotCadOps; pt: strin
   return { ops, pt: must(ops.sketch.point({ point: at }, meta(ops, "a point"))).created!.points[0]! };
 }
 
+/** The radius of circle `id` in the open sketch. */
+function radiusOfView(ops: PilotCadOps, id: string): number {
+  const c = view(ops).curves.find((x) => x.id === id) as { r?: number } | undefined;
+  if (typeof c?.r !== "number") throw new Error(`no radius on ${id}`);
+  return c.r;
+}
+
 /** What a driven dimension with `params` reads, and what it placed. */
 function measured(ops: PilotCadOps, params: Record<string, unknown>): DimensionKind {
   return placed(ops, must(ops.sketch.dimension({ ...params, driven: true } as never, meta(ops, "a reference"))));
@@ -408,6 +415,39 @@ describe("sketch.dimension to a circle's edge along x or y (082ddf5740, e0e562c8
     const k = view(ops).constraints.find((c) => c.id === id)!.kind as { value: number; inside?: boolean };
     expect(k.inside).toBe(true);
     expect(k.value).toBeCloseTo(2, 6);
+  });
+
+  // Value: protects=two circles whose centres line up across the axis open the right way along it: a nested gap along x
+  // shrinks as the centres move apart, so 1 puts the second centre at x = 1, past the first, started level or 0.5 along
+  // (upstream bdc855078f, circle_edge_tests.rs); fails_when=the separation's sign is taken the other way and the centre
+  // lands at x = −1, or the solve fails at the level start; why_new=bdc855078f; seam=planegcs-edges.ts separation.
+  it("opens nested circles along x the right way (crossing_or_nested_circles_along_an_axis_open_the_right_way)", () => {
+    for (const start of [0, 0.5]) {
+      const ops = open();
+      circle(ops, [0, 0], 5, true);
+      circle(ops, [start, 12], 3, false);
+      must(ops.sketch.dimension({ entities: ["c1.center", "c2.center"], type: "vertical", value: 12 }, meta(ops, "12 above")));
+      const r = must(ops.sketch.dimension({ entities: ["c1", "c2"], type: "horizontal" }, meta(ops, "nested along x")));
+      expect(placed(ops, r), `${start}`).toMatchObject({ circles: "nested", axis: "horizontal" });
+      expect(placed(ops, r).value, `${start}`).toBeCloseTo(2 - start, 9);
+      must(ops.amend(r.feature, { value: 1 }, meta(ops, "1")));
+      near(ops, "c2.center", [1, 12], 1e-7);
+    }
+  });
+
+  // Value: protects=with both centres fixed and lined up across the axis, a dimension along x changes the free radius
+  // (upstream a_dimension_along_x_between_fixed_centres_changes_the_free_radius, bdc855078f); fails_when=the solve
+  // cannot move anything and refuses; why_new=bdc855078f; seam=planegcs-edges.ts.
+  it("changes the free radius between fixed centres (a_dimension_along_x_between_fixed_centres_changes_the_free_radius)", () => {
+    const ops = open();
+    circle(ops, [0, 0], 5, true);
+    must(ops.sketch.circleCenter({ center: [0, 12], radius: 3 }, meta(ops, "a free circle")));
+    must(ops.sketch.constraintFix({ entity: "c2.center" }, meta(ops, "hold its centre")));
+    const r = must(ops.sketch.dimension({ entities: ["c1", "c2"], type: "horizontal", value: 2 }, meta(ops, "nested 2 along x")));
+    expect(placed(ops, r)).toMatchObject({ circles: "nested", axis: "horizontal" });
+    must(ops.amend(r.feature, { value: 1 }, meta(ops, "1")));
+    near(ops, "c2.center", [0, 12], 1e-9);
+    expect(radiusOfView(ops, "c2")).toBeCloseTo(4, 7);
   });
 
   // Value: protects=a horizontal dimension to a circle turns with a rotation: vertical at a quarter turn, horizontal at a
