@@ -4,6 +4,45 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: components (step C1), ported from b01cd951 (2026-12-18)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **C1 (components)**
+of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decision 24). Every component sits once at its parent's
+origin until occurrences (step A1); cross-component references wait for A2; linked designs wait for A3; BOM properties
+wait for L5.
+
+- **Log format and replay (`src/log/document.ts`, `src/log/file.ts`, `src/ops/replay.ts`, `src/geom/frame.ts`):**
+  - Every `op` entry carries an optional `component` field, omitted for the root component (`"root"`), so logs written
+    before C1 open as all-root and replay unchanged with zero existing golden files moved. Hand-edited logs setting
+    `component: "root"` or `""` are refused by `parseLog`.
+  - `component.create` mints the component's id (its `stepId`); active component is session state on `PilotCadOps`
+    (never a log entry), resetting to `"root"` if the active component is deleted, undone or retracted.
+  - Steps, sketches, bodies and canvases are scoped to their component, evaluated in its composed frame
+    (`composeFrame`), and single-component scoped in C1 (cross-component references are refused naming step A2).
+- **Ten ported component tree commands (`src/ops/components.ts`, `src/ops/cadops.ts`, `src/ops/commands/component.list.ts`, `src/ops/commands/component.properties.ts`):**
+  - `component.create` (optional `name`, `parent`, `activate`; refuses A1/L5 keys `parent_path`, `grounded`,
+    `bom_quantity`, `virtual`), `component.activate` and `component.activate.parent` (session state, no log entry),
+    `component.rename` (root or child), `component.delete` (removes subtree, bodies, sketches, canvases and features;
+    refuses root and refuses deleting a source component whose transferred body still lives outside).
+  - `component.move_bodies` (tracks body maker so transfers survive body rename; refuses A1 `component_path`/`from_path`),
+    `component.from_bodies` (`component.create` + `component.move_bodies` per body in one undo unit),
+    `component.move_features` (moves features and their produced bodies together, refusing moves that split references
+    across components).
+  - Read-only registry commands `component.list` (`compact`, `bodies`) and `component.properties` (`component`,
+    `descendants`; volume, area, centre of mass, bbox, topology counts; refuses `about` until `material.*`/inertia).
+- **Extension step component mode (`src/ops/registry.ts`, `src/ops/cadops.ts`):**
+  - `CommandDef.component` accepts `"own"` or `"active"` on mutating extension commands (refused on read-only/external).
+    `"own"` creates and owns a child component, builds and amends its generated steps inside it, and retracts the
+    component with the extension step.
+- **Browser tree and UI (`src/ui/shell/Browser.tsx`, `src/ui/shell/features.ts`, `src/ui/actions.ts`, `src/ui/commands.ts`, `src/ui/store.ts`):**
+  - Recursive component tree in the browser with clickable active-component radio buttons, Origin/Bodies/Sketches/Canvases/Features
+    scoped per component, inline rename, and context-menu actions (Activate, New Component, Rename, Properties, Delete,
+    Create Component from Body, Move to Component).
+- **Catalogue, ledger, tests, session and demo:** authored `paramsSchema` for all 10 commands in
+  `docs/cad-catalogue.overlay.json`, regenerated `spec/cad-catalogue.generated.ts` and `docs/generated/cad-tools.md`,
+  ported all 10 ledger rows at `b01cd9515700`, added `tests/components.test.ts`, `tests/ui-components.test.ts`,
+  recorded session `tests/sessions/components.calls.json`, and demo `demos/components.calls.json`.
+
 ## Unreleased: solid.hole (K4), ported from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin; typed contract `schema/hole.rs` at
