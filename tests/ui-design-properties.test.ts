@@ -161,9 +161,13 @@ describe("Design Properties", () => {
     expect(ok({ open: true, applied: { project: "a" } })).toBe(false);
     expect(ok({ open: false, applied: { "com.acme.shop": "a" } })).toBe(false);
     expect(ok({ properties: null })).toBe(false);
-    // The replay bar's "then:" names the window when no dialog is out, the dialog when one is.
+    // The replay bar's "then:" names the window when no dialog or tool is out, the dialog when one is, and the tool a step
+    // was drawn with while the window stood open beside it (code review: the window named every such step).
     expect(outLabel(stateAt(track.slice(1, 2), 0))).toBe("the Design Properties window");
     expect(outLabel(stateAt(cancelled.slice(0, 2), 0))).toBe("the Create Sketch dialog");
+    const drawing: TrackEvent[] = [track[1]!, { kind: "tool", tool: "sketch.line", rev: 0, t: 2 }];
+    expect(outLabel(stateAt(drawing, 0))).toBe(outLabel(stateAt(drawing.slice(1), 0)));
+    expect(outLabel(stateAt(drawing, 0))).not.toBe("the Design Properties window");
   });
 
   // Value: protects=the session track (saved and shared with the design) records only that the window opened and closed,
@@ -228,6 +232,14 @@ describe("Design Properties", () => {
     expect(useStore.getState().properties).toBeNull();
     expect(useStore.getState().propertiesApplied).toBeNull();
     expect(metadata()).toEqual({ author: "Joe", project: "Bracket" });
+
+    // A field typed to the text the design now holds overwrites nothing: not stale (code review: OK was refused, and
+    // the refusal's Cancel lost every other field typed).
+    await start("document.metadata");
+    type("author", "Ann");
+    await mutated({ op: "execute", id: "document.metadata.set", params: { key: "author", value: "Ann" } }, "another client, the same text");
+    expect(staleFields(dialog(), metadata())).toEqual([]);
+    useStore.getState().openProperties(null);
   });
 
   // Value: protects=OK closes only its own opening: when the window was opened again while the change was in flight, the

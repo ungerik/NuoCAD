@@ -51,10 +51,11 @@ export function otherTools(m: Metadata): [string, string][] {
 }
 
 /** The changed properties whose text in the design is no longer what the window opened with (an undo, or another client
- *  of the runtime, changed them since), by label: OK would overwrite that newer text. */
+ *  of the runtime, changed them since), by label: OK would overwrite that newer text. A field typed to the design's new
+ *  text overwrites nothing. */
 export function staleFields(d: Pick<DesignPropertiesState, "opened" | "fields">, m: Metadata): string[] {
   const now = newDesignPropertiesDialog(m).opened;
-  return DESIGN_KEYS.flatMap((k, i) => (d.opened[i] !== d.fields[i] && now[i] !== d.opened[i] ? [k.label] : []));
+  return DESIGN_KEYS.flatMap((k, i) => (d.opened[i] !== d.fields[i] && now[i] !== d.opened[i] && now[i] !== d.fields[i] ? [k.label] : []));
 }
 
 /** OK (upstream apply): every changed field through one document.metadata.set, then the window closes; nothing changed

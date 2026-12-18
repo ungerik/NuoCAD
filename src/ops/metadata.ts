@@ -16,8 +16,10 @@
 // - A design's part-only keys (bom_type, bom_quantity, virtual), part_number_expression (it follows the design's
 //   parameters), cache_level (how hard a save compresses) and also_export (Also save as) are refused with what NuoCAD
 //   lacks for them: components, parameters, a choice of compression and Also save as are not ported.
-// - The limits on the whole object (MAX_KEYS, MAX_TOTAL_BYTES) are checked when a call lands, and again on replay: a step
-//   an amend or a retract of an earlier one pushed past them fails, as a refusal would have.
+// - The limits on the whole object (MAX_KEYS, MAX_TOTAL_BYTES) are checked when a call lands, not on replay: a step that a
+//   retract of an earlier one leaves past them still applies. A property step has no row in the timeline, so a step
+//   failing there would block every export with nothing the person could amend or delete; what it holds is in the log
+//   already, so the size stays bounded by what the calls wrote.
 // - A text property has no length limit of its own (upstream: 4096 bytes), so the license can hold a whole licence text;
 //   the whole object's MAX_TOTAL_BYTES still bounds it (owner, 2026-12-17).
 // - `values` given with `value` is refused (upstream ignores the `value`); an amend of a property step is refused (change
@@ -94,6 +96,10 @@ export function isMetadataCommand(id: string): id is MetadataCommand {
 const encoder = new TextEncoder();
 const bytes = (s: string) => encoder.encode(s).length;
 const jsonBytes = (v: unknown) => bytes(JSON.stringify(v));
+/** The bytes `"key":value` takes in the object's compact JSON. */
+const entryBytes = (k: string, v: unknown) => jsonBytes(k) + 1 + jsonBytes(v);
+/** A JSON Pointer token for `key` (RFC 6901: `~` as `~0`, `/` as `~1`). */
+const pointerToken = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 /** A plain object (a JSON object), not a Map, a Date or a class instance, which JSON would turn into something else. */
 const isPlain = (v: unknown): v is Record<string, unknown> => isRecord(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
@@ -180,13 +186,22 @@ function sorted(m: Record<string, unknown>): Record<string, unknown> {
  *  before the one it removes is refused there): the order of the keys does not matter, and a call costs one pass. */
 function withValues(m: Metadata, values: Readonly<Record<string, unknown>>): { readonly next: Metadata } | { readonly error: string } {
   const next: Record<string, unknown> = { ...m };
+  // The size changes by the entries the call touches (and a comma for each key it adds or removes): only a call that grows
+  // the object reads the size it starts from.
+  let grow = 0;
   for (const [k, v] of Object.entries(values)) {
+    const had = Object.hasOwn(next, k);
+    if (had) grow -= entryBytes(k, next[k]) + 1;
     if (v === null) delete next[k];
-    else next[k] = v;
+    else {
+      next[k] = v;
+      grow += entryBytes(k, v) + 1;
+    }
   }
-  const before = { keys: Object.keys(m).length, bytes: jsonBytes(m) };
-  const after = { keys: Object.keys(next).length, bytes: jsonBytes(next) };
-  if ((after.keys > MAX_KEYS && after.keys > before.keys) || (after.bytes > MAX_TOTAL_BYTES && after.bytes > before.bytes)) {
+  const keys = { before: Object.keys(m).length, after: Object.keys(next).length };
+  // Compact JSON of n ≥ 1 keys is its entries, n - 1 commas and the braces: counted here as an entry and a comma each, plus 1.
+  const after = grow > 0 ? (keys.after ? (keys.before ? jsonBytes(m) - 1 : 0) + grow + 1 : 2) : 0;
+  if ((keys.after > MAX_KEYS && keys.after > keys.before) || after > MAX_TOTAL_BYTES) {
     return { error: `design properties are limited to ${MAX_KEYS} keys and ${MAX_TOTAL_BYTES / 1024} KiB` };
   }
   return { next: sorted(next) };
@@ -216,7 +231,7 @@ function setEntries(id: string, p: Readonly<Record<string, unknown>>): [string, 
   const out: [string, unknown][] = [];
   for (const [k, v] of entries) {
     const r = checkValue(k, v);
-    if ("error" in r) return metadataRefused(id, given(p["values"]) ? `/values/${k}` : "/value", r.error, k);
+    if ("error" in r) return metadataRefused(id, given(p["values"]) ? `/values/${pointerToken(k)}` : "/value", r.error, k);
     out.push([k, r.value]);
   }
   return out;
@@ -270,16 +285,33 @@ export function metadataCall(id: MetadataCommand, m: Metadata, p: Readonly<Recor
   return { recorded: { values }, next: r.next, changed: changes.map(([k]) => k) };
 }
 
-/** A metadata step's change on replay: `metadata` changed in place as the step records it, or why it can't (a step pushed
- *  past the limits by an amend or a retract of an earlier one). */
+/** A metadata step's change on replay: `metadata` changed in place as the step records it, or why the step's params
+ *  can't be read (a file the loader let through). The whole object's limits are a call's (metadataCall), not replay's: a
+ *  step that a retract of an earlier one leaves past them still applies (see the header). */
 export function applyMetadataStep(id: MetadataCommand, p: Readonly<Record<string, unknown>>, metadata: Record<string, unknown>): string | null {
-  const r = metadataCall(id, metadata, p);
-  if (!("next" in r)) return r.what.replace(`${id}: `, "");
-  // A step an amend or a retract of an earlier one left with nothing to change: `next` is `metadata` itself, which the
-  // clearing below would empty before copying it back.
-  if (r.next === metadata) return null;
-  for (const k of Object.keys(metadata)) delete metadata[k];
-  Object.assign(metadata, r.next);
+  const reason = (e: ErrorBase) => e.what.replace(`${id}: `, "");
+  let added = false;
+  if (id === "document.metadata.remove") {
+    const keys = removeKeys(id, p);
+    if (!Array.isArray(keys)) return reason(keys);
+    for (const k of keys) delete metadata[k];
+  } else {
+    const entries = setEntries(id, p);
+    if (!Array.isArray(entries)) return reason(entries);
+    for (const [k, v] of entries) {
+      if (v === null) delete metadata[k];
+      else {
+        added ||= !Object.hasOwn(metadata, k);
+        metadata[k] = v;
+      }
+    }
+  }
+  // A new key goes in sorted order, as upstream's map keeps them.
+  if (added) {
+    const all = sorted(metadata);
+    for (const k of Object.keys(metadata)) delete metadata[k];
+    Object.assign(metadata, all);
+  }
   return null;
 }
 
@@ -302,7 +334,8 @@ export function others(m: Metadata): [string, unknown][] {
 /** The keys whose values differ between two metadata objects, sorted (an entry's change report). */
 export function changedKeys(before: Metadata, after: Metadata): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...keys].filter((k) => canonicalJson(before[k]) !== canonicalJson(after[k])).sort();
+  // A value replay copied from the same step is the same object: only a key whose value was set again is serialised.
+  return [...keys].filter((k) => before[k] !== after[k] && canonicalJson(before[k]) !== canonicalJson(after[k])).sort();
 }
 
 /** 3MF model metadata from the design properties, by the names the 3MF core specification gives them (upstream

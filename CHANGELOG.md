@@ -14,13 +14,16 @@ moved since it).
   `src/ops/commands/document.metadata.ts`): the design's properties, read and changed as upstream's. Project, part
   number, revision, author, organization, description, material, finish and license are text: no control characters
   but line breaks and tabs; empty text or null removes one. Another tool keeps its data under its
-  reverse-DNS key (`com.example.tool`): any JSON value up to 64 KiB and 32 levels deep, kept as it is and never exported.
+  reverse-DNS key (`com.example.tool`): an object of plain JSON, up to 64 KiB and 32 levels deep, kept as it is and never
+  exported.
   At most 256 keys and 256 KiB in all; growing past either is refused. `key` and `value`, or `values` (all or nothing);
   `key` or `keys` to remove any key. Upstream's wording for each refusal. A call is one undo step, and a call that changes
   nothing leaves the undo stack alone, as upstream's. Differences from upstream:
   - The properties are steps of the log (as canvases are): a step records only the keys it changed, builds no geometry,
-    and replays, undoes and saves with the rest. Replay checks the whole-object limits again, so a step that an amend or
-    a retract of an earlier one pushed past them fails as a refusal would have. An amend of a property step is refused:
+    and replays, undoes and saves with the rest. The whole-object limits are checked when a call lands, not on replay: a
+    step that a retract of an earlier one leaves past them still applies. A property step has no row in the timeline,
+    so a failed one would shut every export with nothing to amend or delete; what it holds is in the log already. The
+    next call that grows such a design is refused, one that shrinks it lands. An amend of a property step is refused:
     change the properties with another call, or undo it.
   - The change report's `metadata` names the keys that differ, in place of upstream's `changed` and `removed` results.
     The snapshot's `state.metadata` and a session's golden fingerprint carry the properties (only when there are any).
@@ -30,7 +33,8 @@ moved since it).
   - A call's result is checked against the limits once (upstream checks after each key, so at the cap a call that adds
     a key sorting before the one it removes is refused there). Another tool's value must be plain JSON (no Map, Date,
     `undefined` or non-finite number, which the log would save as something else), and one equal but for its objects'
-    key order changes nothing. A key to remove is at most 128 bytes, as long as any key can be.
+    key order changes nothing. A key to remove is at most 128 bytes, as long as any key can be. A refusal's pointer
+    escapes a key holding `/` or `~` (RFC 6901).
   - A file holding an amend of a property step is refused on open (no call can make one), and an extension's builder may
     not generate a property step (its rebuild's amend of it would be refused).
   - Not ported, each refused by name with its reason: the part-only keys `bom_type`, `bom_quantity` and `virtual` (a
@@ -48,14 +52,18 @@ moved since it).
   additions: a thin rule between the groups upstream's order makes, a mark on each changed row, and the count of changes
   beside OK; a replay shows the window's card for the step its OK made, each value's first line. OK refuses a changed
   field whose property changed in the design while the window was open (an undo, another client of the runtime), instead
-  of overwriting the newer text; the fields wait while OK is in flight; a property holding line breaks is edited on
+  of overwriting the newer text (a field typed to that same new text is no conflict); the fields wait while OK is in
+  flight; a property holding line breaks is edited on
   several lines; choosing Design Properties again keeps the open window. The window takes Esc, Enter, Delete, Backspace
   and Space pressed in it, so they neither close the command dialog nor delete the selection; other keys (undo, the
   views) still reach the app, and opening the window keeps a tool's pending point. The session track records only that
-  it opened and closed and what an OK applied: no keystroke, and no draft a Cancel dropped. Not here: upstream's
+  it opened and closed and what an OK applied: no keystroke, and no draft a Cancel dropped. A replay's caption names the
+  tool a step was drawn with while the window stood open beside it, and the window only when no tool or dialog was out. Not here: upstream's
   saved-model compression and Also save as rows (not ported), its one-line License field (NuoCAD's takes a whole licence
   text with its line breaks), its "not text" caption (every NuoCAD property is text: each step was checked when it
   landed), and its note names STEP and IGES where NuoCAD's names 3MF and STL.
+- A batch whose last step is a property step that changes nothing reports the last step that landed (its feature and
+  change report), not the empty result of the step that landed nothing.
 - A property set while a sketch is open no longer keeps `sketch.cancel` from cancelling it: a property step concerns no
   sketch (upstream keeps the properties outside the timeline altogether), and the cancel leaves it in place.
 - **3MF metadata** (`file.save_mesh` with `format: 3mf`): Title from the project, Designer from the author, Description

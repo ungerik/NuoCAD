@@ -496,7 +496,8 @@ export class Replayer {
     // steps in the log"). Opening never runs a builder.
     if (step.command.includes("/")) return { result: { ...base, status: "ok", memoHit: false } };
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
-    // nothing a memo keys. A step an amend or a retract of an earlier one pushed past the limits fails, as a call would.
+    // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
+    // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
     if (isMetadataCommand(step.command)) {
       const error = applyMetadataStep(step.command, p, ctx.metadata);
       return { result: error === null ? { ...base, status: "ok", memoHit: false } : { ...base, status: "failed", error, memoHit: false } };

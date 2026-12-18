@@ -167,7 +167,7 @@ describe("design property checks (upstream metadata.rs)", () => {
 
   // Value: protects=upstream's the_limits_refuse_growth: at most 256 keys and 256 KiB, a refusal naming the design's
   // properties; fails_when=the design grows past either limit; why_new=new commands; seam=metadata.ts withValues;
-  // no_claim=a file written past the limits (a log can't hold one: every step was checked when it landed).
+  // no_claim=a design a retract left past the limits (its own test below).
   it("refuses growth past 256 keys", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${i}`, {}])) }));
@@ -235,22 +235,84 @@ describe("design property steps in the log", () => {
     expect(ops.getState().steps.every((s) => s.status === "ok" || s.status === "retracted")).toBe(true);
   });
 
-  // Value: protects=replay checks the limits again: a retract of an earlier remove that brings a key back pushes a later
-  // set past 256 keys, and that later step fails while the rest of the design stands; fails_when=applyMetadataStep stops
-  // checking the limits on replay (the design then holds 257 keys no call could have set) or the failure throws;
-  // why_new=the existing tests only refuse calls as they land, never a step pushed past by a retract; seam=replay.ts
-  // applyMetadataStep; no_claim=what the timeline shows for the failed step.
-  it("fails a later step a retract pushed past the limits", () => {
+  // Value: protects=the byte limit is the object's compact JSON to the byte, from an empty design, one with keys, and a
+  // call that adds and replaces keys at once; fails_when=withValues' size counted from the changed entries is off by the
+  // braces or a comma (it adds them instead of serialising the whole object again); why_new=code review: the limit check
+  // serialised the whole object twice per call; seam=metadata.ts withValues; no_claim=replay (no limit there).
+  it("counts the 256 KiB limit to the byte", () => {
+    // {"description":"…"} is 18 bytes around the text.
+    const fill = (n: number) => "x".repeat(n);
+    const empty = new PilotCadOps(kernel, solver);
+    expect(reason(set(empty, { key: "description", value: fill(MAX_TOTAL_BYTES - 17) }))).toBe("design properties are limited to 256 keys and 256 KiB");
+    must(set(empty, { key: "description", value: fill(MAX_TOTAL_BYTES - 18) }));
+    expect(JSON.stringify(read(empty).metadata).length).toBe(MAX_TOTAL_BYTES);
+
+    // {"author":"A","description":"…"}: the author's entry and a comma more.
+    const keyed = new PilotCadOps(kernel, solver);
+    must(set(keyed, { key: "author", value: "A" }));
+    const room = MAX_TOTAL_BYTES - JSON.stringify({ author: "A", description: "" }).length;
+    expect(reason(set(keyed, { key: "description", value: fill(room + 1) }))).toBe("design properties are limited to 256 keys and 256 KiB");
+    must(set(keyed, { values: { author: "AB", description: fill(room - 1) } }));
+    expect(JSON.stringify(read(keyed).metadata).length).toBe(MAX_TOTAL_BYTES);
+    // At the limit, a call that removes one key and grows another by its entry and comma lands; one byte more does not.
+    expect(reason(set(keyed, { values: { author: null, description: fill(room + 14) } }))).toBe("design properties are limited to 256 keys and 256 KiB");
+    must(set(keyed, { values: { author: null, description: fill(room + 13) } }));
+    expect(JSON.stringify(read(keyed).metadata).length).toBe(MAX_TOTAL_BYTES);
+  });
+
+  // Value: protects=a batch whose last step is a property step that changes nothing still reports the step that landed:
+  // its feature and change report; fails_when=the batch copies its last step's result (an empty feature, no change
+  // report, though an entry landed); why_new=code review: before property steps every batch step that returned ok
+  // landed an entry; seam=cadops.ts batch; no_claim=a batch's change report across several landed steps.
+  it("reports the step that landed when a batch ends with a property step that changes nothing", () => {
     const ops = new PilotCadOps(kernel, solver);
+    const step = { command: "document.metadata.set", params: { key: "author", value: "X" }, intent: "set the author" };
+    const r = must(ops.batch([step, step], meta(ops, "set the author twice")));
+    expect(r.feature).not.toBe("");
+    expect(r.feature).toBe(r.batch![0]!.feature);
+    expect(r.batch![1]!.feature).toBe("");
+    expect(r.changed?.metadata).toEqual(["author"]);
+  });
+
+  // Value: protects=a refusal's pointer names a key holding `/` or `~` as RFC 6901 escapes it; fails_when=the key goes
+  // into the pointer raw (`/values/a/b` points at key b inside a); why_new=code review; seam=metadata.ts setEntries;
+  // no_claim=the reason's wording.
+  it("escapes a refused key in the error's pointer", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    expect(refused(set(ops, { values: { "a/b": "x" } }), "BadParams").context?.["pointer"]).toBe("/values/a~1b");
+    expect(refused(set(ops, { values: { "x~y": "x" } }), "BadParams").context?.["pointer"]).toBe("/values/x~0y");
+  });
+
+  // Value: protects=replay applies what a property step records, whatever the whole object's size: a retract of an earlier
+  // remove that brings keys back leaves a later set past 256 keys or 256 KiB, and that step still builds, so the export
+  // gate is not shut by a step the timeline does not show (no row to amend or delete); the next call that grows the
+  // object is refused, one that shrinks it lands; fails_when=applyMetadataStep checks the limits on replay again (the
+  // step fails and file.save_mesh refuses, naming it); why_new=code review: a retract left an unfixable export refusal;
+  // seam=metadata.ts applyMetadataStep, dxfops.ts exportGateError; no_claim=the 3MF bytes.
+  it("keeps a later step a retract left past the limits, and the export open", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops);
     must(set(ops, { values: Object.fromEntries(Array.from({ length: MAX_KEYS }, (_, i) => [`org.k${i}`, {}])) }));
     const removed = must(remove(ops, { key: "org.k0" }));
     const later = must(set(ops, { key: "org.new", value: {} }));
     must(ops.retract(removed.feature, meta(ops, "bring org.k0 back")));
-    const step = ops.getState().steps.find((s) => s.stepId === later.feature)!;
-    expect(step.status).toBe("failed");
-    expect(read(ops).metadata).toHaveProperty("org.k0");
-    expect(read(ops).metadata).not.toHaveProperty("org.new");
-    expect(Object.keys(read(ops).metadata)).toHaveLength(MAX_KEYS);
+    expect(ops.getState().steps.find((s) => s.stepId === later.feature)!.status).toBe("ok");
+    expect(Object.keys(read(ops).metadata)).toHaveLength(MAX_KEYS + 1);
+    must(ops.file.saveMesh());
+    expect(reason(set(ops, { key: "org.one_more", value: {} }))).toBe("design properties are limited to 256 keys and 256 KiB");
+    must(remove(ops, { key: "org.new" }));
+
+    // The reviewer's case, by size: 60 KiB values brought back by a retract push a later set past 256 KiB.
+    const big = (tag: string) => ({ blob: tag.repeat(60 * 1024) });
+    const sized = new PilotCadOps(kernel, solver);
+    box(sized);
+    must(set(sized, { values: { "com.a.a": big("a"), "com.a.b": big("b"), "com.a.c": big("c") } }));
+    const gone = must(remove(sized, { keys: ["com.a.a", "com.a.b"] }));
+    const grown = must(set(sized, { values: { "com.b.a": big("d"), "com.b.b": big("e") } }));
+    must(sized.retract(gone.feature, meta(sized, "bring the first two back")));
+    expect(sized.getState().steps.find((s) => s.stepId === grown.feature)!.status).toBe("ok");
+    expect(JSON.stringify(read(sized).metadata).length).toBeGreaterThan(MAX_TOTAL_BYTES);
+    must(sized.file.saveMesh());
   });
 
   // Value: protects=a step a retract left with nothing to change keeps every other key on replay; fails_when=

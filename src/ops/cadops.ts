@@ -2172,7 +2172,9 @@ export class PilotCadOps implements CadOps {
           if (notBuilt) return abort(notBuilt);
           results.push(r.value);
         }
-        const last = results.at(-1)!;
+        // The batch reports its last step that landed an entry: a design property step that changed nothing lands none
+        // (an empty feature, no change report), and would hide the steps before it.
+        const last = [...results].reverse().find((r) => r.feature !== "") ?? results.at(-1)!;
         return ok({ ...last, operationId: meta.operationId, batch: results });
       });
     });
