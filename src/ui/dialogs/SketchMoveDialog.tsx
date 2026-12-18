@@ -9,7 +9,7 @@ import { useStore } from "../store";
 import { Frame, useApply } from "./Dialogs";
 import { Input } from "./PatternDialog";
 import { formatLength } from "../sketch/snap";
-import { moveCall, pivot, poseAt, poseOf, typeAnchor, type SketchMoveDialogState } from "./sketchMove";
+import { clearCenter, moveCall, pivot, poseAt, poseOf, typeAnchor, type SketchMoveDialogState } from "./sketchMove";
 
 export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
   const s = useStore.getState();
@@ -54,7 +54,7 @@ export function SketchMoveDialog({ d }: { d: SketchMoveDialogState }) {
         onClear={() => patch({ entities: [], input: 0 })}
       />
       <span className="lbl">Center</span>
-      <Input text={center} filled={d.center !== null} active={d.input === 1} title="click the sketch point the entities turn about (none: the middle of the entities)" onActivate={() => patch({ input: 1 })} onClear={() => patch({ center: null, input: 1 })} />
+      <Input text={center} filled={d.center !== null} active={d.input === 1} title="click the sketch point the entities turn about (none: the middle of the entities)" onActivate={() => patch({ input: 1 })} onClear={() => patch({ ...(sk ? clearCenter(d, sk) : { center: null }), input: 1 })} />
       <span className="lbl">From</span>
       <Input text={point(d.from)} filled={d.from !== null} active={d.input === 2} title="click the sketch point to move from; with To picked, X and Y Distance take the move between them" onActivate={() => patch({ input: 2 })} onClear={() => patch({ from: null, input: 2 })} />
       <span className="lbl">To</span>

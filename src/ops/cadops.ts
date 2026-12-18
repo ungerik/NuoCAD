@@ -26,7 +26,7 @@ import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/in
 import type { DxfExport } from "../sketch/dxf.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type Topology, type Vec2 } from "../kernel/types.js";
-import { isAngle, isDimension, MODEL_RANGE_MM, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
+import { isAngle, isDimension, MODEL_RANGE_MM, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
@@ -35,7 +35,7 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, NESTED, pointPick, edgeDecision, extrudeMayName, onPathOf, profileDecision, Replayer, selectProfiles, sessionOpener, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, NESTED, pointPick, edgeDecision, extrudeMayName, onPathOf, profileDecision, Replayer, selectProfiles, sessionOpener, splitsSeenOf, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
@@ -1815,6 +1815,7 @@ export class PilotCadOps implements CadOps {
       params = named.value;
       const reference = referenceValueError(step, params);
       if (reference) return fail(reference);
+      params = this.withoutShownCurves(step, params);
       const kept = this.amendDecision(step, params);
       // A dimensioned shape's value edit keeps its roles in the order they were typed: the record pairs them by that order.
       // A dimension's value edit records the value signed as the side it kept (negative when flipped), so a later amend of
@@ -2032,7 +2033,9 @@ export class PilotCadOps implements CadOps {
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
    *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
-   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile). */
+   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile).
+   *  A surface extrude's or engrave's `curves` are the list as later cuts left them (StepResult.followed), as upstream's
+   *  stored list is rewritten at a cut: sent back in an amend, they change nothing (splitsSeen). */
   foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
@@ -2062,7 +2065,10 @@ export class PilotCadOps implements CadOps {
         const maker = typeof bound === "string" ? (this.state.makerOf.get(bound) ?? bound) : undefined;
         bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
       }
-      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
+      // A surface extrude's or engrave's curves as later cuts left them, as upstream's list rewritten at a cut.
+      const followed = this.state.steps.find((r) => r.stepId === s.stepId)?.followed;
+      const params = followed ? { ...structuredClone(s.params), curves: [...followed] } : structuredClone(s.params);
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
     });
   }
 
@@ -2811,10 +2817,13 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.engrave": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        return composeDecided(undefined, changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"]);
+        return withSplitsSeen(composeDecided(undefined, changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"]), this.splitsSeen(step, merged, params, changed("sketch")));
       }
-      case "surface.extrude":
-        return changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : step.decided;
+      case "surface.extrude": {
+        const { splits_seen: _s, ...decided } = step.decided ?? {};
+        void _s;
+        return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, params, changed("sketch")));
+      }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "surface.thicken": {
@@ -2874,6 +2883,36 @@ export class PilotCadOps implements CadOps {
     const sketch = this.state.sketches.get(String(params["sketch"]));
     const profiles = sketch ? (params["profiles"] === undefined ? NESTED : (acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]))) : undefined;
     return profiles ? { profiles } : undefined;
+  }
+
+  /**
+   * The cuts an amend's curve list already reflects, for a surface extrude's or an engrave's entry. Upstream's
+   * follow_split_curve rewrites the stored list at a cut, and a later edit's list stands as given; NuoCAD follows the
+   * cuts on replay (replay.ts splitsAfter) and shows the list as followed (foldedSteps). An amend whose `curves` is that
+   * list never gets here (withoutShownCurves drops it). One that names another list records each cut the sketch has now, as the curve it cut and the pieces it gave, so replay does not follow those
+   * again: the amend named the pieces it wanted. A cut that runs again and cuts otherwise (its step amended) is followed.
+   * An amend that names no curves and keeps its sketch keeps what the step had.
+   */
+  /** An amend's params without a surface extrude's or engrave's `curves` when they are the list as shown (foldedSteps:
+   *  the step's list as later cuts left it): sent back unchanged, they change nothing, and the cuts are still followed
+   *  (Edit Engrave's OK after a depth edit; a Break taken back leaves the list as the step had it). */
+  private withoutShownCurves(step: FoldedStep, params: Record<string, unknown>): Record<string, unknown> {
+    if (step.command !== "surface.extrude" && step.command !== "solid.engrave") return params;
+    if (!Array.isArray(params["curves"]) || ("sketch" in params && params["sketch"] !== step.params["sketch"])) return params;
+    const shown = this.foldedSteps().find((x) => x.stepId === step.stepId)?.params["curves"];
+    if (canonical(params["curves"].map(String)) !== canonical(shown)) return params;
+    const { curves: _c, ...rest } = params;
+    void _c;
+    return rest;
+  }
+
+  private splitsSeen(step: FoldedStep, params: Record<string, unknown>, sent: Record<string, unknown>, sketchChanged: boolean): readonly CurveSplit[] | undefined {
+    const had = splitsSeenOf(step.decided);
+    if (!("curves" in sent) && !sketchChanged) return had;
+    if (!Array.isArray(params["curves"])) return undefined;
+    const splits = this.state.sketches.get(String(params["sketch"]))?.model.splits ?? [];
+    const seen = splits.flatMap((x) => (x.step === undefined ? [] : [{ curve: x.curve, pieces: [...x.pieces], step: x.step }]));
+    return seen.length ? seen : undefined;
   }
 
   /** What a surface extrude's index and point picks mean now (as an extrude's), for its entry; nothing for its default,
@@ -3663,6 +3702,12 @@ function numberedRole(id: string, path: string, role: string, kind: string, step
   if (!POSITIONAL_ROLE.test(role)) return null;
   const what = kind === "vertex" ? "corner" : kind;
   return badParams(id, path, `a ${what} named by a stable role: ${role} on step ${step} holds a number by position, which moves when an earlier step is amended; name a face, edge or corner with a role (an extrude's, a fillet's round, a boolean's)`, role);
+}
+
+/** A decision with the cuts an amend's curve list already reflects (CadOps.splitsSeen), or without any. */
+function withSplitsSeen(decided: Decided | undefined, seen: readonly CurveSplit[] | undefined): Decided | undefined {
+  if (seen === undefined) return decided;
+  return { ...(decided ?? {}), splits_seen: seen };
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */

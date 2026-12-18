@@ -107,7 +107,8 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   - Deleting a curve an offset follows releases the offset (e0c81dbd39, 88d156f2de; `releaseOffsetsFollowing`):
     its copies stay as plain curves and their distance dimension goes, as upstream's plain release. A Trim that
     takes a whole source away is still refused, as upstream's. The `sketch-offset-modify` session was recorded
-    again: its refused "a source cannot go alone" step now lands.
+    again: its refused "a source cannot go alone" step now lands. A source and the offset's dimension named in one
+    delete is no error: the release takes the dimension (as upstream's `sketch_delete`, which sorts the ids first).
   - Offset leaves out a short line its neighbours' copies overrun and joins them at their crossing (6c157cd66c,
     694dad64cd, 241d58d2cc, #32535; `withoutOverrunLines`): upstream's 62 × 48 rectangle with a 0.8 mm cut corner
     offsets 4.5 mm inward as four lines, where it was refused. An amend the refresh refuses reports "over-constrain
@@ -119,9 +120,18 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
 - **Sketch edits:**
   - Break and Trim of a curve a `surface.extrude` lists in `curves` put every piece in its place (53fceb367d;
     `src/sketch/modify.ts` records the splits, `src/ops/replay.ts` follows them; a sketch finish's cached result
-    keeps them). Only cuts after the extrude are followed, a piece already listed is not listed twice, and
-    `solid.engrave` does not follow yet. Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
+    keeps them). Only cuts after the extrude are followed, and a piece already listed is not listed twice. A trim
+    along a path whose later crossing takes away a piece an earlier crossing made leaves the list with the pieces
+    that are left (562c20a7). `solid.engrave`'s `curves` (NuoCAD's own command) follow the same way, beyond upstream's change (owner decision
+    2026-12-18; `tests/engrave.test.ts`, and the `engrave` session gains a Break after the V cut). Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
     fence wall broken and trimmed after the sweep.
+    A step's `curves` read as later cuts left them (the snapshot's step params, `StepResult.followed`), as upstream's
+    list rewritten at a cut, a failed step too; sent back unchanged in an amend they change nothing, and the cuts are
+    still followed. An amend that names another list takes it as given: the cuts the sketch had then are recorded as
+    the curve each cut and the pieces it gave (`decided.splits_seen`, `cadops.ts` `splitsSeen`), so an amend of the
+    curves after a Break no longer sweeps or cuts the pieces left out, and a cut that runs again and cuts another curve,
+    or the same one into more pieces, is still followed. The record is compared by the cutting step, the curve and the
+    number of pieces, not their ids, so retracting an earlier cut that renumbers the pieces keeps the pick.
   - Fillet of a whole circle and a line at their first crossing, `at` keeping the half of the circle it lies on
     (cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280; `src/sketch/corners.ts` `openCircleCorner`); `at` left
     `sketch.fillet`'s `rejectedModes`. Until the T-junction work (#28556) a line held past the circle is refused;
@@ -134,7 +144,8 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   new `src/sketch/dxf3d.ts`, without upstream's `three_d` hint, which stays refused; `tests/dxf-import.test.ts`).
 - **`inspect.measure`** takes `count_only` and `limit`/`offset` paging with `truncated`, and every reply carries
   `body_count` (711a833fe1; `src/ops/commands/inspect.measure.ts`, `cadops.ts` `measureRead`, `spec/cad-api.ts`).
-  Tests: `tests/inspect-measure.test.ts`; the `stl-export` session gains four reads.
+  A `count_only` known only at run time is typed as either reply. Tests: `tests/inspect-measure.test.ts`; the
+  `stl-export` session gains four reads.
 - **Sketch Move/Copy is a dialog with handles** (7e99baf300, with the in-plane handles of 270e96a7d8; new
   `src/ui/dialogs/sketchMove.ts`, `SketchMoveDialog.tsx`, `src/ui/sketch/moveDialog.ts`,
   `src/ui/viewport/SketchMoveHandles.tsx`): Entities, Center, From and To, X and Y Distance, Angle, Create Copy, a
@@ -142,14 +153,18 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   to the canvas step and 5° (Alt, Ctrl or Cmd frees them); Move Anchor moves only the pivot, snapping to lines and
   the grid. NuoCAD's two-click Move tool is gone. Not ported: the 3D manipulator (`spatial`, `rotation` stay
   refused), expressions in the fields, Tab between fields; with no Center the turn goes about the shown pivot, not
-  the sketch origin. Tests: `tests/ui-sketch-move.test.ts`, `tests/sketch-move-handles-overlay.test.ts`, session
+  the sketch origin. Picking or clearing a Center after a turn is typed keeps the staged geometry where it is (X and
+  Y Distance are written for the new pivot). Tests: `tests/ui-sketch-move.test.ts`, `tests/sketch-move-handles-overlay.test.ts`, session
   `sketch-move-copy`.
 - **Smaller UI ports:**
   - Double Esc no longer finishes a sketch by default; a stored on from before is read as off once
     (f44cc19ede; `src/ui/prefs.ts`, `escape_twice_migrated`).
-  - Cancel puts back the selection Fillet, Combine, Pattern, Offset, Measure or Intersect took, unless the design or
+  - Cancel puts back the selection Fillet, Combine, Pattern, Offset, Move/Copy, Measure or Intersect took, unless the design or
     open sketch changed, something newer was selected or a replay runs (787e78ab39, aff37b258d, e82b91ef5b without
     its construction-window half; `src/ui/store.ts` `cancelDialog`).
+  - Move/Copy, Offset, the sketch patterns and Intersect close when their sketch is finished or another opens
+    (lib.rs `sketch_closed_in`, #7424; `src/ui/store.ts` `SKETCH_ONLY_DIALOGS`), so an OK cannot act on the next
+    sketch's curves of the same ids.
   - The Undo and Redo tooltips name the next change, "Undo Extrude (Ctrl+Z)" (a9de4af40e; `cadops.ts`
     `nextUndoRedo`, the snapshot's `undoRedo`, `AppBar.tsx`).
   - The Join and Fillet previews keep the body's colour and tint only the faces they add, found by step id in each
@@ -167,8 +182,10 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
 - **Attribution:** `ATTRIBUTION.md` has rows for the files this port adapted or re-implemented, and
   `src/sketch/dxf3d.ts` carries the guide §2.2 header. `scripts/check-port-docs.sh` now checks the pin of the vendored
   icon and generated UI rows and the porting guide's §1 namespace counts against the overlay.
-- **Tool definitions:** 637,816 bytes in `docs/cad-api.md` (635,826 at the pin move), from the longer profiles, the
-  `inspect.measure` descriptions and the `sketch.dimension` `far` row schema.
+- **Tool definitions:** 637,288 bytes in `docs/cad-api.md` (635,826 at the pin move), from the longer profiles, the
+  `inspect.measure` descriptions and the `sketch.dimension` `far` row schema. `engine.script_types` and `model.select`
+  are read-only and `file.export_face_dxf` is file-io in the catalogue (`scripts/gen-catalogue.ts`), as upstream's
+  params docs say; they had defaulted to mutating.
 
 ## Unreleased: pin moved to b01cd951 (2026-12-17)
 
@@ -206,7 +223,8 @@ decision is in its ledger row. The ports that follow from it come in their own c
 - **Two stand-in icons** drawn for NuoCAD, as upstream's masters are brand-licensed: `face_offset_curve`
   (`surface.offset_curve`'s master changed) and `living_hinge`.
 - **Regenerated at the pin:** the command snapshot and catalogue, the command icons, the theme tokens, and the pin
-  facts in the porting guide, `docs/cad-api.md` (557 tools, 635,168 bytes of tool definitions) and `ATTRIBUTION.md`.
+  facts in the porting guide, `docs/cad-api.md` (557 tools, 635,826 bytes of tool definitions; 635,168 before the
+  `document.metadata*` schemas joined) and `ATTRIBUTION.md`.
 
 ## Unreleased: 3MF text that reads back as written (2026-12-18)
 

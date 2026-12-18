@@ -360,3 +360,102 @@ describe("GeometryKernel sweep and revolve", () => {
     expect(() => kernel.revolve(across, frame, axis, 360)).toThrow(/crosses the axis/);
   });
 });
+
+describe("solid.engrave follows a Break or Trim of a listed curve", () => {
+  // Value: protects=a Break or Trim after the engrave of a curve it lists puts every piece in its list, as surface.extrude
+  // follows them (upstream follow_split_curve, 53fceb367d; owner decision 2026-12-18 to extend it to NuoCAD's engrave),
+  // so the groove keeps its whole run; undo and redo agree; fails_when=the engrave keeps only the piece that keeps the
+  // id (a third of the groove after a Break); why_new=the owner's decision; seam=replay engrave (followSplits).
+  // A 30 mm line along y = 15 with construction lines at x = 15 and 25, cut with a 90° V 2 deep: the half cones at the
+  // inner ends of the pieces lie inside the neighbouring groove, so a Break leaves the volume as it was.
+  const cuts = [
+    ["break", "sketch.break", { curve: "l1", at: [20, 15] }, A * 30 + CONE],
+    ["trim", "sketch.trim", { curve: "l1", at: [20, 15] }, A * 20 + 2 * CONE],
+  ] as const;
+  for (const [how, cut, params, want] of cuts) {
+    it(`${how}: the groove follows every piece`, () => {
+      const { ops, path } = blockPath((o) => {
+        line(o, [[5, 15], [35, 15]]);
+        for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+      });
+      landed(must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 })));
+      close(removed(ops), A * 30 + CONE);
+      must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+      must(ops.execute(cut, structuredClone(params) as Record<string, unknown>, meta(ops, `${how} the line in the middle`)));
+      must(ops.sketch.finish({}, meta(ops, "done again")));
+      close(removed(ops), want);
+      for (let i = 0; i < 3; i++) must(ops.undo(meta(ops, "back")));
+      close(removed(ops), A * 30 + CONE);
+      for (let i = 0; i < 3; i++) must(ops.redo(meta(ops, "again")));
+      close(removed(ops), want);
+    });
+  }
+
+  // Value: protects=an amend of the curves after a cut keeps the list it names, as upstream's stored list stands once a
+  // later edit sets it; fails_when=Edit Engrave cuts the pieces the user left out (the whole 30 mm groove for a 10 mm
+  // pick); why_new=Codex outside review of the b01cd951 port; seam=CadOps.splitsSeen and replay splitsAfter.
+  it("an amend after a Break keeps the piece it names", () => {
+    const { ops, path } = blockPath((o) => {
+      line(o, [[5, 15], [35, 15]]);
+      for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+    });
+    const r = must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 }));
+    must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [20, 15] }, meta(ops, "break the line")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    close(removed(ops), A * 30 + CONE);
+    // The step's curves read as the cut left them (foldedSteps, as upstream's list rewritten at the cut), and Edit
+    // Engrave's OK with them changes nothing: the cut is still followed, so taking the Break back keeps the groove.
+    const shown = () => ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["curves"];
+    expect(shown()).toEqual(["l1", "l4", "l5"]);
+    must(ops.amend(r.feature, { curves: shown() as string[], tool: { ...V90, depth: 2 } }, meta(ops, "OK with the curves shown")));
+    close(removed(ops), A * 30 + CONE);
+    const brk = ops.getState().steps.find((s) => s.command === "sketch.break")!.stepId;
+    must(ops.retract(brk, meta(ops, "take the Break back")));
+    close(removed(ops), A * 30 + CONE);
+    expect(shown()).toEqual(["l1"]);
+    must(ops.undo(meta(ops, "the Break again")));
+    must(ops.amend(r.feature, { curves: ["l1"] }, meta(ops, "only the first piece")));
+    close(removed(ops), A * 10 + CONE);
+    expect(shown()).toEqual(["l1"]);
+  });
+
+  // Value: protects=an engrave that fails because a piece it follows is gone still reads with the pieces in its list, so
+  // Edit Engrave starts from them and the user takes the missing one out; fails_when=the failed step shows its list as
+  // stored ([l1]) and an OK drops the surviving middle piece silently; why_new=fix-check review of the amend fix;
+  // seam=replay engrave followedIn on its failure path.
+  it("a failed engrave still lists the pieces it follows", () => {
+    const { ops, path } = blockPath((o) => {
+      line(o, [[5, 15], [35, 15]]);
+      for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+    });
+    const r = must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 }));
+    must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [20, 15] }, meta(ops, "break the line")));
+    must(ops.sketch.delete({ entities: ["l5"] }, meta(ops, "the last piece goes")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expect(steps(ops)[0]!.status).toBe("failed");
+    const shown = ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["curves"];
+    expect(shown).toEqual(["l1", "l4", "l5"]);
+    must(ops.amend(r.feature, { curves: ["l1", "l4"] }, meta(ops, "the pieces left")));
+    close(removed(ops), A * 20 + CONE);
+  });
+
+  // Value: protects=an engrave that fails because its target is gone, not its curves, still reads with the pieces it
+  // follows, so Edit Engrave neither shows the stored list nor drops a pick of the first piece as unchanged;
+  // fails_when=the failure on the target path returns without followedIn and the step shows [l1]; why_new=Codex re-check
+  // of the amend fix; seam=replay engrave's shown wrapper.
+  it("an engrave whose target is gone still lists the pieces it follows", () => {
+    const { ops, block, path } = blockPath((o) => {
+      line(o, [[5, 15], [35, 15]]);
+      for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+    }, false);
+    const r = must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 }));
+    must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [20, 15] }, meta(ops, "break the line")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    must(ops.retract(block.feature, meta(ops, "take the block back")));
+    expect(steps(ops)[0]!.status).toBe("failed");
+    expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["curves"]).toEqual(["l1", "l4", "l5"]);
+  });
+});

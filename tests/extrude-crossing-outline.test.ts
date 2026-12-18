@@ -46,6 +46,34 @@ describe("an extrude of every profile and an outline that crosses itself", () =>
     expect(stepWarning(picked.ops, picked.block.feature)).toBeUndefined();
   });
 
+  // Value: protects=the note's two NuoCAD-side rules: the default (no profiles) says it only when nothing nests (upstream
+  // stores All then; with a hole drawn the default is the nested rule and the note stays quiet, while "all" still says
+  // it), and it names the sketch and the extrude as the timeline calls them now (an unnamed sketch Sketch<n>, the extrude
+  // numbered among the extrudes still in the design, a retracted one not counted); fails_when=the default with a hole
+  // says it, an unnamed sketch is named by its step id or off by one, or a retracted extrude shifts the number;
+  // why_new=the cases above name their sketch, extrude once and draw nothing nested, so replay.ts's nested condition,
+  // sketchNameOf's fallback and extrudeNameOf's retracted filter never ran; seam=none; no_claim=upstream's wording for
+  // a nested selection (it has no note for one).
+  it("stays quiet for the default when a hole nests, and names an unnamed sketch and a renumbered extrude", () => {
+    const crossing = (profiles?: unknown) => {
+      const ops = new PilotCadOps(kernel, solver);
+      const sketch = must(ops.sketch.create({ plane: "XY" }, meta(ops, "an unnamed sketch"))).feature;
+      must(ops.execute("sketch.line", { points: [[0, 0], [40, 0], [40, 30], [20, 30], [20, 10], [0, 10]], closed: true, infer: true }, meta(ops, "the notched outline")));
+      for (const [line, value] of [["l1", 40], ["l2", 30], ["l3", 20]] as const) must(ops.execute("sketch.dimension", { entities: [line], value }, meta(ops, `${line} is ${value}`)));
+      const wall = must(ops.execute("sketch.dimension", { entities: ["l4"], value: 20 }, meta(ops, "the notch wall"))).feature;
+      must(ops.sketch.circleCenter({ center: [30, 20], radius: 2 }, meta(ops, "a hole in the block")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      // An extrude taken back before the block's: the block is still the design's first extrude.
+      const gone = must(ops.solid.extrude({ sketch, distance: 3, name: "Gone" } as never, meta(ops, "a trial")));
+      must(ops.retract(gone.feature, meta(ops, "not this one")));
+      const block = must(ops.solid.extrude({ sketch, distance: 10, name: "Block", ...(profiles ? { profiles } : {}) } as never, meta(ops, "the block")));
+      must(ops.amend(wall, { value: 35 }, meta(ops, "the wall past the bottom")));
+      return stepWarning(ops, block.feature);
+    };
+    expect(crossing()).toBeUndefined();
+    expect(crossing("all")).toBe("the outline of `Sketch1` crosses itself (`l1` and `l4` cross), so it bounds 2 regions and `Extrude1` extrudes each of them");
+  });
+
   // Value: protects=upstream: a loop that only touches itself (a corner on another side, a bow tie whose middle corners
   // meet at one point) says nothing, though it bounds two regions; fails_when=a touch is read as a crossing;
   // why_new=the f29a1ae335 port.

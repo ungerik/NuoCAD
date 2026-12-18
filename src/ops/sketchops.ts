@@ -1274,8 +1274,11 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const named = ids.map((id, i) => str(id, `entities[${i}]`));
       // A curve an offset follows can go: the offset is released and its copies stay as ordinary curves (upstream
       // e0c81dbd39), before the curves go so the copies' dimension leaves with the offset.
+      const constraints = new Set(m.constraints.map((c) => c.id));
       releaseOffsetsFollowing(m, deletedCurves(m, named));
-      deleteEntities(m, named);
+      // The offset's dimension named too has left with it (upstream sketch_delete sorts the ids before the release, and
+      // a constraint already gone is no error).
+      deleteEntities(m, named.filter((id) => !constraints.has(id) || m.constraints.some((c) => c.id === id)));
       pruneLinks(m);
       pruneOffsets(m);
       return { created: created(), strict: false };
@@ -2578,14 +2581,14 @@ export function midpointOrientation(ty: string, a: Vec2, b: Vec2, textAt: Vec2 |
   return autoOrientation(ty, a, b, textAt);
 }
 
-/** Upstream sketch_delete: curves (their own points go when no other curve uses them), points (the curves on them
- *  go too) and constraints; constraints that name anything removed go with it. The origin stays. */
 /** The curves a delete of `ids` takes away: those named and those on a named point. */
 function deletedCurves(m: SketchModel, ids: readonly string[]): Set<string> {
   const named = new Set(ids);
   return new Set(m.curves.filter((c) => named.has(c.id) || curvePoints(c).some((q) => named.has(q))).map((c) => c.id));
 }
 
+/** Upstream sketch_delete: curves (their own points go when no other curve uses them), points (the curves on them
+ *  go too) and constraints; constraints that name anything removed go with it. The origin stays. */
 export function deleteEntities(m: SketchModel, ids: readonly string[]): void {
   const curves = new Set<string>(), points = new Set<string>(), cons = new Set<string>();
   for (const id of ids) {

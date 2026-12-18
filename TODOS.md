@@ -450,8 +450,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - **Circle-line fillet leftovers:** a line whose part past the circle is held (or whose length is held) is
     refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
     Fillet tool does not send its click as `at`.
-  - **Break/Trim follow-up (owner question):** `solid.engrave`'s `curves` (NuoCAD's own command) do not follow a
-    later Break or Trim; upstream's change covers `surface.extrude` only.
   - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
     and `rotation` and 3D sketch curves), `sketch_move_classic`, expressions in the fields, Tab between fields,
     arrows giving way head-on, the anchor snapping to points and non-line curves.

@@ -418,6 +418,10 @@ export function mergeMeshes(prev: ReadonlyMap<string, DisplayTessellation>, snap
   return next;
 }
 
+/** The dialogs of commands upstream enables only in a sketch (`enabled(in_sketch)`): Move/Copy, Offset, Rectangular and
+ *  Circular Pattern, Intersect. */
+const SKETCH_ONLY_DIALOGS: ReadonlySet<string> = new Set(["sketchMove", "offset", "sketchPattern", "intersect"]);
+
 export const useStore = create<AppState>()((set, get) => {
   /** Keeps tab, tool and selection consistent with the committed state after every snapshot (ui-egui lib.rs:754-759).
    *  `also` adds to the same store update (a replay's new position lands together with the prefix it shows). */
@@ -433,6 +437,11 @@ export const useStore = create<AppState>()((set, get) => {
     // anew, so the old index would light, and preselect for Fillet, another one.
     const meshOf = new Map(snap.bodies.map((b) => [b.name, b.meshId]));
     const before = new Map((get().snapshot?.bodies ?? []).map((b) => [b.name, b.meshId]));
+    // A dialog whose command works only in a sketch (Move/Copy, Offset, the patterns, Intersect) has nothing left to work
+    // on once its sketch closes or another opens: it is cancelled rather than staying open to act on the next sketch's
+    // ids (lib.rs sketch_closed_in, #7424).
+    const wasOpen = get().snapshot?.state.activeSketch ?? null;
+    const orphaned = SKETCH_ONLY_DIALOGS.has(get().dialog?.kind ?? "") && (snap.state.activeSketch === null || snap.state.activeSketch !== wasOpen);
     set((s) => ({
       snapshot: snap,
       meshes: mergeMeshes(s.meshes, snap),
@@ -448,6 +457,7 @@ export const useStore = create<AppState>()((set, get) => {
       ),
       ...also?.(s),
     }));
+    if (orphaned) get().cancelDialog();
   };
 
   /** Runs `run` after everything queued before it has answered; busy holds until the queue is empty. */

@@ -15,7 +15,7 @@ const sides = ["l1", "l2", "l3", "l4"];
 
 /** Upstream's bracket: an 80 x 50 rectangle about the origin extruded 10 mm, and RimSketch 10 mm up holding that
  *  rectangle (projected from BaseSketch, or drawn again) and its offset 4 mm in. */
-function bracket(project: boolean) {
+function bracket(project: boolean, side: [number, number] = [0, 0]) {
   const ops = new PilotCadOps(kernel, solver);
   const rectangle = { center: [0, 0], corner: [40, 25] };
   must(ops.sketch.create({ plane: "XY", name: "BaseSketch" }, meta(ops, "the base")));
@@ -26,7 +26,7 @@ function bracket(project: boolean) {
   const outline = project
     ? must(ops.execute("sketch.project", { refs: sides.map((curve) => ({ sketch: "BaseSketch", curve })) }, meta(ops, "the outline, projected"))).created!.curves
     : (must(ops.execute("sketch.rectangle.center", rectangle, meta(ops, "the outline, drawn"))), sides); // its diagonals are construction
-  must(ops.execute("sketch.offset", { curves: outline, distance: 4, side: [0, 0] }, meta(ops, "4 mm in")));
+  must(ops.execute("sketch.offset", { curves: outline, distance: 4, side }, meta(ops, "4 mm in")));
   must(ops.sketch.finish({}, meta(ops, "done")));
   return { ops, sketch };
 }
@@ -54,6 +54,25 @@ describe("an extrude's default profiles are the drawn ones", () => {
         close(volumeOf(ops, "Bracket"), 42_928);
       }
     }
+  });
+
+  // Value: protects=the advice's other limits (upstream has_projected_rim and append_extrude_advice): an outward offset of
+  // a projected outline is no rim (its outer loop is the drawn copy), and a default extrude that makes a new body over a
+  // projected rim gets no join advice; fails_when=the reply's check stops looking at the operation (a new body is told
+  // how to join), or hasProjectedRim is rewritten to accept a projection and an offset in either nesting (an outward
+  // offset then gets advice about a rim it does not have; its two checks, the outer loop projected and the offset's
+  // sources on it, each reject it alone, so dropping one is masked); why_new=the case above offsets inward and joins
+  // only; seam=none; no_claim=a cut over a rim, and a drawn outline beside an unrelated projection.
+  it("gives no rim advice for an outward offset, or for a new body over a rim", () => {
+    const outward = bracket(true, [60, 0]);
+    const out = must(outward.ops.solid.extrude({ sketch: outward.sketch, distance: 3, operation: "join" } as never, meta(outward.ops, "the outward ring")));
+    expect(out.evaluation.status).toBe("ok");
+    expect(out.warnings).not.toContain(PROJECTED_RIM_ADVICE);
+    const inward = bracket(true);
+    const made = must(inward.ops.solid.extrude({ sketch: inward.sketch, distance: 3, name: "Lid" } as never, meta(inward.ops, "a new body over the rim")));
+    expect(made.warnings).not.toContain(PROJECTED_RIM_ADVICE);
+    // The new body is the centre, as the default join's fill (72 x 42 x 3).
+    close(volumeOf(inward.ops, "Lid"), 72 * 42 * 3);
   });
 
   // Value: protects=upstream a_default_join_ignores_a_disjoint_projected_outline: a pad drawn beside a projected outline

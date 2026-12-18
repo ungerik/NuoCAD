@@ -137,6 +137,30 @@ describe("sketch.fillet of a whole circle and a line", () => {
     }
   });
 
+  // Value: protects=a line that runs on through the circle (no end at the crossing) is cut there keeping the piece that
+  // holds it (upstream choose_keep_first: the attached end's side, though it is the shorter); fails_when=the shorter
+  // piece goes whatever holds the line, or a held end is moved off what holds it; why_new=the cases above draw lines
+  // that end at the crossing or whose cut-off piece is free, so endAttached never ran; seam=none; no_claim=NuoCAD's two
+  // refusals (the next test) and upstream's T-junction.
+  it("cuts a line running through the circle on its free side", () => {
+    // The line l2 from (11, 0) to (-5, 0) crosses the circle at (10, 0) (its other crossing, x = -10, is off it); a
+    // lead-in l1 from (11, -5) holds its start. Upstream's rule without the lead-in would cut away the 1 mm outside.
+    const held = open();
+    must(held.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(held, "a circle")));
+    must(held.sketch.line({ points: [[11, -5], [11, 0], [-5, 0]] }, meta(held, "a lead-in and a line into the circle")));
+    const f = must(held.sketch.fillet({ a: "c1", b: "l2", radius: 0.5 }, meta(held, "round where they cross")));
+    // The free 15 mm inside goes; the held 1 mm outside stays, its start where the lead-in holds it.
+    const kept = ends(held, "l2");
+    expect(touches(kept, [11, 0]), "the held start stays").toBeLessThan(1e-9);
+    expect(Math.min(...kept.map((q) => q[0])), "nothing inside the circle").toBeGreaterThan(10 - 1e-6);
+    expect(touches(ends(held, "l1"), [11, 0]), "the lead-in still meets the line").toBeLessThan(1e-9);
+    expect(curve(held, "c1")!.type).toBe("arc");
+    // Oracle as above with r = 0.5: the round's centre at (√110, ±0.5), outside the circle.
+    const round = arcOf(held, f.created!.curves[0]!);
+    expectClose(round.r, 0.5, 1e-7);
+    expectClose(Math.abs(round.c[0] - Math.sqrt(110)) + Math.abs(Math.abs(round.c[1]) - 0.5), 0, 1e-6);
+  });
+
   // Value: protects=NuoCAD's two refusals while upstream's T-junction (#28556) is not ported: a line crossing the circle
   // whose end that would move to the crossing holds other geometry, and one whose length is held, each leaving the
   // circle whole and the line where it was; fails_when=a guard in openCircleCorner is lost and the fillet moves a held

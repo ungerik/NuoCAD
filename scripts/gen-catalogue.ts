@@ -55,9 +55,9 @@ const existing: Record<string, OverlayEntry> = fs.existsSync(overlayPath) ? (JSO
 
 const covered = inScope(registry.commands, ledger.scope).sort((a, b) => (a.id < b.id ? -1 : 1));
 
-const READ_ONLY = new Set(["sketch.inspect", "sketch.solve", "parameters.list", "parameters.users", "parameters.graph", "parameters.complete", "parameters.export", "expr.evaluate", "timeline.inspect", "timeline.dependents", "view.list", "document.inspect", "engine.commands", "engine.describe", "model.faces", "model.edges",
+const READ_ONLY = new Set(["engine.script_types", "model.select", "sketch.inspect", "sketch.solve", "parameters.list", "parameters.users", "parameters.graph", "parameters.complete", "parameters.export", "expr.evaluate", "timeline.inspect", "timeline.dependents", "view.list", "document.inspect", "engine.commands", "engine.describe", "model.faces", "model.edges",
   "model.mesh", "model.threads", "model.body_features", "component.list", "component.links", "component.copies", "component.properties", "component.metadata", "occurrence.properties", "material.list", "material.inspect", "material.properties.validate", "material.properties.directional", "selection.get", "doc.info", "doc.recovery_list", "document.metadata", "document.revision", "sketch.references", "sketch.loose_ends", "view.status_details", "view.pick"]);
-const FILE_IO = new Set(["file.export", "file.insert_step", "file.insert_mesh", "file.save_mesh", "file.save", "doc.open", "sketch.export_dxf", "parameters.import", "parameters.export",
+const FILE_IO = new Set(["file.export_face_dxf", "file.export", "file.insert_step", "file.insert_mesh", "file.save_mesh", "file.save", "doc.open", "sketch.export_dxf", "parameters.import", "parameters.export",
   "file.save_as", "file.revert_saved", "file.export_step", "file.export_stl", "file.export_3mf", "file.export_obj", "file.stl_to_step", "file.export_view_dxf", "doc.recover", "doc.recovery_discard", "sketch.insert_dxf", "sketch.insert_svg", "sketch.insert_airfoil", "sketch.drawing_bounds", "sketch.export_svg", "timeline.export_script", "component.insert_design", "component.update_links", "component.relink", "component.replace_with_link"]);
 
 // History, evaluation-cutoff, camera and document-lifecycle commands never go in a batch: a batch evaluates in

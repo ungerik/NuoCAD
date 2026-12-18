@@ -59,6 +59,20 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
     });
   }
 
+  // Value: protects=a trim path whose later crossing takes away a piece an earlier crossing made (upstream trim_path's
+  // follow_split_curve with no pieces): the wall follows the piece left; fails_when=the list names the piece that is
+  // gone and the extrude fails ("not in the sketch any more"); seam=none.
+  it("a trim path that takes away a piece it made: the wall follows what is left", () => {
+    const { ops, sketch } = wall();
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    // Across the middle piece, then across the piece past x = 20 that the first crossing left.
+    must(ops.execute("sketch.trim.path", { points: [[15, -2], [15, 2], [25, 2], [25, -2]] }, meta(ops, "trim two pieces")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 100, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(area(fresh), 100, 1e-6);
+  });
+
   // Value: protects=a cut before the extrude landed is not followed: the extrude picked from the pieces it made;
   // fails_when=every cut in the sketch's history is spliced in, so a wall picked along one piece grows over the others;
   // why_new=NuoCAD replays the sketch whole, so the cuts carry the step that made them; seam=none.
@@ -71,6 +85,89 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.surface.extrude({ curves: ["l1"], distance: 10, name: "B" }, meta(ops, "a wall along the first piece")));
     expectClose(area(ops), 100, 1e-9);
+  });
+
+  // Value: protects=an amend that names curves after a cut keeps the list it was given (upstream follow_split_curve
+  // rewrites the stored list at the cut, so a later edit's list stands): the wall runs along the piece picked, a cut
+  // after the amend is still followed, an amend of another key keeps that, and a fresh replay agrees; fails_when=the
+  // replay follows every cut made after the extrude was created, so Edit Surface sweeps the pieces the user left out
+  // (300 mm² for a 100 mm² pick); why_new=Codex outside review of the b01cd951 port; seam=CadOps.splitsSeen and replay
+  // splitsAfter.
+  it("an amend after a cut keeps the curves it names", () => {
+    const { ops, sketch, sheet } = wall();
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [15, 0] }, meta(ops, "break the line at both construction lines")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 300, 1e-6);
+    must(ops.amend(sheet, { curves: ["l1"] }, meta(ops, "only the first piece")));
+    expect(walls(ops, sheet)).toEqual(["side:l1"]);
+    expectClose(area(ops), 100, 1e-6);
+    // An amend of the distance alone keeps what the curve amend named.
+    must(ops.amend(sheet, { distance: 20 }, meta(ops, "a taller wall")));
+    expectClose(area(ops), 200, 1e-6);
+    // A cut after the amend is followed: l1 broken again at a new construction line keeps the wall whole.
+    must(ops.sketch.edit({ sketch }, meta(ops, "into the path a third time")));
+    must(ops.sketch.line({ points: [[5, -5], [5, 5]], construction: true }, meta(ops, "a construction line at x = 5")));
+    must(ops.sketch.break({ curve: "l1", at: [2, 0] }, meta(ops, "break the first piece")));
+    must(ops.sketch.finish({}, meta(ops, "done a third time")));
+    expect(walls(ops, sheet)).toHaveLength(2);
+    expectClose(area(ops), 200, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(area(fresh), 200, 1e-6);
+    for (let i = 0; i < 6; i++) must(ops.undo(meta(ops, "back")));
+    expectClose(area(ops), 300, 1e-6);
+  });
+
+  // Value: protects=an amend records the cuts it saw as the curve cut and the pieces made, not the step alone: when that
+  // step is amended to cut another listed curve too, the new cut is followed; fails_when=the amend's record names the
+  // cutting step and replay skips everything it cuts, so the second wall loses a piece (300 mm² for 400); why_new=
+  // fix-check review of the amend fix; seam=CadOps.splitsSeen, replay splitsAfter splitKey.
+  it("follows a cut that runs again and cuts more after an amend", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
+    must(ops.sketch.line({ points: [[0, 5], [30, 5]] }, meta(ops, "the line b")));
+    for (const x of [10, 20]) must(ops.sketch.line({ points: [[x, -5], [x, 10]], construction: true }, meta(ops, `a construction line at x = ${x}`)));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sheet = must(ops.surface.extrude({ curves: ["l1", "l2"], distance: 10, name: "B" }, meta(ops, "two walls"))).feature;
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    const trim = must(ops.execute("sketch.trim.path", { points: [[15, -2], [15, 2]] }, meta(ops, "trim the middle of a"))).feature;
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 500, 1e-6);
+    const shown = ops.foldedSteps().find((s) => s.stepId === sheet)!.params["curves"] as string[];
+    must(ops.amend(sheet, { curves: shown.slice(0, -1) }, meta(ops, "leave b out")));
+    expectClose(area(ops), 200, 1e-6);
+    must(ops.amend(sheet, { curves: shown }, meta(ops, "b back in")));
+    expectClose(area(ops), 500, 1e-6);
+    must(ops.amend(trim, { points: [[15, -2], [15, 7]] }, meta(ops, "trim the middle of both")));
+    expectClose(area(ops), 400, 1e-6);
+  });
+
+  // Value: protects=an amend's record of the cuts it saw survives the pieces being renumbered: retracting an earlier
+  // Break of another curve gives the later Break's pieces other ids, and the wall still runs along the one piece the
+  // amend named; fails_when=the record compares piece ids, the renumbered cut reads as new and is followed, so the wall
+  // grows back over the pieces left out (300 mm² for 100); why_new=Codex re-check of the amend fix; seam=replay splitKey.
+  it("keeps what an amend named when retracting another cut renumbers the pieces", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sketch = must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path's sketch"))).feature;
+    must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "the line a")));
+    must(ops.sketch.line({ points: [[0, 5], [30, 5]] }, meta(ops, "the line b")));
+    for (const x of [10, 20]) must(ops.sketch.line({ points: [[x, -5], [x, 10]], construction: true }, meta(ops, `a construction line at x = ${x}`)));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const sheet = must(ops.surface.extrude({ curves: ["l1"], distance: 10, name: "B" }, meta(ops, "a wall along a"))).feature;
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    const breakB = must(ops.sketch.break({ curve: "l2", at: [15, 5] }, meta(ops, "break b"))).feature;
+    must(ops.sketch.break({ curve: "l1", at: [15, 0] }, meta(ops, "break a")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 300, 1e-6);
+    must(ops.amend(sheet, { curves: ["l1"] }, meta(ops, "only the first piece of a")));
+    expectClose(area(ops), 100, 1e-6);
+    const before = walls(ops, sheet);
+    must(ops.retract(breakB, meta(ops, "take the Break of b back")));
+    expect(walls(ops, sheet)).toEqual(before);
+    expectClose(area(ops), 100, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(area(fresh), 100, 1e-6);
   });
 
   // Value: protects=the splice itself: in place, in the order the cuts ran, a piece listed already not twice (an amend

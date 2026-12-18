@@ -382,8 +382,14 @@ export interface TrimPathOutcome {
 export function trimPath(m: SketchModel, path: readonly Vec2[]): TrimPathOutcome {
   if (path.length < 2) throw new RangeError("`points` needs at least two positions");
   const run = trimPathRun();
+  const known = new Set(m.curves.map((c) => c.id));
+  const recorded = m.splits?.length ?? 0;
   trimAlong(m, path, run);
   if (!run.trimmed.length) throw new RangeError(run.skipped[0] ?? "the path crosses no curve that can be trimmed");
+  // A later crossing of the path can take away a piece an earlier one made (upstream trim_path, follow_split_curve with no
+  // pieces): a feature that follows the cut then lists the pieces that are left, not a curve that is gone.
+  const made = new Set((m.splits ?? []).slice(recorded).flatMap((s) => s.pieces));
+  for (const gone of made) if (!known.has(gone) && !m.curves.some((c) => c.id === gone)) m.splits = [...m.splits!, { curve: gone, pieces: [] }];
   return { trimmed: run.trimmed, skipped: run.skipped };
 }
 

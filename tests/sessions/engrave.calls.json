@@ -1,5 +1,5 @@
 {
-  "description": "Engrave (plan scans P9, NuoCAD's own solid.engrave): a 60 x 40 x 10 block with a sketch on its top face holding an open corner of two lines, a circle, an arc and a control point spline; the corner cut with a 90 degree V (no face, by curve ids), the circle with a ball on the picked top face, the arc and the spline with a flat end mill limited to the block; the V amended to a narrower, deeper one; a ball wider than the circle bends, a mill through the block and an unknown curve refused; the block amended taller, the grooves following; undo, redo.",
+  "description": "Engrave (plan scans P9, NuoCAD's own solid.engrave): a 60 x 40 x 10 block with a sketch on its top face holding an open corner of two lines, a circle, an arc and a control point spline; the corner cut with a 90 degree V (no face, by curve ids), the circle with a ball on the picked top face, the arc and the spline with a flat end mill limited to the block; the V amended to a narrower, deeper one; a ball wider than the circle bends, a mill through the block and an unknown curve refused; the block amended taller, the grooves following; undo, redo; then the corner's first line broken at a construction post after the V cut, the V following both pieces (owner decision 2026-12-18: engrave follows a later Break or Trim as surface.extrude does).",
   "calls": [
     { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [60, 40] } } },
@@ -20,6 +20,10 @@
     { "intent": "a curve the sketch lacks", "refused": "BadParams", "call": { "op": "execute", "id": "solid.engrave", "params": { "sketch": "$4", "curves": ["l9"], "tool": { "shape": "flat", "diameter": 2, "depth": 1 } } } },
     { "intent": "a taller block", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 12 } } },
     { "intent": "not that tall", "call": { "op": "undo" } },
-    { "intent": "taller after all", "call": { "op": "redo" } }
+    { "intent": "taller after all", "call": { "op": "redo" } },
+    { "intent": "edit the marks", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "$4" } } },
+    { "intent": "a construction post across the corner's first line", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[15, 5], [15, 15]], "construction": true } } },
+    { "intent": "break the first line at the post", "call": { "op": "sketch.edit", "command": "sketch.break", "params": { "curve": "l1", "at": [10, 10] } } },
+    { "intent": "done: the V follows both pieces", "call": { "op": "sketch.finish", "params": {} } }
   ]
 }
