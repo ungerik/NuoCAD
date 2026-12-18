@@ -157,6 +157,54 @@ export function toScript(recipe: Json): Step[] {
       case "combine":
         out.push({ command: "solid.combine", params: { target: f["target_body"] ?? f["target"] ?? null, tools: f["tool_bodies"] ?? f["tools"] ?? null, operation: f["operation"] ?? "new", keep_tools: f["keep_tools"] ?? false, name: f["name"] ?? null } });
         break;
+      case "hole": {
+        const fc = obj(f["face"]);
+        const n = Array.isArray(fc["plane_normal_outward"]) ? fc["plane_normal_outward"] : Array.isArray(fc["normal_at_point_on_face"]) ? fc["normal_at_point_on_face"] : null;
+        let dir: number[] | null = n ? n.map((x) => { const v = Number(x) || 0; return v === 0 ? 0 : -v; }) : null;
+        const v3 = (v: Json): [number, number, number] | null =>
+          Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number") ? [v[0] as number, v[1] as number, v[2] as number] : null;
+        if (fc["type"] === "cylinder") {
+          const o = v3(fc["axis_origin"]), ax = v3(fc["axis"]), pos = v3(f["position"]);
+          if (o && ax && pos) {
+            const d = [pos[0] - o[0], pos[1] - o[1], pos[2] - o[2]];
+            const t = d[0]! * ax[0] + d[1]! * ax[1] + d[2]! * ax[2];
+            const rv = [d[0]! - t * ax[0], d[1]! - t * ax[1], d[2]! - t * ax[2]];
+            const l = Math.hypot(rv[0]!, rv[1]!, rv[2]!);
+            if (l > 1e-9) dir = [-rv[0]! / l, -rv[1]! / l, -rv[2]! / l];
+          }
+        }
+        const ty = typeof f["hole_type"] === "string" ? f["hole_type"] : "simple";
+        let p: Obj = { position: f["position"] ?? null, diameter: f["diameter"] ?? null, type: ty, name: f["name"] ?? null };
+        if (typeof f["positions_from"] === "string") {
+          const w = f["positions_from"].split(/\s+/);
+          const si = w.indexOf("sketch"), pi = w.indexOf("points");
+          if (si >= 0 && pi >= 0 && w[si + 1] && w[pi + 1]) {
+            const range = w[pi + 1]!;
+            let ids: string[];
+            if (range.includes("..")) {
+              const [a, b] = range.split("..", 2) as [string, string];
+              const pre = a.replace(/\d+$/, "");
+              const lo = Number(a.slice(pre.length)) || 1;
+              const hi = Number(b.startsWith(pre) ? b.slice(pre.length) : b) || 0;
+              ids = [];
+              for (let k = lo; k <= hi; k++) ids.push(`${pre}${k}`);
+            } else {
+              ids = range.split(",");
+            }
+            p = { sketch: w[si + 1]!, points: ids, diameter: f["diameter"] ?? null, type: ty, name: f["name"] ?? null };
+          }
+        }
+        if (dir) p["direction"] = dir;
+        if (f["extent"] !== "through_all") {
+          if (f["depth"] !== undefined) p["depth"] = f["depth"];
+          if (f["tip_angle"] !== undefined) p["tip_angle"] = f["tip_angle"];
+        }
+        for (const [k, src] of [["cb_diameter", "counterbore_diameter"], ["cb_depth", "counterbore_depth"], ["cs_diameter", "countersink_diameter"], ["cs_angle", "countersink_angle"]] as const) {
+          if (f[src] !== undefined) p[k] = f[src];
+        }
+        out.push({ command: "solid.hole", params: p });
+        break;
+      }
       default: throw new RecipeUnsupported(`recipe: feature op \`${String(f["op"])}\` is not in the sketch translator yet`);
     }
   }
@@ -171,6 +219,7 @@ export const DIALECT = [
   { what: "caller-chosen ids (sketch.line `ids`, the other drawing commands' `id`)", how: "dropped; the translator maps the recipe's ids to the ids NuoCAD mints (`created`)", owner: "nobody: NuoCAD mints its ids" },
   { what: "solid.extrude `operation`, `body_names` and a feature `name`", how: "`operation: new` dropped (the default), join/cut/intersect sent as they are; a new body's first body name as `name`, none for a join, cut or intersect (the body keeps its own)", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.combine `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
+  { what: "solid.hole `name` (a feature name)", how: "dropped", owner: "nobody: NuoCAD steps carry no feature names" },
   { what: "solid.extrude `profiles` as `{sketch, loops: [{outer, curves}]}`", how: "each profile picked by its outer loop's curves (`{curves}`); the inner loops are the holes it has anyway", owner: "nobody: NuoCAD's pick names the region" },
 ] as const;
 
@@ -222,6 +271,11 @@ function adapt(step: Step, names: Names, ops: PilotCadOps): { command: string; p
     }
   }
   if (step.command === "solid.combine") delete p["name"];
+  if (step.command === "solid.hole") {
+    delete p["name"];
+    if (typeof p["sketch"] === "string") p["sketch"] = names.sketches.get(p["sketch"]) ?? p["sketch"];
+    if (p["points"] !== undefined) p["points"] = refs(names, p["points"]);
+  }
   return { command: step.command, params: p, mints };
 }
 

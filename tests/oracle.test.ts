@@ -27,7 +27,7 @@ const CASES: readonly { name: string; waits?: string }[] = [
 ];
 
 /** The cases whose recipes join, cut or combine bodies, or extrude past a plain distance (03 Through All, 05 a taper). */
-const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join"];
+const BOOLEAN_CASES: readonly string[] = ["03-box-through-hole", "05-taper-extrude", "13-combine-join", "18-hole-features", "57-hole-pattern-sketch-points"];
 
 /** Builds a case's recipe in a fresh session and measures it as upstream's runner does (inspect.measure, totals). */
 function build(name: string): { got: Totals; ops: PilotCadOps; sketches: ReturnType<typeof runScript> } {
