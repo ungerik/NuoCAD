@@ -21,7 +21,8 @@ function unwritable(c: number): boolean {
  *  hyphen, bidi controls (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), invisible operators and deprecated
  *  format characters (U+2061–U+2064, U+206A–U+206F), interlinear annotation marks (U+FFF9–U+FFFB), blank Hangul fillers
  *  (U+115F, U+1160, U+3164, U+FFA0) and tag characters (U+E0000–U+E007F, which can hide text from a person but not from an
- *  agent). Kept: the zero-width joiner and non-joiner and the variation selectors, which emoji and some scripts need. */
+ *  agent; the subdivision flags of England, Scotland and Wales are made of them, so they become a plain black flag). Kept:
+ *  the zero-width joiner and non-joiner and the variation selectors, which other emoji and some scripts need. */
 function invisible(c: number): boolean {
   return (
     c === 0xad || c === 0x061c || c === 0x115f || c === 0x1160 || c === 0x180e || c === 0x200b || c === 0x200e || c === 0x200f ||

@@ -129,7 +129,7 @@ export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", t
   x.push(" <resources>");
   const counts: number[] = [];
   objects.forEach((o, k) => {
-    const name = clean((t) => `the name of object ${k + 2} (${JSON.stringify(t.slice(0, 60))})`, o.name);
+    const name = clean((t) => `the name of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.name);
     x.push(`  <object id="${k + 2}" type="model" name="${xmlText(name, true)}">`, "   <mesh>", "    <vertices>");
     const { vertices, triangles } = indexed(o.mesh, STL_UNITS[unit]);
     for (let i = 0; i < vertices.length; i += 3) x.push(`     <vertex x="${f32Plain(vertices[i]!)}" y="${f32Plain(vertices[i + 1]!)}" z="${f32Plain(vertices[i + 2]!)}"/>`);

@@ -108,6 +108,10 @@ describe("file.save_mesh", () => {
     const r = must(ops.file.saveMesh());
     expect(ops.getState().revision).toBe(before);
     expect(r).toMatchObject({ format: "StlBinary", units: "mm", name: "Box", triangles: 12, bytes: binaryStlBytes(12) });
+    // Value: protects=an STL result carries an empty warnings list (the field is in the schema for every format);
+    // fails_when=an STL branch drops warnings, and the dialog's status gains "; undefined"; why_new=only 3MF results
+    // asserted warnings; seam=none; no_claim=3MF warnings (the 3MF writer test).
+    expect(r.warnings).toEqual([]);
     expect(r.bodies).toEqual([{ name: "Box", triangles: 12, chord: Math.hypot(40, 30, 20) * 2e-4 }]);
     const bytes = binaryOf(r);
     expect(bytes.length).toBe(84 + 50 * 12);
@@ -134,7 +138,7 @@ describe("file.save_mesh", () => {
     pin(ops);
     const bin = readBinary(binaryOf(must(ops.file.saveMesh({ name: "my pin" }))));
     const r = must(ops.file.saveMesh({ ascii: true, name: "my pin" }));
-    expect(r).toMatchObject({ format: "StlAscii", encoding: "text", name: "mypin" });
+    expect(r).toMatchObject({ format: "StlAscii", encoding: "text", name: "mypin", warnings: [] });
     expect(r.bytes).toBe(r.data.length);
     const text = readAscii(r.data);
     expect(text.name).toBe("mypin");
@@ -447,6 +451,8 @@ describe("3MF writer", () => {
     // Kept: tab, LF, CR, the joiners and variation selectors emoji and scripts need, a no-break space.
     const kept = "\t\n\r\u{1f468}\u200d\u{1f469}\u200d\u{1f467} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u2764\ufe0f\u00a0\ufffd";
     expect(cleanText(kept)).toEqual({ text: kept, replaced: [], dropped: [] });
+    // A subdivision flag is a black flag and tag characters: they go, as every tag character does (owner, 2026-12-18).
+    expect(cleanText("\u{1f3f4}\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}").text).toBe("\u{1f3f4}");
     expect(cleanNote("Title", cleanText("\u0001x\u200b"))).toBe("Title: U+0001 written as U+FFFD (XML cannot hold it); U+200B left out (invisible)");
     expect(cleanNote("Title", cleanText("\u0001\u0002\u0003\u0004\u0005\u0006\u0007\u0008\u000b\u000c"))).toBe(
       "Title: U+0001, U+0002, U+0003, U+0004, U+0005, U+0006, U+0007, U+0008 and 2 more written as U+FFFD (XML cannot hold them)",
@@ -462,6 +468,8 @@ describe("3MF writer", () => {
       "Title: U+202E left out (invisible)",
       'the name of object 2 ("Arm\\tleft\\nrev\\r2\ufffd"): U+0001 written as U+FFFD (XML cannot hold it); U+200B left out (invisible)',
     ]);
+    // The name in a warning is cut at 60 characters, never inside one.
+    expect(modelXml([{ name: "a".repeat(59) + "\u{1f600}\u200b", mesh }]).warnings).toEqual([`the name of object 2 ("${"a".repeat(59)}\u{1f600}"): U+200B left out (invisible)`]);
     const names = svgElements(xml).elements.filter((e) => e.name === "object").map((e) => e.attrs["name"]);
     expect(names).toEqual(["Arm\tleft\nrev\r2\ufffd", "Pin"]);
     expect(write3mf([{ name: "Pin", mesh }], "mm", "\u200bPin").warnings).toEqual(["Title: U+200B left out (invisible)"]);

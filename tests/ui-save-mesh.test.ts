@@ -182,6 +182,27 @@ describe("Save as mesh", () => {
     expect(r?.error).toBe(false);
   });
 
+  // Value: protects=a one-file-per-body 3MF lists each part's writer warnings once in the status line; fails_when=the
+  // parts' warnings are not gathered, or one is repeated; why_new=only a single-file 3MF was tested (review p1);
+  // seam=a FileIO stand-in; no_claim=the writer's rules (tests/stl-export.test.ts).
+  it("lists each part's writer warnings once for one 3MF per body", async () => {
+    await connected();
+    useStore.getState().setDoc({ name: "Bracket", savedRevision: 0, project: null, handle: null });
+    for (const [x, name] of [[0, "Blo\u200bck"], [60, "Pi\u200bn"]] as const) {
+      await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [x, 0], p1: [x + 10, 10] } }, "an outline");
+      await mutated({ op: "sketch.finish", params: {} }, "done");
+      await mutated({ op: "solid.extrude", params: { distance: 5, name } }, name);
+    }
+    disk();
+    const d: SaveMeshState = { kind: "saveMesh", bodies: "all", format: "3mf", quality: "standard", chord: "0.01", ascii: false, units: "mm", perBody: true };
+    const r = await saveMeshExport(d, await made(d, ["Blo\u200bck", "Pi\u200bn"]));
+    const warned = r!.text.slice(r!.text.indexOf("saved)") + "saved)".length);
+    expect(warned).toBe(
+      '; Title: U+200B left out (invisible); the name of object 2 ("Block"): U+200B left out (invisible); the name of object 2 ("Pin"): U+200B left out (invisible)',
+    );
+  });
+
   // Value: protects=One per body writes a zip of one STL per body, each the export of that body alone, and the record
   // hashes the zip and every member; fails_when=the members are not the single-body exports, or the record lists the zip
   // alone; why_new=the dialog's Files row; seam=fflate's zip; no_claim=how a slicer opens a zip.
