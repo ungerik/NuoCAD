@@ -481,6 +481,64 @@ smooth. The kernel draws a closed interpolated curve through each list and lofts
 which is what Studio's `src/cad/build/recipes.ts` does with replicad today. It names the faces
 `start`, `end` and `skin`; finer names for a wing's skin are decided with K1.
 
+### Design properties in exports: candidates beyond upstream (for the owner's decision)
+
+*Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). Nothing below is built.*
+
+NuoCAD now has upstream's nine design properties (project, part number, revision, author, organization,
+description, material, finish, license: free text set with `document.metadata.set` or File › Design
+Properties…). A 3MF export writes four of them as upstream does: `Title` (project), `Designer` (author),
+`Description` and `LicenseTerms` (license). STL has no place for any. What else is worth carrying was checked against
+what readers actually do with it:
+
+- **3MF Core 1.4** names nine metadata entries: Title, Designer, Description, Copyright, LicenseTerms, Rating,
+  CreationDate, ModificationDate and Application. It mandates no date format (its example is `YYYY-MM-DD`). Any other
+  name needs a namespace prefix. Objects and build items also have a native `partnumber` attribute.
+- **Slicers:**
+  - PrusaSlicer 2.9 drops Title, Designer and Description on import; its development branch keeps them.
+  - Bambu Studio and OrcaSlicer (read in their source, `bbs_3mf.cpp`, `Project.cpp` and `resources/web/model/model.js`,
+    2026-12-17) show the title, the description and an author in their Project tab, and neither a copyright nor a
+    licence text:
+    - `Copyright` is not text to them: they parse it as MakerWorld's JSON, a list of `{"author": …}` objects, and show
+      the last author's name. Anything else fails the parse quietly, and the tab shows `Designer` instead.
+    - The licence comes from an unprefixed `License`, not `LicenseTerms`. It is shown only as a Creative Commons badge,
+      and only when it is exactly one of `CC0`, `BY`, `BY-SA`, `BY-ND`, `BY-NC`, `BY-NC-SA` or `BY-NC-ND`; any other
+      value shows nothing.
+  - Cura keeps the metadata but shows none of it.
+  - No slicer reads a material written as text, and none reads `partnumber`.
+- **STEP AP242** has a header and product data:
+  - The header's FILE_NAME holds author, organization, time stamp, originating system and authorization.
+  - The part number is PRODUCT.id; the project is PRODUCT.name; the description is PRODUCT.description; the revision
+    is PRODUCT_DEFINITION_FORMATION.id.
+  - Finish goes into user-defined attributes.
+  - OCCT reads the product's id, name and description back, but not the revision.
+  - NuoCAD has no STEP export yet. Upstream's carries the properties, so porting it brings this mapping.
+- **Design intent and provenance** have no CAD standard. Open-hardware manifests (OKH, OSHWA) add an SPDX licence id,
+  a version, the function, a readiness level and separate licences for hardware, software and documentation.
+
+Each candidate, with where it would show, what it costs (S: about one session of agent work, M: a few sessions) and a
+recommendation:
+
+| Candidate | What it is | Where it would show | Cost | Recommendation |
+|---|---|---|---|---|
+| **Copyright** | a tenth text property, `copyright` ("© 2026 Acme GmbH"), written as 3MF `Copyright` | the 3MF's metadata; a future STEP header's `authorization`. No slicer shows it: Bambu Studio and OrcaSlicer read `Copyright` as a JSON list of authors, and plain text fails their parse quietly | S: one key, one dialog row, one 3MF line, tests. A NuoCAD key upstream does not have | **Don't** (owner, 2026-12-17): the license property holds the licence text, and that text carries the copyright notice ("© 2026 Acme GmbH. Licensed under CC-BY-4.0") |
+| **CreationDate, ModificationDate** | the dates of the log's first entry and of the head's last entry (each entry already has an `at` time), as `YYYY-MM-DD`; no new property | the 3MF's metadata; a future STEP header's time stamp | S. The same revision still gives the same bytes, because the date comes from the log and not the clock; an undo changes the ModificationDate | **Add.** It costs no user input and tells a print farm which file is newer |
+| **3MF `partnumber`** | the part number written on each `<object>` | a 3MF's objects, for MES and ERP tools; no slicer reads it | S to write, but it is wrong today: a 3MF holds one object per body, and the part number is the design's. With components (step C1, components inside one design) each component has its own part number (upstream's `component.metadata.set`) | **Wait for C1**, then write each component's part number on its object |
+| **A Bambu-style `License`** | the license written a second time under the unprefixed name `License`, which Bambu Studio and OrcaSlicer read | those slicers' Project tab, as a Creative Commons badge, for seven exact codes only | S, but 3MF Core requires a namespace prefix on names it does not define, so a strict reader may refuse the file | **Don't.** It breaks the spec for two slicers. Better to ask Bambu to read `LicenseTerms` |
+| **SPDX licence ids** | the License field suggests SPDX ids (`CC-BY-4.0`, `CERN-OHL-S-2.0`, `MIT`) the way Finish suggests common finishes; free text stays allowed and nothing is checked | the dialog only; the text exported is whatever is typed | S: one list and one test | **Add.** It makes the licence machine-readable without refusing anything. Upstream's dialog has no such list, so it is a small UI deviation |
+| **Keywords** | a list of tags | nowhere: no standard 3MF name, no slicer reads one | S | **Don't**, until a reader exists. Other tools' data under a reverse-DNS key already holds tags if a workflow needs them |
+| **Rating** | 3MF's content rating | in no slicer | S | **Don't** |
+| **STEP product data** | the mapping above: part number, project, description, revision, author, organization | a STEP file's header and product, read by every CAD system's PDM import | none now; it comes with the port of upstream's STEP export | **Port with STEP export**, as upstream's, including the revision that OCCT does not read back |
+| **Revision trace in the 3MF** | the design's log revision and the SHA-256 of its log, under a NuoCAD namespace (`nuocad:revision`) | a 3MF found later points back to the exact design state, even without the `.nuocad` file at hand | S. The evidence record (`evidence.jsonl`) already links an exported file's hash to its revision, but only inside the `.nuocad` file. The trace reveals the revision number to whoever gets the file | **Optional.** Worth it if exported files travel without their design (print farms, customers); otherwise the evidence record is enough |
+| **Requirements, design intent, AI provenance** | free text on why the part is as it is, or which agent made which step | nowhere outside NuoCAD | M | **Don't make them properties.** Each log entry already records its intent, and exports record their evidence. A property would be a second, unchecked copy. If agents need requirements, model them as data an agent can check against (the results of step V1, stored results and overlays), not as text |
+| **Mass and density** | density beside the material, so mass can be computed | an inspector, a BOM | M: a material library and units | **Don't make them properties.** Material is text that names, not weighs. Mass belongs to a material library and to upstream's mass per occurrence (after A1, a component placed several times) |
+
+The owner decides which rows to build. Recommended for a first round: the two dates and the SPDX suggestions, about
+one S each. The copyright notice goes into the license property's text (owner, 2026-12-17), which takes text of
+any length, a whole licence text included (upstream stops every property at 4096 bytes; NuoCAD dropped that limit, and
+only the 256 KiB of all the properties together bounds it). `partnumber` follows C1, and the STEP mapping follows
+the STEP export.
+
 ## Steps
 
 Each step lands with its tests and, where it adds or changes a command, a recorded session
@@ -507,7 +565,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
-| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-18: a 3MF's title and names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces`, and the MCP host writing the file | M1 | S |
+| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces`, and the MCP host writing the file | M1 | S |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |

@@ -1,0 +1,27 @@
+{
+  "description": "Design properties (document.metadata.set and document.metadata.remove, each one step; document.metadata a read): a block given a project, author, part number, description and licence in one call, another tool's data under its reverse-DNS key, the properties read back; a call that changes nothing (no entry); a revision and a material set by key; the 3MF export taking Title, Designer, Description and LicenseTerms from them (the name naming the file only); the author removed, undone and redone; the block made taller between property changes; a description pasted with a CR line end and invisible characters, which the 3MF keeps and leaves out, each named in its warnings; an unknown key, a number for the author, a component's part property and an amend of a property step refused.",
+  "calls": [
+    { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "distance": 10, "name": "Block" } } },
+    { "intent": "the design's properties", "call": { "op": "execute", "id": "document.metadata.set", "params": { "values": { "project": "Bracket", "author": "Jane Doe", "part_number": "ACME-1042", "description": "Wall bracket\nfor the 40 mm rail", "license": "CC-BY-4.0", "com.acme.shop": { "shop_id": 88123 } } } } },
+    { "intent": "read them back", "read": "document.metadata", "params": {}, "expect": { "properties": { "project": "Bracket", "author": "Jane Doe", "part_number": "ACME-1042", "revision": null, "license": "CC-BY-4.0" }, "metadata": { "com.acme.shop": { "shop_id": 88123 } } } },
+    { "intent": "the same author again changes nothing", "call": { "op": "execute", "id": "document.metadata.set", "params": { "key": "author", "value": "Jane Doe" } } },
+    { "intent": "revision A", "call": { "op": "execute", "id": "document.metadata.set", "params": { "key": "revision", "value": "A" } } },
+    { "intent": "what it is made of", "call": { "op": "execute", "id": "document.metadata.set", "params": { "values": { "material": "6061-T6, 10 mm plate", "finish": "Anodized, clear" } } } },
+    { "intent": "the block as a 3MF, its title and designer from the properties", "read": "file.save_mesh", "params": { "format": "3mf", "name": "bracket-v1" }, "expect": { "format": "ThreeMf", "name": "bracket-v1", "bodies": [{ "name": "Block" }], "warnings": [] } },
+    { "intent": "no author", "call": { "op": "execute", "id": "document.metadata.remove", "params": { "key": "author" } } },
+    { "intent": "undo the removal", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } },
+    { "intent": "a taller block", "call": { "op": "amend", "stepId": "$3", "params": { "distance": 15 } } },
+    { "intent": "revision B and a tool's data gone", "call": { "op": "execute", "id": "document.metadata.set", "params": { "values": { "revision": "B", "com.acme.shop": null } } } },
+    { "intent": "read them after the changes", "read": "document.metadata", "params": {}, "expect": { "properties": { "author": null, "revision": "B", "material": "6061-T6, 10 mm plate", "finish": "Anodized, clear" } } },
+    { "intent": "a description pasted with a CR line end, a zero-width space and a right-to-left override", "call": { "op": "execute", "id": "document.metadata.set", "params": { "key": "description", "value": "Wall bracket\r\nfor the 40 mm rail\u200b\u202e" } } },
+    { "intent": "the 3MF keeps the line end and leaves the invisible characters out, saying so", "read": "file.save_mesh", "params": { "format": "3mf" }, "expect": { "format": "ThreeMf", "warnings": ["Description: U+200B, U+202E left out (invisible)"] } },
+    { "intent": "a key NuoCAD does not have", "call": { "op": "execute", "id": "document.metadata.set", "params": { "key": "colour", "value": "red" } }, "refused": "BadParams" },
+    { "intent": "an author that is a number", "call": { "op": "execute", "id": "document.metadata.set", "params": { "key": "author", "value": 42 } }, "refused": "BadParams" },
+    { "intent": "a component's part property", "call": { "op": "execute", "id": "document.metadata.set", "params": { "key": "bom_type", "value": "phantom" } }, "refused": "BadParams" },
+    { "intent": "an amend of a property step", "call": { "op": "amend", "stepId": "$4", "params": { "values": { "project": "Other" } } }, "refused": "Disabled" }
+  ]
+}

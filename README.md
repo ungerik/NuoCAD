@@ -81,7 +81,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 - **Append-only document & `.nuocad` project container** (`src/log/`, `src/project/`,
   `src/ops/replay.ts`): log parsing/serialization, deterministic memoized replay, undo/redo via
   `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, session/voice-note
-  sidecars, and export evidence records), and step-by-step construction playback.
+  sidecars, and export evidence records), step-by-step construction playback, and the design properties (project,
+  part number, revision, author, organization, description, material, finish and license: `document.metadata*` and
+  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms).
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,

@@ -11,8 +11,9 @@ export interface CleanText {
   readonly dropped: readonly number[];
 }
 
-/** XML 1.0 cannot hold it (C0 controls other than tab, line feed and carriage return; a lone surrogate; U+FFFE, U+FFFF)
- *  or advises against it (§2.2: DEL, the C1 controls, the noncharacters U+FDD0–U+FDEF and each plane's last two). */
+/** A control character, a lone surrogate or a noncharacter: XML 1.0 cannot hold the C0 controls other than tab, line
+ *  feed and carriage return, a lone surrogate, U+FFFE or U+FFFF, and advises against DEL, most C1 controls and the other
+ *  noncharacters (U+FDD0–U+FDEF and each plane's last two; §2.2). All of them carry no text, so all are replaced. */
 function unwritable(c: number): boolean {
   return (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d) || (c >= 0x7f && c <= 0x9f) || (c >= 0xd800 && c <= 0xdfff) || (c >= 0xfdd0 && c <= 0xfdef) || (c & 0xfffe) === 0xfffe;
 }
@@ -31,7 +32,7 @@ function invisible(c: number): boolean {
   );
 }
 
-/** `s` with each character XML cannot hold written as U+FFFD and each invisible one left out; tab, line feed and
+/** `s` with each control character, lone surrogate and noncharacter written as U+FFFD and each invisible one left out; tab, line feed and
  *  carriage return are kept (a writer escapes them where its format would change them). */
 export function cleanText(s: string): CleanText {
   let text = "";
@@ -55,7 +56,7 @@ const listed = (cs: readonly number[]) => cs.slice(0, MAX_LISTED).map(hex).join(
 /** What cleanText changed in `field`, for a result's warnings; null when it changed nothing. */
 export function cleanNote(field: string, k: CleanText): string | null {
   const parts: string[] = [];
-  if (k.replaced.length) parts.push(`${listed(k.replaced)} written as U+FFFD (XML cannot hold ${k.replaced.length === 1 ? "it" : "them"})`);
+  if (k.replaced.length) parts.push(`${listed(k.replaced)} written as U+FFFD (${k.replaced.length === 1 ? "a control character, surrogate or noncharacter" : "control characters, surrogates or noncharacters"})`);
   if (k.dropped.length) parts.push(`${listed(k.dropped)} left out (invisible)`);
   return parts.length ? `${field}: ${parts.join("; ")}` : null;
 }

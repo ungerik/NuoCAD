@@ -22,6 +22,7 @@ import type { PatternDialogState } from "./dialogs/pattern";
 import type { InsertSvgState } from "./dialogs/insertSvg";
 import type { CalibrateCanvasState, EditCanvasState, InsertCanvasState, StraightenCanvasState, TraceCanvasState } from "./dialogs/canvas";
 import type { SaveMeshState } from "./meshExport";
+import type { DesignPropertiesState } from "./designProperties";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -271,6 +272,16 @@ export interface AppState {
   /** The Sketch Report window (sketch_report.rs): the sketch it inspects, read again whenever the design changes. A window
    *  of its own, not a dialog: it stays open while tools edit the sketch. */
   readonly sketchReport: string | null;
+  /** File › Design Properties… (design_properties.rs, src/ui/designProperties.ts): a window of its own beside the command
+   *  dialog, as upstream's, so starting a command keeps what was typed in it and not applied. */
+  readonly properties: DesignPropertiesState | null;
+  /** Bumped each time the Design Properties window opens or closes (dialogGen for it). */
+  readonly propertiesGen: number;
+  /** Why OK in the Design Properties window was refused, until a field changes (dialogError for it). */
+  readonly propertiesError: string | null;
+  /** What the window's OK applied when it last closed because that landed a step (each changed property's text, empty
+   *  when removed), or null: a session track tells that close from a Cancel and shows what it applied. */
+  readonly propertiesApplied: Readonly<Record<string, string>> | null;
   /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
    *  opening, and opening the same dialog again starts afresh. */
   readonly dialogGen: number;
@@ -309,6 +320,11 @@ export interface AppState {
   openDialog(d: Dialog | null): void;
   patchDialog(patch: Partial<Dialog>): void;
   setDialogError(e: string | null): void;
+  /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied`, what OK applied, when its OK landed a
+   *  step. */
+  openProperties(d: DesignPropertiesState | null, applied?: Readonly<Record<string, string>>): void;
+  patchProperties(patch: Pick<DesignPropertiesState, "fields">): void;
+  setPropertiesError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
   toggleProjected(sketch: string): void;
@@ -485,6 +501,10 @@ export const useStore = create<AppState>()((set, get) => {
     tool: null,
     dialog: null,
     sketchReport: null,
+    properties: null,
+    propertiesGen: 0,
+    propertiesError: null,
+    propertiesApplied: null,
     dialogGen: 0,
     dialogError: null,
     status: null,
@@ -633,6 +653,21 @@ export const useStore = create<AppState>()((set, get) => {
       set({ dialogError: e });
     },
 
+    openProperties(d, applied) {
+      // A replay is view-only: the window changes the design.
+      if (d && get().replay) return get().say(REPLAYING, true);
+      set({ properties: d, propertiesGen: get().propertiesGen + 1, propertiesError: null, propertiesApplied: d === null ? applied ?? null : null });
+    },
+
+    patchProperties(patch) {
+      const d = get().properties;
+      if (d) set({ properties: { ...d, ...patch }, propertiesError: null });
+    },
+
+    setPropertiesError(e) {
+      set({ propertiesError: e });
+    },
+
     say(text, error = false) {
       const status = { text, error, at: Date.now() };
       set((s) => ({ status, messages: [...s.messages.slice(-199), status] }));
@@ -702,6 +737,7 @@ export const useStore = create<AppState>()((set, get) => {
           return { ok: false, error };
         }
         get().openDialog(null);
+        get().openProperties(null);
         set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
@@ -766,6 +802,7 @@ export const useStore = create<AppState>()((set, get) => {
         const r = await c.request(log ? { kind: "replay.begin", log: log.text, ...(log.assets ? { assets: log.assets } : {}) } : { kind: "replay.begin" });
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
+        get().openProperties(null);
         const docRevision = get().snapshot?.state.revision ?? 0;
         set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });

@@ -19,7 +19,7 @@ import { SaveMeshDialog } from "./SaveMeshDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
 import { Icon } from "../icons/Icon";
-import { useDialogFocus } from "../shell/focus";
+import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
 
 /** OK's state for a dialog's call (as its previewKey, null when the fields are not a call yet): on unless the preview of
@@ -57,12 +57,23 @@ export function missingPick(error: string): boolean {
   return /^(select|pick) /i.test(e);
 }
 
-export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; okLabel?: string; cancelLabel?: string; className?: string }) {
+/** A window of its own beside the command dialog (the Design Properties window): its own Cancel and error row, a status
+ *  beside OK, and keys only from inside it, so Esc or Enter with nothing focused stays the command dialog's. */
+export interface FrameWindow {
+  readonly cancel: () => void;
+  readonly error: string | null;
+  readonly status?: ReactNode;
+}
+
+export function Frame(props: { title: string; children: ReactNode; ok?: { enabled: boolean; current?: boolean; waiting?: boolean; run: () => void }; okLabel?: string; cancelLabel?: string; className?: string; window?: FrameWindow }) {
   const [collapsed, setCollapsed] = useState(false);
-  // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs).
-  const left = useStore((s) => s.snapshot?.state.activeSketch != null);
+  const win = props.window;
+  // The sketch palette holds the right edge while a sketch is open: the dialog docks left (frame.rs). A window docks
+  // where its className puts it.
+  const left = useStore((s) => !win && s.snapshot?.state.activeSketch != null);
   // A preview error belongs to the fields it answered: hidden while the current fields' preview is out.
-  const error = useStore((s) => s.dialogError ?? (props.ok?.current === false ? null : s.previewError));
+  const storeError = useStore((s) => s.dialogError ?? (props.ok?.current === false ? null : s.previewError));
+  const error = win ? win.error : storeError;
   // While an edit is in flight OK waits: a second click or Enter would queue the same command again.
   const busy = useStore((s) => s.busy);
   const okEnabled = Boolean(props.ok?.enabled) && !busy;
@@ -70,18 +81,19 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
   const titleId = useId();
   useDialogFocus(ref);
   // Cancel waits too: closing while an applied edit is in flight would say it was cancelled, and it lands anyway.
-  const cancel = () => void (useStore.getState().busy || useStore.getState().openDialog(null));
+  const cancel = () => void (useStore.getState().busy || (win ? win.cancel() : useStore.getState().openDialog(null)));
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (win && !ref.current?.contains(e.target as Node)) return;
       const action = dialogKeyAction(e.key, e.target as Element, ref.current, e.repeat);
       if (action === "cancel") cancel();
       else if (action === "apply" && okEnabled) props.ok?.run();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [props.ok, okEnabled]);
+  }, [props.ok, okEnabled, win]);
   return (
-    <div ref={ref} className={`dialog ${left ? "left" : ""} ${props.className ?? ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+    <div ref={ref} className={`dialog ${left ? "left" : ""} ${win ? WINDOW_CLASS : ""} ${props.className ?? ""}`} role="dialog" aria-labelledby={titleId} tabIndex={-1} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div className="title">
         <button className="fold" aria-label={collapsed ? "Expand" : "Collapse"} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? "+" : "−"}</button>
         <span id={titleId}>{props.title}</span>
@@ -96,6 +108,7 @@ export function Frame(props: { title: string; children: ReactNode; ok?: { enable
           <div className="footer">
             <span className="info" aria-hidden="true" title={props.title}>i</span>
             <span className="spacer" />
+            {win?.status}
             {props.ok && (
               <button className={`btn ok ${props.ok.waiting ? "waiting" : ""}`} disabled={!okEnabled} aria-busy={props.ok.waiting || undefined} title={props.ok.waiting ? "applies once the preview of these values is ready" : undefined} onClick={props.ok.run}>
                 {props.okLabel ?? "OK"}

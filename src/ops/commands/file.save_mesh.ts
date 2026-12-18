@@ -6,7 +6,9 @@
 // Where NuoCAD differs:
 // - The core writes no files, so it is a read (no log entry): `path` is refused and the file comes back as `data`
 //   (base64 for binary, the text for ASCII), which the app saves (File › Save as mesh…), as sketch.export_dxf does.
-//   With no path to name the file, `name` gives the solid's name (upstream: the path's file stem).
+//   With no path to name the file, `name` gives the solid's name (upstream: the path's file stem). A 3MF's model metadata
+//   comes from the design properties, as upstream's (Title from the project, Designer, Description, LicenseTerms); `name`
+//   is not written into a 3MF.
 // - STL and 3MF (src/ops/threemf.ts); not ported: 3MF with face tags (`3mf-tagged`), 3MF objects with parts
 //   (`objects: component`, which waits for components), the slicer hand-off and laying bodies on their print faces.
 // - `units` (NuoCAD's): STL names no unit, so the export says which it writes (docs/design.md, units are explicit on
@@ -14,7 +16,7 @@
 // - `ascii: true` with 3MF is refused (upstream ignores `ascii` unless the format is STL).
 // - Export is refused while a step does not build (docs/design.md, the failure table), and a body whose mesh is not
 //   closed is refused (docs/plans/2026-12-07-surfaces.md), with upstream's warning as the reason; upstream writes it.
-// - A 3MF's title and object names are cleaned and escaped so they read back as written (src/ops/threemf.ts xmlText),
+// - A 3MF's metadata texts (Title, Designer, Description, LicenseTerms) and object names are cleaned and escaped so they read back as written (src/ops/threemf.ts xmlText),
 //   and `warnings` names each text that changed; upstream drops control characters without a word.
 // - `ascii` is read whenever the format is STL; upstream's save_mesh reads it only with `format: stl` given (with no
 //   path extension to go by, an absent format is STL here).
@@ -26,7 +28,7 @@ import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
 import { asciiWord, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
 import { write3mf } from "../threemf.js";
-import { cleanText } from "../unicode.js";
+import { threemfMetadata } from "../metadata.js";
 
 const ID = "file.save_mesh";
 
@@ -72,19 +74,19 @@ const params = object({
   quality: optional(nullable(caseless(["standard", "fine", "finest"], "how closely the mesh follows curved faces: a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size (its box diagonal), at least 0.001 mm; default standard"))),
   chord: optional(nullable(between(MIN_CHORD, MAX_CHORD, "instead of quality: the farthest a facet may stand off a curved face, in mm, the same for every body; coarser gives fewer triangles"))),
   units: optional(nullable(caseless(UNITS, "the unit one coordinate in the file is: mm (default), cm, m, in or ft; the coordinates are scaled to it; a 3MF names it (`<model unit>`), a binary STL's header text names it, since STL itself has no unit field"))),
-  name: optional(nullable(text(200, "the design's name in the file (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; 3MF: the Title metadata, its objects keeping their bodies' names); default the one body's name, else \"design\""))),
+  name: optional(nullable(text(200, "the solid's name, as the file's stem would give it (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; not written into a 3MF, whose Title, Designer, Description and LicenseTerms come from the design properties: document.metadata.set); default the one body's name, else \"design\""))),
 });
 
 const result = object({
   format: oneOf(["StlBinary", "StlAscii", "ThreeMf"], "the file's format, as upstream names it"),
   units: oneOf(UNITS, "the unit one coordinate in the file is"),
-  name: string("the name as written (STL: the solid's; 3MF: the Title)"),
+  name: string("the solid's name (STL: as written; 3MF: the name asked for, which the file does not hold)"),
   encoding: oneOf(["base64", "text"], "how `data` holds the file: base64 for binary STL and 3MF, the text itself for ASCII STL"),
   data: string("the file"),
   bytes: integer("the file's size in bytes"),
   triangles: integer("how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"),
   bodies: array(object({ name: text(), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm") })),
-  warnings: array(string("a text the file holds changed: characters XML cannot hold written as U+FFFD, invisible ones left out (3MF only)")),
+  warnings: array(string("a text the file holds changed: control characters, lone surrogates and noncharacters written as U+FFFD, invisible ones left out (3MF only)")),
 });
 
 export type SaveMeshParams = Infer<typeof params>;
@@ -99,7 +101,7 @@ export const fileSaveMesh = defineCommand({
   summary: "The bodies as an STL (binary or ASCII) or 3MF file at a chosen mesh quality and unit, returned for the caller to save; refused while a step does not build or a body's mesh is not closed.",
   params,
   result,
-  supported: ["format stl|3mf", "bodies (default all)", "ascii (STL)", "quality standard|fine|finest", "chord (mm, 0.001 to 1000)", "units mm|cm|m|in|ft (NuoCAD's)", "name (the solid's name, for the path's file stem)"],
+  supported: ["format stl|3mf", "bodies (default all)", "ascii (STL)", "quality standard|fine|finest", "chord (mm, 0.001 to 1000)", "units mm|cm|m|in|ft (NuoCAD's)", "name (the solid's name, for the path's file stem)", "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)"],
   rejected: [
     "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
     "format 3mf-tagged (3MF with each triangle's B-rep face is not ported)",
@@ -149,10 +151,10 @@ export const fileSaveMesh = defineCommand({
     }
     const named = p.name ?? (names.length === 1 ? names[0]! : "design");
     if (threeMf) {
-      const { bytes, triangles, warnings } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, named);
+      const { bytes, triangles, warnings } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, threemfMetadata(doc.state.metadata));
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-      return ok({ format: "ThreeMf" as const, units, name: cleanText(named).text, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings });
+      return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings });
     }
     const solid = asciiWord(named);
     const ascii = p.ascii === true;

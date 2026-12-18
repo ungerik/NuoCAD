@@ -3,6 +3,7 @@
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
+import { documentMetadata } from "./document.metadata.js";
 import { docOpen, fileSave } from "./file.js";
 import { fileSaveMesh } from "./file.save_mesh.js";
 import { inspectMeasure } from "./inspect.measure.js";
@@ -11,7 +12,7 @@ import { sketchExportDxf } from "./sketch.export_dxf.js";
 import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, documentMetadata];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

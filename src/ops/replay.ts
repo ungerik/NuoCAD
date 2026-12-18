@@ -45,6 +45,7 @@ import { sha256 } from "./sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
+import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
   XY: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
@@ -124,6 +125,9 @@ export interface ReplayState {
   /** The canvases (reference images) the canvas steps on the path leave, by canvas.insert step id, in the order they
    *  were inserted (canvasops.ts). They build no geometry: the bodies and sketches never read them. */
   readonly canvases: ReadonlyMap<string, Readonly<CanvasState>>;
+  /** The design properties the property steps on the path leave (metadata.ts): the design's `metadata` object, its keys
+   *  sorted. They build no geometry. */
+  readonly metadata: Metadata;
 }
 
 export interface SketchState {
@@ -209,6 +213,8 @@ interface Ctx {
   relied: Map<string, { step: string; result: StepResult }[]>;
   /** ReplayState.canvases. */
   canvases: Map<string, CanvasState>;
+  /** ReplayState.metadata. */
+  metadata: Record<string, unknown>;
 }
 
 export class Replayer {
@@ -269,7 +275,7 @@ export class Replayer {
   replay(folded: Folded): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map() };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {} };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -330,7 +336,7 @@ export class Replayer {
     this.evictStale();
     const consumedBy = new Map<string, string>();
     for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.body === null) consumedBy.set(h.maker, h.step);
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases };
+    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -489,6 +495,13 @@ export class Replayer {
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
     // steps in the log"). Opening never runs a builder.
     if (step.command.includes("/")) return { result: { ...base, status: "ok", memoHit: false } };
+    // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
+    // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
+    // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
+    if (isMetadataCommand(step.command)) {
+      const error = applyMetadataStep(step.command, p, ctx.metadata);
+      return { result: error === null ? { ...base, status: "ok", memoHit: false } : { ...base, status: "failed", error, memoHit: false } };
+    }
     // A canvas step changes the canvases (canvasops.ts) and builds no geometry: nothing waits for it, and it reads nothing
     // a memo keys. A canvas it names that is gone (deleted, undone, retracted) fails it, as a refusal would have.
     if (isCanvasCommand(step.command)) {

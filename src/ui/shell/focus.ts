@@ -4,6 +4,10 @@
 
 import { useEffect, type RefObject } from "react";
 
+/** The class a window beside the command dialog carries (Dialogs.tsx Frame): the app's own keys (keys.ts) leave a key
+ *  pressed in it alone, as they leave a field's. */
+export const WINDOW_CLASS = "dialog-window";
+
 /** Where the focus goes back to when a popup closes: where it was before it opened, if that is still on the page and the
  *  focus is still the popup's (inside it, or lost to the body when the popup left the page). */
 export function focusToRestore(before: Element | null, now: Element | null, popup: Element | null): HTMLElement | null {

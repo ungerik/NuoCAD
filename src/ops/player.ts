@@ -79,6 +79,9 @@ export interface Fingerprint {
    *  bottom-right, top-right, top-left, x y z each, in mm). Absent without canvases, so a golden file of a design without
    *  them reads as before. They build no geometry, so nothing else in the fingerprint follows from them. */
   readonly canvases?: readonly { readonly id: string; readonly name: string; readonly asset: string; readonly visible: boolean; readonly locked: boolean; readonly anchored: boolean; readonly corners: readonly number[] }[];
+  /** The design properties (metadata.ts), when the design has any: the metadata object as saved. Absent without them, so
+   *  a golden file of a design without them reads as before. */
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 export function fingerprint(ops: PilotCadOps): Fingerprint {
@@ -99,6 +102,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     sketches: ops.sketches().map((k) => ({ step: k.stepId, points: k.points.map((p) => p.id), curves: k.curves.map((c) => c.id), dof: k.report.dof })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
+    ...(s.metadata ? { metadata: s.metadata } : {}),
   };
 }
 
@@ -137,6 +141,7 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
     exact(`body ${w.name} edges`, w.edges, g.edges);
   }
   exact("sketches", want.sketches, got.sketches);
+  exact("design properties", want.metadata ?? {}, got.metadata ?? {});
   const shown = (f: Fingerprint) => (f.canvases ?? []).map(({ corners: _c, ...rest }) => (void _c, rest));
   exact("canvases", shown(want), shown(got));
   for (const w of want.canvases ?? []) {

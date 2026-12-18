@@ -8,11 +8,11 @@
 // parts deflated with the zip's 1980-01-01 time, so the same mesh gives the same bytes.
 //
 // Where NuoCAD differs: 3MF names its unit (`<model unit>`), so the coordinates are scaled to the unit asked for and the
-// file says which it is (upstream writes millimetres only). The metadata is `Application` NuoCAD and, when given, a
-// `Title` (upstream takes Title, Designer, Description and LicenseTerms from the design properties, which NuoCAD does not
-// have yet). Not written: colours (NuoCAD bodies have none yet), the package thumbnail (upstream renders the design; the
+// file says which it is (upstream writes millimetres only). The metadata is `Application` NuoCAD, then what the design
+// properties give, as upstream's (src/ops/metadata.ts threemfMetadata: Title, Designer, Description, LicenseTerms). Not
+// written: colours (NuoCAD bodies have none yet), the package thumbnail (upstream renders the design; the
 // core has no renderer), objects with parts (`objects: component`, which waits for components) and face tags
-// (`3mf-tagged`). The title and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
+// (`3mf-tagged`). The metadata texts and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
 // and the export warns about what it changed (xmlText says how this differs from upstream's esc).
 
 import { zipSync } from "fflate";
@@ -111,9 +111,10 @@ function indexed(m: StlMesh, mmPerUnit: number): { vertices: number[]; triangles
   return { vertices, triangles };
 }
 
-/** The model part's XML for `objects` in `unit`, how many triangles each object holds as written, and what cleanText
- *  changed in the title and the names (one warning a text). */
-export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", title?: string): { xml: string; triangles: number[]; warnings: string[] } {
+/** The model part's XML for `objects` in `unit` with model `metadata` after `Application` (3MF metadata names and their
+ *  text, upstream model_xml_with), how many triangles each object holds as written, and what cleanText changed in the
+ *  metadata texts and the names (one warning a text). */
+export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { xml: string; triangles: number[]; warnings: string[] } {
   const x: string[] = [];
   x.push('<?xml version="1.0" encoding="UTF-8"?>');
   x.push(`<model unit="${THREEMF_UNITS[unit]}" xml:lang="en-US" xmlns="${CORE_NS}">`);
@@ -125,7 +126,7 @@ export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", t
     if (note) warnings.push(note);
     return k.text;
   };
-  if (title !== undefined) x.push(` <metadata name="Title">${xmlText(clean(() => "Title", title))}</metadata>`);
+  for (const [name, text] of metadata) x.push(` <metadata name="${xmlText(name, true)}">${xmlText(clean(() => name, text))}</metadata>`);
   x.push(" <resources>");
   const counts: number[] = [];
   objects.forEach((o, k) => {
@@ -156,11 +157,12 @@ const RELS = `<?xml version="1.0" encoding="UTF-8"?>
 </Relationships>
 `;
 
-/** A 3MF package of `objects` in `unit` (one object and one build item per body), how many triangles each object holds,
- *  and modelXml's warnings. Refused (an Error) for no objects, as upstream's write_3mf is. */
-export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", title?: string): { bytes: Uint8Array; triangles: number[]; warnings: string[] } {
+/** A 3MF package of `objects` in `unit` (one object and one build item per body) with model `metadata` (modelXml), how
+ *  many triangles each object holds, and modelXml's warnings. Refused (an Error) for no objects, as upstream's write_3mf
+ *  is. */
+export function write3mf(objects: readonly MeshObject[], unit: StlUnit = "mm", metadata: readonly (readonly [string, string])[] = []): { bytes: Uint8Array; triangles: number[]; warnings: string[] } {
   if (!objects.length) throw new Error("3MF: no bodies to write");
-  const { xml, triangles, warnings } = modelXml(objects, unit, title);
+  const { xml, triangles, warnings } = modelXml(objects, unit, metadata);
   const text = new TextEncoder();
   // The zip's earliest time (upstream zip::DateTime::default()), read in local time as fflate writes it.
   const mtime = new Date(1980, 0, 1);

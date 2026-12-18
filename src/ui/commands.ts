@@ -109,6 +109,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "sketch.break_link",
   "sketch.export_dxf",
   "file.save_mesh",
+  "document.metadata",
+  "document.metadata.set",
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "canvas.insert",
