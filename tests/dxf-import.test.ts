@@ -12,6 +12,8 @@ import { agentCall } from "./agent-call.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 import { BINARY_DXF_BASE64, binaryDxfToText, dxfPairs, dxfSection, dxfSectionStart, dxfTextFromBytes, dxfUnitsScale, knottedPieces, readDxfDrawing, recordNumber, recordText } from "../src/sketch/dxfRead.js";
 import { DrawingError, MAX_DRAWING_CHARS, type DrawingGeom } from "../src/sketch/svg.js";
+import { DXF_LEAVES_PLANE } from "../src/sketch/drawing.js";
+import { dxfLeavesPlane } from "../src/sketch/dxf3d.js";
 
 const read = (text: string) => readDxfDrawing(text).geometry;
 /** Upstream's `~` shorthand for a line break. */
@@ -791,5 +793,65 @@ describe("sketch.insert_dxf (upstream sketch_import.rs)", () => {
     expect(refused(insertDxf(ops, { text: "AC1018 not a dxf" }), "BadParams").what).toContain("DWG");
     expect(refused(insertDxf(ops, { text: dxfOf("0\nFOO\n") }), "BadParams").what).toContain("no entities");
     expect(ops.getState().revision).toBe(revision);
+  });
+});
+
+// ---- a flat insert of a drawing that leaves one plane (upstream 4bcd94bf28, crates/io/src/dxf3d.rs spans_z) ----------
+
+describe("a DXF that leaves one plane (upstream 4bcd94bf28)", () => {
+  // Upstream's drawing in a_dxf_that_leaves_the_plane_comes_in_as_a_3d_sketch_when_asked: a line rising to z 7, a 3D
+  // polyline from z 7 to -3, and a point at z 5.
+  const RISING = dxfOf(
+    "0\nLINE\n10\n0\n20\n0\n30\n0\n11\n10\n21\n0\n31\n7\n" +
+      "0\nPOLYLINE\n70\n8\n0\nVERTEX\n10\n10\n20\n0\n30\n7\n70\n32\n0\nVERTEX\n10\n10\n20\n10\n30\n-3\n70\n32\n0\nSEQEND\n" +
+      "0\nPOINT\n10\n5\n20\n5\n30\n5\n",
+  );
+
+  // Value: protects=upstream's flat insert of a drawing whose Z spreads says it was flattened (its words, the `three_d`
+  // hint left out since NuoCAD refuses `three_d`), and a flat drawing says nothing; fails_when=the warning is lost, names
+  // three_d, or fires on a flat drawing; why_new=the 4bcd94bf28 port; seam=sketch.insert_dxf's reply; no_claim=3D
+  // sketches (not ported).
+  it("warns on a flat insert of a drawing whose Z spreads, without the three_d hint", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const r = must(insertDxf(ops, { text: RISING }));
+    expect(r.warnings).toContain(DXF_LEAVES_PLANE);
+    expect(r.warnings.join(" ")).not.toContain("three_d");
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    // A flat drawing (upstream a_flat_drawing_does_not_span_z), and one lifted whole to z 5, are on one plane.
+    for (const text of [RECT_DXF, dxfOf("0\nLINE\n10\n0\n20\n0\n30\n5\n11\n10\n21\n0\n31\n5\n0\nCIRCLE\n10\n5\n20\n5\n30\n5\n40\n2\n")]) {
+      const flat = must(insertDxf(ops, { text }));
+      expect(flat.warnings).not.toContain(DXF_LEAVES_PLANE);
+      must(ops.sketch.finish({}, meta(ops, "done")));
+    }
+  });
+
+  // Value: protects=what upstream's 3D reader counts toward the spread: world Z through an entity's extrusion (a circle
+  // standing on its side), an LWPOLYLINE's elevation and a bulged side's arc, the file's units, the ENTITIES section only,
+  // and the 1e-6 mm tolerance; fails_when=a tilted circle or a lifted polyline reads as flat, a block's contents count,
+  // or the units are not applied; why_new=the 4bcd94bf28 port (spans_z, read_dxf_3d, ocs_to_world, arc_extremes).
+  it("reads Z as upstream's 3D reader does", () => {
+    const body = (s: string, header = "") => `${header}0\nSECTION\n2\nENTITIES\n${s}0\nENDSEC\n0\nEOF\n`;
+    const lw = (z: number, bulge = "") => `0\nLWPOLYLINE\n38\n${z}\n70\n1\n10\n0\n20\n0\n${bulge}10\n10\n20\n0\n10\n10\n20\n10\n`;
+    const inches = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n";
+    const cases: [string, boolean][] = [
+      [body("0\nCIRCLE\n10\n0\n20\n0\n30\n0\n40\n5\n"), false],
+      // A circle in the plane x = 0 rises and falls by its radius.
+      [body("0\nCIRCLE\n10\n0\n20\n0\n30\n0\n40\n5\n210\n1\n220\n0\n230\n0\n"), true],
+      // Reversed OCS (0, 0, -1): mirrored in x, still flat.
+      [body("0\nARC\n10\n3\n20\n0\n30\n0\n40\n5\n50\n0\n51\n90\n230\n-1\n"), false],
+      [body(lw(5)), false],
+      [body(lw(5) + "0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n"), true],
+      // A closed polyline with a bulged side, on its side (extrusion along y): its arc and corners spread in Z.
+      [body(lw(0, "42\n1\n") + "210\n0\n220\n1\n230\n0\n"), true],
+      // 1e-7 drawing units apart: under the tolerance in millimetres, over it in inches (2.54e-6 mm).
+      [body("0\nPOINT\n10\n0\n20\n0\n30\n0\n0\nPOINT\n10\n1\n20\n0\n30\n0.0000001\n"), false],
+      [body("0\nPOINT\n10\n0\n20\n0\n30\n0\n0\nPOINT\n10\n1\n20\n0\n30\n0.0000001\n", inches), true],
+      // A block's contents are not read; neither is a polygon mesh.
+      [`0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\nB\n10\n0\n20\n0\n0\nLINE\n10\n0\n20\n0\n30\n9\n11\n1\n21\n0\n31\n0\n0\nENDBLK\n0\nENDSEC\n` + body("0\nINSERT\n2\nB\n10\n0\n20\n0\n0\nLINE\n10\n0\n20\n0\n11\n1\n21\n0\n"), false],
+      [body("0\nPOLYLINE\n70\n16\n0\nVERTEX\n10\n0\n20\n0\n30\n0\n0\nVERTEX\n10\n1\n20\n0\n30\n4\n0\nSEQEND\n"), false],
+      [body("0\nLINE\n10\n0\n20\n0\n30\ninf\n11\n1\n21\n0\n31\n0\n"), false],
+      ["no entities at all", false],
+    ];
+    for (const [text, leaves] of cases) expect(dxfLeavesPlane(text), text).toBe(leaves);
   });
 });

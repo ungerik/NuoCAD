@@ -17,6 +17,7 @@ import type { Vec2 } from "../kernel/types.js";
 import { MAX_SPLINE_POINTS } from "./curves.js";
 import { addArc, addCircle, addConstraint, addEllipse, addLineAt, addPoint, addSpline, MAX_ENTITIES, MODEL_RANGE_MM, radiusInRange, type SketchModel } from "./model.js";
 import { DXF_NOTHING_TO_IMPORT, dxfTextOf, readDxfDrawing } from "./dxfRead.js";
+import { dxfLeavesPlane } from "./dxf3d.js";
 import { DrawingError, readSvgDrawing, segmentDistance, SVG_DEFAULT_DPI, svgNothingToImport, svgSheetAt, type DrawingGeom } from "./svg.js";
 
 /** The most a drawing may be simplified by, in mm: `simplify` is brought inside this. */
@@ -451,6 +452,9 @@ export function readDxfForInsert(text: string): { geom: readonly DrawingGeom[]; 
   return { geom, bounds: bounds! };
 }
 
+/** What a flat DXF insert says of a drawing whose Z spreads (upstream's words, without its `three_d` hint). */
+export const DXF_LEAVES_PLANE = "the drawing leaves one plane; it was flattened onto the sketch plane";
+
 /** The two drawing formats an insert reads: sketch.insert_svg's and sketch.insert_dxf's. */
 export type DrawingFormat = "svg" | "dxf";
 
@@ -467,6 +471,9 @@ export function planDrawingInsert(p: SvgInsertParams, format: DrawingFormat, inR
   const dpi = p.dpi ?? SVG_DEFAULT_DPI;
   const { geom: drawn, bounds } = svg ? readSvgForInsert(p.text, dpi) : readDxfForInsert(p.text);
   const warnings: string[] = [];
+  // Upstream 4bcd94bf28: a flat insert says when the drawing leaves one plane. Upstream goes on "Pass `three_d: true` to
+  // keep its Z in a 3D sketch"; NuoCAD refuses `three_d` (no 3D sketches), so the hint is left out.
+  if (!svg && dxfLeavesPlane(dxfTextOf(p.text))) warnings.push(DXF_LEAVES_PLANE);
   let [lo, hi] = bounds;
   // The drawing's own span, for `simplify`'s cap: `size_from` may replace the box with the sheet, which is not simplified.
   const span = Math.max(hi[0] - lo[0], hi[1] - lo[1]);

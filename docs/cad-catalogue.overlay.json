@@ -11558,7 +11558,7 @@
         "TEXT and MTEXT (sketch text is not ported: left out with a warning, `texts` is 0)",
         "DWG (a DWG is not a DXF: save it as DXF first)",
         "group (upstream 0d753a90: the drawing's curves as one sketch group; sketch groups, `sketch.group.*`, are not ported)",
-        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; 3D sketches are not ported)"
+        "three_d, layers, by_layer, flatten (a 3D DXF drawing as 3D curves, upstream 4bcd94bf28; 3D sketches are not ported: a drawing that leaves one plane is flattened, and the reply warns so, without upstream's `three_d` hint)"
       ],
       "dependencies": [],
       "paramsSchema": {
