@@ -184,6 +184,17 @@ export interface SketchModel {
   patterns?: SketchPattern[];
   /** The offsets whose copies follow their source curves (offset.ts); absent when the sketch has none. */
   offsets?: OffsetChain[];
+  /** Each Break or Trim that cut a curve into pieces, in the order they ran (modify.ts recordSplit): a feature that lists
+   *  the curve lists every piece (upstream follow_split_curve, 53fceb367d). Absent when no cut made a piece. */
+  splits?: CurveSplit[];
+}
+
+/** A curve a Break or Trim cut into `pieces` (in order along it: the curve itself when it is still there, then the new
+ *  pieces). `step` is the sketch step that cut it, set by replay once the step has run. */
+export interface CurveSplit {
+  readonly curve: string;
+  readonly pieces: readonly string[];
+  readonly step?: string;
 }
 
 export interface Created {

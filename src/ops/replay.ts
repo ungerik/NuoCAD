@@ -45,6 +45,7 @@ import { sha256 } from "./sha256.js";
 import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
+import { followSplits } from "../sketch/modify.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
 
 export const NAMED_FRAMES: Record<string, Frame> = {
@@ -685,7 +686,11 @@ export class Replayer {
         const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
         const holder = ctx.bodies.get(name);
         if (holder) return { result: { ...base, status: "failed", error: `body name ${name} is already used by step ${holder.step}`, memoHit: false } };
-        const curves = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+        // A Break or Trim of a listed curve after this step lists every piece (upstream follow_split_curve, 53fceb367d); a
+        // cut before it made the curves the step picked from.
+        const at = ctx.order.get(step.stepId) ?? Infinity;
+        const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
+        const curves = followSplits(listed, target.model.splits, (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at);
         // Picks are checked when the step lands (curvesError); an edit of the sketch since may have deleted a picked curve
         // or made it construction geometry, which sweeps nothing.
         const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
@@ -932,6 +937,8 @@ export class Replayer {
     } catch (e) {
       return failed(describe(e), e instanceof NotPorted ? "not_ported" : undefined);
     }
+    // The cuts this step made are its own: a feature follows the pieces of a cut that ran after it (followSplits).
+    if (target.model.splits?.some((x) => x.step === undefined)) target.model.splits = target.model.splits.map((x) => (x.step === undefined ? { ...x, step: step.stepId } : x));
     if (freedRec) placeFreed(target.model, freedRec);
     else if (freedIds) ctx.decided.set(step.stepId, { freed: freedAt(target.model, freedIds) });
     let report: SolveReport;
@@ -2660,8 +2667,9 @@ function asVec3(v: unknown): Vec3 | null {
 
 function serialiseSketch(m: SketchModel): unknown {
   // The pattern records too: a step can change a pattern's settings alone, and a cache keyed without them would restore
-  // the old ones (absent for a sketch with none, so its key is as it always was).
-  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}) };
+  // the old ones (absent for a sketch with none, so its key is as it always was). The splits likewise: a finish's memo
+  // restores the model, and the surface extrudes after it read which cuts came after them from it.
+  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.splits?.length ? { splits: m.splits } : {}) };
 }
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
