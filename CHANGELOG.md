@@ -50,7 +50,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   `conflict` (a body or face it names is gone, with why), `unknown` (not measurable, or a step on the path does not
   build) or `inert`; never a pass on missing evidence (a step that builds no geometry, a design property or an intended
   contact, does not count). A preview (a widget drag) keeps the committed verdicts, so requirements settle when the
-  edit lands, not per frame. Bodies are bound by the steps that made them, so a rename keeps them. Two bodies that share no more
+  edit lands, not per frame; a preview of a requirement itself, or of an amend or retract of one, is evaluated. Bodies are bound by the steps that made them, so a rename keeps them. Two bodies that share no more
   than 1e-9 of the larger one's box diagonal cubed only touch (inspect.interference's threshold), so a contact's
   numerical sliver fails neither check. A requirement or an intended contact made while a sketch is open does not keep
   Cancel Sketch from taking the sketch away.

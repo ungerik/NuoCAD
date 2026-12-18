@@ -9,7 +9,6 @@
 import type { ResolutionChoice } from "../log/document.js";
 import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
 import { matchesCommand, nearestId } from "../ops/ids.js";
-import { MAX_PROSE } from "../ops/requirement-params.js";
 import type { CommandSummary, OpCall } from "../runtime/protocol.js";
 import type { BatchStep } from "../ops/cadops.js";
 import type { ToolContext, ToolMeta } from "./context.js";
@@ -411,7 +410,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     },
     retract: {
       description: "Take a step out of the design (Delete): the steps after it rebuild without it; undo brings it back. A requirement that is not met is retracted only with `weaken`: why it may go.",
-      inputSchema: { type: "object", properties: { step_id: { type: "string", description: "The step's id (get_state)" }, weaken: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: MAX_PROSE } }, required: ["reason"], additionalProperties: false, description: "Retracting a requirement that fails, conflicts or is unknown: why (the log keeps it)" }, ...META_PROPERTIES }, required: ["step_id", "intent", "expected_revision"], additionalProperties: false },
+      // maxLength 2000 is MAX_PROSE of src/ops/requirement-params.ts, written out: this entry loads no op layer (tests/mcp.test.ts checks they agree).
+      inputSchema: { type: "object", properties: { step_id: { type: "string", description: "The step's id (get_state)" }, weaken: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["reason"], additionalProperties: false, description: "Retracting a requirement that fails, conflicts or is unknown: why (the log keeps it)" }, ...META_PROPERTIES }, required: ["step_id", "intent", "expected_revision"], additionalProperties: false },
       annotations: MUTATING,
       async handler(args, ctx) {
         const tool = nameOf("retract");

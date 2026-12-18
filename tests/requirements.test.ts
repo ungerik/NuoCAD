@@ -368,6 +368,20 @@ describe("requirements, at the edges", () => {
     expect(statusOf(ops, r.feature).status).toBe("fail");
   });
 
+  // Value: protects=a preview of a requirement itself answers with the verdict it would land with, while a preview of a
+  // geometry edit keeps the committed ones; fails_when=a draft keeps the committed verdicts for every entry, so previewing
+  // requirement.clearance gives no verdict and previewing an amend of one gives the old verdict; why_new=review of the
+  // preview change (pass 2 red team); seam=none; no_claim=a retract's preview (the requirement is gone either way).
+  it("evaluates a previewed requirement, or a previewed amend of one", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    const added = must(ops.preview((m) => ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", min_mm: 5 }, m)));
+    expect(added.result.requirement).toMatchObject({ status: "fail" });
+    const amended = must(ops.preview((m) => ops.amend(r.feature, { min_mm: 5 }, m)));
+    expect(amended.result.requirement).toMatchObject({ step: r.feature, status: "fail" });
+    expect(statusOf(ops, r.feature).status).toBe("pass");
+  });
+
   // Value: protects=the reason a weakening keeps is bounded like the requirement's prose (MAX_PROSE characters, no other
   // keys), on an amend and on a retract; fails_when=weaken skips the schema check and an agent writes any size of text into
   // the log; why_new=review of R4 (the red team's unbounded reason); seam=none; no_claim=the MCP tool's own schema.

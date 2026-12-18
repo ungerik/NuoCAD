@@ -3788,8 +3788,12 @@ export class PilotCadOps implements CadOps {
     const prior = this.state;
     const rec = log.append(entry);
     const folded = log.fold();
-    // A draft (a preview, or a commit's trial) keeps the committed requirement verdicts: they are evaluated when the change lands.
-    const state = this.replayer.replay(folded, this.draft ? this.state.requirements : undefined);
+    // A draft (a preview, or a commit's trial) keeps the committed requirement verdicts, so a drag does not measure them per
+    // frame: they are evaluated when the change lands. A draft that adds, amends or retracts a requirement evaluates them, so
+    // its preview answers with the verdict it would land with.
+    const target = entry.kind === "amend" || entry.kind === "retract" ? entry.stepId : null;
+    const ofRequirement = entry.kind === "requirement" || (target !== null && (this.folded.requirements ?? []).some((s) => s.stepId === target));
+    const state = this.replayer.replay(folded, this.draft && !ofRequirement ? this.state.requirements : undefined);
     if (this.draft) this.draft.state = state;
     else {
       this.folded = folded;

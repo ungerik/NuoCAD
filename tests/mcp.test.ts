@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadCadRuntime, RuntimeClient, type Transport } from "../src/lib/index.js";
 import { answer, callTool, defaultInstructions, defineTool, DEFAULT_TOOLS, listTools, nuocadResources, nuocadTools, refusal, renderCompact, toolContext, wrapTools, type Pushed, type RuntimeEndpoint, type Tool, type ToolContext, type ToolResult } from "../src/lib/mcp.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
+import { MAX_PROSE } from "../src/ops/requirement-params.js";
 
 /** A 40 × 30 × 20 box, as an agent builds it through execute. */
 async function buildBox(tools: Tool[], ctx: ToolContext, prefix = ""): Promise<ToolResult> {
@@ -126,6 +127,9 @@ describe("nuocadTools over a runtime in process", () => {
     const runtime = await loadCadRuntime();
     const ctx = toolContext(runtime);
     const tools = nuocadTools();
+    // The tool states the op layer's limit on a reason as a literal (its entry loads no op layer): they must agree.
+    const schema = tools.find((t) => t.name === "retract")!.inputSchema as { properties: { weaken: { properties: { reason: { maxLength: number } } } } };
+    expect(schema.properties.weaken.properties.reason.maxLength).toBe(MAX_PROSE);
     await buildBox(tools, ctx);
     const steps: [string, Record<string, unknown>][] = [
       ["sketch.create", { plane: "XY" }],
