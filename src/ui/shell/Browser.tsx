@@ -23,7 +23,7 @@ import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
 import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
 import { isUnmet } from "../../ops/requirements";
-import { extrudeDirection, extrudeExtentFields } from "../dialogs/calls";
+import { extrudeDirection, extrudeExtentFields, holeDialogFromParams } from "../dialogs/calls";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
   return (
@@ -420,6 +420,10 @@ export async function editFeature(step: string): Promise<void> {
       depth: num(t.depth, "mm"),
       editing: step,
     });
+    return;
+  }
+  if (params.command === "solid.hole") {
+    s.openDialog(holeDialogFromParams(step, params.params));
     return;
   }
   if (params.command === "solid.emboss") {

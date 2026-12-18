@@ -13,6 +13,7 @@ import { modelRef, referencePreselection } from "./sketch/reference";
 import { newPatternDialog } from "./dialogs/pattern";
 import { newMoveDialog } from "./dialogs/sketchMove";
 import { newInterferenceDialog } from "./interference";
+import { newHoleDialog } from "./dialogs/calls";
 import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
@@ -24,7 +25,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -114,6 +115,8 @@ export function disabledReason(id: string): string | null {
       return !state.bodies.length ? "no body to emboss yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to emboss";
     case "solid.engrave":
       return !state.bodies.length ? "no body to engrave yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to engrave";
+    case "solid.hole":
+      return state.bodies.length ? null : "no body to drill yet";
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
@@ -249,6 +252,23 @@ export async function start(id: string): Promise<void> {
       const snap = useStore.getState().snapshot!;
       const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished).at(-1)?.stepId ?? null;
       s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
+      return;
+    }
+    case "solid.hole": {
+      if (sketching) noteCommandView(), await finishSketch();
+      const snap = useStore.getState().snapshot!;
+      const faceSel = s.selection.find((x) => x.kind === "face");
+      if (faceSel && faceSel.kind === "face") {
+        const body = snap.bodies.find((b) => b.name === faceSel.body);
+        const mesh = body ? s.meshes.get(body.meshId) : undefined;
+        const center = mesh?.faces[faceSel.index]?.center;
+        if (center) {
+          const pos: [number, number, number] = [Number(center[0].toFixed(3)), Number(center[1].toFixed(3)), Number(center[2].toFixed(3))];
+          s.openDialog(newHoleDialog({ position: pos, positionLabel: `${faceSel.body} (${pos.join(", ")})` }), true);
+          return;
+        }
+      }
+      s.openDialog(newHoleDialog(), true);
       return;
     }
     case "document.metadata":
