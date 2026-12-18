@@ -341,7 +341,7 @@ export interface SketchEditParams {
    *  nearest the meeting point). The reply's `moved` names the point at the stop. */
   "sketch.extend": { curve: string; at: [number, number]; sketch?: string } | { curves: [string, string]; at?: [[number, number], [number, number]]; sketch?: string };
   /** A corner of two lines: `point`, `a` and `b`, or `points` (each a point id, {point} or {a, b}), rounded alike. */
-  "sketch.fillet": CornerParams & { radius: number };
+  "sketch.fillet": CornerParams & { radius: number; at?: [number, number] };
   "sketch.chamfer.equal_distance": CornerParams & { distance: number };
   /** `distance` along the corner's first line, `distance2` along the second. */
   "sketch.chamfer.two_distance": CornerParams & { distance: number; distance2: number };
@@ -4193,7 +4193,8 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
       if (at !== undefined && !(Array.isArray(at) && at.length === 2 && at.every((q) => inRangeVec(q, 2)))) return badParams(id, "/at", `with \`curves\`, \`at\` is one point per curve: [[x,y],[x,y]] in mm within ±${MODEL_RANGE_MM}`, at);
       return null;
     }
-    case "sketch.fillet": return corners() ?? length("radius");
+    // `at` picks the side of a whole circle kept when it is rounded with a line (with a and b; upstream ignores it otherwise).
+    case "sketch.fillet": return corners() ?? length("radius") ?? (p["at"] === undefined ? null : vec("at"));
     case "sketch.chamfer.equal_distance": return corners() ?? length("distance");
     case "sketch.chamfer.two_distance": return corners() ?? length("distance") ?? length("distance2");
     case "sketch.chamfer.distance_angle": return corners() ?? length("distance") ?? (typeof p["angle"] === "number" && p["angle"] > 0 && p["angle"] < 180 ? null : badParams(id, "/angle", "degrees between 0 and 180", p["angle"]));

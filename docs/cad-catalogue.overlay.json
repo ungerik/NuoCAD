@@ -10928,10 +10928,10 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [
-        "at (the side of a circle kept when rounding a circle with a line, upstream cafbfa4851 at b01cd9515700; rounding a circle with a line is not ported)"
+      "supportedVariants": [
+        "a whole circle and a line as a and b, rounded at their crossing, at picking the circle's side kept (upstream cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280)"
       ],
+      "rejectedModes": [],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
@@ -11027,13 +11027,13 @@
           },
           "a": {
             "type": "string",
-            "description": "first of two lines meeting at the corner; with b",
+            "description": "first of two curves meeting at the corner (lines, arcs, or a whole circle and a line); with b",
             "minLength": 1,
             "maxLength": 200
           },
           "b": {
             "type": "string",
-            "description": "second of two lines meeting at the corner; with a",
+            "description": "second of two curves meeting at the corner; with a",
             "minLength": 1,
             "maxLength": 200
           },
@@ -11042,6 +11042,10 @@
             "minimum": 0.000001,
             "maximum": 1000000,
             "description": "mm, every listed corner rounded alike"
+          },
+          "at": {
+            "$ref": "#/$defs/vec2",
+            "description": "with a and b naming a whole circle and a line: a spot on the circle; the round keeps the side of the circle it is on (default: the half turn anticlockwise from the crossing)"
           },
           "sketch": {
             "type": "string",
@@ -11098,6 +11102,17 @@
               }
             ],
             "description": "a corner: a point id, {point}, or {a, b} naming two lines that meet"
+          },
+          "vec2": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[x, y] in mm, within the modelling range"
           }
         }
       },

@@ -190,7 +190,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.trim.path": ["points", "sketch"],
   "sketch.break": ["curve", "at", "points", "sketch"],
   "sketch.extend": ["curve", "curves", "at", "sketch"],
-  "sketch.fillet": ["point", "points", "a", "b", "radius", "sketch"],
+  "sketch.fillet": ["point", "points", "a", "b", "radius", "at", "sketch"],
   "sketch.chamfer.equal_distance": ["point", "points", "a", "b", "distance", "sketch"],
   "sketch.chamfer.two_distance": ["point", "points", "a", "b", "distance", "distance2", "sketch"],
   "sketch.chamfer.distance_angle": ["point", "points", "a", "b", "distance", "angle", "sketch"],
@@ -1674,7 +1674,7 @@ function symmetry(m: SketchModel, p: Record<string, unknown>, created: () => Cre
 
 /** The corners a fillet or chamfer takes (upstream corner_list): `point`, `a` and `b`, or `points` (each a point
  *  reference, {point} or {a, b}). */
-function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b?: string }[] {
+function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b?: string; at?: Vec2 }[] {
   const one = (v: unknown, what: string): { point?: string; a?: string; b?: string } => {
     if (typeof v === "string") return { point: v };
     if (v !== null && typeof v === "object" && !Array.isArray(v)) {
@@ -1690,7 +1690,8 @@ function cornerList(p: Record<string, unknown>): { point?: string; a?: string; b
     return list.map((v, i) => one(v, `points[${i}]`));
   }
   if (p["point"] !== undefined) return [one(p["point"], "point")];
-  return [one({ a: p["a"], b: p["b"] }, "a and b")];
+  // `at` (sketch.fillet): the side of a whole circle kept when it is rounded with a line (corners.ts openCircleCorner).
+  return [{ ...one({ a: p["a"], b: p["b"] }, "a and b"), ...(p["at"] !== undefined ? { at: vec2(p["at"], "at") } : {}) }];
 }
 
 /** The most corners one fillet or chamfer takes. */

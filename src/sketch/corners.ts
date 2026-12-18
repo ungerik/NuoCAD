@@ -1,19 +1,24 @@
 // Corners sketch.fillet and the chamfers take beyond two lines ending at one point, as upstream's
 // crates/engine/src/cmd/sketch_modify.rs takes them at 578451de: a corner drawn as two curves whose ends are held
 // together by a coincident constraint becomes one point first (weld_corner, for arcs too); two lines that share no end
-// are brought to where they meet (meet_lines); and a corner where a line meets an arc, or two arcs meet, is rounded by
-// an arc tangent to both (round_corner).
+// are brought to where they meet (meet_lines); a corner where a line meets an arc, or two arcs meet, is rounded by
+// an arc tangent to both (round_corner); and a whole circle and a line that cross are rounded at their crossing, the
+// circle opened there into an arc and `at` picking the side kept (open_circle_corner, upstream cafbfa4851, f39ef9d5b1,
+// 6e83f1dac2, f8c263a280, read at b01cd951).
 
 import type { Vec2 } from "../kernel/types.js";
 import { cornerOf, filletCorner, keepCorner, replaceCurve, weldPoint } from "./modify.js";
-import { intersectionsWithin, onBounded, shapeOf, type Shape } from "./shape.js";
-import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type SketchCurve, type SketchModel } from "./model.js";
+import { intersectionsWithin, onBounded, paramOf, shapeOf, type Shape } from "./shape.js";
+import { prunePatterns } from "./pattern.js";
+import { addArc, addConstraint, addPoint, coincidentGroups, constraintRefs, curveById, curvePoints, dist, endsOf, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type SketchArc, type SketchCurve, type SketchLine, type SketchModel } from "./model.js";
 
 /** A corner as sketch.fillet and the chamfers take it: a point two curves end at, or the two curves. */
 export interface CornerPick {
   readonly point?: string;
   readonly a?: string;
   readonly b?: string;
+  /** With `a` and `b` naming a whole circle and a line: a spot on the circle's side to keep (upstream `at`). */
+  readonly at?: Vec2;
 }
 
 /** How near (mm) a tangent point may lie to the corner or a curve's far end before the round leaves nothing (upstream
@@ -133,7 +138,7 @@ function offsets(sh: LineOrRound, r: number): LineOrRound[] {
  * arcs (the caller then gives the two-line corner's refusal). Refused where the curves meet smoothly (there is no corner)
  * and where the radius does not fit (a tangent point at a curve's far end would leave nothing of it). Returns the arc.
  */
-export function roundCorner(m: SketchModel, p: CornerPick, r: number): string | null {
+export function roundCorner(m: SketchModel, p: CornerPick, r: number, opened?: OpenedCircle): string | null {
   const rounded = (c: SketchCurve | undefined): c is Extract<SketchCurve, { type: "line" | "arc" }> => !!c && (c.type === "line" || c.type === "arc");
   let ca: Extract<SketchCurve, { type: "line" | "arc" }>, cb: typeof ca, q: string;
   if (p.point !== undefined) {
@@ -172,6 +177,11 @@ export function roundCorner(m: SketchModel, p: CornerPick, r: number): string | 
           short = true;
           continue;
         }
+        // A circle just opened at the corner has both ends there, so its whole circle is in bounds: the round cuts back
+        // the end on the side `at` picked (the first half turn from the corner end, anticlockwise from its start or
+        // clockwise from its end).
+        const wrongSide = (c: typeof ca, sh: LineOrRound, t: Vec2) => opened?.circle === c.id && (c.start === q ? paramOf(sh, t) > Math.PI : paramOf(sh, t) < Math.PI);
+        if (wrongSide(ca, sa, ta) || wrongSide(cb, sb, tb)) continue;
         const score = dist(ta, pc) + dist(tb, pc);
         if (!best || score < best.score) best = { score, cen, ta, tb };
       }
@@ -200,16 +210,86 @@ export function prepareCorner(m: SketchModel, p: CornerPick): void {
 }
 
 /** Upstream fillet_corner: one corner rounded with radius `r`, a corner of two lines (filletCorner) or, failing that, of
- *  a line and an arc or two arcs (roundCorner). Returns the arc. */
+ *  a line and an arc or two arcs (roundCorner); a whole circle and a line are first opened and met at their crossing
+ *  (openCircleCorner). Returns the arc. */
 export function filletAt(m: SketchModel, p: CornerPick, r: number): string {
+  const opened = openCircleCorner(m, p);
   prepareCorner(m, p);
   let k: ReturnType<typeof cornerOf>;
   try {
     k = cornerOf(m, p);
   } catch (e) {
-    const arc = roundCorner(m, p, r);
+    const arc = roundCorner(m, p, r, opened ?? undefined);
     if (arc === null) throw e;
     return arc;
   }
   return filletCorner(m, k, r);
+}
+
+/** A whole circle openCircleCorner opened into an arc whose two ends lie at its crossing with the line. */
+export interface OpenedCircle {
+  readonly circle: string;
+}
+
+/** Whether end `e` of curve `id` is held by other geometry (upstream end_attached): the origin, another curve's point, a
+ *  point tied by a Coincident to another curve's (NuoCAD ties curves drawn one after another so), a fixed or linked one. */
+function endAttached(m: SketchModel, id: string, e: string): boolean {
+  if (e === ORIGIN) return true;
+  const groups = coincidentGroups(m), root = (x: string) => groups.get(x) ?? x;
+  if (m.curves.some((c) => c.id !== id && curvePoints(c).some((x) => root(x) === root(e)))) return true;
+  const q = pointById(m, e);
+  return q.fixed || q.link !== undefined;
+}
+
+/**
+ * Upstream open_circle_corner (cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280): a corner given as `a` and `b`, a whole
+ * circle and a line, is opened at their crossing. The crossing is the first along the line of those on both curves; the
+ * circle becomes an arc (keeping its id, centre and radius) with both ends there, its pattern radius relation released
+ * (the pattern goes, as a trim's would); the line meets it there, its end at the crossing, or cut there losing the piece
+ * past the circle (the shorter one, or the one away from what holds the line, upstream choose_keep_first). Its corner end
+ * is the arc's start when `at` (a spot on the circle) lies within the half turn anticlockwise from the crossing, or with
+ * no `at`; else its end, so the round keeps the side `at` is on. Null for any other corner. Refused: a circle and an
+ * arc, a line tangent to the circle, one that does not reach it; and (NuoCAD, until upstream's T-junction, #28556, is
+ * ported) a line whose piece past the circle is held by other geometry, or whose length is held.
+ */
+export function openCircleCorner(m: SketchModel, p: CornerPick): OpenedCircle | null {
+  if (p.point !== undefined) return null;
+  const A = curveOf(m, p.a), B = curveOf(m, p.b);
+  if (!A || !B || A.id === B.id) return null;
+  const pair = ([[A, B], [B, A]] as const).find(([c, o]) => c.type === "circle" && (o.type === "line" || o.type === "arc"));
+  if (!pair) return null;
+  const [circle, other] = pair as unknown as [Extract<SketchCurve, { type: "circle" }>, SketchLine | SketchArc];
+  if (other.type === "arc") throw new RangeError("not supported yet: filleting a circle and an arc; trim the circle first");
+  const sc = shapeOf(m, circle) as Extract<Shape, { kind: "round" }>, sl = shapeOf(m, other);
+  const foot = project(lineOrRound(sl), sc.c);
+  if (Math.abs(dist(foot, sc.c) - sc.r) <= NEAR) throw new RangeError("the line is tangent to the circle: there is no corner to round");
+  // The crossings of the carriers that lie on both curves; only one of those can be the corner.
+  const hit = intersectionsWithin(sl, sc, NEAR).find((x) => onBounded(sc, x) !== null && onBounded(sl, x) !== null);
+  if (!hit) throw new RangeError("the circle and the other curve do not meet: there is no corner to round");
+  const ccw = p.at === undefined || (paramOf(sc, project(sc, p.at)) - paramOf(sc, hit) + 4 * Math.PI) % (2 * Math.PI) <= Math.PI;
+  // The line's end at the crossing, or the end that moves there: the piece past it goes.
+  const line = other;
+  const t = paramOf(sl, hit);
+  let corner = [line.start, line.end].find((e) => dist(pointById(m, e).pos, hit) <= NEAR);
+  if (corner === undefined) {
+    const [att0, att1] = [endAttached(m, line.id, line.start), endAttached(m, line.id, line.end)];
+    const keepFirst = att0 && !att1 ? true : !att0 && att1 ? false : t >= 1 - t;
+    const moving = keepFirst ? line.end : line.start;
+    const heldOn = (k: SketchModel["constraints"][number]) => (k.kind.kind === "point_on_curve" || k.kind.kind === "midpoint") && k.kind.curve === line.id && k.kind.point !== moving && (paramOf(sl, pointById(m, k.kind.point).pos) < t) !== keepFirst;
+    if (endAttached(m, line.id, moving) || m.constraints.some((k) => (!k.driven && constraintRefs(k.kind).points.includes(moving)) || heldOn(k))) {
+      throw new RangeError(`${line.id} runs on past the circle to geometry that holds it: trim it at the circle first`);
+    }
+    const sized = m.constraints.some((k) => ((k.kind.kind === "length" || k.kind.kind === "midpoint") && k.kind.curve === line.id) || (k.kind.kind === "equal" && (k.kind.a === line.id || k.kind.b === line.id)));
+    if (sized) throw new RangeError(`${line.id} runs on past the circle, and its length is held: cutting it there would change that`);
+    pointById(m, moving).pos = [hit[0], hit[1]];
+    corner = moving;
+  }
+  // Upstream release_pattern_radius: a pattern's radius relation holds circles only.
+  const before = m.constraints.length;
+  m.constraints = m.constraints.filter((k) => !(k.kind.kind === "pattern_radius" && (k.kind.a === circle.id || k.kind.b === circle.id)));
+  if (m.constraints.length !== before) prunePatterns(m);
+  const free = addPoint(m, hit).id;
+  const [start, end] = ccw ? [corner, free] : [free, corner];
+  m.curves = m.curves.map((c) => (c.id === circle.id ? ({ id: circle.id, type: "arc", center: circle.center, start, end, reversed: false, construction: circle.construction } satisfies SketchArc) : c));
+  return { circle: circle.id };
 }
