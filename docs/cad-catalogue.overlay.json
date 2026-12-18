@@ -9393,6 +9393,16 @@
             ],
             "description": "place a dimension the sketch already determines as driven instead of refusing it"
           },
+          "far": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 2,
+            "description": "ids from entities of circles or arcs to measure to their far edge, the side that faces away from the other entity (upstream #26202): from a line, the distance to the far edge; between two circles, the far edge of each one named (both: the overall extent, centre distance plus both radii); a slot's two caps both named: its overall length. Default: none, the near edges"
+          },
           "sketch": {
             "type": "string",
             "description": "stepId of the sketch; default the active sketch",

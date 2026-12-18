@@ -266,8 +266,9 @@ export function layoutGlyphs(sk: SketchView, project: Projector, avoid: readonly
 }
 
 /** The two points a distance to a circle's edge measures between (upstream circle_edge geometry, #4064): the point and
- *  the edge along the radius through it; the line's foot and the edge nearest it; the two edges along the centres' line
- *  (for nested circles, the narrowest gap). Null when an entity is missing. */
+ *  the edge along the radius through it; the line's foot and the edge nearest it (or farthest, `far`); the two edges
+ *  along the centres' line (for nested circles, the narrowest gap; a far edge faces away from the other circle). Null
+ *  when an entity is missing. */
 export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "point_circle_distance" | "line_circle_distance" | "circle_distance" }>): [P2, P2] | null {
   const m = asModel(sk);
   const round = (id: string) => {
@@ -292,7 +293,8 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
     if (!a || !b) return null;
     const d: P2 = [b[0] - a[0], b[1] - a[1]], l2 = d[0] ** 2 + d[1] ** 2 || 1;
     const t = ((c.c[0] - a[0]) * d[0] + (c.c[1] - a[1]) * d[1]) / l2, foot: P2 = [a[0] + d[0] * t, a[1] + d[1] * t];
-    return [foot, along(c.c, toward(c.c, foot), c.r)];
+    // With `far`, the edge that faces away from the line (upstream dim_frame, #26202).
+    return [foot, along(c.c, toward(c.c, foot), k.far ? -c.r : c.r)];
   }
   const ca = round(k.a), cb = round(k.b);
   if (!ca || !cb) return null;
@@ -300,8 +302,9 @@ export function edgeEnds(sk: SketchView, k: Extract<DimensionKind, { kind: "poin
     const [big, small] = ca.r >= cb.r ? [ca, cb] : [cb, ca], u = toward(big.c, small.c);
     return [along(big.c, u, big.r), along(small.c, u, small.r)];
   }
-  const u = toward(ca.c, cb.c);
-  return [along(ca.c, u, ca.r), along(cb.c, u, -cb.r)];
+  // A far edge is the edge point that faces away from the other circle (#26202).
+  const u = toward(ca.c, cb.c), farA = k.circles === "overall" || k.circles === "far_a", farB = k.circles === "overall" || k.circles === "far_b";
+  return [along(ca.c, u, farA ? -ca.r : ca.r), along(cb.c, u, farB ? cb.r : -cb.r)];
 }
 
 /** A dimension's text (dim_view.rs): lengths in mm without the unit, "R…", "Ø…", "12.3°", "(…)" driven. */

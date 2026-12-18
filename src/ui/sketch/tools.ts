@@ -30,6 +30,7 @@ import { inferenceConstraint, type Inference } from "./inference";
 import { drawingLineType } from "./lineType";
 import { layoutDimensions } from "./annotate";
 import { applyDimensionEdit, switchDimensionEdit, useDimEdit } from "./SketchOverlay";
+import { pickedFarSide } from "../../sketch/edgeDimension";
 import { ACTIVE_PICK_BONUS_PX, asModel, pickSketch, pointAt, POINT_PICK_PX, type P2, type Projector, type SketchHit } from "./geom";
 import { formatAngle, formatBare, formatLength, parseAngle, parseLength, snapPoint, type SnapCurve, type Snapped } from "./snap";
 import { referenceClick, referenceMove } from "./reference";
@@ -177,6 +178,9 @@ export interface LiveDimension {
   readonly pinned: boolean;
   /** The dimension the dry run placed, with the sketch it placed it in: drawn live, its text at `at` (dim_view.rs show). */
   readonly draft: DimensionDraft | null;
+  /** The picked circles or arcs clicked on their far side, measured to their far edge (`sketch.dimension`'s `far`,
+   *  upstream #26202); absent when none was. */
+  readonly far?: readonly string[];
 }
 
 /** A dry run's dimension and the sketch it is in (a midpoint pick may have added a point). */
@@ -829,6 +833,10 @@ export async function toolClick(x: number, y: number, released: boolean, mods: P
   const snap = mid ? `mid:${mid.line}` : null;
   const target = mid ? { id: mid.line, curve: true, mid: true } : hit ? { id: hit.id, curve: hit.kind === "curve", mid: hit.kind === "point" || sk.curves.find((c) => c.id === hit.id)?.type === "line" } : null;
   const fresh = target !== null && !st.picks.includes(target.id) && st.picks.length < 2;
+  // Where on a circle or arc it was clicked chooses its near or far edge (tools.rs click, #26202): only a click that adds
+  // it to the dimension, not one that places the text, nor one once its value is being typed. A first pick starts over.
+  if (!st.picks.length) pickedAt.clear();
+  if (target && fresh && !mid && hit?.kind === "curve" && at && !st.dim?.typed) pickedAt.set(target.id, at);
   if (st.dim) {
     // Before anything is typed, another entity joins the dimension (a distance, an angle between lines).
     if (target && fresh && !st.dim.typed) {
@@ -1219,7 +1227,9 @@ export function preselectionCall(cmd: string, sel: readonly { kind: string; id?:
  *  at once (dim_view.rs begin_live, begin_dimension). */
 async function beginDimension(entities: readonly string[], at: P2 | null): Promise<void> {
   const s = useStore.getState();
-  const params = { entities: [...entities], ...(at ? { text_at: [at[0], at[1]] as [number, number] } : {}) };
+  const sk = activeSketch();
+  const far = sk ? farPicks(sk, entities) : [];
+  const params = { entities: [...entities], ...(at ? { text_at: [at[0], at[1]] as [number, number] } : {}), ...farParam(far) };
   const mine = session;
   const r = await s.dryRun({ op: "sketch.edit", command: "sketch.dimension", params });
   // Esc, another tool or a later pick while the dry run was out: its answer is for picks that are gone.
@@ -1243,8 +1253,27 @@ async function beginDimension(entities: readonly string[], at: P2 | null): Promi
   }
   const d = draftOf(r.preview);
   if (!d) return;
-  useTool.setState({ dim: { entities, angle: d.angle, sided: d.sided, text: d.text, typed: false, at, pinned: false, draft: d.draft }, focus: 0 });
+  useTool.setState({ dim: { entities, angle: d.angle, sided: d.sided, text: d.text, typed: false, at, pinned: false, draft: d.draft, ...(far.length ? { far } : {}) }, focus: 0 });
 }
+
+/** Where the Dimension tool's curve picks were clicked, in sketch coordinates (dim_view.rs PICKED_AT): on a circle or arc,
+ *  the side clicked chooses its near or far edge (#26202). A first pick clears it. */
+const pickedAt = new Map<string, P2>();
+
+/** The circles or arcs among two picked `entities` clicked on their far side from the other entity (dim_view.rs
+ *  far_picks): `sketch.dimension`'s `far`. A pick with no click (a preselection) is on its near side. */
+export function farPicks(sk: SketchView, entities: readonly string[], clicks: ReadonlyMap<string, P2> = pickedAt): string[] {
+  if (entities.length !== 2) return [];
+  const m = asModel(sk);
+  const [a, b] = entities as [string, string];
+  return ([[a, b], [b, a]] as const).filter(([self, other]) => {
+    const at = clicks.get(self);
+    return at !== undefined && pickedFarSide(m, self, other, at);
+  }).map(([self]) => self);
+}
+
+/** `far` for a dimension's params, when a pick is on its far side (dim_view.rs with_far). */
+const farParam = (far: readonly string[] | undefined): { far?: string[] } => (far?.length ? { far: [...far] } : {});
 
 /** The dimension a dry run placed: whether it is an angle and whether it has sides, what it measures as the value box shows
  *  it, and the draft drawn live. */
@@ -1295,7 +1324,7 @@ async function rederive(at: P2): Promise<void> {
   const d = useTool.getState().dim;
   if (!d) return;
   const mine = session;
-  const r = await useStore.getState().dryRun({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], text_at: [at[0], at[1]] } });
+  const r = await useStore.getState().dryRun({ op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], text_at: [at[0], at[1]], ...farParam(d.far) } });
   const now = useTool.getState().dim;
   if (!r || mine !== session || !now || now.entities.join() !== d.entities.join() || r.kind !== "preview" || !r.ok) return;
   const d2 = draftOf(r.preview);
@@ -1326,7 +1355,7 @@ function typedDimensionCall(d: LiveDimension): OpCall | null {
   const v = d.angle ? parseAngle(d.text) : parseLength(d.text);
   // A distance with sides takes zero and a negative value (the flip), as Enter does.
   if (v === null || (!d.angle && !d.sided && !(v > 0))) return null;
-  return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) } };
+  return { op: "sketch.edit", command: "sketch.dimension", params: { entities: [...d.entities], value: v, ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}), ...farParam(d.far) } };
 }
 
 /** What the Dimension tool asks of a sketch's first length dimension (dim_view.rs DimensionDraft params): scale the
@@ -1352,7 +1381,7 @@ export async function commitDimension(): Promise<void> {
   // A distance with sides takes zero, and a negative value flips it to the other side (upstream dim_view.rs allows_zero,
   // #17503); a size must be more than zero.
   if (v !== null && !d.angle && !d.sided && !(v > 0)) return useStore.getState().say("Dimension: enter a dimension greater than zero", true);
-  const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}) };
+  const params = { entities: [...d.entities], ...(v !== null ? { value: v } : {}), ...scaleParams(), ...(d.at ? { text_at: [d.at[0], d.at[1]] as [number, number] } : {}), ...farParam(d.far) };
   const mine = session;
   const r = await edit({ op: "sketch.edit", command: "sketch.dimension", params }, `dimension ${d.entities.join(", ")} ${v === null ? "as measured" : `to ${d.angle ? `${v}°` : `${v} mm`}`}`);
   if (r && mine === session) {

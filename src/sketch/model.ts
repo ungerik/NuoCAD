@@ -123,15 +123,18 @@ export type ConstraintKind =
   | { readonly kind: "radius"; readonly curve: string; readonly value: number }
   | { readonly kind: "diameter"; readonly curve: string; readonly value: number }
   /** Upstream LineCircleDistance (#4064): from line `a` to the edge of circle or arc `b` along the line's normal, the gap
-   *  while the line misses it or, `inside`, how far the edge reaches past a line that cuts it. */
-  | { readonly kind: "line_circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly inside?: boolean }
+   *  while the line misses it or, `inside`, how far the edge reaches past a line that cuts it; with `far`, to the edge
+   *  that faces away from the line, |distance| + radius (#26202). */
+  | { readonly kind: "line_circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly inside?: boolean; readonly far?: boolean }
   /** Upstream PointCircleDistance (#4064): from `point` to the edge of circle or arc `curve` along the radius through it,
    *  outside or, `inside`, how far within the edge it lies. */
   | { readonly kind: "point_circle_distance"; readonly point: string; readonly curve: string; readonly value: number; readonly inside?: boolean }
   /** Upstream CircleCircleDistance (#4064): between the edges of circles or arcs `a` and `b` along their centres' line:
    *  the gap while they are apart, how far they overlap while `crossing`, the narrowest gap while one is `nested` in the
-   *  other. Arcs are measured to their whole circles. */
-  | { readonly kind: "circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly circles?: "crossing" | "nested" }
+   *  other; or to the edge of either that faces away from the other (#26202, upstream TwoCircles): both far edges
+   *  (`overall`, distance + ra + rb), the far edge of `a` (`far_a`, distance + ra − rb) or of `b` (`far_b`,
+   *  distance − ra + rb). Arcs are measured to their whole circles. */
+  | { readonly kind: "circle_distance"; readonly a: string; readonly b: string; readonly value: number; readonly circles?: TwoCircles }
   /** Upstream ArcLength: the length of arc `curve` along it. */
   | { readonly kind: "arc_length"; readonly curve: string; readonly value: number }
   /** The angle from line `a`'s direction to line `b`'s, counter-clockwise, in (0, π); `flip` reverses `b`'s
@@ -148,6 +151,28 @@ export type ConstraintKind =
   /** The gap between the radii of two circles or arcs (upstream CircleCircleDistance, nested, of concentric curves): what
    *  holds an offset's arc or circle at its distance once the offset is released (offset.ts releaseOffsets). */
   | { readonly kind: "radius_gap"; readonly a: string; readonly b: string; readonly value: number };
+
+/** Which edges a distance between two circles or arcs measures (upstream TwoCircles; absent: apart, the near edges). */
+export type TwoCircles = "crossing" | "nested" | "overall" | "far_a" | "far_b";
+
+/** Upstream TwoCircles::gap: what a distance between circles of radii `ra` and `rb` with centres `l` apart measures. */
+export function circlesGap(circles: TwoCircles | undefined, l: number, ra: number, rb: number): number {
+  switch (circles) {
+    case "crossing": return ra + rb - l;
+    case "nested": return Math.abs(ra - rb) - l;
+    case "overall": return l + ra + rb;
+    case "far_a": return l + ra - rb;
+    case "far_b": return l - ra + rb;
+    default: return l - ra - rb;
+  }
+}
+
+/** Upstream TwoCircles::measured: as circlesGap, except that a far edge and a near one stay a distance apart once the
+ *  circles have moved one inside the other, where the signed gap turns negative (4bc4242de2). */
+export function circlesMeasured(circles: TwoCircles | undefined, l: number, ra: number, rb: number): number {
+  const g = circlesGap(circles, l, ra, rb);
+  return circles === "far_a" || circles === "far_b" ? Math.abs(g) : g;
+}
 
 /** A pattern copy's displacement along a sketch line (`[x, y]`: along the line's direction and across it, to its left). */
 export type PatternDirection = readonly [string, Vec2] | null;
@@ -938,15 +963,15 @@ export function measureDimension(m: SketchModel, k: DimensionKind): number {
     case "line_circle_distance": {
       const [a, b] = lineEnds(m, curveById(m, k.a)), c = curveById(m, k.b), q = centerOf(m, c);
       const off = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / dist(a, b), r = radiusOf(m, c);
-      return k.inside ? r - off : off - r;
+      return k.far ? off + r : k.inside ? r - off : off - r;
     }
     case "point_circle_distance": {
       const c = curveById(m, k.curve), d = dist(at(k.point), centerOf(m, c)), r = radiusOf(m, c);
       return k.inside ? r - d : d - r;
     }
     case "circle_distance": {
-      const a = curveById(m, k.a), b = curveById(m, k.b), l = dist(centerOf(m, a), centerOf(m, b)), ra = radiusOf(m, a), rb = radiusOf(m, b);
-      return k.circles === "crossing" ? ra + rb - l : k.circles === "nested" ? Math.abs(ra - rb) - l : l - ra - rb;
+      const a = curveById(m, k.a), b = curveById(m, k.b), l = dist(centerOf(m, a), centerOf(m, b));
+      return circlesMeasured(k.circles, l, radiusOf(m, a), radiusOf(m, b));
     }
     case "arc_length": {
       const c = curveById(m, k.curve);

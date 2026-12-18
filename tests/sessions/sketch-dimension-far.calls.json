@@ -1,0 +1,28 @@
+{
+  "description": "sketch.dimension's far (upstream #26202 and its follow-ups, ported at b01cd951): two circles dimensioned across their far edges (the overall extent) and driven, then amended; a reference from one far edge; a line to a circle's far edge driving the circle away; a slot's caps both far, its overall length driven; an amend that drops far back to the near gap; far naming a circle outside the entities, and a line, refused; undo, redo.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Far edges" } } },
+    { "intent": "a circle of radius 5", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [10, 10], "radius": 5 } } },
+    { "intent": "hold its centre", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entity": "c1.center" } } },
+    { "intent": "its diameter 10", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0"], "type": "diameter", "value": 10 } } },
+    { "intent": "a circle of radius 3 to its right", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [30, 10], "radius": 3 } } },
+    { "intent": "its diameter 6", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$4.created.curves.0"], "type": "diameter", "value": 6 } } },
+    { "intent": "the two centres level", "call": { "op": "sketch.edit", "command": "sketch.constraint.horizontal_vertical", "params": { "points": ["c1.center", "c2.center"], "mode": "horizontal" } } },
+    { "intent": "the far edges 30 apart: the centres 22 apart", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0", "$4.created.curves.0"], "far": ["$1.created.curves.0", "$4.created.curves.0"], "value": 30 } } },
+    { "intent": "the overall extent amended to 34", "call": { "op": "amend", "stepId": "$7", "params": { "value": 34 } } },
+    { "intent": "a reference from the first circle's far edge to the second's near edge", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0", "$4.created.curves.0"], "far": ["$1.created.curves.0"], "driven": true } } },
+    { "intent": "a rail below", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, -20], [40, -20]], "infer": false } } },
+    { "intent": "hold the rail", "call": { "op": "sketch.edit", "command": "sketch.constraint.fix", "params": { "entities": ["l1.start", "l1.end"] } } },
+    { "intent": "a circle of radius 4 above the rail", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [20, -5], "radius": 4 } } },
+    { "intent": "its diameter 8", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$12.created.curves.0"], "type": "diameter", "value": 8 } } },
+    { "intent": "the rail to the circle's far edge 30: its centre 26 above the rail", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$10.created.curves.0", "$12.created.curves.0"], "far": ["$12.created.curves.0"], "value": 30 } } },
+    { "intent": "a slot", "call": { "op": "sketch.edit", "command": "sketch.slot.center_point", "params": { "center": [0, 50], "end": [20, 50], "width": 10 } } },
+    { "intent": "the slot's overall length 60, from its caps' outer edges", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$15.created.curves.1", "$15.created.curves.3"], "far": ["$15.created.curves.1", "$15.created.curves.3"], "value": 60 } } },
+    { "intent": "the two circles' dimension back to their near gap, 16", "call": { "op": "amend", "stepId": "$7", "params": { "far": null, "value": 16 } } },
+    { "intent": "far naming a circle that is not among the entities is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$1.created.curves.0", "$4.created.curves.0"], "far": ["$12.created.curves.0"] } } },
+    { "intent": "far naming the rail is refused", "refused": "BadParams", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["$10.created.curves.0", "$12.created.curves.0"], "far": ["$10.created.curves.0"] } } },
+    { "intent": "undo the near gap", "call": { "op": "undo" } },
+    { "intent": "redo it", "call": { "op": "redo" } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

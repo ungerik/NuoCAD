@@ -16,6 +16,7 @@ import { followPatternSeeds, prunePatterns } from "./pattern.js";
 import { patternPlan, patternPrims } from "./planegcs-pattern.js";
 import { mirroredArcEnds } from "./planegcs-mirror.js";
 import { cycleClosingArcs } from "./planegcs-arcs.js";
+import { edgeSumPrims } from "./planegcs-edges.js";
 
 type Primitive = Record<string, unknown> & { id: string; type: string };
 
@@ -745,9 +746,10 @@ function constraintPrims(m: SketchModel, c: SketchConstraint, L: EllipseLayouts,
     // The distances to a circle's edge (upstream #4064). planegcs reads c2ldistance as |d| − r, so a line cutting the
     // circle keeps its side by continuity, and the cut's reach is the negative gap; c2cdistance reads crossing circles as
     // apart, so an overlap is the negative gap too.
-    case "point_circle_distance": return pointCirclePrims(m, c as SketchConstraint & { kind: { kind: "point_circle_distance" } }, driving);
-    case "line_circle_distance": return one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
-    case "circle_distance": return one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
+    // A far edge (#26202) is a sum of the centres' separation and the radii (planegcs-edges.ts).
+    case "point_circle_distance": return edgeSumPrims(m, c, driving) ?? pointCirclePrims(m, c as SketchConstraint & { kind: { kind: "point_circle_distance" } }, driving);
+    case "line_circle_distance": return edgeSumPrims(m, c, driving) ?? one({ type: "c2ldistance", c_id: k.b, l_id: k.a, dist: k.inside ? -k.value : k.value });
+    case "circle_distance": return edgeSumPrims(m, c, driving) ?? one({ type: "c2cdistance", c1_id: k.a, c2_id: k.b, dist: k.circles === "crossing" ? -k.value : k.value });
     case "arc_length": return one({ type: "arc_length", a_id: k.curve, dist: k.value });
     case "angle": {
       if (!k.flip) return one({ type: "l2l_angle_ll", l1_id: k.a, l2_id: k.b, angle: k.value });

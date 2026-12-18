@@ -265,3 +265,73 @@ describe("the Sketch Report's rows", () => {
     expect(reportRows({ ...base, determination: "measured" } as never).unmeasured).toBe(false);
   });
 });
+
+describe("clicks on the far side of circles in the Dimension tool (#26202)", () => {
+  type Setup = OpCall[];
+  const circles: Setup = [
+    { op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } },
+    { op: "sketch.edit", command: "sketch.circle.center", params: { center: [20, 0], radius: 3 } },
+  ];
+  const lineCircle: Setup = [
+    { op: "sketch.edit", command: "sketch.line", params: { points: [[-10, -10], [30, -10]], infer: false } },
+    { op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 5], radius: 5 } },
+  ];
+
+  /** The dimension the clicks at `picks` placed, with its text moved 12 above `centre` and committed. */
+  async function dimensioned(setup: Setup, centre: [number, number], picks: [number, number][], placeAt?: [number, number]) {
+    const rt = await connected();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    for (const s of setup) await mutated(s, "a curve");
+    startTool("sketch.dimension");
+    const sk = activeSketch()!;
+    const at = (p: [number, number]) => projector(sk)(p)!;
+    const before = sk.constraints.length;
+    for (const p of picks) {
+      const q = at(p);
+      await toolClick(q.x, q.y, false);
+    }
+    for (let i = 0; i < 50 && !useTool.getState().dim; i++) await new Promise((r) => setTimeout(r, 2));
+    expect(useTool.getState().dim, `${JSON.stringify(picks)}`).toBeTruthy();
+    if (placeAt) {
+      const q = at(placeAt);
+      await toolClick(q.x, q.y, false);
+    } else {
+      const q = at([centre[0], centre[1] + 12]);
+      toolMove(q.x, q.y, { ctrl: false, alt: false, shift: false });
+    }
+    await commitDimension();
+    await useStore.getState().settled();
+    endTool();
+    const added = rt.ops.sketches().at(-1)!.constraints.slice(before);
+    expect(added).toHaveLength(1);
+    return added[0]!.kind as { kind: string; value: number; circles?: string; far?: boolean };
+  }
+
+  // Value: protects=the side of a circle clicked picks the edge a dimension goes to, as upstream's
+  // clicks_on_the_far_side_of_circles_dimension_to_their_far_edges; fails_when=the tool sends no `far` (every case reads
+  // the near gap) or names the wrong circle; why_new=#26202; seam=farPicks and the tool's sketch.dimension calls;
+  // no_claim=the far half's margin (sketch-dimension-far.test.ts).
+  it("gives the overall extent, one far edge, or the gap as clicked", async () => {
+    expect(await dimensioned(circles, [10, 0], [[-5, 0], [23, 0]])).toMatchObject({ kind: "circle_distance", circles: "overall" });
+    expect((await dimensioned(circles, [10, 0], [[-5, 0], [23, 0]])).value).toBeCloseTo(28, 6);
+    const gap = await dimensioned(circles, [10, 0], [[5, 0], [17, 0]]);
+    expect(gap.circles).toBeUndefined();
+    expect(gap.value).toBeCloseTo(12, 6);
+    const farA = await dimensioned(circles, [10, 0], [[-5, 0], [17, 0]]);
+    expect(farA).toMatchObject({ kind: "circle_distance", circles: "far_a" });
+    expect(farA.value).toBeCloseTo(22, 6);
+    // The centre 15 above the line, radius 5: its top is 20 from the line.
+    const line = await dimensioned(lineCircle, [10, 0], [[0, -10], [10, 10]]);
+    expect(line).toMatchObject({ kind: "line_circle_distance", far: true });
+    expect(line.value).toBeCloseTo(20, 6);
+  });
+
+  // Value: protects=a click that only places the text keeps the edges the picks chose, as upstream's
+  // a_click_that_only_places_the_text_keeps_the_far_edges; fails_when=the text click on the near side of the first
+  // circle records it as a near pick; why_new=as above; seam=the tool's pickedAt bookkeeping.
+  it("keeps the far edges when a click only places the text", async () => {
+    const k = await dimensioned(circles, [10, 0], [[-5, 0], [23, 0]], [5, 0]);
+    expect(k).toMatchObject({ kind: "circle_distance", circles: "overall" });
+    expect(k.value).toBeCloseTo(28, 6);
+  });
+});

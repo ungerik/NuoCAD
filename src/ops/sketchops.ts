@@ -180,7 +180,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.constraint.symmetry": ["a", "b", "line", "point", "sketch"],
   "sketch.constraint.polygon": ["lines", "sketch"],
   "sketch.auto_constrain": ["tolerance", "angle_tolerance", "dimensions", "datum", "sketch"],
-  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "sketch"],
+  "sketch.dimension": ["entities", "type", "orientation", "value", "text_at", "driven", "scale_sketch", "scale_about_origin", "reading", "if_redundant", "far", "sketch"],
   "sketch.draw.dimensioned": ["command", "params", "dimensions", "sketch"],
   "sketch.construction": ["curves", "value", "sketch"],
   "sketch.toggle_driven": ["constraint", "driven", "value", "sketch"],
@@ -2304,8 +2304,11 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   let keepParallel: { line: string; to: string } | null = null;
   const reading = p["reading"];
   if (reading !== undefined && reading !== "direct" && reading !== "supplement") throw new RangeError("reading must be direct or supplement");
-  // To a circle's edge, or an arc's length (upstream #4064, #1803, #754).
-  const edge = edgeDimension(m, e0, e1, ty);
+  // To a circle's edge, or an arc's length (upstream #4064, #1803, #754); `far` takes a circle or arc to its far edge
+  // (#26202).
+  const far = farCircles(m, p, ents);
+  const taken = { farTaken: false };
+  const edge = edgeDimension(m, e0, e1, ty, far, taken);
   if (edge) k = edge;
   else if (ty === "arc_length") throw new RangeError("arc_length needs an arc, alone or with one of its end points");
   else if (!e1 && "curve" in e0) {
@@ -2371,6 +2374,7 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
   } else {
     throw new RangeError("cannot dimension that combination of entities");
   }
+  if (far.size && !taken.farTaken) throw new RangeError("`far` takes a circle or arc measured from a line or from another circle or arc");
   if (reading !== undefined && k.kind !== "angle") throw new RangeError("reading applies to an angle between two lines");
   const angle = k.kind === "angle" || k.kind === "line_angle";
   let value = k.value;
@@ -2434,6 +2438,22 @@ function dimension(m: SketchModel, p: Record<string, unknown>, created: () => Cr
     ...(scaledAbout ? { scaledAbout } : {}),
     ...(flip ? { flip: true as const } : {}),
   };
+}
+
+/** What `far` must be, in upstream's words (schema/sketch_dimension.rs FAR_FORM). */
+export const FAR_FORM = "`far` must list the ids of circles or arcs among `entities`";
+
+/** Upstream dimension_result's `far` (#26202): ids from `entities` of circles or arcs to measure to their far edge, the
+ *  side that faces away from the other entity; each must be one of the entities and a circle or arc. */
+function farCircles(m: SketchModel, p: Record<string, unknown>, ents: readonly unknown[]): Set<string> {
+  const f = p["far"];
+  if (f === undefined || f === null) return new Set();
+  if (!Array.isArray(f) || !f.every((x) => typeof x === "string")) throw new RangeError(FAR_FORM);
+  const stray = f.find((id) => !ents.includes(id));
+  if (stray !== undefined) throw new RangeError(`\`far\` names \`${stray}\`, which is not one of the \`entities\``);
+  const notRound = f.find((id) => !m.curves.some((c) => c.id === id && (c.type === "circle" || c.type === "arc")));
+  if (notRound !== undefined) throw new RangeError(`\`far\` names \`${notRound}\`, which is not a circle or arc`);
+  return new Set(f as string[]);
 }
 
 /** Refuses two entities no dimension rule took (an ellipse or a spline with a line, circle, arc or point) in upstream's
