@@ -13,6 +13,8 @@ import type { CommandSummary, OpCall } from "../runtime/protocol.js";
 import type { BatchStep } from "../ops/cadops.js";
 import type { ToolContext, ToolMeta } from "./context.js";
 import { answer, defineTool, looserAnnotations, refusal, type Description, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
+import { isRecord } from "../util/json.js";
+import { errorText } from "../util/error.js";
 
 /** The default tools by their default names. */
 export const DEFAULT_TOOLS = ["read", "execute", "batch", "list_commands", "describe_command", "get_state", "get_history", "get_operation", "amend", "retract", "resolve", "file", "external"] as const;
@@ -200,7 +202,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     try {
       r = await handler(checked.value as Record<string, unknown>, ctx);
     } catch (e) {
-      return refusal({ code: "Internal", what: `${id} failed in the host: ${e instanceof Error ? e.message : String(e)}`, recovery: "retry; if it fails again, report it to the host's author", sideEffects: effects === "file-io" ? "unknown" : "none", context: { id } });
+      return refusal({ code: "Internal", what: `${id} failed in the host: ${errorText(e)}`, recovery: "retry; if it fails again, report it to the host's author", sideEffects: effects === "file-io" ? "unknown" : "none", context: { id } });
     }
     if (r.error) return refusal(r.error);
     const structured = r.revision !== undefined && isRecord(r.structured) ? { ...r.structured, revision: r.revision } : r.revision !== undefined ? { value: r.structured, revision: r.revision } : r.structured;
@@ -493,7 +495,6 @@ function internal(what: string): ErrorBase {
   return { code: "Internal", what, recovery: "retry; if it fails again, report it", sideEffects: "unknown", context: {} };
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 function describeText(d: { id: string; effects: string; summary: string; signature: string; params: unknown; result: unknown; supported: readonly string[]; rejected: readonly string[]; registered: boolean }, tool: string): string {
   const lines = [`${d.signature} — ${d.effects}, call through ${tool}`];

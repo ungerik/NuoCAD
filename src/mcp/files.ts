@@ -12,6 +12,7 @@ import { assetsOf, newProject, readDesignFile, writeProject, type Project } from
 import type { ToolContext } from "./context.js";
 import type { CommandHandler, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
+import { errorText } from "../util/error.js";
 
 export interface FileHandlersOptions {
   /** The directory every path is resolved in and confined to. */
@@ -123,7 +124,7 @@ export function nodeImageReader(options: { readonly root: string }): ImageReader
       if (stat.size > MAX_IMAGE_READ) return refuse(`${given}: ${tooLarge(stat.size)}`, "give a smaller image; nothing was changed");
       return { bytes: new Uint8Array(fs.readFileSync(real)) };
     } catch (e) {
-      return refuse(`${given} cannot be read: ${e instanceof Error ? e.message : String(e)}`, `name an image file inside ${root} this server may read`);
+      return refuse(`${given} cannot be read: ${errorText(e)}`, `name an image file inside ${root} this server may read`);
     }
   };
 }

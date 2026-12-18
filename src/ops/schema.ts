@@ -9,6 +9,7 @@ import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { MAX_ID_CHARS } from "../log/document.js";
 import { MODEL_RANGE_MM } from "../sketch/model.js";
 import { badParams, type ErrorBase } from "./errors.js";
+import { isRecord } from "../util/json.js";
 
 /** What is wrong with a value: where (a JSON pointer below the params), what was expected there and what came. */
 export interface Failure {
@@ -66,7 +67,6 @@ function make<T>(kind: SchemaKind, check: Schema<T>["check"], json: () => Record
 }
 
 const fail = (pointer: string, expected: string, got: unknown): Failure => ({ pointer, expected, got });
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** The same schema as an optional key of its object. */

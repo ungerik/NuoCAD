@@ -21,6 +21,7 @@ import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
 import { serveStdio } from "./server.js";
 import { DEFAULT_TOOLS, defaultInstructions, nuocadTools, type DefaultToolName } from "./tools.js";
+import { errorText } from "../util/error.js";
 
 export const USAGE = "usage: nuocad-mcp [design.nuocad | log.jsonl] [--commands <patterns>] [--tools <names>]";
 
@@ -74,7 +75,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     try {
       bytes = new Uint8Array(fs.readFileSync(file));
     } catch (e) {
-      process.stderr.write(`cannot read ${file}: ${e instanceof Error ? e.message : String(e)}\n`);
+      process.stderr.write(`cannot read ${file}: ${errorText(e)}\n`);
       return 1;
     }
     const read = readDesignFile(bytes);
@@ -89,7 +90,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   try {
     runtime = await loadCadRuntime();
   } catch (e) {
-    process.stderr.write(`the CAD runtime did not start: ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`the CAD runtime did not start: ${errorText(e)}\n`);
     return 1;
   }
   if (log !== null) {

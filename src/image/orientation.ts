@@ -12,7 +12,8 @@
 // file the png crate would refuse for some other reason (a malformed header chunk) can still give its eXIf's orientation;
 // NuoCAD's decoder (png.ts) refuses such a file when it is traced, as upstream's does.
 
-import type { Rgba8 } from "./png.js";
+import { PNG_SIGNATURE, type Rgba8 } from "./png.js";
+import { crc32 } from "../util/crc32.js";
 
 /** A PNG or JPEG file's header. */
 export interface ImageHeader {
@@ -22,8 +23,6 @@ export interface ImageHeader {
   /** Its EXIF orientation, 1 to 8. */
   readonly orientation: number;
 }
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** Upstream `header`: the header of the PNG or JPEG file `b`; null for anything else or a picture with no pixels. */
 export function imageHeader(b: Uint8Array): ImageHeader | null {
@@ -99,22 +98,6 @@ export function exifOrientation(exif: Uint8Array | null | undefined): number {
 
 const u32be = (b: Uint8Array, i: number) => b[i]! * 2 ** 24 + ((b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!);
 
-/** CRC-32 (PNG's) of b[start, end). */
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
-function crc(b: Uint8Array, start: number, end: number): number {
-  let c = 0xffffffff;
-  for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ b[i]!) & 255]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
 /** Upstream png_orientation: the orientation of a PNG's first `eXIf` chunk before its image data whose CRC holds (one
  *  with a bad CRC is skipped, as the png crate skips an ancillary chunk's); 1 when there is none, or when a critical
  *  chunk's CRC fails or the chunks run past the file before the image data (the decoder's read_info refuses it). */
@@ -127,7 +110,7 @@ function pngOrientation(b: Uint8Array): number {
     const end = pos + 8 + length;
     if (end + 4 > b.length) return 1;
     if (type === "IDAT" || type === "IEND") return 1;
-    const ok = crc(b, pos + 4, end) === u32be(b, end);
+    const ok = crc32(b, pos + 4, end) === u32be(b, end);
     const critical = (b[pos + 4]! & 0x20) === 0;
     if (!ok && critical) return 1;
     if (ok && type === "eXIf") return exifOrientation(b.subarray(pos + 8, end));

@@ -47,6 +47,8 @@ import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
+import { canonical } from "../util/json.js";
+import { errorText } from "../util/error.js";
 
 /** design.md: the memo is bounded (200 entries). Entries the current replay used are never evicted. */
 const MEMO_LIMIT = 200;
@@ -1308,7 +1310,7 @@ export class Replayer {
       try {
         found = findProfiles(sk.model);
       } catch (e) {
-        found = { profiles: [], error: `profiles could not be found: ${e instanceof Error ? e.message : String(e)}` };
+        found = { profiles: [], error: `profiles could not be found: ${errorText(e)}` };
       }
     }
     this.profileCache.set(sk.hash, found);
@@ -2580,17 +2582,8 @@ function serialiseSketch(m: SketchModel): unknown {
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,
  *  so a large input it names (a long {curves} pick) is never sent back in full. */
 function describe(e: unknown): string {
-  const text = e instanceof KernelFailure ? `${e.operation}: ${e.detail} (${e.inputSummary})` : e instanceof Error ? e.message : String(e);
+  const text = e instanceof KernelFailure ? `${e.operation}: ${e.detail} (${e.inputSummary})` : errorText(e);
   return text.length > ERROR_CHARS ? `${text.slice(0, ERROR_CHARS)}… (${text.length} characters)` : text;
-}
-
-/** Canonical JSON: object keys sorted at every level; numbers rounded to 1e-9 when `round` (memo keys), exact otherwise. */
-export function canonical(value: unknown, round = false): string {
-  return JSON.stringify(value, (_k, v) => {
-    if (typeof v === "number" && round) return Number(v.toFixed(9));
-    if (v !== null && typeof v === "object" && !Array.isArray(v)) return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-    return v;
-  });
 }
 
 /** Content hash for memo keys: SHA-256 over canonical JSON with rounded numbers. A memo hit returns a stored body

@@ -13,6 +13,7 @@ import { openHandedOver } from "./file";
 import type { Pace } from "./pacing";
 import { useStore } from "./store";
 import { closeDemos, useDemos } from "./dialogs/demosState";
+import { errorText } from "../util/error";
 
 export { closeDemos, openDemos, useDemos } from "./dialogs/demosState";
 
@@ -129,7 +130,7 @@ export async function playDemo(demo: Demo, read: (bytes: Uint8Array) => Promise<
   try {
     bytes = await demo.load();
   } catch (e) {
-    return mine === picked ? pickFailed(mine, `Demo ${demo.title}: ${e instanceof Error ? e.message : String(e)}`) : null;
+    return mine === picked ? pickFailed(mine, `Demo ${demo.title}: ${errorText(e)}`) : null;
   }
   const r = await read(bytes);
   if (mine !== picked) return null;

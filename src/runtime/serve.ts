@@ -13,6 +13,7 @@ import type { OpsOptions } from "../ops/cadops.js";
 import { loadCadRuntime, type WasmLocations } from "./load.js";
 import { isTagged, PROTOCOL, type Envelope, type Hello, type Push, type Request, type Response } from "./protocol.js";
 import type { CadRuntime } from "./runtime.js";
+import { errorText } from "../util/error.js";
 
 /** One end the runtime answers on: a worker's global scope or a MessagePort. */
 export interface WorkerScope {
@@ -42,7 +43,7 @@ export async function serveRuntime(wasm: WasmLocations, options: OpsOptions = {}
   try {
     runtime = await loadCadRuntime(wasm, options);
   } catch (e) {
-    failed = { nuocad: PROTOCOL, kind: "failed", error: e instanceof Error ? e.message : String(e) };
+    failed = { nuocad: PROTOCOL, kind: "failed", error: errorText(e) };
     for (const end of [scope, ...waiting]) post(end, failed);
     return;
   }
@@ -66,7 +67,7 @@ function answer(runtime: CadRuntime, end: WorkerScope | PortEnd): void {
       end.postMessage({ nuocad: PROTOCOL, id, body: runtime.handle(body, session) } satisfies Envelope<Response>);
     } catch (err) {
       runtime.forgetHeld(session); // the answer that failed to post may have carried meshes
-      post(end, { nuocad: PROTOCOL, id, body: { kind: "failed", error: internal(err instanceof Error ? err.message : String(err)) } } satisfies Envelope<Response>);
+      post(end, { nuocad: PROTOCOL, id, body: { kind: "failed", error: internal(errorText(err)) } } satisfies Envelope<Response>);
     }
   });
   if ("start" in end && typeof end.start === "function") {

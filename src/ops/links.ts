@@ -11,6 +11,7 @@ import type { Body, EdgeCurve, Frame, GeometryKernel, Topology, Vec2, Vec3 } fro
 import { conflictKey, type EntityRef } from "../log/document.js";
 import { addLink, breakLink, geometryPresent, type LinkGeom, type LinkKind } from "../sketch/link.js";
 import { curveById, pointById, resolvePoint, type SketchModel } from "../sketch/model.js";
+import { errorText } from "../util/error.js";
 
 /** Half length of the line an axis or a plane's trace projects to (upstream AXIS_HALF). */
 export const AXIS_HALF = 100;
@@ -215,7 +216,7 @@ export function projectOperands(command: string, p: Record<string, unknown>, m: 
     try {
       made = addLink(m, "project", refJson(r), g, i);
     } catch (e) {
-      throw new RangeError(`${describeRef(r)}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new RangeError(`${describeRef(r)}: ${errorText(e)}`);
     }
     const id = (r.kind === "vertex" ? undefined : made.curves[0]) ?? made.points[0];
     if (id === undefined) throw new RangeError(`${describeRef(r)} projects to nothing on this sketch`);
@@ -667,7 +668,7 @@ export function linkEdit(command: LinkCommand, p: Record<string, unknown>, m: Sk
     try {
       made = addLink(m, kind, refJson(r), g, i);
     } catch (e) {
-      throw new RangeError(`${describeRef(r)}: ${e instanceof Error ? e.message : String(e)}`);
+      throw new RangeError(`${describeRef(r)}: ${errorText(e)}`);
     }
     added++;
     if (p["construction"] === true) for (const id of made.curves) curveById(m, id).construction = true;

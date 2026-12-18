@@ -23,6 +23,7 @@ import type { ChildProcess } from "node:child_process";
 import { openAiChatAdapter, stopTree, subprocessAdapter, type Adapter } from "./adapters.js";
 import { takesKind, type BridgeSettings } from "./config.js";
 import { Pairing } from "./pairing.js";
+import { errorText } from "../util/error.js";
 
 /** The largest body /v1/pair takes. */
 const PAIR_BODY_BYTES = 4096;
@@ -218,7 +219,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
           end(job, { event: "result", data: out }, "done");
           log(`job ${job.id} done`);
         } catch (e) {
-          const err = e instanceof ComputeError ? e : new ComputeError("server", e instanceof Error ? e.message : String(e));
+          const err = e instanceof ComputeError ? e : new ComputeError("server", errorText(e));
           end(job, { event: "error", data: { code: err.code, message: err.message } }, err.code === "cancelled" ? "cancelled" : "failed");
           log(`job ${job.id} ${err.code === "cancelled" ? "cancelled" : `failed: ${err.message.slice(0, 300)}`}`);
         }
@@ -341,7 +342,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       if (url.pathname === "/mcp") return refuse(res, 501, "unsupported", "this bridge does not relay MCP yet");
       return refuse(res, 404, "server", `nothing at ${route}`);
     } catch (e) {
-      if (!res.headersSent) refuse(res, 500, "server", e instanceof Error ? e.message : String(e));
+      if (!res.headersSent) refuse(res, 500, "server", errorText(e));
       else res.end();
     }
   });

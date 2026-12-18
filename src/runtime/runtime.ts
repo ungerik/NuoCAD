@@ -13,6 +13,7 @@ import { onRegistered } from "../ops/commands/index.js";
 import { AssetStore } from "../ops/assets.js";
 import { checkCommand, describeCommand, listCommandSummaries, registryCount } from "./commands.js";
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
+import { errorText } from "../util/error.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
 const MESH_TOLERANCE = 0.01;
@@ -112,7 +113,7 @@ export class CadRuntime {
       res = this.answer(req, session);
     } catch (e) {
       this.forgetHeld(session); // what the client holds is unknown now
-      res = { kind: "failed", error: internal(e instanceof Error ? e.message : String(e)) };
+      res = { kind: "failed", error: internal(errorText(e)) };
     }
     const after = this.changeKey;
     if (after.revision !== before.revision || after.document !== before.document) this.pushExcept(session, { kind: "revision", ...after });
@@ -319,7 +320,7 @@ export class CadRuntime {
     try {
       return run();
     } catch (e) {
-      return { ok: false, error: internal(e instanceof Error ? e.message : String(e)) };
+      return { ok: false, error: internal(errorText(e)) };
     }
   }
 

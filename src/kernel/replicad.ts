@@ -72,6 +72,7 @@ import {
   type Vec3,
   type VertexInfo,
 } from "./types.js";
+import { errorText } from "../util/error.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
@@ -179,7 +180,7 @@ function refuseIfTrapped(operation: string): void {
 function explain(operation: string, e: unknown, input: string): KernelFailure {
   // A trap (call_indirect mismatch, out-of-bounds access) is not an OCCT exception: the instance is suspect from here on.
   if (e instanceof WebAssembly.RuntimeError) trapped = e.message;
-  let detail = e instanceof Error ? e.message : String(e);
+  let detail = errorText(e);
   try {
     const msg = oc?.getExceptionMessage?.(e);
     if (Array.isArray(msg)) detail = msg.map(String).join(": ");

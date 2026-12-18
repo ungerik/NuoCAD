@@ -91,6 +91,7 @@ import {
   type SketchPoint,
   isAngle,
 } from "../sketch/model.js";
+import { errorText } from "../util/error.js";
 
 /** How replay solves the sketch after the edit. */
 export interface SketchEdit {
@@ -1550,7 +1551,7 @@ function snapOnRelease(m: SketchModel, add: () => string | undefined, solve: Sol
     if (before) Object.assign(m, before);
     return { snap, ...(was ? { solved: was } : {}) };
   };
-  const undo = (why: unknown) => restore({ error: why instanceof Error ? why.message : String(why) });
+  const undo = (why: unknown) => restore({ error: errorText(why) });
   try {
     was = solve(m);
     // Taken after that solve, so the sketch restored on a refusal is the one `was` describes.

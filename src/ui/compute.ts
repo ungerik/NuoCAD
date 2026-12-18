@@ -14,6 +14,7 @@ import { DEFAULT_SPACE } from "../compute/hfSpace.js";
 import { createComputeHost, missingSetting } from "../compute/host.js";
 import type { ComputeEnv, ComputeHost, ProviderConfig } from "../compute/types.js";
 import { appStorage, onStorageChanged } from "./prefs";
+import { errorText } from "../util/error";
 
 export type ProviderChoice = "none" | ProviderConfig["kind"];
 
@@ -169,7 +170,7 @@ export function computeHost(s: ComputeSettings = computeSettings()): ComputeHost
 
 /** A message for the screen: an error's own text, redacted. */
 export function shownError(e: unknown, s: ComputeSettings = computeSettings()): string {
-  const text = isComputeError(e) ? e.message : e instanceof Error ? e.message : String(e);
+  const text = isComputeError(e) ? e.message : errorText(e);
   return redact(text, computeSecrets(s));
 }
 

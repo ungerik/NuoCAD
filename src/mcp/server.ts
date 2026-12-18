@@ -25,6 +25,7 @@ import {
 import type { ToolContext } from "./context.js";
 import { matchTemplate, type Prompt, type Resource, type ResourceContent } from "./resources.js";
 import { callTool, listTools, type Tool } from "./tool.js";
+import { isRecord } from "../util/json.js";
 
 export interface ServerOptions {
   /** The server's identity in the client's `initialize`. */
@@ -265,4 +266,3 @@ function checkUnique(kind: string, names: readonly string[]): void {
   if (twice !== undefined) throw new Error(`two ${kind}s are named ${twice}`);
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);

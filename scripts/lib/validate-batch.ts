@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
+import { isRecord } from "../../src/util/json.js";
 
 const USAGE = "usage: bun scripts/lib/validate-batch.ts <batch.json> [--overlay <path>]\n";
 function usage(message: string): never {
@@ -39,8 +40,7 @@ const batch = JSON.parse(fs.readFileSync(file, "utf8")) as Batch;
 const errors: string[] = [];
 const REF = /^#\/steps\/(\d+)\/result\/[A-Za-z_][A-Za-z0-9_./]*$/;
 
-const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-if (!isObject(batch)) {
+if (!isRecord(batch)) {
   process.stderr.write(`${path.relative(root, file)}: batch: the file must hold one JSON object\nsee: docs/solidcraft-porting-guide.md#e_overlay\n`);
   process.exit(1);
 }
@@ -92,12 +92,12 @@ function anyPlaceholderValid(validate: (v: unknown) => boolean, params: unknown,
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 (Array.isArray(batch.steps) ? batch.steps : []).forEach((step: unknown, i) => {
-  if (!isObject(step)) {
+  if (!isRecord(step)) {
     errors.push(`step ${i}: must be an object {command, params, intent}`);
     return;
   }
   for (const k of Object.keys(step)) if (!["command", "params", "intent", "$comment"].includes(k)) errors.push(`step ${i}: unknown key ${k} (a step has command, params, intent)`);
-  if (!isObject(step.params)) errors.push(`step ${i}: params must be an object of named parameters`);
+  if (!isRecord(step.params)) errors.push(`step ${i}: params must be an object of named parameters`);
   const cmd = String(step.command);
   const entry = overlay.entries[cmd];
   if (!entry) {
@@ -106,7 +106,7 @@ const ajv = new Ajv2020({ allErrors: true, strict: false });
   }
   if (!entry.batchable) errors.push(`step ${i}: ${cmd} is not batchable (effects: ${entry.effects})`);
   if (typeof step.intent !== "string" || !step.intent || step.intent.length > 1000) errors.push(`step ${i}: intent must be a non-empty sentence of at most 1000 characters`);
-  const params = substitute(isObject(step.params) ? step.params : {}, i, "/params");
+  const params = substitute(isRecord(step.params) ? step.params : {}, i, "/params");
   if (entry.paramsSchema) {
     const validate = ajv.compile(entry.paramsSchema);
     const refs = refsAt.get(i) ?? [];

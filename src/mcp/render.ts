@@ -3,6 +3,7 @@
 // like rows written as tables, long lists cut with a count. A host replaces it by wrapping the tools.
 
 import type { ErrorBase } from "../ops/errors.js";
+import { isRecord } from "../util/json.js";
 
 export interface RenderOptions {
   /** Rows of a list shown before the rest is counted. Default 20. */
@@ -52,7 +53,6 @@ function num(v: number): string {
 }
 
 const isScalar = (v: unknown): boolean => v === null || typeof v !== "object" || (Array.isArray(v) && v.every((x) => x === null || typeof x !== "object"));
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
 function write(lines: string[], value: unknown, depth: number, maxRows: number, key?: string): void {
   const pad = "  ".repeat(depth);

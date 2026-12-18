@@ -9,6 +9,7 @@ import { asModel } from "./sketch/geom";
 import { useStore } from "./store";
 import { recordExport, saveExport } from "./file";
 import { evidenceFile } from "../project/evidence";
+import { errorText } from "../util/error";
 
 /** Saves sketch `step` (its sketch.create step id) as `<name>.dxf`. */
 export async function exportSketchDxf(step: string, name: string): Promise<void> {
@@ -21,7 +22,7 @@ export async function exportSketchDxf(step: string, name: string): Promise<void>
   try {
     text = sketchDxf(asModel(view)).dxf;
   } catch (e) {
-    return s.say(`Export DXF: ${e instanceof Error ? e.message : String(e)}`, true);
+    return s.say(`Export DXF: ${errorText(e)}`, true);
   }
   const file = `${name.replace(/[\\/:*?"<>|]+/g, "_") || "sketch"}.dxf`;
   const bytes = new TextEncoder().encode(text);
@@ -31,7 +32,7 @@ export async function exportSketchDxf(step: string, name: string): Promise<void>
   try {
     saved = await saveExport(file, bytes, { description: "DXF drawing", mime: "image/vnd.dxf", extensions: [".dxf"] });
   } catch (e) {
-    return s.say(`Export DXF: ${e instanceof Error ? e.message : String(e)}`, true);
+    return s.say(`Export DXF: ${errorText(e)}`, true);
   }
   if (saved === null) return; // cancelled
   const written = saved.name;

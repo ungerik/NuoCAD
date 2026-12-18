@@ -16,6 +16,7 @@
 
 import { sha256Bytes } from "../util/sha256.js";
 import type { Project } from "./container.js";
+import { isRecord } from "../util/json.js";
 
 export const EVIDENCE_INDEX = "evidence.jsonl";
 export const EVIDENCE_SCHEMA = 1;
@@ -87,16 +88,15 @@ function readIndex(project: Project): IndexRead {
 
 /** What is wrong with a record line's shape, or null. */
 function recordError(r: unknown): string | null {
-  const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-  if (!isObject(r)) return "not a record";
+  if (!isRecord(r)) return "not a record";
   const str = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
   if (!str(r["id"], 200)) return "its id is not a short string";
   if (!Number.isInteger(r["rev"]) || (r["rev"] as number) < 0) return "its rev is not a revision";
   if (!str(r["at"], 64)) return "its at is not a time";
   if (!str(r["command"], 200)) return "its command is not a command id";
-  if (!isObject(r["params"])) return "its params are not an object";
+  if (!isRecord(r["params"])) return "its params are not an object";
   const fileError = (f: unknown, depth: number): string | null => {
-    if (!isObject(f) || !str(f["name"], 1000) || !Number.isInteger(f["bytes"]) || (f["bytes"] as number) < 0 || typeof f["sha256"] !== "string" || !/^[0-9a-f]{64}$/.test(f["sha256"])) return "a file is not {name, bytes, sha256}";
+    if (!isRecord(f) || !str(f["name"], 1000) || !Number.isInteger(f["bytes"]) || (f["bytes"] as number) < 0 || typeof f["sha256"] !== "string" || !/^[0-9a-f]{64}$/.test(f["sha256"])) return "a file is not {name, bytes, sha256}";
     if (f["members"] === undefined) return null;
     if (depth > 0 || !Array.isArray(f["members"])) return "a file's members are not a list of files";
     for (const m of f["members"]) {
