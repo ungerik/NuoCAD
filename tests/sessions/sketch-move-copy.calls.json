@@ -1,11 +1,12 @@
 {
-  "description": "Move/Copy Sketch Entities as its dialog sends it (ui-egui sketch_modify_ui.rs Mod::Move at solidcraft b01cd951; tests/ui-sketch-move.test.ts picks and types each move here in the dialog and checks the call it sends): a circle moved from its centre to a rectangle's corner by From and To; a copy of the rectangle turned a quarter about that corner, picked as Center; an extrude of every region.",
+  "description": "Move/Copy Sketch Entities as its dialog sends it (ui-egui sketch_modify_ui.rs Mod::Move at solidcraft b01cd951; tests/ui-sketch-move.test.ts picks and types each move here in the dialog and checks the call it sends): a circle moved from its centre to a rectangle's corner by From and To; a copy of the rectangle turned a quarter about that corner, picked as Center; the rectangle dragged along x by its arrow and turned by its ring about its middle (tests/sketch-move-handles-overlay.test.ts drags the handles themselves); an extrude of every region.",
   "calls": [
     { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "a 20 × 10 rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [20, 10] } } },
     { "intent": "a circle off to the right", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [30, 5], "radius": 3 } } },
     { "intent": "move 1 entity: the circle from its centre (From) to the rectangle's corner (To)", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["$2.created.curves.0"], "translate": [-10, 5] } } },
     { "intent": "copy 4 entities: the rectangle turned 90° about its corner (Center)", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": "$1.created.curves", "translate": [0, 0], "angle": 90, "center": "$1.created.points.2", "copy": true } } },
+    { "intent": "move 4 entities: the rectangle dragged 5 mm along x by its arrow and turned 15° by its ring about its middle", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": "$1.created.curves", "translate": [5, 0], "angle": 15, "center": [10, 5] } } },
     { "intent": "finish the sketch", "call": { "op": "sketch.finish", "params": {} } },
     { "intent": "extrude every region", "call": { "op": "solid.extrude", "params": { "distance": 5 } } }
   ]

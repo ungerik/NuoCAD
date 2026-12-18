@@ -30,6 +30,7 @@ import { ToolOverlay, ToolPreview } from "../sketch/ToolOverlay";
 import { DragSnapOverlay } from "../sketch/DragSnapOverlay";
 import { ExtrudeArrow } from "./ExtrudeArrow";
 import { EmbossHandles } from "./EmbossHandles";
+import { SketchMoveHandles } from "./SketchMoveHandles";
 import { InsertSvgGhost } from "./InsertSvgGhost";
 import { CanvasImages } from "./CanvasImages";
 import { CanvasPointsOverlay } from "./CanvasPointsOverlay";
@@ -619,7 +620,8 @@ export function Viewport() {
       if (id) return s.setHover(null);
     }
     const sk = activeSketch();
-    if (sk && s.dialog?.kind === "sketchMove") return s.setHover(sketchMoveHover(sk, x, y));
+    // Over Move/Copy's handles or its value box (SketchMoveHandles.tsx), nothing under them is hovered.
+    if (sk && s.dialog?.kind === "sketchMove") return s.setHover((e.target as Element).closest?.(".move-grip, .canvas-value") ? null : sketchMoveHover(sk, x, y));
     if (sk && (!s.dialog || s.dialog.kind === "sketchPattern" || s.dialog.kind === "offset")) {
       // The Offset and Pattern dialogs take curves: a line's middle is the line there, not its midpoint.
       const hit = sketchSelAt(sk, x, y, { midpoints: !s.dialog });
@@ -939,6 +941,7 @@ export function Viewport() {
       <TraceRegionOverlay />
       <ExtrudeArrow />
       <EmbossHandles />
+      <SketchMoveHandles />
       <SketchPalette />
       <DialogDock />
       <SketchReportWindow />

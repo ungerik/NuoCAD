@@ -22,7 +22,8 @@
 import type { SketchView } from "../../ops/cadops";
 import type { OpCall } from "../../runtime/protocol";
 import { curvePoints, ORIGIN } from "../../sketch/model";
-import { parseAngle, parseLength } from "../sketch/snap";
+import { formatLength, parseAngle, parseLength } from "../sketch/snap";
+import { formatDragLength } from "./extrudeArrow";
 
 type Vec2 = readonly [number, number];
 
@@ -43,12 +44,15 @@ export interface SketchMoveDialogState {
   readonly angle: string;
   /** Create Copy: the moved copies are added and the entities stay. */
   readonly copy: boolean;
+  /** The value the canvas box beside the handles holds: 0 X Distance, 1 Y Distance, 2 Angle (dialogs_move.rs
+   *  value_field: the field of the arrow or ring last dragged). */
+  readonly field: 0 | 1 | 2;
 }
 
 /** The dialog as Move opens it (sketch_modify_ui.rs start): the selection becomes its entities; with some, a click
  *  fills Center next. */
 export function newMoveDialog(entities: readonly string[]): SketchMoveDialogState {
-  return { kind: "sketchMove", entities: [...entities], center: null, from: null, to: null, input: entities.length ? 1 : 0, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false };
+  return { kind: "sketchMove", entities: [...entities], center: null, from: null, to: null, input: entities.length ? 1 : 0, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, field: 0 };
 }
 
 /** The pivot, the move and the turn (degrees) the dialog stages (sketch_move_ui.rs Pose). */
@@ -181,7 +185,7 @@ export function pickIntoMove(d: SketchMoveDialogState, sk: SketchView, hit: { ki
   return {
     [key]: value,
     ...(key === "from" && value !== null && next.to === null ? { input: 3 as const } : {}),
-    ...(a && b ? { x: exactLength(b[0] - a[0]), y: exactLength(b[1] - a[1]) } : {}),
+    ...(a && b ? { x: exactLength(b[0] - a[0]), y: exactLength(b[1] - a[1]), field: 0 as const } : {}),
   };
 }
 
@@ -191,3 +195,66 @@ export function moveDialogPicks(d: { kind: string } | null): string[] {
   const m = d as SketchMoveDialogState;
   return [...m.entities, ...[m.center && "point" in m.center ? m.center.point : null, m.from, m.to].filter((x): x is string => x !== null)];
 }
+
+// ---- the handles (ui-egui canvas.rs sketch_move_triad and sketch_move_drag, 270e96a7d8; gizmo.rs) ---------------------
+
+/** The arrows' length on screen, px (gizmo.rs LEN_PX). The arrows run from STEM_FROM of it, the square spans SQUARE of
+ *  it in both directions, and the ring's radius is RING of it (gizmo.rs shapes, RING). */
+export const TRIAD_LEN_PX = 110;
+export const STEM_FROM = 0.18;
+export const SQUARE: readonly [number, number] = [0.25, 0.45];
+export const RING = 0.62;
+/** The turn's step without a modifier, degrees (gizmo.rs show_with: 5°). */
+export const TURN_STEP_DEG = 5;
+
+/** What a drag adds to: the distances and the turn as they read at the press, and the distances' text then. */
+export interface DragStart {
+  readonly x: number;
+  readonly y: number;
+  readonly a: number;
+  readonly text: readonly [string, string];
+}
+
+/** The values a drag starts from (sketch_move_drag's drag0), or null while a field does not read. */
+export function dragStart(d: SketchMoveDialogState): DragStart | null {
+  const x = read(d.x, parseLength), y = read(d.y, parseLength), a = read(d.angle, parseAngle);
+  return x === null || y === null || a === null ? null : { x, y, a, text: [d.x, d.y] };
+}
+
+/** `v` on the step, unless free (gizmo.rs snap). */
+const snapTo = (v: number, step: number, free: boolean): number => (free || step <= 0 ? v : Math.round(v / step) * step);
+
+/**
+ * X and Y Distance after a drag of the arrows (`axes` the one it moves along) or of the square or the ball (both) by
+ * `delta` in the sketch (canvas.rs sketch_move_drag): each moved distance is its value at the press plus the drag,
+ * snapped to `step` (snap_step at the view's zoom) unless `free`; a distance the drag does not move keeps its text.
+ * An arrow shows its distance in the canvas box (show_handle_value); the square and the ball leave the box alone.
+ */
+export function translateDrag(start: DragStart, axes: readonly [boolean, boolean], delta: Vec2, step: number, free: boolean): Partial<SketchMoveDialogState> {
+  const write = (i: 0 | 1): string => {
+    const v = snapTo(delta[i], step, free);
+    if (!axes[i] || v === 0) return start.text[i];
+    const mm = (i === 0 ? start.x : start.y) + v;
+    return free ? formatLength(mm) : formatDragLength(mm, step);
+  };
+  const patch: Partial<SketchMoveDialogState> = { x: write(0), y: write(1) };
+  return axes[0] !== axes[1] ? { ...patch, field: axes[0] ? 0 : 1 } : patch;
+}
+
+/** Angle after the ring has turned `turned` radians since the press, in TURN_STEP_DEG steps unless `free`, written to
+ *  a hundredth of a degree (sketch_move_drag's Rotate); the canvas box shows the Angle. */
+export function turnDrag(start: DragStart, turned: number, free: boolean): Partial<SketchMoveDialogState> {
+  const deg = start.a + (snapTo(turned, (TURN_STEP_DEG * Math.PI) / 180, free) * 180) / Math.PI;
+  return { angle: `${Math.round(deg * 100) / 100 + 0} deg`, field: 2 };
+}
+
+/** The angle from `last` to `now` the short way round (gizmo.rs show_with, the ring's unwrapping). */
+export function turnBetween(last: number, now: number): number {
+  let d = now - last;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return d;
+}
+
+/** The canvas box's label and the field it writes. */
+export const BOX_FIELDS: readonly { readonly label: string; readonly key: "x" | "y" | "angle" }[] = [{ label: "X Distance", key: "x" }, { label: "Y Distance", key: "y" }, { label: "Angle", key: "angle" }];

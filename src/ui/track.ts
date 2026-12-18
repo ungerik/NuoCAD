@@ -327,7 +327,8 @@ function dialogShapeOk(d: unknown): boolean {
         && ["from", "to"].every((k) => d[k] === null || str(d[k]))
         && [0, 1, 2, 3].includes(d["input"] as number)
         && ["x", "y", "angle"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
-        && typeof d["copy"] === "boolean";
+        && typeof d["copy"] === "boolean"
+        && [0, 1, 2].includes(d["field"] as number);
     }
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";

@@ -10,7 +10,7 @@ import type { OpResult, SketchView } from "../src/ops/cadops.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import type { CallsFile, RecordedCall } from "../src/runtime/record.js";
 import { start } from "../src/ui/actions.js";
-import { exactLength, moveCall, newMoveDialog, pickIntoMove, placed, poseOf, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
+import { dragStart, exactLength, moveCall, newMoveDialog, pickIntoMove, placed, poseOf, translateDrag, turnBetween, turnDrag, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
 import { sketchMoveClick } from "../src/ui/sketch/moveDialog.js";
 import { activeSketch } from "../src/ui/sketch/tools.js";
 import { useStore } from "../src/ui/store.js";
@@ -93,6 +93,23 @@ describe("the Move/Copy dialog", () => {
     expect(withAnchor({ c: [1, 1], t: [2, 3], a: 0 }, [10, 10]).t).toEqual([2, 3]);
   });
 
+  // Value: protects=what a handle's drag writes (canvas.rs sketch_move_drag): the value at the press plus the drag
+  // snapped to the step, the other distance's text kept, an untouched distance's text kept as typed, a free drag at
+  // every digit the field shows, the turn on 5° steps written to a hundredth, and the ring's unwrapping the short way
+  // round; fails_when=the drag snaps the total rather than the drag, rewrites a field it did not move, or a turn past a
+  // half turn jumps; seam=sketchMove.ts translateDrag, turnDrag, turnBetween.
+  it("writes the fields a handle drags", () => {
+    const start = { x: 0.3, y: 2, a: 10, text: ["0.3", "2 mm"] as const };
+    expect(translateDrag(start, [true, false], [4.9, 7], 1, false)).toEqual({ x: "5.30 mm", y: "2 mm", field: 0 });
+    expect(translateDrag(start, [false, true], [4.9, -0.4], 1, false)).toEqual({ x: "0.3", y: "2 mm", field: 1 });
+    expect(translateDrag(start, [true, true], [-1.2, 2.6], 0.5, false)).toEqual({ x: "-0.70 mm", y: "4.50 mm" });
+    expect(translateDrag(start, [true, true], [0.1234, 0], 0.5, true)).toEqual({ x: "0.423 mm", y: "2 mm" });
+    expect(turnDrag(start, (12 * Math.PI) / 180, false)).toEqual({ angle: "20 deg", field: 2 });
+    expect(turnDrag(start, (12.345 * Math.PI) / 180, true)).toEqual({ angle: "22.35 deg", field: 2 });
+    expect(turnBetween(3, -3)).toBeCloseTo(2 * Math.PI - 6, 12);
+    expect(turnBetween(-3, 3)).toBeCloseTo(6 - 2 * Math.PI, 12);
+  });
+
   // Value: protects=clicks into the active input (dialogs.rs selection inputs): Entities toggling a curve, Center, From
   // and To taking points only, From going on to To, and From and To filling X and Y Distance with their difference
   // (refresh_move, point_to_point); fails_when=a curve is taken as Center, From does not move on, or the distances are
@@ -168,7 +185,17 @@ describe("the Move/Copy dialog", () => {
     const copies = sk.points.filter((q) => ["p5", "p6", "p7", "p8"].includes(q.id)).map((q) => q.pos.map((v) => Math.round(v * 1e9) / 1e9 + 0));
     // A quarter turn counter-clockwise about (20, 10) takes the 20 × 10 rectangle to x 20…30, y -10…10.
     expect(copies.sort()).toEqual([[20, -10], [20, 10], [30, -10], [30, 10]].sort());
-    for (const i of [5, 6]) await play(i);
+
+    // The handles (canvas.rs sketch_move_drag): the X arrow dragged 5.1 mm on a 0.5 mm step, then the ring a little past
+    // 15°; the turn goes about the handles' centre, the rectangle's middle.
+    useStore.setState({ selection: ["l1", "l2", "l3", "l4"].map((id) => ({ kind: "skcurve" as const, id })) });
+    await start("sketch.move");
+    useStore.getState().patchDialog(translateDrag(dragStart(dialog())!, [true, false], [5.1, 0.3], 0.5, false));
+    expect(dialog()).toMatchObject({ x: "5.00 mm", y: "0 mm", field: 0 });
+    useStore.getState().patchDialog(turnDrag(dragStart(dialog())!, (16 * Math.PI) / 180, false));
+    expect(dialog()).toMatchObject({ angle: "15 deg", field: 2 });
+    await ok(5);
+    for (const i of [6, 7]) await play(i);
     expect(results.length).toBe(SESSION.calls.length);
   });
 });
