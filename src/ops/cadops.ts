@@ -35,12 +35,14 @@ import type { SketchSolver, SolveReport } from "../sketch/solver.js";
 import { inspectSketch, solvedReport, type SketchInspected as InspectReport, type SketchSolved } from "../sketch/inspect.js";
 import { MAX_POLYGON_LINES, MIN_POLYGON_LINES } from "../sketch/polygonConstraint.js";
 import { flipsWhenNegative } from "../sketch/negativeDimension.js";
-import { BODY_MAKERS, canonical, NESTED, pointPick, edgeDecision, extrudeMayName, isEdgeRef, onPathOf, parseFilletEdges, profileDecision, Replayer, resolveFrame, selectProfiles, sessionOpener, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
+import { BODY_MAKERS, NESTED, pointPick, edgeDecision, extrudeMayName, onPathOf, profileDecision, Replayer, selectProfiles, sessionOpener, thickenSource, type Conflict, type ReplayState, type SketchState, type StepResult } from "./replay.js";
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
 import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
-import { flipAxis, keepFacing, parseFacePlane, parseFaceRef } from "./sketchplane.js";
+import { flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
+import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
+import { canonical } from "../util/json.js";
 import { patternParamsError } from "./sketchpattern.js";
 import { MAX_SPLINE_POINTS } from "../sketch/curves.js";
 import { MAX_OFFSET_CURVES, offsetSides, offsetValueEdit, type OffsetChain, type OffsetSide } from "../sketch/offset.js";
@@ -58,10 +60,11 @@ import { validate } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type Metadata, type MetadataCommand } from "./metadata.js";
 import { CANVAS_KEYS, canvasParamsError, DECAL_KEYS, DECAL_NAME, decalPlane, DEFAULT_DECAL_OPACITY, facePoint, lockedReason, cloneCanvas, isCanvasCommand, point2, runCanvasStep, tracePoints, type CanvasCommand } from "./canvasops.js";
-import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, distanceAlong, fillOutline, freeCanvasName, originPlaneName, toLocal, toWorld, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
+import { anchorFrame, canvasCorners, canvasHeight, canvasViews, shownPixels, fillOutline, freeCanvasName, originPlaneName, type CanvasAnchor, type CanvasState, type CanvasView } from "./canvas.js";
 import { AssetStore, type ImageAsset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
+import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 
 export interface Meta {
   readonly intent: string;
@@ -699,6 +702,15 @@ export function loadableCommands(): ReadonlySet<string> {
 export function commandKeys(id: string): readonly string[] | undefined {
   return Object.hasOwn(KEYS, id) ? KEYS[id as KeyedCommand] : undefined;
 }
+
+/** The step results on the path, without the copies getState makes: for NuoCAD's runtime, which reads them on every
+ *  snapshot and preview frame (its pick references) and changes nothing. These are the replay state's own objects, memo
+ *  topology included: editing what it returns corrupts the memo, so it stays out of the library's API (src/lib/index.ts
+ *  does not export it) and a caller that must edit calls getState. */
+export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
+  return replayStepsOf(ops);
+}
+let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
 
 /** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
  *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
@@ -1454,7 +1466,7 @@ export class PilotCadOps implements CadOps {
     if (!sk) return null;
     const world = canvasCorners(c).map((p) => toWorld(c.frame, p));
     const tolerance = 1e-6 * (1 + Math.max(c.width, canvasHeight(c)));
-    if (!world.every((w) => Math.abs(distanceAlong(sk.frame, w)) <= tolerance)) return null;
+    if (!world.every((w) => Math.abs(heightAbove(sk.frame, w)) <= tolerance)) return null;
     const k = world.map((w) => toLocal(sk.frame, w));
     return c.flip ? [k[1]!, k[0]!, k[2]!] : [k[0]!, k[1]!, k[3]!];
   }
@@ -1940,6 +1952,10 @@ export class PilotCadOps implements CadOps {
   /** The log's revision, without the copy getState makes. */
   get revision(): number {
     return this.log.revision;
+  }
+
+  static {
+    replayStepsOf = (ops) => ops.state.steps;
   }
 
   getState(): State {

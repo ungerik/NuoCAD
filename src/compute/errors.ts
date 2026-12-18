@@ -2,6 +2,8 @@
 // screen that says what happened and what to do. Messages never carry a token: every text that came from a server passes
 // through `redact` first.
 
+import { errorText } from "../util/error.js";
+
 export type ComputeErrorCode =
   /** No provider is set up (Preferences › Compute). */
   | "not_configured"
@@ -96,7 +98,7 @@ export function fetchFailure(who: string, e: unknown, why: "cancelled" | "timeou
   if (why === "cancelled") return new ComputeError("cancelled", "Cancelled.");
   if (why === "timeout") return new ComputeError("timeout", `${who} did not finish in time. A long drawing can take many minutes: try again, or a smaller part of the picture.`, { retryable: true });
   if (why === "idle") return new ComputeError("timeout", `${who} stopped answering mid-way (no data for minutes). Try again.`, { retryable: true });
-  const said = redact(e instanceof Error ? e.message : String(e), secrets);
+  const said = redact(errorText(e), secrets);
   return new ComputeError(
     "network",
     `Could not reach ${who} (${said}). Check the address and that it is running. If the browser blocked the request (CORS, or Chrome's Local Network Access), run the local bridge (nuocad-bridge) and choose "Local bridge" in Preferences › Compute.`,

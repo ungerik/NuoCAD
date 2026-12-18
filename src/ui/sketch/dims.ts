@@ -6,7 +6,7 @@
 // point goes; on the shape's last point the locked values become driving dimensions (sketch.draw.dimensioned). Values
 // are numbers in mm and degrees (expressions are not ported yet).
 
-import { MODEL_RANGE_MM } from "../../ops/cadops";
+import { MODEL_RANGE_MM } from "../../sketch/model";
 import { MAX_POLYGON_SIDES, MIN_TYPED_LENGTH } from "../../ops/sketchops";
 import type { P2 } from "./geom";
 import { formatAngle, formatBare, parseAngle, parseLength } from "./snap";

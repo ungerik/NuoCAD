@@ -4,6 +4,36 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
+
+Not a port iteration, so the solidcraft pin is unchanged. Designs, recorded sessions and exports come out bit for bit as
+before; each moved helper keeps the operation order of the copies it replaced.
+
+- **Hovering in the viewport and dragging Extrude previews do less work.** The runtime's views read the step results
+  without copying every step's topology on each snapshot and preview frame (`replaySteps` in `src/ops/cadops.ts`, the
+  replay state's own objects: read, never edit, so it stays out of the library's API), and find the step that built
+  each body with one map. The viewport memoises
+  its sketch list, so hovering a face or plane, or re-rendering with Extrude, Emboss or Engrave open, no longer
+  rebuilds and re-triangulates the sketch. The sketch overlay lights selected and hovered items from one key set per
+  render.
+- **An arc whose start or end point is missing from the sketch view draws nothing** instead of throwing out of the
+  overlay, as a line already did (`curvePolyline`).
+- **Shared helpers in `src/util`:** `isRecord` (9 copies), canonical JSON (2), CRC-32 (3, with one exported PNG
+  signature), `errorText` (50 copies of `e instanceof Error ? e.message : String(e)`) and `sha256`, moved from
+  `src/ops`.
+- **`src/geom`, the porting guide's geom module:** the `Vec2`, `Vec3` and `Frame` types, the vector helpers, the frame
+  helpers `toWorld`, `toLocal` and `heightAbove`, and the polygon helpers `signedArea` and `insidePolygon`, replacing
+  private copies in about a dozen files. The plane and edge-reference helpers move out of `replay.ts`, which builds its
+  failed, skipped and retracted step results through one helper per status.
+- **Scripts:** `scripts/lib/ledger-model.ts` holds the ledger unit type and command scope that `ledger.ts`,
+  `gen-ledger-units.ts` and `gen-catalogue.ts` each spelled out; `package-check.sh` checks its tools through
+  `need_tool` like the other scripts.
+- Removed two unused exports: `traceOutlines` (`canvasTrace.ts`) and `hasFitTangents` (`planegcs-freeform.ts`).
+- Tests: `tests/params-schema.test.ts` checks the recorded sessions' calls one test per session (all 38 in one test ran
+  past the 60 s timeout under the full suite, on main too); `tests/runtime.test.ts` names a joined body's edges by the
+  join and each body of a two-body cut by the cut; `tests/ui-sketch-selection.test.ts` covers the missing-point arc; `tests/library.test.ts` checks that the library
+  offers no way into the replay memo's step results.
+
 ## Unreleased: sketch.dimension far, ports from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). On 2026-12-18 the owner chose all of

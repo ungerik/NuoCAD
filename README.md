@@ -177,7 +177,7 @@ run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 
 Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
-`ui`, `image`, `compute`, `bridge`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
+`ui`, `image`, `compute`, `bridge`, and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), and `parts/` (home of upcoming engineering knowledge units).
 

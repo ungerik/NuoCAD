@@ -15,13 +15,15 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
+# shellcheck source=lib/errors.sh
+. "$HERE/lib/errors.sh"
 KEEP=no
 [ "${1:-}" = "--keep" ] && KEEP=yes
 
-for tool in node npm bun; do
-  command -v "$tool" >/dev/null || { echo "missing prerequisite: $tool" >&2; exit 3; }
-done
-[ -d "$ROOT/node_modules" ] || { echo "missing prerequisite: run bun install --frozen-lockfile (network, once)" >&2; exit 3; }
+need_tool node "brew install node (≥ 20)"
+need_tool npm "brew install node (≥ 20; npm comes with it)"
+need_tool bun "curl -fsSL https://bun.sh/install | bash (≥ 1.3)"
+[ -d "$ROOT/node_modules" ] || fail E_PREREQ "run: bun install --frozen-lockfile (network, once)" "node_modules"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-package-check.XXXXXX")
 cleanup() { if [ "$KEEP" = yes ]; then echo "kept: $WORK" >&2; else rm -rf "$WORK"; fi; }

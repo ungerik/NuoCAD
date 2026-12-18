@@ -198,7 +198,7 @@ describe("design property checks (upstream metadata.rs)", () => {
   // open different); the same data with its keys in another order changes nothing (no step); a key to remove is no
   // longer than any key the metadata can hold; fails_when=such a value lands and replays changed, a reordered object
   // lands an empty step, or a remove carries a key of any length; why_new=adversarial review; seam=metadata.ts checkValue,
-  // canonicalJson, removeKeys; no_claim=values that come over the wire (JSON already).
+  // removeKeys, util/json.ts canonical; no_claim=values that come over the wire (JSON already).
   it("keeps another tool's data as JSON, whatever its key order", () => {
     const ops = new PilotCadOps(kernel, solver);
     for (const bad of [new Map([["a", 1]]), new Date(0), { when: new Date(0) }, { n: Number.NaN }, { n: Infinity }, { u: undefined }, { s: new Set([1]) }]) {

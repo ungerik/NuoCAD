@@ -6,10 +6,11 @@
 import { useEffect, useReducer } from "react";
 import { canvasById } from "../canvasActions";
 import { useCanvasPointer } from "../canvases";
-import { planeWorld, pointOf } from "../dialogs/canvas";
+import { pointOf } from "../dialogs/canvas";
 import { useStore } from "../store";
 import { camera } from "./camera";
 import { toScreen } from "./view";
+import { toWorld } from "../../geom/frame";
 
 export function CanvasPointsOverlay() {
   const d = useStore((s) => (s.dialog?.kind === "calibrateCanvas" || s.dialog?.kind === "straightenCanvas" ? s.dialog : null));
@@ -22,7 +23,7 @@ export function CanvasPointsOverlay() {
   if (!v) return null;
   const at = (text: readonly [string, string]) => {
     const p = pointOf(text);
-    return p ? toScreen(planeWorld(v, p)) : null;
+    return p ? toScreen(toWorld(v.plane, p)) : null;
   };
   const a = at(d.a), b = at(d.b);
   const here = pointer ? toScreen(pointer.world) : null;

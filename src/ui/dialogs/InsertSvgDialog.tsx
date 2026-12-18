@@ -8,7 +8,7 @@
 // (upstream's `plane`). OK sends the filtered text, so the log holds what was inserted; Cancel changes nothing.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { NAMED_FRAMES } from "../../ops/replay";
+import { NAMED_FRAMES } from "../../ops/sketchplane";
 import type { Frame as PlaneFrame, Vec2 } from "../../kernel/types";
 import type { SvgInsertPlan } from "../../sketch/drawing";
 import { filterRows, removedElements, setRow, togglePick, unitKept, type DrawingClassified, type FilterRow } from "../../sketch/svgFilter";

@@ -214,6 +214,23 @@ describe("the Centre Point Arc follows the cursor either way (upstream a95f30f18
       endTool();
     }
   });
+
+  // Value: protects=an arc whose start or end point the view lacks draws nothing, as a line with a missing end does,
+  // instead of throwing out of the overlay's render; fails_when=curvePolyline's missing-point guard for arcs is dropped
+  // (it threw RangeError through pointById before 2026-12-18); why_new=the arc test above draws a whole arc only;
+  // seam=none; no_claim=how a view comes to lack the point (a hand-trimmed view stands in for a malformed one).
+  it("draws nothing for an arc whose start or end point the view lacks", async () => {
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.arc.center_point", params: { center: [0, 0], start: [10, 0], end: [0, 10] } }, "an arc");
+    const sk = activeSketch()!;
+    const arc = sk.curves.find((c) => c.type === "arc");
+    if (arc?.type !== "arc") throw new Error("no arc drawn");
+    expect(curvePolyline(sk, arc).length).toBeGreaterThan(2);
+    for (const gone of [arc.start, arc.end]) {
+      const view = { ...sk, points: sk.points.filter((p) => p.id !== gone) };
+      expect(curvePolyline(view, arc)).toEqual([]);
+    }
+  });
 });
 
 describe("Coincident with a line's midpoint", () => {

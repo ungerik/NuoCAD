@@ -12,9 +12,11 @@
 import { create } from "zustand";
 import type { Frame, Vec2, Vec3 } from "../kernel/types";
 import type { SketchView } from "../ops/cadops";
-import { anchorFrame, canvasCorners, toLocal, toWorld, type CanvasState, type CanvasView } from "../ops/canvas";
+import { anchorFrame, canvasCorners, type CanvasState, type CanvasView } from "../ops/canvas";
 import { cloneCanvas, runCanvasStep, type CanvasCommand } from "../ops/canvasops";
 import { asModel } from "./sketch/geom";
+import { toLocal, toWorld } from "../geom/frame";
+import { dot } from "../geom/vec3";
 
 /** How far outside its image a click still lands on a canvas, as a share of its width and height (upstream 5%). */
 export const PICK_MARGIN = 0.05;
@@ -75,8 +77,6 @@ export interface Ray3 {
   readonly origin: Vec3;
   readonly direction: Vec3;
 }
-
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Where a ray meets a plane, and how far along it (t ≥ 0 in front of the origin); null when it runs along the plane. */
 export function rayOnPlane(ray: Ray3, f: Frame): { readonly at: Vec3; readonly t: number } | null {

@@ -2,9 +2,8 @@
 // src/runtime/thumbnail.ts), and read back when this module wrote them (the tests compare a picture with a fresh one).
 
 import { unzlibSync, zlibSync } from "fflate";
-import { crc32 } from "./container.js";
-
-const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+import { PNG_SIGNATURE } from "../image/png.js";
+import { crc32 } from "../util/crc32.js";
 
 /** `rgba` (width × height × 4 bytes, rows top to bottom, not premultiplied) as a PNG: 8-bit RGBA, no filter. */
 export function encodePng(rgba: Uint8Array, width: number, height: number): Uint8Array {
@@ -18,7 +17,7 @@ export function encodePng(rgba: Uint8Array, width: number, height: number): Uint
   ihdr.set([8, 6, 0, 0, 0], 8); // 8 bits, RGBA, deflate, adaptive filtering (all rows filter 0), no interlace
   const chunks = [chunk("IHDR", ihdr), chunk("IDAT", zlibSync(raw, { level: 9 })), chunk("IEND", new Uint8Array())];
   const out = new Uint8Array(8 + chunks.reduce((n, c) => n + c.length, 0));
-  out.set(SIGNATURE);
+  out.set(PNG_SIGNATURE);
   let at = 8;
   for (const c of chunks) out.set(c, (at += c.length) - c.length);
   return out;
@@ -26,7 +25,7 @@ export function encodePng(rgba: Uint8Array, width: number, height: number): Uint
 
 /** The pixels of a PNG encodePng wrote (8-bit RGBA, unfiltered rows); throws on any other PNG. */
 export function decodeOwnPng(png: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
-  if (!SIGNATURE.every((b, i) => png[i] === b)) throw new Error("not a PNG");
+  if (!PNG_SIGNATURE.every((b, i) => png[i] === b)) throw new Error("not a PNG");
   const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
   let width = 0, height = 0;
   const data: Uint8Array[] = [];

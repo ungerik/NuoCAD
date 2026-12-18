@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inScope, type LedgerScope, type LedgerUnit } from "./lib/ledger-model.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const USAGE = "usage: bun scripts/gen-ledger-units.ts [--check]\n";
@@ -20,15 +21,15 @@ for (const a of args) {
 const check = args.includes("--check");
 const ledgerPath = path.join(ROOT, "docs/solidcraft-port-ledger.json");
 
-interface Unit { id: string; kind: string; source: string | null; target: string | null; status: string; lastReconciled: string | null; workflowTag: string; notes: string }
-interface Ledger { pin: string; scope: { ids: string[]; prefixes: string[]; exclude: string[]; featureKinds: string[] }; units: Unit[] }
+type Unit = LedgerUnit;
+interface Ledger { pin: string; scope: LedgerScope & { featureKinds: string[] }; units: Unit[] }
 
 const ledger = JSON.parse(fs.readFileSync(ledgerPath, "utf8")) as Ledger;
 const commands = (JSON.parse(fs.readFileSync(path.join(ROOT, "docs/generated/solidcraft-commands.json"), "utf8")) as { commands: { id: string; source: string | null }[] }).commands;
 const features = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/generated/solidcraft-features.json"), "utf8")) as { file: string; line: number; variants: { name: string }[] };
 
-const { ids, prefixes, exclude, featureKinds } = ledger.scope;
-const inScope = commands.filter((c) => (ids.includes(c.id) || prefixes.some((p) => c.id.startsWith(p))) && !exclude.includes(c.id));
+const { featureKinds } = ledger.scope;
+const covered = inScope(commands, ledger.scope);
 const existing = new Map(ledger.units.map((u) => [`${u.kind}:${u.id}`, u]));
 const variantNames = new Set(features.variants.map((v) => v.name));
 
@@ -41,7 +42,7 @@ const units: Unit[] = ledger.units.map((u) => {
   moved++;
   return { ...u, source: at };
 });
-for (const c of inScope) {
+for (const c of covered) {
   if (existing.has(`command:${c.id}`)) continue;
   units.push({ id: c.id, kind: "command", source: c.source, target: null, status: "not_started", lastReconciled: null, workflowTag: "unresolved", notes: c.source ? "" : "registered through code the extractor does not index; source unknown" });
   added++;
@@ -52,7 +53,7 @@ for (const k of featureKinds) {
   units.push({ id: k, kind: "featureKind", source: `${features.file}:${features.line}`, target: null, status: "not_started", lastReconciled: null, workflowTag: "unresolved", notes: "" });
   added++;
 }
-const scopeIds = new Set(inScope.map((c) => c.id));
+const scopeIds = new Set(covered.map((c) => c.id));
 const stray = units.filter((u) => (u.kind === "command" && !scopeIds.has(u.id)) || (u.kind === "featureKind" && !featureKinds.includes(u.id)));
 for (const u of stray) process.stderr.write(`note: row ${u.kind}:${u.id} is no longer in scope; drop it or keep it with a note\n`);
 

@@ -17,6 +17,7 @@ import { useExporting } from "./exporting";
 import { appStorage, onStorageChanged } from "./prefs";
 import { usePrefsWindow } from "./dialogs/prefsPages";
 import { useDemos } from "./dialogs/demosState";
+import { errorText } from "../util/error";
 
 export type VoiceMode = "hold" | "toggle";
 
@@ -228,7 +229,7 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
     opened = stream ?? (await d.open());
   } catch (e) {
     if (mine === attempt) useVoice.setState({ recording: null });
-    return useStore.getState().say(`Voice note: no microphone: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return useStore.getState().say(`Voice note: no microphone: ${errorText(e)}`, true), false;
   }
   // Overtaken while the microphone opened (a drop, or a newer start): this start gives up, and a microphone it opened
   // that no note uses is closed.
@@ -245,7 +246,7 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   } catch (e) {
     useVoice.setState({ recording: null });
     releaseLater();
-    return useStore.getState().say(`Voice note: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return useStore.getState().say(`Voice note: ${errorText(e)}`, true), false;
   }
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => void (e.data.size && chunks.push(e.data));
@@ -255,7 +256,7 @@ export async function startVoice(by: "key" | "mouse" | "button" = "button", mode
   } catch (e) {
     useVoice.setState({ recording: null });
     releaseMic();
-    return useStore.getState().say(`Voice note: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return useStore.getState().say(`Voice note: ${errorText(e)}`, true), false;
   }
   take = { rec, startedAt, at: new Date().toISOString(), rev, mime: rec.mimeType || mime || "audio/webm", chunks, limit: setTimeout(() => void stopVoice(), MAX_CLIP_MS), design };
   useVoice.setState({ recording: { since: startedAt, rev, by, mode } });

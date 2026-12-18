@@ -17,6 +17,7 @@ import { version } from "../../package.json";
 import { defaultConfigPath, defaultSettings, EXAMPLE_CONFIG, parseSettings, type BridgeSettings } from "./config.js";
 import { createBridge } from "./server.js";
 import { Pairing } from "./pairing.js";
+import { errorText } from "../util/error.js";
 
 export const USAGE = "usage: nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]";
 
@@ -55,13 +56,13 @@ export function loadSettings(file: string | null): { ok: true; settings: BridgeS
     text = fs.readFileSync(where, "utf8");
   } catch (e) {
     if (file === null && (e as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, settings: defaultSettings(), from: null };
-    return { ok: false, errors: [`cannot read ${where}: ${e instanceof Error ? e.message : String(e)}`] };
+    return { ok: false, errors: [`cannot read ${where}: ${errorText(e)}`] };
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch (e) {
-    return { ok: false, errors: [`${where} is not JSON: ${e instanceof Error ? e.message : String(e)}`] };
+    return { ok: false, errors: [`${where} is not JSON: ${errorText(e)}`] };
   }
   const parsed = parseSettings(value, where);
   return parsed.ok ? { ok: true, settings: parsed.settings, from: where } : parsed;
@@ -93,7 +94,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     try {
       new Pairing({ ttlMs: 60_000, stateFile: settings.stateFile, print: () => undefined }).unpairAll();
     } catch (e) {
-      process.stderr.write(`nuocad-bridge: the paired apps are NOT forgotten: cannot write ${settings.stateFile}: ${e instanceof Error ? e.message : String(e)}\n`);
+      process.stderr.write(`nuocad-bridge: the paired apps are NOT forgotten: cannot write ${settings.stateFile}: ${errorText(e)}\n`);
       return 1;
     }
     process.stderr.write("nuocad-bridge: every paired app is forgotten; pair again from Preferences › Compute\n");
@@ -105,7 +106,7 @@ export async function main(argv: readonly string[]): Promise<number | null> {
     bound = await bridge.listen(port ?? settings.port);
   } catch (e) {
     const busy = (e as NodeJS.ErrnoException).code === "EADDRINUSE";
-    process.stderr.write(busy ? `port ${port ?? settings.port} is taken (another bridge, or the Electron edition?): choose another with --port\n` : `cannot listen: ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(busy ? `port ${port ?? settings.port} is taken (another bridge, or the Electron edition?): choose another with --port\n` : `cannot listen: ${errorText(e)}\n`);
     return 1;
   }
   process.stderr.write(`nuocad-bridge ${version} on http://127.0.0.1:${bound} (config: ${loaded.from ?? "built-in defaults"})\n`);

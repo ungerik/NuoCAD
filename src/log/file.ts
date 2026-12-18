@@ -6,6 +6,7 @@
 // write) is dropped and reported. Every refusal carries a stable code (LOG_CODES) and the 1-based line it is about.
 
 import { DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, type Entry, type LogEntry } from "./document.js";
+import { isRecord } from "../util/json.js";
 
 /** The schema this code writes and the newest it reads. */
 export const LOG_SCHEMA = 1;
@@ -83,7 +84,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
   // A file of one line that does not parse (a text file that is no log) is not empty: its line 1 is no header.
   if (!lines.length) return warnings.length ? refuse(LOG_CODES.header, "line 1 is not a log header ({\"kind\":\"header\",\"schema\":…})", 1) : refuse(LOG_CODES.header, "the file is empty: a log starts with its header line");
   const first = parseJson(lines[0]!);
-  if (!isObject(first) || first["kind"] !== "header") return refuse(LOG_CODES.header, "line 1 is not a log header ({\"kind\":\"header\",\"schema\":…})", 1);
+  if (!isRecord(first) || first["kind"] !== "header") return refuse(LOG_CODES.header, "line 1 is not a log header ({\"kind\":\"header\",\"schema\":…})", 1);
   const schema = first["schema"];
   if (!Number.isInteger(schema) || (schema as number) < 1) return refuse(LOG_CODES.header, `the header's schema is ${JSON.stringify(schema)}, not a positive integer`, 1);
   if ((schema as number) > LOG_SCHEMA) return refuse(LOG_CODES.newer, `the log is schema ${String(schema)}, newer than the ${LOG_SCHEMA} this app reads: open it with a newer NuoCAD`, 1);
@@ -101,7 +102,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
   for (let i = 1; i < lines.length; i++) {
     const n = i + 1;
     const rec = parseJson(lines[i]!);
-    if (!isObject(rec) || !isObject(rec["entry"])) return refuse(LOG_CODES.line, `line ${n} is not a log record ({"index","parent","revision","entry"})`, n);
+    if (!isRecord(rec) || !isRecord(rec["entry"])) return refuse(LOG_CODES.line, `line ${n} is not a log record ({"index","parent","revision","entry"})`, n);
     for (const k of ["index", "parent", "revision"] as const) {
       if (!Number.isInteger(rec[k])) return refuse(LOG_CODES.line, `line ${n}'s ${k} is ${JSON.stringify(rec[k])}, not an integer`, n);
     }
@@ -155,8 +156,8 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
   for (const k of ["intent", "operationId", "at"]) if (typeof e[k] !== "string") return bad(`the entry's ${k} is not a string`);
   for (const [k, max] of Object.entries(MAX_TEXT)) if (typeof e[k] === "string" && (e[k] as string).length > max) return bad(`the entry's ${k} is ${(e[k] as string).length} characters, more than the ${max} a call can send`);
   const str = (k: string) => typeof e[k] === "string";
-  const obj = (k: string) => isObject(e[k]);
-  const optObj = (k: string) => e[k] === undefined || isObject(e[k]);
+  const obj = (k: string) => isRecord(e[k]);
+  const optObj = (k: string) => e[k] === undefined || isRecord(e[k]);
   const optStr = (k: string) => e[k] === undefined || typeof e[k] === "string";
   if (!optStr("unit")) return bad("the entry's unit is not a string");
   switch (e["kind"]) {
@@ -176,10 +177,6 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
     default:
       return bad(`an entry of kind ${JSON.stringify(e["kind"])} (op, amend, retract, resolution or head)`);
   }
-}
-
-function isObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
 function parseJson(line: string): unknown {

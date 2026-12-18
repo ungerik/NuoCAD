@@ -7,6 +7,7 @@ import type { ErrorBase } from "../ops/errors.js";
 import type { CommandSummary } from "../runtime/protocol.js";
 import type { ToolContext } from "./context.js";
 import { renderCompact, renderRefusal } from "./render.js";
+import { errorText } from "../util/error.js";
 
 /** MCP's tool annotations: hints an auto-approving client acts on, so a tool never tells it less than the truth. */
 export interface ToolAnnotations {
@@ -95,7 +96,7 @@ export async function callTool(tools: readonly Tool[], name: string, args: unkno
   try {
     return await tool.handler((args ?? {}) as Record<string, unknown>, ctx);
   } catch (e) {
-    return refusal({ code: "Internal", what: `${name} failed: ${e instanceof Error ? e.message : String(e)}`, recovery: "retry; if it fails again, report it", sideEffects: "unknown", context: {} });
+    return refusal({ code: "Internal", what: `${name} failed: ${errorText(e)}`, recovery: "retry; if it fails again, report it", sideEffects: "unknown", context: {} });
   }
 }
 

@@ -6,6 +6,7 @@
 import os from "node:os";
 import path from "node:path";
 import { DEFAULT_BRIDGE_PORT } from "../compute/bridgeProtocol.js";
+import { isRecord } from "../util/json.js";
 
 /** The app's origins a browser may call the bridge from by default: Vite's dev server and its preview. The hosted app's
  *  origin is added in the config file. */
@@ -75,7 +76,6 @@ export function defaultSettings(env: NodeJS.ProcessEnv = process.env): BridgeSet
   };
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string" && s.length > 0);
 const positive = (v: unknown, max: number): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max;
 
@@ -83,7 +83,7 @@ const positive = (v: unknown, max: number): v is number => typeof v === "number"
 export function parseSettings(json: unknown, where: string, env: NodeJS.ProcessEnv = process.env): { ok: true; settings: BridgeSettings } | { ok: false; errors: string[] } {
   const d = defaultSettings(env);
   const errors: string[] = [];
-  if (!isObj(json)) return { ok: false, errors: [`${where}: the config is a JSON object`] };
+  if (!isRecord(json)) return { ok: false, errors: [`${where}: the config is a JSON object`] };
   const known = new Set(["port", "allowedOrigins", "resultTtlMinutes", "maxRequestBytes", "pairingCodeMinutes", "stateFile", "adapters", "$schema", "comment"]);
   for (const k of Object.keys(json)) if (!known.has(k)) errors.push(`${where}: unknown key "${k}"`);
   const port = json["port"] ?? d.port;
@@ -100,11 +100,11 @@ export function parseSettings(json: unknown, where: string, env: NodeJS.ProcessE
   if (!(state === null || (typeof state === "string" && state.length > 0))) errors.push(`${where}: stateFile is a path, or null to keep pairings in memory only`);
   const adapters: Record<string, AdapterConfig> = {};
   const given = json["adapters"] === undefined ? null : json["adapters"];
-  if (given !== null && !isObj(given)) errors.push(`${where}: adapters maps names to adapters`);
-  for (const [name, a] of Object.entries(isObj(given) ? given : {})) {
+  if (given !== null && !isRecord(given)) errors.push(`${where}: adapters maps names to adapters`);
+  for (const [name, a] of Object.entries(isRecord(given) ? given : {})) {
     const at = `${where}: adapters.${name}`;
     if (!/^[A-Za-z0-9][\w.-]{0,63}$/.test(name)) errors.push(`${at}: a name is letters, digits, '.', '_' and '-'`);
-    if (!isObj(a)) {
+    if (!isRecord(a)) {
       errors.push(`${at}: an adapter is an object with a "type"`);
       continue;
     }
@@ -128,7 +128,7 @@ export function parseSettings(json: unknown, where: string, env: NodeJS.ProcessE
       const cwd = a["cwd"] ?? null;
       if (!(cwd === null || typeof cwd === "string")) errors.push(`${at}: cwd is a directory`);
       const envAdd = a["env"] ?? {};
-      if (!isObj(envAdd) || !Object.values(envAdd).every((v) => typeof v === "string")) errors.push(`${at}: env maps names to strings`);
+      if (!isRecord(envAdd) || !Object.values(envAdd).every((v) => typeof v === "string")) errors.push(`${at}: env maps names to strings`);
       const maxOut = a["maxOutputBytes"] ?? 64 * 2 ** 20;
       if (!positive(maxOut, 1024 * 2 ** 20)) errors.push(`${at}: maxOutputBytes is above 0 and at most 1 GiB`);
       adapters[name] = {
@@ -136,7 +136,7 @@ export function parseSettings(json: unknown, where: string, env: NodeJS.ProcessE
         kinds: (kinds as string[]) ?? [],
         command: (command as string[]) ?? [],
         cwd: typeof cwd === "string" ? path.resolve(path.dirname(where), cwd) : null,
-        env: isObj(envAdd) ? (envAdd as Record<string, string>) : {},
+        env: isRecord(envAdd) ? (envAdd as Record<string, string>) : {},
         timeoutSeconds: timeout as number,
         maxOutputBytes: maxOut as number,
         concurrency: concurrency as number,

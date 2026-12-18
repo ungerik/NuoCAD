@@ -6,7 +6,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { PilotCadOps, recordedPicks, type OpResult } from "../src/ops/cadops.js";
-import { canonical, DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.js";
+import { DETERMINED_PROBES, hash, Replayer } from "../src/ops/replay.js";
+import { canonical } from "../src/util/json.js";
 import { DocumentLog, type EntityRef, type Folded, type FoldedStep } from "../src/log/document.js";
 import type { SketchDecision } from "../src/ops/sketchops.js";
 import type { GeometryKernel, Tessellation, TessellationFor, TessellationPurpose } from "../src/kernel/types.js";

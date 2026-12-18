@@ -11,6 +11,7 @@ import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, type EvidenceFile } from "../project/evidence";
+import { errorText } from "../util/error";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -111,7 +112,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   try {
     written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, writeProject(project), as ? null : doc.handle);
   } catch (e) {
-    return s.say(`Save: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return s.say(`Save: ${errorText(e)}`, true), false;
   }
   if (!written) return false; // cancelled
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
@@ -141,7 +142,7 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
   try {
     written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, writeProject(project), null);
   } catch (e) {
-    return s.say(`Save a Copy: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return s.say(`Save a Copy: ${errorText(e)}`, true), false;
   }
   if (!written) return false; // cancelled
   s.say(`Saved a copy as ${written.name}, without session tracks`);
@@ -156,7 +157,7 @@ export async function openDesign(): Promise<boolean> {
   try {
     picked = await fileIO().pick();
   } catch (e) {
-    return useStore.getState().say(`Open: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return useStore.getState().say(`Open: ${errorText(e)}`, true), false;
   }
   return picked ? openFile(picked) : false;
 }
@@ -196,7 +197,7 @@ export async function watchRecording(): Promise<boolean> {
   try {
     picked = await fileIO().pick();
   } catch (e) {
-    return useStore.getState().say(`Watch Recording: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return useStore.getState().say(`Watch Recording: ${errorText(e)}`, true), false;
   }
   if (!picked) return false;
   const read = await readPicked(picked.bytes);

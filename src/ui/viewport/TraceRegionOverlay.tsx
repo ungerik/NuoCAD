@@ -11,8 +11,7 @@ import { useStore } from "../store";
 import { camera } from "./camera";
 import { toScreen } from "./view";
 import type { Frame, Vec2, Vec3 } from "../../kernel/types";
-
-const world = (f: Frame, p: Vec2): Vec3 => [f.origin[0] + p[0] * f.xDir[0] + p[1] * f.yDir[0], f.origin[1] + p[0] * f.xDir[1] + p[1] * f.yDir[1], f.origin[2] + p[0] * f.xDir[2] + p[1] * f.yDir[2]];
+import { toWorld } from "../../geom/frame";
 
 export function TraceRegionOverlay() {
   const d = useStore((s) => (s.dialog?.kind === "traceCanvas" ? s.dialog : null));
@@ -23,7 +22,7 @@ export function TraceRegionOverlay() {
   if (!d) return null;
   const v = canvasById(d.canvas);
   if (!v) return null;
-  const at = (p: Vec2) => toScreen(world(v.frame, p));
+  const at = (p: Vec2) => toScreen(toWorld(v.frame, p));
   const ready = preview.state === "ready" && preview.canvas === v.id ? preview : null;
   const lines = ready?.lines ?? [];
   // A preview of other regions (a pick since) is not drawn: its rows would not match.

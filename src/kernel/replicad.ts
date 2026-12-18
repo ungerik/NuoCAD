@@ -72,6 +72,8 @@ import {
   type Vec3,
   type VertexInfo,
 } from "./types.js";
+import { errorText } from "../util/error.js";
+import { add, cross, dot, sub } from "../geom/vec3.js";
 
 interface ReplicadBody extends Body {
   readonly shape: Shape3D;
@@ -98,12 +100,6 @@ export async function initReplicadKernel(options?: { locateFile?: (file: string)
   return new ReplicadKernel();
 }
 
-function add(a: Vec3, b: Vec3, s = 1): Vec3 {
-  return [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
-}
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
 function dist(a: Vec3, b: Vec3): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
@@ -179,7 +175,7 @@ function refuseIfTrapped(operation: string): void {
 function explain(operation: string, e: unknown, input: string): KernelFailure {
   // A trap (call_indirect mismatch, out-of-bounds access) is not an OCCT exception: the instance is suspect from here on.
   if (e instanceof WebAssembly.RuntimeError) trapped = e.message;
-  let detail = e instanceof Error ? e.message : String(e);
+  let detail = errorText(e);
   try {
     const msg = oc?.getExceptionMessage?.(e);
     if (Array.isArray(msg)) detail = msg.map(String).join(": ");
@@ -1123,7 +1119,7 @@ export class ReplicadKernel implements GeometryKernel {
         const faces = shape.faces;
         try {
           const roles: (string | null)[] = faces.map(() => null);
-          const local = (p: Vec3): Vec2 => [dot(sub3(p, start), x), dot(sub3(p, start), b)];
+          const local = (p: Vec3): Vec2 => [dot(sub(p, start), x), dot(sub(p, start), b)];
           const edges = profile.edges;
           try {
             for (const e of edges) {
@@ -1201,7 +1197,7 @@ export class ReplicadKernel implements GeometryKernel {
           // A face turned from a section piece: one of its points turned back into the section's plane lies on that piece.
           const perp: Vec2 = [-along[1] * side, along[0] * side];
           const back = (p: Vec3): Vec2 => {
-            const d = sub3(p, axisAt), a = dot(d, axisDir), r = Math.hypot(...add(d, axisDir, -a));
+            const d = sub(p, axisAt), a = dot(d, axisDir), r = Math.hypot(...add(d, axisDir, -a));
             return [axis.origin[0] + along[0] * a + perp[0] * r, axis.origin[1] + along[1] * a + perp[1] * r];
           };
           raw = faces.map((f, index) => {
@@ -1313,12 +1309,6 @@ interface ReplicadEdge {
 /** Samples of a curve the kernel does not name exactly. */
 const OTHER_SAMPLES = 32;
 
-function sub3(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-}
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
 function unit(a: Vec3): Vec3 {
   const l = Math.hypot(...a);
   return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
@@ -1326,7 +1316,7 @@ function unit(a: Vec3): Vec3 {
 
 /** The centre of the circle through three points in space. */
 function circumcenter(a: Vec3, b: Vec3, c: Vec3): Vec3 {
-  const ab = sub3(b, a), ac = sub3(c, a);
+  const ab = sub(b, a), ac = sub(c, a);
   const n = cross(ab, ac), n2 = dot(n, n);
   const t1 = cross(n, ab), t2 = cross(ac, n);
   const k1 = dot(ac, ac) / (2 * n2), k2 = dot(ab, ab) / (2 * n2);
@@ -1341,11 +1331,11 @@ function curveOf(e: ReplicadEdge): EdgeCurve {
     if (e.isClosed) {
       const p0 = at(0), p1 = at(1 / 3), p2 = at(2 / 3);
       const center = circumcenter(p0, p1, p2);
-      return { kind: "circle", center, normal: unit(cross(sub3(p0, center), sub3(p1, center))), r: dist(center, p0) };
+      return { kind: "circle", center, normal: unit(cross(sub(p0, center), sub(p1, center))), r: dist(center, p0) };
     }
     const a = tuple(e.startPoint), b = tuple(e.endPoint), mid = at(0.5), q = at(0.25);
     const center = circumcenter(a, q, mid);
-    return { kind: "arc", center, normal: unit(cross(sub3(a, center), sub3(mid, center))), a, b, mid };
+    return { kind: "arc", center, normal: unit(cross(sub(a, center), sub(mid, center))), a, b, mid };
   }
   return { kind: "other", type: e.geomType, points: Array.from({ length: OTHER_SAMPLES + 1 }, (_, i) => at(i / OTHER_SAMPLES)) };
 }
@@ -1406,12 +1396,12 @@ function surfaceOf(f: ReplicadFace): FaceSurface {
       // Which side the material is on: the outward normal at a point of the face points away from the axis on a convex wall.
       const p = tuple(f.pointOnSurface(0.5, 0.5));
       const n = tuple(f.normalAt(p as never));
-      const h = dot(sub3(p, origin), axis);
-      const radial = sub3(p, add(origin, axis, h));
+      const h = dot(sub(p, origin), axis);
+      const radial = sub(p, add(origin, axis, h));
       // How far round: the angle of the face's middle, and of its two ends either side of it (the face's u runs round the
       // axis, either way, from its location's x direction).
       const angleOf = (q: Vec3) => {
-        const d = sub3(q, origin);
+        const d = sub(q, origin);
         return Math.atan2(dot(d, yDir), dot(d, xDir));
       };
       const { uMin, uMax } = f.UVBounds;
@@ -1606,7 +1596,7 @@ interface WrapMap {
 
 function wrapMap(frame: Frame, wall: CylinderAxis): WrapMap {
   const axis = unit(wall.axis);
-  const off = sub3(frame.origin, wall.origin);
+  const off = sub(frame.origin, wall.origin);
   const radial = scale3(unit(frame.normal), dot(off, frame.normal) < 0 ? -1 : 1);
   const tangent = cross(axis, radial);
   const r = wall.radius;
@@ -1739,9 +1729,9 @@ function wrapTopology(shape: Shape3D, segments: readonly ProfileSegment[], map: 
   try {
     const raw = faces.map((face, index) => {
       const p = tuple(face.pointOnSurface(0.5, 0.5));
-      const w = sub3(p, wall.origin);
+      const w = sub(p, wall.origin);
       const h = dot(w, axis);
-      const across = sub3(w, scale3(axis, h));
+      const across = sub(w, scale3(axis, h));
       const rho = Math.hypot(...across);
       let role: string;
       if (Math.abs(rho - to) <= 1e-6 * Math.max(1, to)) role = "outer";
@@ -2287,7 +2277,7 @@ function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Ve
     const f = faces[0]!;
     const p = tuple(f.pointOnSurface(0.5, 0.5));
     const n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
-    const d = sub3(p, origin);
+    const d = sub(p, origin);
     const q: Vec2 = [dot(d, frame.xDir), dot(d, frame.yDir)];
     const t = segmentTangent(chain[wallSegment(chain, q, [dot(n, frame.xDir), dot(n, frame.yDir)])]!, q);
     const tangent = add([frame.xDir[0] * t[0], frame.xDir[1] * t[0], frame.xDir[2] * t[0]], frame.yDir, t[1]);
@@ -2320,7 +2310,7 @@ function facingOut(sheet: Shape3D, chain: SegmentChain, frame: Frame, origin: Ve
  *  it lies; a corner the roles of the walls that meet there and the kinds of the open edges that end there. */
 function sheetTopology(shape: Shape3D, segments: readonly ProfileSegment[], frame: Frame, origin: Vec3, length: number): Topology {
   const local = (p: Vec3): Vec2 => {
-    const d = sub3(p, origin);
+    const d = sub(p, origin);
     return [dot(d, frame.xDir), dot(d, frame.yDir)];
   };
   const shapeFaces = shape.faces;
@@ -2333,7 +2323,7 @@ function sheetTopology(shape: Shape3D, segments: readonly ProfileSegment[], fram
   numberRepeats(raw, (f) => f.center);
   const faceEdges = faceEdgePoints(shape);
   const kindAt = (p: Vec3): string => {
-    const h = dot(sub3(p, origin), frame.normal);
+    const h = dot(sub(p, origin), frame.normal);
     return Math.abs(h) < 1e-6 * Math.max(1, length) ? "bottom" : Math.abs(h - length) < 1e-6 * Math.max(1, length) ? "top" : "end";
   };
   const freeEdges = freeEdgeShapes(shape.wrapped as unknown as Occ);
@@ -2447,7 +2437,7 @@ function collapseError(shape: Shape3D, thickness: number, symmetric: boolean, ro
           const a: Vec3 = [Number(loc.X()), Number(loc.Y()), Number(loc.Z())], d: Vec3 = [Number(dir.X()), Number(dir.Y()), Number(dir.Z())];
           free(cyl, ax, loc, dir);
           const p = tuple(f.pointOnSurface(0.5, 0.5)), n = tuple(f.normalAt(f.pointOnSurface(0.5, 0.5)));
-          const rel = sub3(p, a), radial = unit(add(rel, d, -dot(rel, d)));
+          const rel = sub(p, a), radial = unit(add(rel, d, -dot(rel, d)));
           const outward = dot(n, radial) > 0;
           [front, back, exact] = outward ? [Infinity, r, true] : [r, Infinity, true];
         } else {
@@ -2566,7 +2556,7 @@ function curvatureRadii(face: Occ): { front: number; back: number } {
         for (const [su, sv] of [[i < CURVATURE_SAMPLES ? du : -du, 0], [0, j < CURVATURE_SAMPLES ? dv : -dv]] as const) {
           const there = at(u + su, v + sv);
           if (!there) continue;
-          const dp = sub3(there.p, here.p), dn = sub3(there.n, here.n);
+          const dp = sub(there.p, here.p), dn = sub(there.n, here.n);
           const turn = dot(dn, dn);
           if (turn < 1e-18) continue;
           const t = -dot(dp, dn) / turn;

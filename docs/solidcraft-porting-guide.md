@@ -217,7 +217,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 
 | Upstream crate | Lines | NuoCAD | How |
 |---|---|---|---|
-| `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/kernel/types.ts` today) |
+| `geom` (vectors, planes, frames, meshes) | 14k | `@<org>/geom` | re-implemented; TypeScript has no `Vec3` to inherit, so a small module of tuples and frames (`src/geom/` today: types, vectors, frames, polygons) |
 | `sketch` (model, constraints, LM solver, profiles, links, offsets, text) | 21.6k | `@<org>/sketch` | model and vocabulary ported (`src/sketch/model.ts`); solver behind the `SketchSolver` seam, planegcs first (`src/sketch/planegcs.ts`), the LM solver later as a second implementation (§8) |
 | `kernel` (B-rep over truck) | 85k | `GeometryKernel` interface over replicad/OCCT (`src/kernel/replicad.ts`) | an adapter, not a port; upstream's free functions become the seam's methods (`docs/cad-api.md` §7) |
 | `doc` (parameters, timeline, evaluation, naming) | 45k | NuoCAD log entries + replay (`src/log/document.ts`, `src/ops/replay.ts`) | a translation: features become `op` entries, amendments `amend`, deletion `retract`, undo of the last entry a `head` move; the rollback marker is a **known mismatch** (§0, §15); naming becomes roles on `(stepId, index, role)` (§6); evaluation becomes dependency-ordered replay with a memo (§7) |
@@ -965,7 +965,7 @@ anchor here (`E_CODE_UNANCHORED`). A failure prints `CODE: what`, a `see:` line 
 and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 
 #### E_PREREQ
-**What:** a required tool is missing (git ≥ 2.40, jq ≥ 1.7, python3 ≥ 3.11, bun ≥ 1.3, cargo and rustup for upstream builds). **Fix:** the message names the install command. **Recovery:** install, rerun. Exit 3.
+**What:** a required tool is missing (git ≥ 2.40, jq ≥ 1.7, python3 ≥ 3.11, bun ≥ 1.3, cargo and rustup for upstream builds, node ≥ 20 and npm for `scripts/package-check.sh`). **Fix:** the message names the install command. **Recovery:** install, rerun. Exit 3.
 
 #### E_PIN_MISSING
 **What:** no `--rev` and no `pin` in the ledger, or the revision is not in the checkout. **Fix:** pass `--rev`, create the ledger, or `git fetch` the checkout. Exit 2.

@@ -20,6 +20,7 @@ import type { AdapterHealth } from "../compute/bridgeProtocol.js";
 import { ERROR_CODES } from "../compute/bridgeProtocol.js";
 import { UNLIMITED_SVG_MAX_TOKENS, type ComputeEnv, type Progress } from "../compute/types.js";
 import type { OpenAiChatAdapterConfig, SubprocessAdapterConfig } from "./config.js";
+import { errorText } from "../util/error.js";
 
 export interface RunContext {
   readonly signal: AbortSignal;
@@ -62,7 +63,7 @@ export function openAiChatAdapter(name: string, c: OpenAiChatAdapterConfig, env:
       try {
         return { status: "ready", detail: await checkOpenAiChat(env, target, AbortSignal.timeout(5000)) };
       } catch (e) {
-        return { status: "unreachable", detail: e instanceof Error ? e.message : String(e) };
+        return { status: "unreachable", detail: errorText(e) };
       }
     },
   };
@@ -108,7 +109,7 @@ export function subprocessAdapter(name: string, c: SubprocessAdapterConfig, owne
         try {
           child = spawn(program!, args, { cwd: c.cwd ?? undefined, env: { ...process.env, ...c.env }, stdio: ["pipe", "pipe", "pipe"], detached: group, windowsHide: true });
         } catch (e) {
-          return reject(new ComputeError("server", `adapter ${name} could not start ${program}: ${e instanceof Error ? e.message : String(e)}`));
+          return reject(new ComputeError("server", `adapter ${name} could not start ${program}: ${errorText(e)}`));
         }
         owned.add(child);
         let settled = false, out = 0, buf = "", stderr = "", result: { ok: unknown } | { err: ComputeError } | null = null;

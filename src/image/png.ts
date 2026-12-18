@@ -10,6 +10,8 @@
 // `png` crate's defaults skip them. Gamma, colour profiles and animation are ignored, as upstream ignores them.
 
 import { Inflate } from "fflate";
+import { crc32 } from "../util/crc32.js";
+import { errorText } from "../util/error.js";
 
 /** A decoded picture: `rgba` holds width × height pixels, 4 bytes each, row by row from the top. */
 export interface Rgba8 {
@@ -25,24 +27,9 @@ const fail = (why: string): never => {
   throw new ImageDecodeError(why);
 };
 
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[n] = c >>> 0;
-  }
-  return t;
-})();
 
-/** The CRC-32 a PNG chunk carries (of its type and data). */
-export function crc32(b: Uint8Array, start = 0, end = b.length): number {
-  let c = 0xffffffff;
-  for (let i = start; i < end; i++) c = CRC_TABLE[(c ^ b[i]!) & 255]! ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-}
-
-const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** The eight bytes every PNG starts with. */
+export const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** The channels each colour type has, and the bit depths it allows. */
 const COLOUR: Readonly<Record<number, { channels: number; depths: readonly number[] }>> = {
@@ -65,7 +52,7 @@ const ADAM7 = [
 ] as const;
 
 export function isPng(b: Uint8Array): boolean {
-  return b.length >= 8 && SIGNATURE.every((x, i) => b[i] === x);
+  return b.length >= 8 && PNG_SIGNATURE.every((x, i) => b[i] === x);
 }
 
 /**
@@ -193,7 +180,7 @@ function inflateExactly(chunks: readonly Uint8Array[], expected: number): Uint8A
       inf.push(body.subarray(i, end), end === body.length);
     }
   } catch (e) {
-    if (have < expected) fail(`its image data cannot be inflated (${e instanceof Error ? e.message : String(e)})`);
+    if (have < expected) fail(`its image data cannot be inflated (${errorText(e)})`);
   }
   if (have < expected) fail("its image data is shorter than the picture");
   return out;

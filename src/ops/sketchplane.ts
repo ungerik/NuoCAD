@@ -1,10 +1,11 @@
-// A sketch's plane beyond the named and explicit ones: a planar face of a body (upstream's sketch on a face,
+// A sketch's plane: the named and explicit ones (NAMED_FRAMES, resolveFrame), and a planar face of a body (upstream's sketch on a face,
 // crates/engine/src/cmd/sketch_face.rs capture_impl), and turned over (`flip`, upstream PlaneRef::Flipped and flip_param),
 // with Redefine Sketch Plane's rule that keeps a sketch facing the way it did (crates/engine/src/cmd/browser.rs
 // keep_facing, #12705). Plane geometry only: replay finds the face (replay.ts sketchPlane), cadops.ts the redefine.
 
 import type { Frame, Vec3 } from "../kernel/types.js";
 import type { EntityRef } from "../log/document.js";
+import { cross, dot, unit } from "../geom/vec3.js";
 
 /** A sketch.create plane that names a face: `{face: {step, role}}` (or `{step, index}`); null for any other plane. */
 export function parseFacePlane(plane: unknown): EntityRef | null {
@@ -22,13 +23,6 @@ export function parseFaceRef(f: unknown): EntityRef | null {
   if (o["role"] !== undefined) return typeof o["role"] === "string" && o["role"] && o["index"] === undefined ? { step: o["step"], role: o["role"] } : null;
   return Number.isInteger(o["index"]) && (o["index"] as number) >= 0 ? { step: o["step"], index: o["index"] as number } : null;
 }
-
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: Vec3): Vec3 => {
-  const l = Math.hypot(...a);
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 
 /**
  * The frame of a flat face (upstream sketch_face.rs: `Plane::from_normal(normal * on_plane.dot(normal), normal)`): its
@@ -69,4 +63,34 @@ export function flipAxis(flip: unknown, plane: Frame): "x" | "y" | null {
 export function keepFacing(now: Frame, next: Frame): "x" | "y" | null {
   if (dot(now.normal, next.normal) >= -1e-9) return null;
   return dot(next.yDir, now.yDir) > dot(next.xDir, now.xDir) ? "y" : "x";
+}
+
+export const NAMED_FRAMES: Record<string, Frame> = {
+  XY: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] },
+  XZ: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 0, -1], normal: [0, 1, 0] },
+  YZ: { origin: [0, 0, 0], xDir: [0, 1, 0], yDir: [0, 0, 1], normal: [1, 0, 0] },
+};
+
+/** A named plane, or `{origin?, x_dir, y_dir}` with non-zero perpendicular axes (normalised here); null otherwise. */
+export function resolveFrame(plane: unknown): Frame | null {
+  if (typeof plane === "string") return Object.hasOwn(NAMED_FRAMES, plane) ? NAMED_FRAMES[plane]! : null;
+  if (typeof plane === "object" && plane !== null) {
+    const o = plane as Record<string, unknown>;
+    const origin = o["origin"] === undefined ? ([0, 0, 0] as Vec3) : asVec3(o["origin"]);
+    const x = asVec3(o["x_dir"]), y = asVec3(o["y_dir"]);
+    if (!origin || !x || !y) return null;
+    const lx = Math.hypot(...x), ly = Math.hypot(...y);
+    // An axis whose length overflows would normalise to zero and slip past the checks below.
+    if (!(lx > 1e-9) || !(ly > 1e-9) || !Number.isFinite(lx) || !Number.isFinite(ly)) return null;
+    const xDir: Vec3 = [x[0] / lx, x[1] / lx, x[2] / lx], yDir: Vec3 = [y[0] / ly, y[1] / ly, y[2] / ly];
+    // Parallel axes are the extreme case of non-perpendicular ones.
+    if (Math.abs(xDir[0] * yDir[0] + xDir[1] * yDir[1] + xDir[2] * yDir[2]) > 1e-6) return null;
+    const normal: Vec3 = [xDir[1] * yDir[2] - xDir[2] * yDir[1], xDir[2] * yDir[0] - xDir[0] * yDir[2], xDir[0] * yDir[1] - xDir[1] * yDir[0]];
+    return { origin, xDir, yDir, normal };
+  }
+  return null;
+}
+
+function asVec3(v: unknown): Vec3 | null {
+  return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === "number" && Number.isFinite(x)) ? [v[0], v[1], v[2]] : null;
 }

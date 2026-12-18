@@ -8,8 +8,9 @@ import { DocumentLog } from "../src/log/document.js";
 import { LOG_CODES, LOG_SCHEMA, parseLog, serializeLog } from "../src/log/file.js";
 import { COMMAND_IDS, loadedParamsError, PilotCadOps, type OpsOptions } from "../src/ops/cadops.js";
 import type { History } from "../src/ops/player.js";
-import { sha256Bytes } from "../src/ops/sha256.js";
-import { assetName, crc32, isZip, MAX_ENTRIES, MAX_PART_BYTES, newProject, PROJECT_CODES, readDesignFile, readProject, sessionsOf, writeProject } from "../src/project/container.js";
+import { sha256Bytes } from "../src/util/sha256.js";
+import { crc32 } from "../src/util/crc32.js";
+import { assetName, isZip, MAX_ENTRIES, MAX_PART_BYTES, newProject, PROJECT_CODES, readDesignFile, readProject, sessionsOf, writeProject } from "../src/project/container.js";
 import { CadRuntime, growCall } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, solver } from "./support.js";
 

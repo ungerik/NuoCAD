@@ -3,7 +3,7 @@
 // 54dafd856a4ca349dfce7ece7446447405a3a761, pixel for pixel.
 
 import { zlibSync } from "fflate";
-import { crc32 } from "../src/image/png.js";
+import { crc32 } from "../src/util/crc32.js";
 
 /** A PNG of `rgba` (w × h, 4 bytes a pixel) as 8-bit RGBA, or `colour` 0 (grey), 2 (RGB) or 4 (grey + alpha) with the
  *  channels taken from `rgba` (grey from red). Filter 0 on every row. */

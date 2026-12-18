@@ -14,6 +14,7 @@
 // The pure parts (cleanSvg, svgSize, rasterSize, prepareSvg) take text and give text; rasterizeSvg alone needs a DOM.
 
 import { afterDeclaration, isSvg } from "../ops/canvas";
+import { errorText } from "../util/error";
 
 export { isSvg };
 
@@ -242,7 +243,7 @@ export async function rasterizeSvg(bytes: Uint8Array, options: { readonly side?:
     if (!blob) return { ok: false, error: "the SVG's picture cannot be written" };
     return { ok: true, png: new Uint8Array(await blob.arrayBuffer()), pixels: [w, h] };
   } catch (e) {
-    return { ok: false, error: `the SVG's picture cannot be made: ${e instanceof Error ? e.message : String(e)}` };
+    return { ok: false, error: `the SVG's picture cannot be made: ${errorText(e)}` };
   } finally {
     URL.revokeObjectURL(url);
   }

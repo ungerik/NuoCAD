@@ -14,6 +14,7 @@ import type { DisplayTessellation, Frame, Vec3 } from "../kernel/types";
 import type { EntityRef } from "../log/document";
 import type { BodyView } from "../runtime/protocol";
 import { flatFaceNormal } from "./viewport/pick";
+import { dot, sub } from "../geom/vec3";
 
 /** Triangles on the face under a picture: xyz per point, and the point's place in the picture (s, t from 0 to 1 along
  *  its bottom and left edges), three points a triangle. */
@@ -26,9 +27,6 @@ export interface Cover {
  *  and its centre is this close to the plane, in mm (float32 positions of a model up to a few metres). */
 const SAME_NORMAL = 1 - 1e-4;
 const ON_PLANE_MM = 1e-3;
-
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** The faces a picture on `face` (lying in `plane`) is drawn on: the body face that carries the name, else the flat faces
  *  of every body in the plane, facing its way. Hidden bodies give none. */

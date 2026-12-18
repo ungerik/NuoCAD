@@ -3239,7 +3239,7 @@ describe("app state and sketch tools", () => {
       expect(useStore.getState().status?.text).toMatch(/^Exported Plate: v2 to Plate_ v2\.dxf \(export record x\d+, kept with the design when it is saved\)$/);
       // The export's evidence record (src/project/evidence.ts): the file's hash and the revision it came from.
       const { evidenceOf } = await import("../src/project/evidence.js");
-      const { sha256Bytes } = await import("../src/ops/sha256.js");
+      const { sha256Bytes } = await import("../src/util/sha256.js");
       const record = evidenceOf(useStore.getState().doc.project).records.at(-1)!;
       expect(record).toMatchObject({ command: "sketch.export_dxf", params: { sketch: s.feature }, rev: useStore.getState().snapshot!.state.revision });
       expect(record.files).toEqual([{ name: "Plate_ v2.dxf", bytes: saved.text!.length, sha256: sha256Bytes(new TextEncoder().encode(saved.text!)) }]);

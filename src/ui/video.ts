@@ -11,6 +11,7 @@ import { pause, play, seek, usePace } from "./replay";
 import { narrationStream } from "./narration";
 import { useStore } from "./store";
 import { overlayFrame } from "./viewport/ReplayOverlay";
+import { errorText } from "../util/error";
 
 /** The container types tried, best first. */
 export const VIDEO_TYPES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
@@ -148,7 +149,7 @@ export async function exportReplayVideo(deps: VideoDeps = browserDeps()): Promis
     useStore.getState().say(capped ? `Export Video: saved the first ${MAX_VIDEO_MS / 60_000} minutes as ${name} (the replay is longer), ${local}` : `Export Video: saved ${name}, ${local}`);
     return true;
   } catch (e) {
-    return useStore.getState().say(`Export Video: ${e instanceof Error ? e.message : String(e)}`, true), false;
+    return useStore.getState().say(`Export Video: ${errorText(e)}`, true), false;
   } finally {
     deps.cancelFrame(raf);
     stopPainting();

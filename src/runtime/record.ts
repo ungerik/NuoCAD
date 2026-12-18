@@ -23,6 +23,7 @@ import { substituteRefs } from "../ops/refs.js";
 import { demoTrack, picksOf, type DemoStep } from "./demo-track.js";
 import type { OpCall, Snapshot } from "./protocol.js";
 import { CadRuntime } from "./runtime.js";
+import { errorText } from "../util/error.js";
 
 export interface CallsFile {
   /** What the session builds and which behaviour it covers, for whoever reads the corpus. */
@@ -160,7 +161,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
     try {
       call = substituteRefs(c.call, results as unknown as (Record<string, unknown> | null)[]) as OpCall;
     } catch (e) {
-      return { ok: false, what: `call ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
+      return { ok: false, what: `call ${i} ("${c.intent}"): ${errorText(e)}` };
     }
     const rev = rt.ops.getState().revision;
     if (demo) steps.push({ call, say: c.say ?? "", rev, sketch: drawnOn(call, shown), picks: shown ? picksOf(call, shown, meshes) : [] });

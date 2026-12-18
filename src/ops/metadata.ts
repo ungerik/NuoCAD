@@ -29,6 +29,7 @@
 //   must be plain JSON, compared whatever its objects' key order; a key to remove is at most MAX_KEY_BYTES.
 
 import type { ErrorBase } from "./errors.js";
+import { canonical, isRecord } from "../util/json.js";
 
 export const PROJECT = "project";
 export const PART_NUMBER = "part_number";
@@ -100,7 +101,6 @@ const jsonBytes = (v: unknown) => bytes(JSON.stringify(v));
 const entryBytes = (k: string, v: unknown) => jsonBytes(k) + 1 + jsonBytes(v);
 /** A JSON Pointer token for `key` (RFC 6901: `~` as `~0`, `/` as `~1`). */
 const pointerToken = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 /** A plain object (a JSON object), not a Map, a Date or a class instance, which JSON would turn into something else. */
 const isPlain = (v: unknown): v is Record<string, unknown> => isRecord(v) && [Object.prototype, null].includes(Object.getPrototypeOf(v));
 
@@ -140,12 +140,6 @@ function depth(v: unknown): number {
     else if (!(x === null || typeof x === "string" || typeof x === "boolean" || (typeof x === "number" && Number.isFinite(x)))) return -1;
   }
   return deepest;
-}
-
-/** `v` as text that two equal JSON values share whatever their objects' key order (a tool that writes its keys in
- *  another order changes nothing). */
-function canonicalJson(v: unknown): string {
-  return JSON.stringify(v, (_k, x: unknown) => (isPlain(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x)) ?? "";
 }
 
 /** The names of NuoCAD's design properties, as refusals list them. */
@@ -277,7 +271,7 @@ export function metadataCall(id: MetadataCommand, m: Metadata, p: Readonly<Recor
   }
   const entries = setEntries(id, p);
   if (!Array.isArray(entries)) return entries;
-  const changes = entries.filter(([k, v]) => (v === null ? Object.hasOwn(m, k) : !Object.hasOwn(m, k) || canonicalJson(m[k]) !== canonicalJson(v)));
+  const changes = entries.filter(([k, v]) => (v === null ? Object.hasOwn(m, k) : !Object.hasOwn(m, k) || canonical(m[k]) !== canonical(v)));
   if (!changes.length) return { recorded: null, next: m, changed: [] };
   const values = Object.fromEntries(changes);
   const r = withValues(m, values);
@@ -335,7 +329,7 @@ export function others(m: Metadata): [string, unknown][] {
 export function changedKeys(before: Metadata, after: Metadata): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   // A value replay copied from the same step is the same object: only a key whose value was set again is serialised.
-  return [...keys].filter((k) => before[k] !== after[k] && canonicalJson(before[k]) !== canonicalJson(after[k])).sort();
+  return [...keys].filter((k) => before[k] !== after[k] && canonical(before[k]) !== canonical(after[k])).sort();
 }
 
 /** 3MF model metadata from the design properties, by the names the 3MF core specification gives them (upstream

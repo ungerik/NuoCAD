@@ -17,7 +17,7 @@
 //      no such placement: its whole map is written into the group instead and the drawing inserted as it stands.
 
 import type { Frame, Vec2, Vec3 } from "../kernel/types.js";
-import { distanceAlong, toLocal } from "../ops/canvas.js";
+import { heightAbove, toLocal } from "../geom/frame.js";
 import { boundsOf } from "../sketch/drawing.js";
 import { SVG_DEFAULT_DPI } from "../sketch/svg.js";
 import { classifySvg } from "../sketch/svgFilter.js";
@@ -216,7 +216,7 @@ const SCALE_RANGE = [1e-9, 1e5] as const;
  *  coordinates, or why the canvas does not lie on that plane. */
 export function cornersOn(target: Frame, corners: readonly [Vec3, Vec3, Vec3, Vec3]): [Vec2, Vec2, Vec2, Vec2] | { readonly error: string } {
   const size = Math.max(1, ...corners.flatMap((c) => c.map(Math.abs)));
-  if (corners.some((c) => Math.abs(distanceAlong(target, c)) > 1e-6 * size)) return { error: "the canvas does not lie on the plane of the sketch being edited: finish the sketch first, so the drawing goes into a new sketch on the canvas's plane" };
+  if (corners.some((c) => Math.abs(heightAbove(target, c)) > 1e-6 * size)) return { error: "the canvas does not lie on the plane of the sketch being edited: finish the sketch first, so the drawing goes into a new sketch on the canvas's plane" };
   return corners.map((c) => toLocal(target, c)) as [Vec2, Vec2, Vec2, Vec2];
 }
 

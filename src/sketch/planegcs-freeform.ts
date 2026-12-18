@@ -111,11 +111,6 @@ function fitTangents(m: SketchModel): { id: string; t: FitTangent }[] {
   });
 }
 
-/** Whether the sketch holds a Tangent to a fit point spline (the solve then follows its direction). */
-export function hasFitTangents(m: SketchModel): boolean {
-  return m.constraints.some((c) => !c.driven && fitTangent(m, c) !== null);
-}
-
 /** One pass of solveFollowingFitEnds: points held where they are (`hold`), and the fit point spline Tangents held by
  *  their end chord at these angles (`turn`, fitTangentPrims). */
 export interface FitPass {

@@ -15,6 +15,7 @@ import { THREEMF_UNITS } from "../ops/threemf";
 import { recordExport, saveExport, type FileAccept } from "./file";
 import { prefs, setPrefs, type Prefs } from "./prefs";
 import { useStore, type Sel } from "./store";
+import { errorText } from "../util/error";
 
 /** The time a per-body zip gives its members: 1980-01-01 in local time, made when the zip is, as fflate writes the
  *  zip's DOS time from local fields; so the same export gives the same bytes in every time zone (as write3mf's). */
@@ -200,7 +201,7 @@ export async function saveMeshExport(d: SaveMeshState, made: MeshExport): Promis
     saved = await saveExport(made.file.name, made.file.bytes, made.file.type);
   } catch (e) {
     // The picker refused, or the write failed (permission, disk space): nothing was saved, and the status says why.
-    return { text: `Save as mesh: ${e instanceof Error ? e.message : String(e)}`, error: true };
+    return { text: `Save as mesh: ${errorText(e)}`, error: true };
   }
   if (saved === null) return null;
   const written = saved.name;

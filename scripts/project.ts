@@ -38,6 +38,7 @@ import { addAudio, AUDIO_INDEX, audioMimeOf, audioOf, wavDurationMs } from "../s
 import { evidenceOf, findEvidence } from "../src/project/evidence.js";
 import { DEMO_TRACK_ID } from "../src/runtime/demo-track.js";
 import { demoThumbnail } from "../src/runtime/thumbnail.js";
+import { errorText } from "../src/util/error.js";
 
 const USAGE = "usage: bun scripts/project.ts check|golden|replay <file> | record <name>.calls.json | audio <file.nuocad> <clip> --at <revision> [--duration <seconds>] [--id <id>] | evidence <file.nuocad> [<exported file>...]\n";
 
@@ -57,7 +58,7 @@ function readFile(file: string): { project: Project; zip: boolean } {
   try {
     bytes = new Uint8Array(fs.readFileSync(file));
   } catch (e) {
-    return usage(`cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    return usage(`cannot read ${file}: ${errorText(e)}`);
   }
   const r = readDesignFile(bytes);
   if (!r.ok) return refuse(r.code, r.what);
@@ -78,7 +79,7 @@ if (cmd === "record") {
   try {
     calls = JSON.parse(fs.readFileSync(file, "utf8")) as CallsFile;
   } catch (e) {
-    usage(`cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    usage(`cannot read ${file}: ${errorText(e)}`);
   }
   const [kernel, solver] = await Promise.all([initReplicadKernel(), initPlanegcsSolver()]);
   const r = recordCalls(kernel, solver, calls);
@@ -95,7 +96,7 @@ if (cmd === "record") {
   try {
     png = picture ? demoThumbnail(kernel, solver, r.log, r.assets) : null;
   } catch (e) {
-    refuse("E_RECORD_THUMBNAIL", `${file}: the gallery picture: ${e instanceof Error ? e.message : String(e)}`);
+    refuse("E_RECORD_THUMBNAIL", `${file}: the gallery picture: ${errorText(e)}`);
   }
   fs.writeFileSync(out, project);
   fs.writeFileSync(goldenPath(out), golden);
@@ -139,7 +140,7 @@ function previousProject(out: string): Project | null {
   try {
     bytes = new Uint8Array(fs.readFileSync(out));
   } catch (e) {
-    process.stderr.write(`warning: cannot read ${out} (${e instanceof Error ? e.message : String(e)}): recording it afresh\n`);
+    process.stderr.write(`warning: cannot read ${out} (${errorText(e)}): recording it afresh\n`);
     return null;
   }
   const r = readDesignFile(bytes);
@@ -177,7 +178,7 @@ function evidenceCommand(file: string | undefined, exported: readonly string[]):
     try {
       bytes = new Uint8Array(fs.readFileSync(x));
     } catch (e) {
-      return usage(`cannot read ${x}: ${e instanceof Error ? e.message : String(e)}`);
+      return usage(`cannot read ${x}: ${errorText(e)}`);
     }
     const found = findEvidence(project, bytes);
     if (!found.length) missing++;
@@ -208,7 +209,7 @@ function addAudioCommand(file: string | undefined, args: readonly string[]): nev
   try {
     bytes = new Uint8Array(fs.readFileSync(clipFile));
   } catch (e) {
-    return usage(`cannot read ${clipFile}: ${e instanceof Error ? e.message : String(e)}`);
+    return usage(`cannot read ${clipFile}: ${errorText(e)}`);
   }
   const mime = audioMimeOf(clipFile);
   if (!mime) refuse("E_AUDIO", `${clipFile}: not an audio file this app plays (webm, ogg, m4a, mp3, wav, aac, flac)`);
@@ -240,7 +241,7 @@ if (cmd === "golden" || cmd === "replay") {
     try {
       golden = JSON.parse(fs.readFileSync(out, "utf8")) as Golden;
     } catch (e) {
-      usage(`no golden file ${out}: write it with \`bun scripts/project.ts golden ${file}\` (${e instanceof Error ? e.message : String(e)})`);
+      usage(`no golden file ${out}: write it with \`bun scripts/project.ts golden ${file}\` (${errorText(e)})`);
     }
     const failed = checkGolden(player, entries, golden);
     if (failed) refuse("E_REPLAY_DIFFERS", `${file}: ${failed}`);

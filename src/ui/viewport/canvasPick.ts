@@ -7,7 +7,7 @@
 // asks here only after those.
 
 import type { Vec2 } from "../../kernel/types";
-import { toLocal, type CanvasView } from "../../ops/canvas";
+import type { CanvasView } from "../../ops/canvas";
 import { canvasById, canvasList } from "../canvasActions";
 import { ANCHORED_TIP, canvasHit, canvasUnder, draggedCenter, LOCKED_TIP, PICK_MARGIN, placedCorners, placementRefusal, pointsOnPlane, rayOnPlane, roundTo, snapNear, stateOf, useCanvasGhost, useCanvasPointer, type CanvasHit, type Ray3 } from "../canvases";
 import { dropTracePicks, traceRegionPick } from "../canvasTracePreview";
@@ -16,6 +16,7 @@ import { useStore } from "../store";
 import { camera } from "./camera";
 import { pixelSize, rayAt, toScreen } from "./view";
 import { reloadOnHotUpdate } from "../hot";
+import { toLocal } from "../../geom/frame";
 
 function rayOf(x: number, y: number): Ray3 {
   const r = rayAt(x, y);

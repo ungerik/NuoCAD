@@ -29,6 +29,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LedgerUnit } from "./lib/ledger-model.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LEDGER = path.join(ROOT, "docs/solidcraft-port-ledger.json");
@@ -46,7 +47,7 @@ const USAGE = `usage: bun scripts/ledger.ts status
 <unit> is kind:id (command:solid.extrude) or a bare id naming one row.
 `;
 
-interface Unit { id: string; kind: string; source: string | null; target: string | null; status: string; lastReconciled: string | null; workflowTag: string; notes: string }
+type Unit = LedgerUnit;
 interface PendingEvent { unit: string; what: string; seenAt: string; since?: string }
 interface Ledger { pin: string; pinDate: string; pinVersion?: string; ui?: { baseline: string; paths: string[] }; pending: PendingEvent[]; units: Unit[]; [k: string]: unknown }
 
