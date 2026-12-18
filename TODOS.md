@@ -432,36 +432,39 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — Upstream changes found at b01cd951, not ported yet
 
 - **What:** The `b01cd951` pin move (CHANGELOG "pin moved to b01cd951") recorded a decision for every change to a
-  ported unit; each row's `notes` names the upstream commit. These are the *port candidate* and *adapt* decisions
-  not ported in that round. None is started.
-  - **Small (S each):** deleting a curve an offset follows releases the offset, its copies stay as geometry and
-    their distance dimension goes (e0c81dbd39, 88d156f2de; `pruneOffsets` in `src/sketch/offset.ts` still refuses);
-    `inspect.measure` `count_only`, `limit`/`offset` paging with `truncated` (711a833fe1); a joined DXF export draws
-    every other nesting level, matched by area, so the lens and crescents of crossing circles in a hole survive
-    (834ee53b8f, `holeKeys` in `src/sketch/dxf.ts`); a flat DXF import of a drawing that leaves one plane warns
-    (4bcd94bf28, without the `three_d` hint); an all-profiles extrude warns when an outline crosses itself and
-    bounds several regions (f29a1ae335, `src/sketch/profiles.ts`).
-  - **Medium (M each):** Break and Trim of a curve a `surface.extrude` lists in `curves` put every piece in the list
-    (53fceb367d; NuoCAD keeps the piece that keeps the id); Offset leaves out a short line its neighbours' copies
-    overrun and joins them at their crossing (6c157cd66c, 694dad64cd, 241d58d2cc); a driving dimension on an
-    offset's outputs moves its sources (4ebc50896c, 5224cf3bf0); `sketch.dimension` `far` takes a model edge
-    (03376f9a2a, with the 0d753a90 `far` item); Fillet of a whole circle and a line at their crossing, `at` picks
-    the side kept (cafbfa4851 and three follow-ups; after the crossing-circles fillet, #2379).
-  - **Owner decision (M):** upstream builds an extrude's default profiles from the drawn curves only
-    (`default_extrude_profiles`, already so at `0d753a90`), so a join over a projected outline with an inward offset
-    fills the centre and now warns (1dd68b6210, 4ad76b754d, #32645). NuoCAD's `selectProfiles` nests every profile,
-    projected ones included, and builds the rim (read from the code, not run). Following upstream changes what
-    existing designs build.
-  - **Refused for now (overlay `rejectedModes`):** `sketch.fillet` `at`, `sketch.move` `spatial`, 3D operands of
-    Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `inspect.measure`
-    `count_only`/`limit`/`offset`, `file.save_mesh` `curved_faces`.
+  ported unit; each row's `notes` names the upstream commit. The port round that followed (CHANGELOG "ports from
+  b01cd951") took the offset, DXF, extrude-profile, Break/Trim, circle-line fillet and `inspect.measure` items and
+  all 10 UI PORT commits. What is left:
+  - **`sketch.dimension` `far` (M-L, owner question):** NuoCAD has no `far` at all. It needs upstream's whole #26202
+    (237676043c, 9bfa358fe2, 31530cc318; planegcs has no sum primitive, so a radius added to a distance needs
+    helper geometry), the x/y circle variants (082ddf5740, e0e562c8c2, 3680647ea1, 3cf72dd8a1), then the model-edge
+    form (03376f9a2a, c48b7e39b7). Options: all of it at once; aligned `far` for point, line and circle only; or
+    leave it refused.
+  - **Offset leftovers:** a driving dimension on an offset whose arcs meet tangent stays refused (NuoCAD keeps an
+    offset arc's own arc rules in the solve, so the joint would be held twice); upstream's
+    `offset_pinned_point_curve` (Fix and drag of a solved offset's points) waits on the #28023 Fix guard in the
+    0d753a90 section.
+  - **Extrude-profile leftovers:** upstream's enclosed-gap rule (#19963); the self-crossing outline warning for
+    `solid.emboss` and `surface.extrude` (upstream warns for every feature that takes profiles).
+  - **Circle-line fillet leftovers:** a line whose part past the circle is held (or whose length is held) is
+    refused until the T-junction work (#28556) is ported; `end` (which of two crossings) is not ported; the UI
+    Fillet tool does not send its click as `at`.
+  - **Break/Trim follow-up (owner question):** `solid.engrave`'s `curves` (NuoCAD's own command) do not follow a
+    later Break or Trim; upstream's change covers `surface.extrude` only.
+  - **Sketch Move/Copy leftovers:** the 3D manipulator (the Z arrow and X/Y rings, needing `sketch.move` `spatial`
+    and `rotation` and 3D sketch curves), `sketch_move_classic`, expressions in the fields, Tab between fields,
+    arrows giving way head-on, the anchor snapping to points and non-line curves.
+  - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
+    question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
+    sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);
+    upstream's red tint for cut faces in previews; the construction-window half of e82b91ef5b.
+  - **Refused for now (overlay `rejectedModes` and `rejected`):** `sketch.move` `spatial`/`rotation`, 3D operands
+    of Perpendicular and Tangent, `sketch.insert_dxf` `three_d`/`layers`/`by_layer`/`flatten`, `file.save_mesh`
+    `curved_faces`.
   - **New in-scope ids (not_started rows):** `engine.script_types`, `file.export_face_dxf`, `model.select`,
     `parameters.group.*` (4), `select.dimensions_on_click`, `solid.living_hinge`, `surface.rebuild`.
-  - **UI:** the triage at `b01cd951` (1,043 commits since `0d753a90`) put 10 commits in PORT; they are listed in
-    `docs/plans/2026-12-13-ui-port-backlog.md` "Triaged at b01cd951". `ui.baseline` moved to `b01cd951`.
 - **Why:** Behaviour inside ported commands is easy to lose between pin moves.
-- **Effort:** human S / CC S per small item, M / S-M per medium. **Priority:** P2. **Depends on:** the owner
-  decision for the extrude default.
+- **Effort:** `far` M-L; the rest S each. **Priority:** P2. **Depends on:** the owner questions named above.
 
 ## P2 — Upstream changes found at 0d753a90, not ported yet
 

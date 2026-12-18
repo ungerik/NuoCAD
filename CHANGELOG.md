@@ -4,6 +4,90 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: ports from b01cd951 (2026-12-18)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). The port candidates and the 10
+UI PORT commits of the `b01cd951` pin move, one commit each with its tests; every ported row's ledger note names its
+upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd951".
+
+- **Breaking, by owner decision (2026-12-18), as no designs exist yet: an extrude's default profiles are what was
+  drawn** (upstream `select_profiles` All and `default_extrude_profiles`; `src/sketch/profiles.ts` `drawnProfiles`,
+  `takenProfiles`, `defaultMaterial`, `src/ops/replay.ts` `selectProfiles`). `solid.extrude`, `solid.emboss` and
+  `surface.extrude` with no profiles, or `"all"`, take the profiles of the drawn curves; curves a Project or an
+  Include made count only when nothing drawn closes a profile (an Intersect's section curves count as drawn). A
+  default join over a projected outline and its inward offset now fills the centre, where NuoCAD built the rim,
+  and its reply says how to pick the rim (1dd68b6210, 4ad76b754d, #32645; `hasProjectedRim`, its "whole curve
+  boundaries" check approximated). The sketch view's `material` marks what the default takes. Not ported: the
+  enclosed-gap rule (#19963). `docs/cad-api.md` lists the break. Tests: `tests/extrude-drawn-profiles.test.ts`
+  (upstream's volumes 49,072 / 42,928 / 41,200), session `extrude-drawn-profiles`.
+- **An extrude of every profile warns when an outline crosses itself** (f29a1ae335, #29849; `crossingLoops`,
+  `crossingNote`): "the outline of `Profile` crosses itself (`l1` and `l4` cross), so it bounds 2 regions and
+  `Extrude1` extrudes each of them", for `"all"` and for a default where nothing nests, read on every replay.
+  NuoCAD names the feature as its timeline does; `solid.emboss` and `surface.extrude` do not warn yet. Tests:
+  `tests/extrude-crossing-outline.test.ts`, session `extrude-crossing-outline`.
+- **Sketch offsets** (`src/sketch/offset.ts`; tests in `tests/sketch-offset.test.ts`):
+  - Deleting a curve an offset follows releases the offset (e0c81dbd39, 88d156f2de; `releaseOffsetsFollowing`):
+    its copies stay as plain curves and their distance dimension goes, as upstream's plain release. A Trim that
+    takes a whole source away is still refused, as upstream's. The `sketch-offset-modify` session was recorded
+    again: its refused "a source cannot go alone" step now lands.
+  - Offset leaves out a short line its neighbours' copies overrun and joins them at their crossing (6c157cd66c,
+    694dad64cd, 241d58d2cc, #32535; `withoutOverrunLines`): upstream's 62 × 48 rectangle with a 0.8 mm cut corner
+    offsets 4.5 mm inward as four lines, where it was refused. An amend the refresh refuses reports "over-constrain
+    the sketch", not upstream's message. Session `sketch-offset-overrun`.
+  - A driving dimension on an offset's copy moves its sources (4ebc50896c, 5224cf3bf0, #32863; `solvedOffsets`,
+    `src/sketch/planegcs.ts` `solvedOffsetPrims`); one that also reads other geometry moves that geometry. Arcs
+    meeting tangent keep their copies held, so a dimension there is still refused; `offset_pinned_point_curve` is
+    not ported. Session `sketch-offset-dimension`.
+- **Sketch edits:**
+  - Break and Trim of a curve a `surface.extrude` lists in `curves` put every piece in its place (53fceb367d;
+    `src/sketch/modify.ts` records the splits, `src/ops/replay.ts` follows them; a sketch finish's cached result
+    keeps them). Only cuts after the extrude are followed, a piece already listed is not listed twice, and
+    `solid.engrave` does not follow yet. Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
+    fence wall broken and trimmed after the sweep.
+  - Fillet of a whole circle and a line at their first crossing, `at` keeping the half of the circle it lies on
+    (cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280; `src/sketch/corners.ts` `openCircleCorner`); `at` left
+    `sketch.fillet`'s `rejectedModes`. Until the T-junction work (#28556) a line held past the circle is refused;
+    `end` is not ported; the UI Fillet tool does not send `at`. `tests/sketch-faults.test.ts` now expects upstream's
+    "there is no corner to round". Tests: `tests/sketch-fillet-circle.test.ts`, the `sketch-corners` session.
+- **DXF:** a joined `sketch.export_dxf` matches a hole by its curves and its area and draws every other nesting
+  level, so the lens and crescents of two circles crossing in a hole survive, and a part inside a hole goes on CUT
+  (834ee53b8f; `src/sketch/dxf.ts` `drawnProfiles`; `tests/dxf.test.ts`). A flat `sketch.insert_dxf` of a drawing
+  that leaves one plane warns "the drawing leaves one plane; it was flattened onto the sketch plane" (4bcd94bf28;
+  new `src/sketch/dxf3d.ts`, without upstream's `three_d` hint, which stays refused; `tests/dxf-import.test.ts`).
+- **`inspect.measure`** takes `count_only` and `limit`/`offset` paging with `truncated`, and every reply carries
+  `body_count` (711a833fe1; `src/ops/commands/inspect.measure.ts`, `cadops.ts` `measureRead`, `spec/cad-api.ts`).
+  Tests: `tests/inspect-measure.test.ts`; the `stl-export` session gains four reads.
+- **Sketch Move/Copy is a dialog with handles** (7e99baf300, with the in-plane handles of 270e96a7d8; new
+  `src/ui/dialogs/sketchMove.ts`, `SketchMoveDialog.tsx`, `src/ui/sketch/moveDialog.ts`,
+  `src/ui/viewport/SketchMoveHandles.tsx`): Entities, Center, From and To, X and Y Distance, Angle, Create Copy, a
+  live preview and one `sketch.move` on Apply; X and Y arrows, a plane square and a ring on the canvas, snapping
+  to the canvas step and 5° (Alt, Ctrl or Cmd frees them); Move Anchor moves only the pivot, snapping to lines and
+  the grid. NuoCAD's two-click Move tool is gone. Not ported: the 3D manipulator (`spatial`, `rotation` stay
+  refused), expressions in the fields, Tab between fields; with no Center the turn goes about the shown pivot, not
+  the sketch origin. Tests: `tests/ui-sketch-move.test.ts`, `tests/sketch-move-handles-overlay.test.ts`, session
+  `sketch-move-copy`.
+- **Smaller UI ports:**
+  - Double Esc no longer finishes a sketch by default; a stored on from before is read as off once
+    (f44cc19ede; `src/ui/prefs.ts`, `escape_twice_migrated`).
+  - Cancel puts back the selection Fillet, Combine, Pattern, Offset, Measure or Intersect took, unless the design or
+    open sketch changed, something newer was selected or a replay runs (787e78ab39, aff37b258d, e82b91ef5b without
+    its construction-window half; `src/ui/store.ts` `cancelDialog`).
+  - The Undo and Redo tooltips name the next change, "Undo Extrude (Ctrl+Z)" (a9de4af40e; `cadops.ts`
+    `nextUndoRedo`, the snapshot's `undoRedo`, `AppBar.tsx`).
+  - The Join and Fillet previews keep the body's colour and tint only the faces they add, found by step id in each
+    face's role; Extrude's target bodies light only while targets are picked (0bec5dbbc6; new
+    `src/ui/viewport/previewLook.ts`). Upstream's red cut faces are not ported.
+  - The Dimension tool's picks light where a typed value puts them (b6f1641750; `ToolOverlay.tsx`).
+  - V on a Features row hides or shows the bodies that feature made (dd4a40b25c; `src/ui/shell/features.ts`). The
+    voice-note listener's default V key catches the press first, as it did for canvases.
+  - The Sketch Grid checkbox works and its choice is remembered for new sketches (`sketch_grid_hidden`), and an open
+    sketch's grid is no longer always drawn (be9ecd4d0c; new `src/ui/sketch/grid.ts`). Each sketch's choice lasts
+    for the session: NuoCAD has no `sketch.options`.
+  - Tests: `tests/preferences.test.ts`, `tests/ui-booleans.test.ts`, new `tests/ui-history-tips.test.ts`,
+    `tests/ui.test.ts`, `tests/ui-view-settings.test.ts`.
+- **Tool definitions:** 636,876 bytes in `docs/cad-api.md` (635,826 at the pin move), from the longer profiles and
+  `inspect.measure` descriptions.
+
 ## Unreleased: pin moved to b01cd951 (2026-12-17)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (2026-12-17, Cargo version 0.67.0), the new

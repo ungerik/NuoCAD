@@ -1059,7 +1059,12 @@ Examples: 3720f3d7ab.
 The `b01cd951` pin move's triage: 1,043 commits under the ledger's `ui` paths from `0d753a90` to `b01cd951`. 10 PORT,
 about 330 WAITS, about 703 IRRELEVANT (530 of them merge commits). The WAITS/IRRELEVANT split is by subject and
 keyword, so those counts are approximate; every PORT line was read against its diff, and two (f44cc19ede,
-be9ecd4d0c) were checked again by hand. None is ported yet; `ui.baseline` moved to `b01cd951`.
+be9ecd4d0c) were checked again by hand. `ui.baseline` moved to `b01cd951`.
+
+**Ported 2026-12-18** (CHANGELOG "ports from b01cd951"): all 10, plus the in-plane handles of 270e96a7d8 that
+7e99baf300 builds on. Left out: the construction-window half of e82b91ef5b, the red cut-face tint of 0bec5dbbc6,
+saving each sketch's grid choice with the design (no `sketch.options`), and 7e99baf300's 3D manipulator (`spatial`
+and `rotation`, the Z arrow and the X/Y rings), as `TODOS.md` "Upstream changes found at b01cd951" lists.
 
 ### PORT (10)
 
