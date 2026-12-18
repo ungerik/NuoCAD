@@ -5080,6 +5080,36 @@ describe("replay edge cases found in review", () => {
     expect(dialogFields(dialog)).toEqual([["Distance", "2 mm"], ["Direction", "Two Sides"], ["Distance 2", "3 mm"], ["Flip", "yes"], ["Chain", "off"], ["Curves", "2"]]);
   });
 
+  // Value: protects=a recorded Move/Copy dialog survives a save and reopen in the states a person leaves it in (as Move
+  // opens it, a Center point picked with Create Copy, the anchor placed and typed, From and To picked), shows its fields
+  // on the replay card, and a malformed one is skipped; fails_when=dialogShapeOk's sketchMove case refuses a state the
+  // dialog really has (parseTrack then drops every Move/Copy event of a recording) or lets a malformed one through to
+  // the dialog, or dialogFields names the wrong Center; why_new=the Move/Copy dialog is new on this branch and no test read
+  // its recorded events back; seam=parseTrack; no_claim=the dialog's drawing and its handles.
+  it("keeps a recorded Move/Copy dialog and names its fields", async () => {
+    const { dialogFields, parseTrack, serializeTrack } = await import("../src/ui/track.js");
+    const { newMoveDialog } = await import("../src/ui/dialogs/sketchMove.js");
+    const opened = newMoveDialog(["l1", "c1"]);
+    const copied = { ...opened, center: { point: "p3" }, x: "5 mm", angle: "30 deg", copy: true, field: 2 as const };
+    const anchored = { ...opened, center: { at: [1.5, -2] as const }, x: "3.25 mm", y: "-1 mm", anchor: true, anchorText: ["1.5", "-2 mm"] as const };
+    const fromTo = { ...opened, from: "p1", to: "p4", input: 3 as const, x: "10 mm", y: "4 mm" };
+    const good = [opened, copied, anchored, fromTo].map((dialog) => ({ rev: 1, t: 0, kind: "dialog", dialog }));
+    const bad = [
+      { ...opened, input: 4 },
+      { ...opened, center: { point: "p3", at: [0, 0] } },
+      { ...opened, center: { at: [1, 2, 3] } },
+      { ...opened, anchorText: ["1"] },
+      { ...opened, field: 3 },
+      { ...opened, entities: ["l1", 7] },
+    ].map((dialog) => ({ rev: 1, t: 0, kind: "dialog", dialog }));
+    const text = serializeTrack({ kind: "track", schema: 1, id: "s", started: "2026-12-18T10:00:00.000Z", log: { first: "op-a", from: 0, to: 1 } }, [...good, ...bad] as never);
+    const r = parseTrack(text, { first: "op-a", revision: 1 });
+    expect(r.ok && r.events).toEqual(good);
+    expect(dialogFields(opened)).toEqual([["X Distance", "0 mm"], ["Y Distance", "0 mm"], ["Angle", "0 deg"], ["Entities", "2"]]);
+    expect(dialogFields(copied)).toEqual([["X Distance", "5 mm"], ["Y Distance", "0 mm"], ["Angle", "30 deg"], ["Center", "p3"], ["Create Copy", "yes"], ["Entities", "2"]]);
+    expect(dialogFields(anchored)).toEqual([["X Distance", "3.25 mm"], ["Y Distance", "-1 mm"], ["Angle", "0 deg"], ["Center", "(1.5, -2)"], ["Entities", "2"]]);
+  });
+
   // Value: protects=a recorded Combine dialog and an Extrude dialog with Operation/Target Bodies survive track replay and
   // show their fields, while malformed Combine/Extrude dialog events are skipped; fails_when=dialogShapeOk misses combine
   // (parseTrack drops Combine dialogs) or dialogFields returns [] for combine; why_new=pre-landing review of solid.combine;

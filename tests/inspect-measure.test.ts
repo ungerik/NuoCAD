@@ -64,4 +64,20 @@ describe("inspect.measure count_only and paging", () => {
     expect(pointer({ count_only: "yes" })).toBe("/count_only");
     expect(refused(ops.read("inspect.measure", { limit: 0 }), "BadParams").what).toContain("a whole number of at least 1");
   });
+
+  // Value: protects=a body name no body has is BadParams at /body listing the bodies with count_only and with a page too,
+  // as without them; fails_when=count_only or paging answers before the name is checked, so an agent asking whether
+  // "Part12" exists reads {body_count: 0} or an empty page instead of the refusal; why_new=the refusal of an unknown body
+  // was only tested on the plain reply, and the count_only and paging branches were added beside that check;
+  // seam=none; no_claim=upstream's exact wording of the list.
+  it("refuses a body no body has, with count_only and with a page", () => {
+    const ops = twelveParts();
+    for (const extra of [{}, { count_only: true }, { limit: 2 }, { offset: 0 }]) {
+      const e = refused(ops.inspect.measure({ body: "Part12", ...extra }), "BadParams");
+      expect(e.context["pointer"], JSON.stringify(extra)).toBe("/body");
+      expect(e.what, JSON.stringify(extra)).toContain("Part11");
+    }
+    // An empty design: the one body named is refused as well, the count not read.
+    expect(refused(new PilotCadOps(kernel, solver).inspect.measure({ body: "A", count_only: true }), "BadParams").context["pointer"]).toBe("/body");
+  });
 });
