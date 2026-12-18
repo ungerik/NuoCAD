@@ -283,8 +283,7 @@ export async function start(id: string): Promise<void> {
     case "sketch.move": {
       // Move/Copy Sketch Entities (sketch_modify_ui.rs start): the selection becomes its entities.
       const entities = s.selection.flatMap((x) => ((x.kind === "skcurve" || x.kind === "skpoint") && x.id !== ORIGIN ? [x.id] : []));
-      s.select(null);
-      s.openDialog(newMoveDialog(entities));
+      s.openDialog(newMoveDialog(entities), true);
       return;
     }
     case "sketch.offset": {

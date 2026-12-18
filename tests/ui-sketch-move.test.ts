@@ -42,8 +42,8 @@ const posOf = (sk: SketchView, id: string) => sk.points.find((q) => q.id === id)
 describe("the Move/Copy dialog", () => {
   // Value: protects=upstream's Move/Copy window (sketch_modify_ui.rs start, rows): Move opens a dialog on the
   // selection, with Center the next input to fill, and with nothing selected Entities; fails_when=Move starts the old
-  // two-click tool, keeps the selection lit beside the dialog's own picks, or opens on Center with no entities;
-  // seam=actions.ts start.
+  // two-click tool, keeps the selection lit beside the dialog's own picks, opens on Center with no entities, or its
+  // Cancel loses the selection it took; seam=actions.ts start.
   it("opens on the selection", async () => {
     await sketchOnXY();
     await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [10, 10], radius: 5 } }, "a circle");
@@ -52,7 +52,10 @@ describe("the Move/Copy dialog", () => {
     expect(useStore.getState().tool).toBeNull();
     expect(dialog()).toMatchObject({ entities: ["c1"], input: 1, x: "0 mm", y: "0 mm", angle: "0 deg", copy: false, center: null });
     expect(useStore.getState().selection).toEqual([]);
-    useStore.getState().openDialog(null);
+    // Cancel puts back the selection the dialog took (dialogs.rs restore_preselection), as the other pick dialogs do.
+    useStore.getState().cancelDialog();
+    expect(useStore.getState().selection).toEqual([{ kind: "skcurve", id: "c1" }]);
+    useStore.setState({ selection: [] });
     await start("sketch.move");
     expect(dialog()).toMatchObject({ entities: [], input: 0 });
   });
