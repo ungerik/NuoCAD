@@ -144,6 +144,20 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   NuoCAD gives an ellipse four walls (`side:e1` to `side:e1#4`) and a spline one per span, so porting it renames those
   walls. A boolean's message for a surface operand names Thicken only, until Surface › Trim and Stitch are ported.
 
+## P1 — Clearance, interference and requirements checked on replay (the plan)
+
+- **What:** `docs/plans/2026-12-16-clearance-requirements.md`. Port `inspect.clearance` and `inspect.interference`
+  (R1, R2), add a directional gap (`inspect.gap`, R1b), then `requirement` log entries with a typed clearance,
+  no-overlap or contact check, evaluated on every replay with a status (pass, fail, conflict, suspect, unknown, inert)
+  (R3), a guard against weakening a limit without a reason (R4), notices and an export warning the user confirms (R5),
+  and the UI (R6).
+- **Why:** design.md's binding diff is blind to cross-step interference and leaves it to assertions; this makes those
+  assertions real, bound to steps and face roles, so a parameter edit that closes a gap fails loudly.
+- **Cons:** A new log entry kind; evaluation adds kernel distance queries to replay (memoised per operand).
+- **Effort:** R1 to R5 CC M each, R6 CC L. **Priority:** P1. **Depends on:** nothing for R1; components and
+  occurrences for the occurrence extension.
+- **Done (2026-12-18):** R0 (the plan, design.md).
+
 ## P1 — Feature demos (the construction-replay plan's next part)
 
 - **What:** "Feature demos" in `docs/plans/2026-11-18-construction-replay.md` (steps D1 to D5). One scripted demo per feature group in `demos/` (sketch drawing, constraints, sketch modify, offset and patterns, curves, reference geometry, solid features, booleans, history), recorded from a calls file with a caption per step and a generated session track (pointer, tool, dialog card); Help › Demos… plays one over the construction replay with the viewport free to orbit; **Take over**, at the end or mid-replay, opens it as an unsaved design whose undo walks back through the demo. Every demo also runs through the recorded-session checks of `tests/sessions.test.ts`.
