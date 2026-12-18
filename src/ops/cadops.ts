@@ -703,6 +703,15 @@ export function commandKeys(id: string): readonly string[] | undefined {
   return Object.hasOwn(KEYS, id) ? KEYS[id as KeyedCommand] : undefined;
 }
 
+/** The step results on the path, without the copies getState makes: for NuoCAD's runtime, which reads them on every
+ *  snapshot and preview frame (its pick references) and changes nothing. These are the replay state's own objects, memo
+ *  topology included: editing what it returns corrupts the memo, so it stays out of the library's API (src/lib/index.ts
+ *  does not export it) and a caller that must edit calls getState. */
+export function replaySteps(ops: PilotCadOps): readonly StepResult[] {
+  return replayStepsOf(ops);
+}
+let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
+
 /** The commands whose dialog's preview builds the step OK lands (upstream T-4536 evaluates a window's Join ahead; NuoCAD's
  *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
 const AHEAD_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss"]);
@@ -1945,11 +1954,8 @@ export class PilotCadOps implements CadOps {
     return this.log.revision;
   }
 
-  /** The step results on the path, without the copies getState makes: for a reader in the same process that changes
-   *  nothing (the runtime's pick references). These are the replay state's own objects, memo topology included: a caller
-   *  that edits what it read corrupts the memo, so one that must edit calls getState. */
-  get stepResults(): readonly StepResult[] {
-    return this.state.steps;
+  static {
+    replayStepsOf = (ops) => ops.state.steps;
   }
 
   getState(): State {

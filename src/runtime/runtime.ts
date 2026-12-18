@@ -3,7 +3,7 @@
 // call it in-process. It knows no UI, and the UI knows no OCCT.
 
 import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, Vec3 } from "../kernel/types.js";
-import { loadableCommands, loadedParamsError, PilotCadOps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
+import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
 import type { Entry } from "../log/document.js";
@@ -339,7 +339,7 @@ export class CadRuntime {
     // whichever body is current (a join or a combine names the faces of every body it took in). A step that changed
     // several bodies (a cut across two) names each body's faces and edges in its part of its topology.
     const builtBy = new Map<string, StepResult>();
-    for (const s of this.viewFor(session).stepResults) {
+    for (const s of replaySteps(this.viewFor(session))) {
       if (!NAMING_COMMANDS.has(s.command) || s.status !== "ok" || !s.topology) continue;
       if (s.bodyName !== undefined) builtBy.set(s.bodyName, s);
       for (const x of s.bodies ?? []) builtBy.set(x.name, s);

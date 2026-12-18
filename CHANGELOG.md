@@ -10,8 +10,9 @@ Not a port iteration, so the solidcraft pin is unchanged. Designs, recorded sess
 before; each moved helper keeps the operation order of the copies it replaced.
 
 - **Hovering in the viewport and dragging Extrude previews do less work.** The runtime's views read the step results
-  without copying every step's topology on each snapshot and preview frame (`PilotCadOps.stepResults`, the replay
-  state's own objects: read, never edit), and find the step that built each body with one map. The viewport memoises
+  without copying every step's topology on each snapshot and preview frame (`replaySteps` in `src/ops/cadops.ts`, the
+  replay state's own objects: read, never edit, so it stays out of the library's API), and find the step that built
+  each body with one map. The viewport memoises
   its sketch list, so hovering a face or plane, or re-rendering with Extrude, Emboss or Engrave open, no longer
   rebuilds and re-triangulates the sketch. The sketch overlay lights selected and hovered items from one key set per
   render.
@@ -30,7 +31,8 @@ before; each moved helper keeps the operation order of the copies it replaced.
 - Removed two unused exports: `traceOutlines` (`canvasTrace.ts`) and `hasFitTangents` (`planegcs-freeform.ts`).
 - Tests: `tests/params-schema.test.ts` checks the recorded sessions' calls one test per session (all 38 in one test ran
   past the 60 s timeout under the full suite, on main too); `tests/runtime.test.ts` names a joined body's edges by the
-  join and each body of a two-body cut by the cut; `tests/ui-sketch-selection.test.ts` covers the missing-point arc.
+  join and each body of a two-body cut by the cut; `tests/ui-sketch-selection.test.ts` covers the missing-point arc; `tests/library.test.ts` checks that the library
+  offers no way into the replay memo's step results.
 
 ## Unreleased: sketch.dimension far, ports from b01cd951 (2026-12-18)
 
