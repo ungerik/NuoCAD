@@ -6,6 +6,10 @@
 
 export type EntityRef = { readonly step: string; readonly index?: number; readonly role?: string };
 
+/** The root component id (the design itself). Omitted from `op` entries in the log, so logs written before C1 read as
+ *  all-root without a migration (docs/plans/2026-11-18-extensions-mesh-assemblies.md, "Components (C1)"). */
+export const ROOT_COMPONENT = "root" as const;
+
 /** The longest intent and id (operationId, stepId, a name, a command) a call may send, and a log entry may hold: the
  *  live call (cadops.ts) and the loader (file.ts) share them, so a design the app saved always opens again. */
 export const MAX_INTENT_CHARS = 1000;
@@ -37,7 +41,8 @@ export interface Owned {
 export type Decided = Readonly<Record<string, unknown>>;
 
 export type Entry =
-  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & Partial<Owned> & EntryMeta)
+  /** `component`: the component this step belongs to (the stepId of its `component.create` entry); left out for the root. */
+  | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly component?: string; readonly decided?: Decided } & Partial<Owned> & EntryMeta)
   /** An amend's `decided` replaces the step's; an amend without one clears it (the replay decides again each pass). */
   | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
   | ({ readonly kind: "retract"; readonly stepId: string } & EntryMeta)
@@ -65,6 +70,8 @@ export interface FoldedStep {
   readonly prior?: Decided;
   /** An amend changed the step: what it decides afresh may meet ids later steps recorded. */
   readonly amended?: true;
+  /** The component this step belongs to (its `component.create` stepId); left out for the root component. */
+  readonly component?: string;
   /** A step an extension step generated: its owner and local name. */
   readonly owner?: string;
   readonly local?: string;
@@ -208,7 +215,7 @@ export class DocumentLog {
         case "op":
           byStep.set(e.stepId, steps.length);
           // A JSON copy: what replay and its results hand out never aliases the log.
-          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}) });
+          steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.component !== undefined ? { component: e.component } : {}), ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}) });
           break;
         case "amend": {
           const i = byStep.get(e.stepId);

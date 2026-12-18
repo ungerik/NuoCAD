@@ -61,10 +61,11 @@ export function replayLog(kernel: GeometryKernel, solver: SketchSolver, entries:
 export interface Fingerprint {
   readonly revision: number;
   readonly head: number;
-  readonly steps: readonly { readonly step: string; readonly command: string; readonly status: string }[];
+  readonly steps: readonly { readonly step: string; readonly command: string; readonly status: string; readonly component?: string }[];
   readonly bodies: readonly {
     readonly name: string;
     readonly step: string;
+    readonly component?: string;
     /** Null for a surface body, which encloses none. */
     readonly volume: number | null;
     readonly area: number;
@@ -73,7 +74,7 @@ export interface Fingerprint {
     readonly faces: number;
     readonly edges: number;
   }[];
-  readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number }[];
+  readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number; readonly component?: string }[];
   readonly conflicts: readonly string[];
   /** The canvases (reference images), when the design has any: what each shows and where its corners are (bottom-left,
    *  bottom-right, top-right, top-left, x y z each, in mm). Absent without canvases, so a golden file of a design without
@@ -82,6 +83,10 @@ export interface Fingerprint {
   /** The design properties (metadata.ts), when the design has any: the metadata object as saved. Absent without them, so
    *  a golden file of a design without them reads as before. */
   readonly metadata?: Readonly<Record<string, unknown>>;
+  /** Non-root components (C1), when the design has any. Absent when all-root so pre-C1 golden files read as before. */
+  readonly components?: readonly { readonly id: string; readonly name: string; readonly parent: string }[];
+  /** Root component name when renamed from "Untitled" (C1). Absent otherwise. */
+  readonly rootName?: string;
 }
 
 export function fingerprint(ops: PilotCadOps): Fingerprint {
@@ -89,20 +94,23 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
   return {
     revision: s.revision,
     head: s.head,
-    steps: s.steps.map((x) => ({ step: x.stepId, command: x.command, status: x.status })),
+    steps: s.steps.map((x) => ({ step: x.stepId, command: x.command, status: x.status, ...(x.component ? { component: x.component } : {}) })),
     bodies: s.bodies.map((b) => ({
       name: b.name,
       step: b.step,
+      ...(b.component ? { component: b.component } : {}),
       volume: b.measures.volume_mm3,
       area: b.measures.area_mm2,
       bbox: [...b.measures.bbox.min, ...b.measures.bbox.max],
       faces: b.measures.faces,
       edges: b.measures.edges,
     })),
-    sketches: ops.sketches().map((k) => ({ step: k.stepId, points: k.points.map((p) => p.id), curves: k.curves.map((c) => c.id), dof: k.report.dof })),
+    sketches: ops.sketches().map((k) => ({ step: k.stepId, points: k.points.map((p) => p.id), curves: k.curves.map((c) => c.id), dof: k.report.dof, ...(k.component ? { component: k.component } : {}) })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
+    ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent })) } : {}),
+    ...(s.rootName ? { rootName: s.rootName } : {}),
   };
 }
 
@@ -124,7 +132,9 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   exact("head", want.head, got.head);
   exact("steps", want.steps, got.steps);
   exact("conflicts", want.conflicts, got.conflicts);
-  exact("bodies", want.bodies.map((b) => [b.name, b.step]), got.bodies.map((b) => [b.name, b.step]));
+  exact("components", want.components ?? [], got.components ?? []);
+  exact("rootName", want.rootName ?? "", got.rootName ?? "");
+  exact("bodies", want.bodies.map((b) => [b.name, b.step, b.component ?? ""]), got.bodies.map((b) => [b.name, b.step, b.component ?? ""]));
   for (const w of want.bodies) {
     const g = got.bodies.find((b) => b.name === w.name);
     if (!g) continue;
