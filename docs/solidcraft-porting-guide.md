@@ -963,7 +963,7 @@ anchor here (`E_CODE_UNANCHORED`). A failure prints `CODE: what`, a `see:` line 
 and `fix:` on the last line. Exit codes: 1 check failed, 2 usage, 3 environment.
 
 #### E_PREREQ
-**What:** a required tool is missing (git ≥ 2.40, jq ≥ 1.7, python3 ≥ 3.11, bun ≥ 1.3, cargo and rustup for upstream builds). **Fix:** the message names the install command. **Recovery:** install, rerun. Exit 3.
+**What:** a required tool is missing (git ≥ 2.40, jq ≥ 1.7, python3 ≥ 3.11, bun ≥ 1.3, cargo and rustup for upstream builds, node ≥ 20 and npm for `scripts/package-check.sh`). **Fix:** the message names the install command. **Recovery:** install, rerun. Exit 3.
 
 #### E_PIN_MISSING
 **What:** no `--rev` and no `pin` in the ledger, or the revision is not in the checkout. **Fix:** pass `--rev`, create the ledger, or `git fetch` the checkout. Exit 2.
