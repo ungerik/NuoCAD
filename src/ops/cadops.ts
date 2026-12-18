@@ -1317,15 +1317,18 @@ export class PilotCadOps implements CadOps {
     return ok({ a: makers["a"]!, b: makers["b"]! });
   }
 
-  /** What a requirement's params get wrong that the schema cannot say: a band upside down, faces gone. */
-  private requirementError(id: RequirementCommand, p: Record<string, unknown>): ErrorBase | null {
+  /** What a requirement's params get wrong that the schema cannot say: a band upside down, faces gone. Faces are looked
+   *  up on the body each side names now: `bound` gives it for an amend (by the side's maker, renamed or not; null when
+   *  it is gone), a call's names are the bodies'. */
+  private requirementError(id: RequirementCommand, p: Record<string, unknown>, bound?: { a: string | null; b: string | null }): ErrorBase | null {
     const shape = validate(id, REQUIREMENT_PARAMS[id], p);
     if (shape) return shape;
     if (typeof p["max_mm"] === "number" && typeof p["min_mm"] === "number" && p["max_mm"] < p["min_mm"]) return badParams(id, "/max_mm", `at least min_mm (${p["min_mm"]})`, p["max_mm"]);
+    const bodyOf = (k: "a" | "b") => (bound ? bound[k] : String(p[k]));
     for (const k of ["a", "b"] as const) {
       const faces = p[`${k}_faces`];
-      const name = String(p[k]);
-      if (!Array.isArray(faces) || !this.state.bodies.has(name)) continue;
+      const name = bodyOf(k);
+      if (!Array.isArray(faces) || name === null || !this.state.bodies.has(name)) continue;
       for (const [i, ref] of (faces as { step: string; role: string }[]).entries()) {
         const r = this.replayer.faceIndexOn(this.state, name, ref);
         if ("error" in r) {
@@ -1336,7 +1339,7 @@ export class PilotCadOps implements CadOps {
     }
     const along = p["along"] as { normal?: { step: string; role: string } } | undefined;
     if (along && typeof along === "object" && !Array.isArray(along) && along.normal) {
-      const on = [String(p["a"]), String(p["b"])].filter((n) => this.state.bodies.has(n)).map((n) => this.replayer.faceIndexOn(this.state, n, along.normal!));
+      const on = [bodyOf("a"), bodyOf("b")].filter((n): n is string => n !== null && this.state.bodies.has(n)).map((n) => this.replayer.faceIndexOn(this.state, n, along.normal!));
       if (on.length && !on.some((r) => "index" in r)) {
         const r = on[0] as { error: string; candidates: readonly string[] };
         const e = unresolvedReference(along.normal, along.normal.step, r.candidates);
@@ -1380,18 +1383,28 @@ export class PilotCadOps implements CadOps {
     const { weaken, ...sent } = params;
     const merged: Record<string, unknown> = { ...step.params, ...sent };
     for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
-    const bad = this.requirementError(command, merged);
-    if (bad) return fail({ ...bad, what: `amend: ${bad.what}` });
+    const shape = validate(command, REQUIREMENT_PARAMS[command], merged);
+    if (shape) return fail({ ...shape, what: `amend: ${shape.what}` });
     const makers = this.requirementMakers(command, merged, { decided: step.decided as Record<string, unknown> | undefined, params: step.params });
     if (!makers.ok) return makers;
+    // Faces are checked on the bodies the requirement is bound to: a side kept through a rename is its body's new name,
+    // not a body that took the old one since.
+    const bound = makers.value ? { a: nameOfMaker(this.state, makers.value.a), b: nameOfMaker(this.state, makers.value.b) } : undefined;
+    const bad = this.requirementError(command, merged, bound);
+    if (bad) return fail({ ...bad, what: `amend: ${bad.what}` });
     if (weaken !== undefined && weaken !== null) {
       const f = weakenSchema.check(weaken, "/params/weaken");
       if (f) return fail(badParams("amend", f.pointer, f.expected, f.got));
     }
     const verdict = this.state.requirements.find((v) => v.step === stepId);
-    // A side's body counts as gone (moved without a reason) only when the design no longer has it: while a step does not
-    // build the requirement is unknown and the body may only be missing for now.
-    const gone = (m: string) => verdict?.status !== "unknown" && nameOfMaker(this.state, m) === null;
+    // A side's body counts as gone (moved without a reason) only when the design no longer has it: its step is off the
+    // path, or built and the body was consumed. While its step does not build, the body may only be missing for now. Each
+    // side by its own maker: the other side's conflict says nothing about this one.
+    const gone = (m: string) => {
+      if (nameOfMaker(this.state, m) !== null) return false;
+      const made = this.state.steps.find((x) => x.stepId === m);
+      return !made || made.status === "ok";
+    };
     const loosened = loosens(command, step.params, merged, step.decided as { a?: unknown; b?: unknown } | undefined, makers.value, gone);
     const reason = weaken !== null && typeof weaken === "object" && typeof (weaken as { reason?: unknown }).reason === "string" ? (weaken as { reason: string }).reason.trim() : "";
     // A reason is kept only with a loosening: one sent with an amend that loosens nothing would be dropped unsaid.
@@ -1399,9 +1412,8 @@ export class PilotCadOps implements CadOps {
     if (loosened && reason === "") {
       return fail(badParams("amend", "/params/weaken", `{reason}: this amend loosens the requirement (${loosened})${verdict && verdict.status !== "pass" && verdict.status !== "inert" ? `, which is ${verdict.status} now` : ""}; say why, and the requirement's history keeps it`, undefined));
     }
-    const history = Array.isArray(step.decided?.["weakened"]) ? (step.decided["weakened"] as unknown[]) : [];
-    const weakened = loosened && reason ? [...history, { reason, loosened, while: verdict?.status ?? "unknown", at: this.stamp() }] : history;
-    const decided: Decided = { ...(makers.value ?? {}), ...(weakened.length ? { weakened } : {}) };
+    // The amend keeps its own loosening only: the fold gathers the requirement's history from its amends.
+    const decided: Decided = { ...(makers.value ?? {}), ...(loosened && reason ? { weakened: [{ reason, loosened, while: verdict?.status ?? "unknown", at: this.stamp() }] } : {}) };
     const r = this.appendEntry({ kind: "amend", stepId, params: json(sent), ...(Object.keys(decided).length ? { decided } : {}), intent: meta.intent, operationId: meta.operationId, at: this.stamp() }, meta, stepId);
     if (!r.ok) return r;
     return ok({ ...r.value, ...this.verdictOf(stepId) });
@@ -1426,8 +1438,9 @@ export class PilotCadOps implements CadOps {
       const saved = after.contacts.find((c) => (c.a === m.a && c.b === m.b) || (c.a === m.b && c.b === m.a))!;
       return ok({ ...r.value, intended_contact: { contact: contactInfo(after, saved), replaced, count: after.contacts.length } });
     }
-    // A side as now named (its body's name) or as saved: a pair whose body is gone can still be removed.
-    const names = (v: unknown, maker: string, saved: string) => v === saved || (typeof v === "string" && this.state.bodies.get(v)?.maker === maker);
+    // A side as now named (its body's name), or as saved when its body is gone: a pair whose body is gone can still be
+    // removed, and a body that took a renamed body's old name names its own pair, not the renamed one's.
+    const names = (v: unknown, maker: string, saved: string) => (typeof v === "string" && this.state.bodies.get(v)?.maker === maker) || (v === saved && nameOfMaker(this.state, maker) === null);
     const at = contacts.find((c) => (names(params["a"], c.a, c.a_name) && names(params["b"], c.b, c.b_name)) || (names(params["a"], c.b, c.b_name) && names(params["b"], c.a, c.a_name)));
     if (!at) return fail(badParams(id, "/", "a pair saved as an intended contact (assembly.intended_contact.list lists them)", { a: params["a"], b: params["b"] }));
     const removed = contactInfo(this.state, at);

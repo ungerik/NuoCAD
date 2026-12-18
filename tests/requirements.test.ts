@@ -330,6 +330,10 @@ describe("requirements, at the edges", () => {
     [{ min_mm: 1 }, { min_mm: 1, along: "z" }, "a direction instead of the shortest gap"],
     [{ min_mm: 1, along: "z" }, { min_mm: 1, along: "x" }, "another direction"],
     [{ min_mm: 1, max_mm: 3, allowances: [{ label: "t", mm: 0.1 }] }, { min_mm: 1.5, max_mm: 2, allowances: [{ label: "t", mm: 0.3 }] }, null],
+    // Under a maximum, the whole body or the shortest gap can only measure less (outside review, C3); without one, more.
+    [{ min_mm: 1, max_mm: 3, a_faces: [{ step: "s", role: "top" }] }, { min_mm: 1, max_mm: 3 }, "a_faces dropped under max_mm 3"],
+    [{ min_mm: 1, max_mm: 3, along: "z" }, { min_mm: 1, max_mm: 3 }, "the shortest gap instead of a direction under max_mm 3"],
+    [{ min_mm: 1, a_faces: [{ step: "s", role: "top" }], along: "z" }, { min_mm: 1 }, null],
   ])("names the loosening from %o to %o", (before, after, named) => {
     expect(loosens("requirement.clearance", before, after, { a: "m1", b: "m2" }, { a: "m1", b: "m2" })).toBe(named);
   });
@@ -429,5 +433,67 @@ describe("requirements, after review", () => {
     expect(statusOf(ops, apart.step)).toMatchObject({ status: "fail" });
     expectClose(statusOf(ops, apart.step).overlap_mm3!, 5 * 5 * 10);
     expect(statusOf(ops, clear.feature).status).toBe("fail");
+  });
+});
+
+describe("requirements and contacts, amends after review", () => {
+  // Value: protects=each side of a requirement is judged gone by its own maker: a side whose step does not build is only
+  // missing for now, and moving it needs a reason even while the other side's body was consumed (a conflict);
+  // fails_when=the exemption reads the requirement's status, so the other side's conflict lets a broken side move
+  // silently; why_new=outside review of the branch (C4); seam=amendRequirement's gone; no_claim=the history row.
+  it("needs a reason to move a side whose step does not build, while the other side is a conflict", () => {
+    const { ops, b } = design();
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    box(ops, { p0: [0, 0], p1: [10, 10], name: "D" });
+    const r = clearanceReq(ops, { min_mm: 1 });
+    must(ops.solid.combine({ target: "D", tools: ["A"] }, meta(ops, "A into D")));
+    must(ops.retract(b.rect.feature, meta(ops, "B's outline away")));
+    expect(statusOf(ops, r.feature).status).toBe("conflict");
+    expect(refused(ops.amend(r.feature, { b: "C" }, meta(ops, "move b, no reason")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+  });
+
+  // Value: protects=an amend's entry keeps its own loosening only, and the list gathers every one in order: the log grows
+  // by one row per weakening, not by the whole history each time; fails_when=each amend copies the history before it
+  // (quadratic growth), or the fold keeps only the last amend's; why_new=outside review of the branch (C9);
+  // seam=amendRequirement's decided, the fold of a requirement's amends; no_claim=the row's other fields.
+  it("records each weakening once, and lists them all in order", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    must(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: "first" } }, meta(ops, "looser")));
+    must(ops.amend(r.feature, { min_mm: 0.2, weaken: { reason: "second" } }, meta(ops, "looser still")));
+    const amends = ops.entries().map((e) => e.entry).filter((e) => e.kind === "amend");
+    expect(amends.map((e) => (e.decided?.["weakened"] as unknown[]).length)).toEqual([1, 1]);
+    expect(listed(ops, { history: true }).requirements[0]!.weakened!.map((w) => w.reason)).toEqual(["first", "second"]);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(listed(fresh, { history: true }).requirements[0]!.weakened!.map((w) => w.reason)).toEqual(["first", "second"]);
+  });
+
+  // Value: protects=an amend checks a requirement's faces on the body it is bound to, renamed or not, never on a new body
+  // that took the old name; fails_when=faces are looked up by the recorded name, so an unrelated amend is refused after a
+  // rename; why_new=outside review of the branch (C10); seam=requirementError's bound names; no_claim=a side moved by the
+  // amend (checked by its new name, as a call's).
+  it("checks an amend's faces on the renamed body, not on one that took its old name", () => {
+    const { ops, a } = design();
+    const r = clearanceReq(ops, { min_mm: 1, a_faces: [{ step: a.extrude.feature, role: "side:l2" }] });
+    must(ops.amend(a.extrude.feature, { name: "Base" }, meta(ops, "rename A")));
+    box(ops, { p0: [0, 100], p1: [10, 110], name: "A" });
+    const amended = must(ops.amend(r.feature, { min_mm: 1.5 }, meta(ops, "tighter")));
+    expect(amended.requirement).toMatchObject({ status: "pass", a: { body: "Base" } });
+  });
+
+  // Value: protects=remove takes the pair its sides name now: a body that took a renamed body's old name removes its own
+  // pair, and the renamed one's stays; fails_when=a saved name is matched before the current bodies; why_new=outside
+  // review of the branch (C5); seam=changeContacts' names; no_claim=a pair whose body is gone (removed by its saved
+  // name, the test above the edges).
+  it("removes the pair the names mean now, not one saved under an old name", () => {
+    const { ops, a } = design();
+    box(ops, { p0: [35, 0], p1: [41, 30], name: "C" });
+    must(ops.assembly.intendedContactAdd({ a: "A", b: "C", reason: "press fit" }, meta(ops, "A and C meet")));
+    must(ops.amend(a.extrude.feature, { name: "Base" }, meta(ops, "rename A")));
+    box(ops, { p0: [38, 0], p1: [45, 30], name: "A" });
+    must(ops.assembly.intendedContactAdd({ a: "A", b: "C", reason: "a second fit" }, meta(ops, "the new A and C meet")));
+    const rm = must(ops.assembly.intendedContactRemove({ a: "A", b: "C" }, meta(ops, "not the new one")));
+    expect(rm.intended_contact).toMatchObject({ removed: { reason: "a second fit" }, count: 1 });
+    expect(must(ops.assembly.intendedContactList())).toMatchObject({ contacts: [{ a: { body: "Base" }, b: { body: "C" }, reason: "press fit" }] });
   });
 });

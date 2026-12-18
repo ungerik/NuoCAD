@@ -240,12 +240,15 @@ export class DocumentLog {
         case "amend": {
           const r = byRequirement.get(e.stepId);
           if (r !== undefined) {
-            // The same merge as a step's; an amend's `decided` replaces the requirement's (it carries the makers forward).
+            // The same merge as a step's; an amend's `decided` replaces the requirement's (it carries the makers forward),
+            // but for `weakened`: each amend keeps its own loosening, and the requirement gathers them in order.
             const params: Record<string, unknown> = { ...requirements[r]!.params, ...copy(e.params) };
             for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
-            const { decided: _d, ...rest } = requirements[r]!;
-            void _d;
-            requirements[r] = { ...rest, params, ...(e.decided ? { decided: copy(e.decided) } : {}) };
+            const { decided: was, ...rest } = requirements[r]!;
+            const own = Array.isArray(e.decided?.["weakened"]) ? (copy(e.decided["weakened"]) as unknown[]) : [];
+            const weakened = [...(Array.isArray(was?.["weakened"]) ? (was["weakened"] as unknown[]) : []), ...own];
+            const decided = e.decided ? { ...copy(e.decided), ...(weakened.length ? { weakened } : {}) } : weakened.length ? { weakened } : undefined;
+            requirements[r] = { ...rest, params, ...(decided ? { decided } : {}) };
             break;
           }
           const i = byStep.get(e.stepId);

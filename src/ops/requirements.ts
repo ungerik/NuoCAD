@@ -320,7 +320,8 @@ const canon = (v: unknown) => JSON.stringify(v ?? null);
  * What an amend loosens in a requirement, in words; null when it loosens nothing (docs/plans/2026-12-16-clearance-
  * requirements.md, "Limits are not weakened silently"). Loosening: a lower minimum, a higher or dropped maximum,
  * smaller allowances, other bodies (but in place of a body the design no longer has) or faces, faces named where the whole body was measured, a direction where the
- * shortest gap was measured or another direction. A tighter limit and new prose or source loosen nothing.
+ * shortest gap was measured or another direction; with a maximum, also dropped faces or a dropped direction (the gap can
+ * only shrink under it). A tighter limit and new prose or source loosen nothing.
  */
 export function loosens(command: string, before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>, beforeMakers: { a?: unknown; b?: unknown } | undefined, afterMakers: { a?: unknown; b?: unknown } | undefined, gone: (maker: string) => boolean = () => false): string | null {
   const why: string[] = [];
@@ -335,8 +336,14 @@ export function loosens(command: string, before: Readonly<Record<string, unknown
     const maxB = n(before["max_mm"]), maxA = n(after["max_mm"]);
     if (maxB !== null && (maxA === null || maxA > maxB)) why.push(`max_mm ${maxB} → ${maxA ?? "none"}`);
     if (allowanceSum(after["allowances"]) < allowanceSum(before["allowances"])) why.push(`allowances ${allowanceSum(before["allowances"])} → ${allowanceSum(after["allowances"])} mm`);
-    for (const k of ["a_faces", "b_faces"]) if (after[k] != null && canon(after[k]) !== canon(before[k])) why.push(`${k} narrowed or changed`);
+    for (const k of ["a_faces", "b_faces"]) {
+      if (after[k] != null && canon(after[k]) !== canon(before[k])) why.push(`${k} narrowed or changed`);
+      // The whole body is never farther than some of its faces: dropped faces can only bring a gap under max_mm.
+      else if (after[k] == null && before[k] != null && maxA !== null) why.push(`${k} dropped under max_mm ${maxA}`);
+    }
     if (after["along"] != null && canon(after["along"]) !== canon(before["along"])) why.push(before["along"] == null ? "a direction instead of the shortest gap" : "another direction");
+    // The shortest gap is never longer than one along a direction: dropping it can only bring a gap under max_mm.
+    else if (after["along"] == null && before["along"] != null && maxA !== null) why.push(`the shortest gap instead of a direction under max_mm ${maxA}`);
   }
   return why.length ? why.join(", ") : null;
 }
