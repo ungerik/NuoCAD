@@ -194,6 +194,16 @@ export function typeAnchor(d: SketchMoveDialogState, sk: SketchView, text: reado
 }
 
 
+/** Center cleared (its chip's ×, or a second click on its point): the pivot falls back to the middle of the entities,
+ *  and X and Y Distance are written for it so the staged geometry stays where it is, a turn already typed included, as
+ *  a Center picked keeps it (pickIntoMove). */
+export function clearCenter(d: SketchMoveDialogState, sk: SketchView): Partial<SketchMoveDialogState> {
+  const p = poseOf(d, sk);
+  const c = defaultCenter(sk, d.entities);
+  if (typeof p === "string" || !c) return { center: null };
+  return { center: null, ...poseFields(aboutPivot(p, c)) };
+}
+
 /** A click in the open sketch, into the dialog's active input (dialogs.rs selection inputs): an entity toggles in or
  *  out; Center, From and To take a point, a second click on the same point clearing it. A string says why the click
  *  does not fit. From and To picked fill X and Y Distance with To − From (refresh_move, point_to_point). */
@@ -205,7 +215,7 @@ export function pickIntoMove(d: SketchMoveDialogState, sk: SketchView, hit: { ki
   const name = d.input === 1 ? "Center" : d.input === 2 ? "From" : "To";
   if (hit.kind !== "skpoint") return `${name}: pick a sketch point (an end, a centre, the origin or a point)`;
   if (d.input === 1) {
-    if (d.center && "point" in d.center && d.center.point === hit.id) return { center: null };
+    if (d.center && "point" in d.center && d.center.point === hit.id) return clearCenter(d, sk);
     const at = pos(sk, hit.id);
     const p = poseOf(d, sk);
     if (!at || typeof p === "string") return { center: { point: hit.id } };

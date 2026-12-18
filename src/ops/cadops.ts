@@ -2032,8 +2032,9 @@ export class PilotCadOps implements CadOps {
   /** The steps on the path with their current params (amendments applied), for a UI's timeline and edit dialogs; `picks`,
    *  what an extrude's or fillet's picks mean: the regions its index picks or its default recorded, the edges a fillet's
    *  picks recorded or a rebind answering them names (what the step builds, which the current index order may no longer
-   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile). */
-  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } }[] {
+   *  give); `nested`, an extrude that recorded the default rule (an older one that recorded nothing takes every profile);
+   *  `curves`, a surface extrude's or engrave's curves as a later Break or Trim left them (StepResult.followed). */
+  foldedSteps(): readonly { stepId: string; command: string; params: Record<string, unknown>; intent: string; retracted: boolean; picks?: unknown[]; nested?: true; curves?: string[]; bodyNames?: { target?: string; tools?: string[]; targets?: string[]; bodies?: string[] } }[] {
     const nameOf = (maker: unknown, fallback: unknown): string => {
       if (typeof maker === "string") {
         for (const [name, b] of this.state.bodies) if (b.maker === maker) return name;
@@ -2062,7 +2063,8 @@ export class PilotCadOps implements CadOps {
         const maker = typeof bound === "string" ? (this.state.makerOf.get(bound) ?? bound) : undefined;
         bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
       }
-      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
+      const followed = this.state.steps.find((r) => r.stepId === s.stepId)?.followed;
+      return { stepId: s.stepId, command: s.command, params: structuredClone(s.params), intent: s.intent, retracted: this.folded.retracted.has(s.stepId), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(followed ? { curves: [...followed] } : {}), ...(bodyNames ? { bodyNames } : {}) };
     });
   }
 
@@ -2811,10 +2813,13 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.engrave": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        return composeDecided(undefined, changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"]);
+        return withSplitsSeen(composeDecided(undefined, changed("targets") ? this.embossTargetsDecision(merged, kept) : step.decided?.["targets"]), this.splitsSeen(step, merged, "curves" in params || changed("sketch")));
       }
-      case "surface.extrude":
-        return changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : step.decided;
+      case "surface.extrude": {
+        const { splits_seen: _s, ...decided } = step.decided ?? {};
+        void _s;
+        return withSplitsSeen(changed("profiles") || changed("sketch") ? this.sheetDecision(merged) : Object.keys(decided).length ? decided : undefined, this.splitsSeen(step, merged, "curves" in params || changed("sketch")));
+      }
       case "solid.fillet":
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "surface.thicken": {
@@ -2878,6 +2883,23 @@ export class PilotCadOps implements CadOps {
 
   /** What a surface extrude's index and point picks mean now (as an extrude's), for its entry; nothing for its default,
    *  every profile, which replay reads from the sketch as it then stands (upstream's default is all, not nested). */
+  /**
+   * The cuts an amend's curve list already reflects, for a surface extrude's or an engrave's entry: the steps whose Break
+   * or Trim made the sketch's pieces as the amend saw them. Replay follows a cut that ran after the feature step (its
+   * pieces take the curve's place in the list) but not one of these: the amend named the pieces it wanted. Upstream's
+   * follow_split_curve rewrites the stored list at the cut, so a later edit's list is kept as given (the edit dialog
+   * starts from the list as followed, foldedSteps `curves`). An amend that names no curves and keeps its sketch keeps what
+   * the step had; one that names them, or moves the step to another sketch, reads the sketch as it stands.
+   */
+  private splitsSeen(step: FoldedStep, params: Record<string, unknown>, curvesNamed: boolean): readonly string[] | undefined {
+    const had = step.decided?.["splits_seen"];
+    if (!curvesNamed) return Array.isArray(had) ? had.map(String) : undefined;
+    if (!Array.isArray(params["curves"])) return undefined;
+    const splits = this.state.sketches.get(String(params["sketch"]))?.model.splits ?? [];
+    const seen = [...new Set(splits.flatMap((x) => (x.step === undefined ? [] : [x.step])))];
+    return seen.length ? seen : undefined;
+  }
+
   private sheetDecision(params: Record<string, unknown>): Decided | undefined {
     const sketch = this.state.sketches.get(String(params["sketch"]));
     if (!sketch || params["profiles"] === undefined) return undefined;
@@ -3666,6 +3688,12 @@ function numberedRole(id: string, path: string, role: string, kind: string, step
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
+/** A decision with the cuts an amend's curve list already reflects (splitsSeen), or without any. */
+function withSplitsSeen(decided: Decided | undefined, seen: readonly string[] | undefined): Decided | undefined {
+  if (seen === undefined) return decided;
+  return { ...(decided ?? {}), splits_seen: seen };
+}
+
 function composeDecided(profiles: unknown, targets: unknown): Decided | undefined {
   if (profiles === undefined && targets === undefined) return undefined;
   return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };

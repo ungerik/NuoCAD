@@ -87,6 +87,37 @@ describe("surface.extrude follows a Break or Trim of a listed curve", () => {
     expectClose(area(ops), 100, 1e-9);
   });
 
+  // Value: protects=an amend that names curves after a cut keeps the list it was given (upstream follow_split_curve
+  // rewrites the stored list at the cut, so a later edit's list stands): the wall runs along the piece picked, a cut
+  // after the amend is still followed, an amend of another key keeps that, and a fresh replay agrees; fails_when=the
+  // replay follows every cut made after the extrude was created, so Edit Surface sweeps the pieces the user left out
+  // (300 mm² for a 100 mm² pick); why_new=Codex outside review of the b01cd951 port; seam=CadOps.splitsSeen and replay
+  // splitsAfter.
+  it("an amend after a cut keeps the curves it names", () => {
+    const { ops, sketch, sheet } = wall();
+    must(ops.sketch.edit({ sketch }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [15, 0] }, meta(ops, "break the line at both construction lines")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expectClose(area(ops), 300, 1e-6);
+    must(ops.amend(sheet, { curves: ["l1"] }, meta(ops, "only the first piece")));
+    expect(walls(ops, sheet)).toEqual(["side:l1"]);
+    expectClose(area(ops), 100, 1e-6);
+    // An amend of the distance alone keeps what the curve amend named.
+    must(ops.amend(sheet, { distance: 20 }, meta(ops, "a taller wall")));
+    expectClose(area(ops), 200, 1e-6);
+    // A cut after the amend is followed: l1 broken again at a new construction line keeps the wall whole.
+    must(ops.sketch.edit({ sketch }, meta(ops, "into the path a third time")));
+    must(ops.sketch.line({ points: [[5, -5], [5, 5]], construction: true }, meta(ops, "a construction line at x = 5")));
+    must(ops.sketch.break({ curve: "l1", at: [2, 0] }, meta(ops, "break the first piece")));
+    must(ops.sketch.finish({}, meta(ops, "done a third time")));
+    expect(walls(ops, sheet)).toHaveLength(2);
+    expectClose(area(ops), 200, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(area(fresh), 200, 1e-6);
+    for (let i = 0; i < 6; i++) must(ops.undo(meta(ops, "back")));
+    expectClose(area(ops), 300, 1e-6);
+  });
+
   // Value: protects=the splice itself: in place, in the order the cuts ran, a piece listed already not twice (an amend
   // that named it); fails_when=pieces are appended at the end or a later cut of a piece is lost; why_new=followSplits is
   // new; seam=none.

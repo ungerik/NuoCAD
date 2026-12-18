@@ -313,4 +313,24 @@ describe("Cancel of a pick dialog", () => {
     s().cancelDialog();
     expect(s().selection).toEqual([{ kind: "skcurve", id: circle }]);
   });
+
+  // Value: protects=a dialog whose command works only in a sketch closes when its sketch does (upstream lib.rs
+  // sketch_closed_in, #7424); fails_when=Move/Copy stays open after Finish Sketch, and its OK in the next sketch moves
+  // that sketch's curve of the same id (adversarial review of the b01cd951 port); seam=store adopt, SKETCH_ONLY_DIALOGS.
+  it("closes Move/Copy when its sketch is finished", async () => {
+    await connected();
+    const s = () => useStore.getState();
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
+    await mutated({ op: "sketch.edit", command: "sketch.circle.center", params: { center: [0, 0], radius: 5 } }, "a circle");
+    s().select({ kind: "skcurve", id: s().snapshot!.sketches.at(-1)!.curves[0]!.id });
+    await start("sketch.move");
+    expect(s().dialog?.kind).toBe("sketchMove");
+    await mutated({ op: "sketch.finish", params: {} }, "done");
+    expect(s().dialog).toBeNull();
+    // A dialog that is not sketch-only stays when a sketch closes.
+    await mutated({ op: "sketch.create", params: { plane: "XY" } }, "another sketch");
+    s().openDialog({ kind: "measure", items: [] });
+    await mutated({ op: "sketch.finish", params: {} }, "done again");
+    expect(s().dialog?.kind).toBe("measure");
+  });
 });

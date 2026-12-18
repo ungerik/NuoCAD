@@ -1274,8 +1274,11 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       const named = ids.map((id, i) => str(id, `entities[${i}]`));
       // A curve an offset follows can go: the offset is released and its copies stay as ordinary curves (upstream
       // e0c81dbd39), before the curves go so the copies' dimension leaves with the offset.
+      const constraints = new Set(m.constraints.map((c) => c.id));
       releaseOffsetsFollowing(m, deletedCurves(m, named));
-      deleteEntities(m, named);
+      // The offset's dimension named too has left with it (upstream sketch_delete sorts the ids before the release, and
+      // a constraint already gone is no error).
+      deleteEntities(m, named.filter((id) => !constraints.has(id) || m.constraints.some((c) => c.id === id)));
       pruneLinks(m);
       pruneOffsets(m);
       return { created: created(), strict: false };

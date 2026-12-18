@@ -774,6 +774,14 @@ describe("what other tools do with an offset", () => {
     must(ops.undo(meta(ops, "back again")));
     must(ops.sketch.delete({ entities: ["l1", "l5", "l6", "l7", "l8"] }, meta(ops, "the side and the copy")));
     expect(view(ops).offsets ?? []).toHaveLength(0);
+    // A source and the offset's dimension in one delete (a box select takes both): the release takes the dimension, and
+    // naming it too is no error (upstream sketch_delete sorts the ids first; the adversarial review of the b01cd951 port).
+    must(ops.undo(meta(ops, "back a third time")));
+    const dim = view(ops).constraints.find((c) => c.kind.kind === "offset_distance")!.id;
+    must(ops.sketch.delete({ entities: ["l1", dim] }, meta(ops, "a source and the dimension")));
+    expect(view(ops).offsets ?? []).toHaveLength(0);
+    expect(view(ops).constraints.some((c) => c.id === dim)).toBe(false);
+    expectBox(view(ops), ["l5", "l6", "l7", "l8"], [-2, -2], [42, 32], 1e-9);
   });
 
   it("moves a copy with its sources only, refusing the copy alone (transform_in_place: a fixed point cannot move)", () => {

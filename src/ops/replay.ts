@@ -26,7 +26,7 @@
 // src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
-import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
@@ -109,6 +109,9 @@ export interface StepResult {
   readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string };
   /** canvas.straighten: the turn it made, in radians. */
   readonly turned?: number;
+  /** A surface extrude or engrave whose listed curves a later Break or Trim cut: the curves it swept or cut, each cut
+   *  curve's pieces in its place (followSplits); what an edit dialog shows as picked. Absent when that is its list. */
+  readonly followed?: readonly string[];
   readonly memoHit: boolean;
 }
 
@@ -696,9 +699,8 @@ export class Replayer {
         if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
         // A Break or Trim of a listed curve after this step lists every piece (upstream follow_split_curve, 53fceb367d); a
         // cut before it made the curves the step picked from.
-        const at = ctx.order.get(step.stepId) ?? Infinity;
         const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : [];
-        const curves = followSplits(listed, target.model.splits, (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at);
+        const curves = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
         // Picks are checked when the step lands (curvesError); an edit of the sketch since may have deleted a picked curve
         // or made it construction geometry, which sweeps nothing.
         const gone = curves.find((id) => !target.model.curves.some((c) => c.id === id && !c.construction));
@@ -707,10 +709,10 @@ export class Replayer {
         // shared sides merged away. Index and point picks build the regions they named when the step landed.
         const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
         const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? ""]);
-        return this.buildBody(step, ctx, key, name, step.stepId, () => {
+        return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
           const loops = recorded === undefined ? [] : profileChains(selectProfiles(target.model, recorded));
           return this.kernel.extrudeSheet(sheetChains(loops, curveChains(target.model, curves)), target.frame, extent);
-        });
+        }));
       }
       case "surface.thicken": {
         const t = p["thickness"];
@@ -1845,8 +1847,8 @@ export class Replayer {
     const tool = p["tool"] as EngraveTool;
     // A Break or Trim of a listed curve after this step lists every piece in its place, as surface.extrude follows them
     // (upstream follow_split_curve, 53fceb367d, covers surface.extrude only; owner decision 2026-12-18 for engrave).
-    const at = ctx.order.get(step.stepId) ?? Infinity;
-    const ids = Array.isArray(p["curves"]) ? followSplits(p["curves"].map(String), target.model.splits, (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at) : null;
+    const listed = Array.isArray(p["curves"]) ? p["curves"].map(String) : null;
+    const ids = listed ? followSplits(listed, target.model.splits, splitsAfter(step, ctx)) : null;
     const curves = [];
     for (const id of ids ?? target.model.curves.filter((c) => !c.construction).map((c) => c.id)) {
       const c = target.model.curves.find((x) => x.id === id);
@@ -1876,7 +1878,7 @@ export class Replayer {
       }
       const key = hash([...shape, "face", located.ref, located.at, body.maker, ctx.stepHash.get(body.step) ?? ""]);
       const role = located.info.role;
-      return this.buildBodies(step, ctx, key, [body.name], () => {
+      return followedIn(listed, ids, this.buildBodies(step, ctx, key, [body.name], () => {
         const geometry = this.reads.faceGeometry(body.body, located.at);
         if (!geometry) throw new RangeError(`face ${role} is not on ${body.name}`);
         if (!geometry.plane) throw new NotPorted(`face ${role} is curved: an engrave on a curved face (a cylinder wall, a round, a ring of faces tangent to each other) is not ported yet; pick a flat face, or leave out face to cut from the sketch's plane`);
@@ -1888,7 +1890,7 @@ export class Replayer {
         const off = pathSamples(pieces).find((q) => !onFacePolygons(polys, q.at, 1e-5));
         if (off) throw new RangeError(`curve ${off.curveId} runs off face ${role} at (${mm(off.at[0])}, ${mm(off.at[1])}) in the sketch: the curves of an engrave on a face must lie on it`);
         return this.engraveInto(ctx, step, frame, n, pieces, tool, [body], true);
-      });
+      }));
     }
     const all = this.extrudeScope(step, folded, ctx, "cut", false);
     if ("result" in all) return all;
@@ -1897,10 +1899,10 @@ export class Replayer {
     const scope = { targets: solids, named: all.named };
     if (!scope.targets.length) return failed("there is no body to engrave: the design has no body before this step");
     const key = hash([...shape, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
-    return this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
+    return followedIn(listed, ids, this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => {
       this.refuseEngraveOnWalls(scope.targets, target.frame, pieces);
       return this.engraveInto(ctx, step, target.frame, target.frame.normal, pieces, tool, scope.targets, scope.named);
-    });
+    }));
   }
 
   /** The groove cut from the targets: refused where a curve bends tighter than the groove's half width (the swept section
@@ -2661,7 +2663,21 @@ function trimmedBefore(t: TrimmedPath, before: SketchModel): string[] {
   return [...new Set(t.trimmed.map((x) => ("trimmed" in x ? x.trimmed : x.deleted)))].filter((id) => was.has(id));
 }
 
-/** A recorded `decided.trimmed`, when it has that shape (a log written by hand may hold anything). */
+/** A surface extrude's or engrave's result with the curves it followed (StepResult.followed) when a cut changed its list. */
+function followedIn(listed: readonly string[] | null, followed: readonly string[] | null, r: { result: StepResult }): { result: StepResult } {
+  if (!listed || !followed || canonical(listed) === canonical(followed)) return r;
+  return { result: { ...r.result, followed } };
+}
+
+/** The cuts a surface extrude or engrave follows (followSplits): a Break or Trim that ran after the step, except one whose
+ *  pieces an amend of the step already named (`decided.splits_seen`, CadOps.splitsSeen). */
+function splitsAfter(step: FoldedStep, ctx: Ctx): (split: CurveSplit) => boolean {
+  const at = ctx.order.get(step.stepId) ?? Infinity;
+  const seen = new Set(trimmedRecord(step.decided?.["splits_seen"]) ?? []);
+  return (x) => x.step !== undefined && (ctx.order.get(x.step) ?? -Infinity) > at && !seen.has(x.step);
+}
+
+/** A recorded list of ids (`decided.trimmed`, `decided.splits_seen`), when it has that shape (a log written by hand may hold anything). */
 function trimmedRecord(v: unknown): readonly string[] | undefined {
   return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : undefined;
 }

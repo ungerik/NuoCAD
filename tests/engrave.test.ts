@@ -390,4 +390,27 @@ describe("solid.engrave follows a Break or Trim of a listed curve", () => {
       close(removed(ops), want);
     });
   }
+
+  // Value: protects=an amend of the curves after a cut keeps the list it names, as upstream's stored list stands once a
+  // later edit sets it; fails_when=Edit Engrave cuts the pieces the user left out (the whole 30 mm groove for a 10 mm
+  // pick); why_new=Codex outside review of the b01cd951 port; seam=CadOps.splitsSeen and replay splitsAfter.
+  it("an amend after a Break keeps the piece it names", () => {
+    const { ops, path } = blockPath((o) => {
+      line(o, [[5, 15], [35, 15]]);
+      for (const x of [15, 25]) must(o.sketch.line({ points: [[x, 5], [x, 25]], construction: true }, meta(o, `a construction line at x = ${x}`)));
+    });
+    const r = must(engrave(ops, { sketch: path.feature, curves: ["l1"], tool: V90 }));
+    must(ops.sketch.edit({ sketch: path.feature }, meta(ops, "back into the path")));
+    must(ops.sketch.break({ curve: "l1", at: [20, 15] }, meta(ops, "break the line")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    close(removed(ops), A * 30 + CONE);
+    // Edit Engrave shows the pieces as picked (foldedSteps `curves`), and OK with them keeps the whole groove.
+    const shown = () => ops.foldedSteps().find((s) => s.stepId === r.feature)!.curves;
+    expect(shown()).toEqual(["l1", "l4", "l5"]);
+    must(ops.amend(r.feature, { curves: [...shown()!], tool: { ...V90, depth: 2 } }, meta(ops, "OK with the curves shown")));
+    close(removed(ops), A * 30 + CONE);
+    must(ops.amend(r.feature, { curves: ["l1"] }, meta(ops, "only the first piece")));
+    close(removed(ops), A * 10 + CONE);
+    expect(shown()).toBeUndefined();
+  });
 });

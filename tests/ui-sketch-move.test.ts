@@ -10,7 +10,7 @@ import type { OpResult, SketchView } from "../src/ops/cadops.js";
 import type { OpCall } from "../src/runtime/protocol.js";
 import type { CallsFile, RecordedCall } from "../src/runtime/record.js";
 import { start } from "../src/ui/actions.js";
-import { anchorDragTarget, anchorOnGrid, anchorOnLine, anchorStep, dragStart, exactLength, moveCall, newMoveDialog, pickIntoMove, placeAnchor, placed, poseOf, shownLines, translateDrag, turnBetween, turnDrag, typeAnchor, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
+import { anchorDragTarget, anchorOnGrid, anchorOnLine, anchorStep, clearCenter, dragStart, exactLength, moveCall, newMoveDialog, pickIntoMove, placeAnchor, placed, poseOf, shownLines, translateDrag, turnBetween, turnDrag, typeAnchor, withAnchor, type Pose, type SketchMoveDialogState } from "../src/ui/dialogs/sketchMove.js";
 import { sketchMoveClick } from "../src/ui/sketch/moveDialog.js";
 import { activeSketch } from "../src/ui/sketch/tools.js";
 import { useStore } from "../src/ui/store.js";
@@ -119,6 +119,27 @@ describe("the Move/Copy dialog", () => {
       expect(b[1]).toBeCloseTo(a[1], 9);
     }
     expect(moveCall(next, sk)).toMatchObject({ params: { angle: 90, center: corner } });
+  });
+
+  // Value: protects=a Center cleared after a turn is typed (its chip's × or a second click on its point): the pivot falls
+  // back to the middle of the entities and the move is rewritten for it, so the staged geometry stays; fails_when=the
+  // fields stay those of the picked point's pivot, so the line jumps 35 mm (adversarial review of the b01cd951 port);
+  // seam=sketchMove.ts clearCenter, pickIntoMove.
+  it("keeps the staged geometry when the Center is cleared after a turn", () => {
+    const sk = { curves: [{ id: "l1", type: "line", start: "a", end: "b", construction: false }], points: [{ id: "a", pos: [0, 0] }, { id: "b", pos: [10, 0] }, { id: "p", pos: [20, 20] }] } as unknown as SketchView;
+    const d: SketchMoveDialogState = { ...newMoveDialog(["l1"]), angle: "90 deg" };
+    const picked = { ...d, ...(pickIntoMove(d, sk, { kind: "skpoint", id: "p" }) as Partial<SketchMoveDialogState>) };
+    const before = poseOf(picked, sk) as Pose;
+    for (const cleared of [clearCenter(picked, sk), pickIntoMove(picked, sk, { kind: "skpoint", id: "p" }) as Partial<SketchMoveDialogState>]) {
+      expect(cleared.center).toBeNull();
+      const after = poseOf({ ...picked, ...cleared }, sk) as Pose;
+      expect(after.c).toEqual([5, 0]);
+      for (const q of [[0, 0], [10, 0]] as const) {
+        const [a, b] = [placed(before, q), placed(after, q)];
+        expect(b[0]).toBeCloseTo(a[0], 6);
+        expect(b[1]).toBeCloseTo(a[1], 6);
+      }
+    }
   });
 
   // Value: protects=what a handle's drag writes (canvas.rs sketch_move_drag): the value at the press plus the drag

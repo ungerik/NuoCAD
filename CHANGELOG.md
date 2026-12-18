@@ -107,7 +107,8 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   - Deleting a curve an offset follows releases the offset (e0c81dbd39, 88d156f2de; `releaseOffsetsFollowing`):
     its copies stay as plain curves and their distance dimension goes, as upstream's plain release. A Trim that
     takes a whole source away is still refused, as upstream's. The `sketch-offset-modify` session was recorded
-    again: its refused "a source cannot go alone" step now lands.
+    again: its refused "a source cannot go alone" step now lands. A source and the offset's dimension named in one
+    delete is no error: the release takes the dimension (as upstream's `sketch_delete`, which sorts the ids first).
   - Offset leaves out a short line its neighbours' copies overrun and joins them at their crossing (6c157cd66c,
     694dad64cd, 241d58d2cc, #32535; `withoutOverrunLines`): upstream's 62 × 48 rectangle with a 0.8 mm cut corner
     offsets 4.5 mm inward as four lines, where it was refused. An amend the refresh refuses reports "over-constrain
@@ -123,6 +124,10 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
     `solid.engrave`'s `curves` (NuoCAD's own command) follow the same way, beyond upstream's change (owner decision
     2026-12-18; `tests/engrave.test.ts`, and the `engrave` session gains a Break after the V cut). Tests: `tests/surface-follow-split.test.ts`; the `surfaces` session gains a
     fence wall broken and trimmed after the sweep.
+    An amend that names `curves` takes its list as given, as upstream's stored list stands once an edit sets it: the
+    cuts the sketch had then are recorded (`decided.splits_seen`, `cadops.ts` `splitsSeen`) and only later ones are
+    followed, so Edit Surface or Edit Engrave after a Break no longer sweeps or cuts the pieces left out. Edit Engrave
+    starts from the list as followed (the snapshot step's `curves`, `StepResult.followed`).
   - Fillet of a whole circle and a line at their first crossing, `at` keeping the half of the circle it lies on
     (cafbfa4851, f39ef9d5b1, 6e83f1dac2, f8c263a280; `src/sketch/corners.ts` `openCircleCorner`); `at` left
     `sketch.fillet`'s `rejectedModes`. Until the T-junction work (#28556) a line held past the circle is refused;
@@ -144,7 +149,8 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   to the canvas step and 5° (Alt, Ctrl or Cmd frees them); Move Anchor moves only the pivot, snapping to lines and
   the grid. NuoCAD's two-click Move tool is gone. Not ported: the 3D manipulator (`spatial`, `rotation` stay
   refused), expressions in the fields, Tab between fields; with no Center the turn goes about the shown pivot, not
-  the sketch origin. Tests: `tests/ui-sketch-move.test.ts`, `tests/sketch-move-handles-overlay.test.ts`, session
+  the sketch origin. Picking or clearing a Center after a turn is typed keeps the staged geometry where it is (X and
+  Y Distance are written for the new pivot). Tests: `tests/ui-sketch-move.test.ts`, `tests/sketch-move-handles-overlay.test.ts`, session
   `sketch-move-copy`.
 - **Smaller UI ports:**
   - Double Esc no longer finishes a sketch by default; a stored on from before is read as off once
@@ -152,6 +158,9 @@ upstream commit. What is left is in `TODOS.md` "Upstream changes found at b01cd9
   - Cancel puts back the selection Fillet, Combine, Pattern, Offset, Move/Copy, Measure or Intersect took, unless the design or
     open sketch changed, something newer was selected or a replay runs (787e78ab39, aff37b258d, e82b91ef5b without
     its construction-window half; `src/ui/store.ts` `cancelDialog`).
+  - Move/Copy, Offset, the sketch patterns and Intersect close when their sketch is finished or another opens
+    (lib.rs `sketch_closed_in`, #7424; `src/ui/store.ts` `SKETCH_ONLY_DIALOGS`), so an OK cannot act on the next
+    sketch's curves of the same ids.
   - The Undo and Redo tooltips name the next change, "Undo Extrude (Ctrl+Z)" (a9de4af40e; `cadops.ts`
     `nextUndoRedo`, the snapshot's `undoRedo`, `AppBar.tsx`).
   - The Join and Fillet previews keep the body's colour and tint only the faces they add, found by step id in each
