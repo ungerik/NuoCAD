@@ -1,0 +1,123 @@
+// Agent access (docs/plans/2026-12-18-agent-views.md, step V0): with Preferences › Compute › Agent access on and the
+// tab paired with nuocad-bridge, a local agent (Claude Code, Codex) works in this tab over MCP. The tab runs NuoCAD's
+// own tools on a runtime session of its own: a MessagePort `connect`ed to the app's worker (runtime/serve.ts), so what
+// the agent changes reaches the user's view as any other client's change does (a pushed revision), and its undo
+// history is the design's. The link to the bridge is link.ts; this file starts and stops it with the setting and keeps
+// its state for the Preferences page and the status chip.
+
+import { create } from "zustand";
+import { toolContext, type ToolContext } from "../../mcp/context.js";
+import { nuocadResources } from "../../mcp/resources.js";
+import { nuocadTools } from "../../mcp/tools.js";
+import { RuntimeClient, type Transport } from "../../runtime/client.js";
+import { PROTOCOL, type Connect } from "../../runtime/protocol.js";
+import { useCompute, type ComputeSettings } from "../compute.js";
+import { startAgentLink, type AgentCall, type AgentLink, type LinkState } from "./link.js";
+
+interface AgentState {
+  readonly link: LinkState;
+  /** The call running now, for the status chip. */
+  readonly call: AgentCall | null;
+}
+
+export const useAgent = create<AgentState>(() => ({ link: { state: "off" }, call: null }));
+
+/** The worker the app runs on: the agent's session is a further client of it. */
+let runtime: Transport | Worker | null = null;
+let running: { readonly link: AgentLink; readonly client: RuntimeClient; readonly ctx: ToolContext; readonly url: string; readonly token: string } | null = null;
+
+/** A session of its own on the app's runtime, or null when the runtime is not a worker that takes further clients. */
+function agentSession(): { client: RuntimeClient; ctx: ToolContext } | null {
+  const worker = runtime as { postMessage?: (message: unknown, transfer: Transferable[]) => void } | null;
+  if (typeof worker?.postMessage !== "function" || typeof MessageChannel !== "function") return null;
+  const channel = new MessageChannel();
+  try {
+    worker.postMessage({ nuocad: PROTOCOL, kind: "connect", port: channel.port2 } satisfies Connect, [channel.port2]);
+  } catch {
+    return null;
+  }
+  const client = new RuntimeClient(channel.port1);
+  return { client, ctx: toolContext(client) };
+}
+
+function stop(): void {
+  if (!running) return;
+  const r = running;
+  running = null;
+  r.link.stop();
+  r.ctx.dispose();
+  void r.client.close();
+  useAgent.setState({ call: null });
+}
+
+function start(s: ComputeSettings, takeover: boolean): void {
+  const session = agentSession();
+  if (!session) {
+    useAgent.setState({ link: { state: "failed", detail: "This NuoCAD runs its CAD runtime where a second client cannot reach it, so an agent cannot work in it." } });
+    return;
+  }
+  const link = startAgentLink({
+    bridgeUrl: s.bridgeUrl,
+    token: s.bridgeToken,
+    surface: { tools: nuocadTools(), resources: nuocadResources(), context: session.ctx },
+    fetch: globalThis.fetch.bind(globalThis),
+    takeover,
+    onState: (state) => useAgent.setState({ link: state }),
+    onCall: (call) => useAgent.setState({ call }),
+  });
+  running = { link, ...session, url: s.bridgeUrl, token: s.bridgeToken };
+}
+
+/** Links when Agent access is on and the tab is paired, unlinks when either goes; a changed bridge address or token
+ *  links anew. */
+function follow(s: ComputeSettings): void {
+  const wanted = s.agentAccess && s.bridgeToken !== "" && runtime !== null;
+  if (running && (!wanted || running.url !== s.bridgeUrl || running.token !== s.bridgeToken)) stop();
+  if (wanted && !running) start(s, false);
+  if (!wanted) useAgent.setState({ link: s.agentAccess && !s.bridgeToken ? { state: "unpaired", detail: "Pair NuoCAD with the bridge first (below)." } : { state: "off" } });
+}
+
+let unsubscribe: (() => void) | null = null;
+
+/** Called when the app mounts on its runtime (mount.tsx); answers the call that stops agent access again. */
+export function attachAgentAccess(onRuntime: Transport | Worker): () => void {
+  runtime = onRuntime;
+  unsubscribe?.();
+  unsubscribe = useCompute.subscribe((state, before) => {
+    if (state.settings !== before.settings) follow(state.settings);
+  });
+  follow(useCompute.getState().settings);
+  return () => {
+    unsubscribe?.();
+    unsubscribe = null;
+    stop();
+    runtime = null;
+    useAgent.setState({ link: { state: "off" } });
+  };
+}
+
+/** Moves the agent link to this tab from the one that holds it. */
+export function takeOverAgentLink(): void {
+  const s = useCompute.getState().settings;
+  if (!s.agentAccess || !s.bridgeToken || runtime === null) return;
+  stop();
+  start(s, true);
+}
+
+/** What the agent link's state says to the user. */
+export function agentLinkText(l: LinkState): { readonly text: string; readonly good: boolean } {
+  switch (l.state) {
+    case "off":
+      return { text: "Off.", good: false };
+    case "connecting":
+      return { text: "Linking to the bridge… (Chrome may be asking whether NuoCAD may reach devices on your local network)", good: false };
+    case "linked":
+      return { text: "Linked: an agent connected to the bridge works in this tab.", good: true };
+    case "taken":
+      return { text: `Another NuoCAD tab holds the agent link. ${l.detail}`, good: false };
+    case "unpaired":
+    case "unreachable":
+    case "failed":
+      return { text: l.detail, good: false };
+  }
+}

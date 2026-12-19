@@ -23,9 +23,9 @@ import {
   type ServerCapabilities,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolContext } from "./context.js";
-import { matchTemplate, type Prompt, type Resource, type ResourceContent } from "./resources.js";
+import { callToolResult, findResource, McpRequestError, readResource, resourceList, resourceTemplateList } from "./dispatch.js";
+import { matchTemplate, type Prompt, type Resource } from "./resources.js";
 import { callTool, listTools, type Tool } from "./tool.js";
-import { isRecord } from "../util/json.js";
 
 export interface ServerOptions {
   /** The server's identity in the client's `initialize`. */
@@ -59,42 +59,16 @@ export function createServer(options: ServerOptions): Server {
   const server = new Server({ name: options.name, version: options.version }, { capabilities, ...(options.instructions !== undefined ? { instructions: options.instructions } : {}) });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await listTools(tools, ctx) }));
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const r = await callTool(tools, req.params.name, req.params.arguments ?? {}, ctx);
-    const structured = r.structured;
-    return {
-      content: [{ type: "text" as const, text: r.text }],
-      // structuredContent is an object: a value that is none (a list, a number) is carried under `value`.
-      structuredContent: isRecord(structured) ? structured : { value: structured },
-      ...(r.isError ? { isError: true } : {}),
-    };
-  });
+  server.setRequestHandler(CallToolRequestSchema, async (req) => callToolResult(await callTool(tools, req.params.name, req.params.arguments ?? {}, ctx)));
 
   /** URIs a client subscribed to: told when the push their resource changes with arrives. */
   const subscribed = new Set<string>();
   if (resources.length) {
-    const fixed = resources.filter((r) => r.uri !== undefined);
-    const templates = resources.filter((r) => r.uriTemplate !== undefined);
-    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-      resources: fixed.map((r) => ({ uri: r.uri!, name: r.name, ...meta(r) })),
-    }));
-    server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
-      resourceTemplates: templates.map((r) => ({ uriTemplate: r.uriTemplate!, name: r.name, ...meta(r) })),
-    }));
-    const find = (uri: string): { resource: Resource; vars: Record<string, string> } => {
-      const exact = fixed.find((r) => r.uri === uri);
-      if (exact) return { resource: exact, vars: {} };
-      for (const r of templates) {
-        const vars = matchTemplate(r.uriTemplate!, uri);
-        if (vars) return { resource: r, vars };
-      }
-      throw new McpError(ErrorCode.InvalidParams, `no resource ${uri}`, { uri });
-    };
-    server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
-      const { resource, vars } = find(req.params.uri);
-      const content = await resource.read(req.params.uri, vars, ctx);
-      return { contents: [contentOf(req.params.uri, resource.mimeType, content)] };
-    });
+    server.setRequestHandler(ListResourcesRequestSchema, async () => resourceList(resources));
+    server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => resourceTemplateList(resources));
+    // An unknown resource is the client's error (InvalidParams), as MCP has it.
+    const find = (uri: string) => asMcpError(() => findResource(resources, uri));
+    server.setRequestHandler(ReadResourceRequestSchema, async (req) => asMcpError(() => readResource(resources, req.params.uri, ctx)));
     server.setRequestHandler(SubscribeRequestSchema, async (req) => {
       find(req.params.uri); // refuses an unknown one
       subscribed.add(req.params.uri);
@@ -250,15 +224,15 @@ function refuse(res: HttpResponse, status: number, message: string): void {
   res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }));
 }
 
-function contentOf(uri: string, mimeType: string | undefined, content: ResourceContent): { uri: string; mimeType?: string; text: string } | { uri: string; mimeType?: string; blob: string } {
-  const type = mimeType !== undefined ? { mimeType } : {};
-  if (typeof content === "string") return { uri, ...type, text: content };
-  if (content instanceof Uint8Array) return { uri, ...type, blob: Buffer.from(content).toString("base64") };
-  return { uri, ...(mimeType !== undefined ? type : { mimeType: "application/json" }), text: JSON.stringify(content.json, null, 2) };
-}
-
-function meta(r: Resource): { title?: string; description?: string; mimeType?: string } {
-  return { ...(r.title ? { title: r.title } : {}), ...(r.description ? { description: r.description } : {}), ...(r.mimeType ? { mimeType: r.mimeType } : {}) };
+/** The SDK's error for a refusal of dispatch.ts, so the client gets its JSON-RPC code. */
+function asMcpError<T>(f: () => T): T {
+  const convert = (e: unknown) => (e instanceof McpRequestError ? new McpError(e.code, e.message, e.data) : e);
+  try {
+    const v = f();
+    return (v instanceof Promise ? v.catch((e: unknown) => Promise.reject(convert(e))) : v) as T;
+  } catch (e) {
+    throw convert(e);
+  }
 }
 
 function checkUnique(kind: string, names: readonly string[]): void {

@@ -140,8 +140,8 @@ The browser cannot start programs, cannot reach a GPU, and cannot reliably call 
 CORS needs the far side's consent, and Chrome's Local Network Access asks the person before a public page may call
 `127.0.0.1` at all. `nuocad-bridge` is a small Node program on `127.0.0.1` that does those things for the app, after
 the app has paired with it. It is the helper design.md plans for local MCP ("Local MCP in browser and Electron"), in
-its compute role: the MCP relay joins the same process later, on the same port (8765), behind the same checks
-(`/mcp` answers 501 until then).
+two roles on one port (8765) behind the same checks: compute jobs, and the MCP relay through which a local agent works
+in the NuoCAD tab that turned on Agent access (below, "MCP relay").
 
 The package is `nuocad`, private and installed from its packed tarball (docs/library.md), not from a registry:
 install it first, then run the command in that project with `npx --no-install`, so npx never fetches a public package
@@ -149,12 +149,12 @@ of the same name:
 
 ```
 npm install <path-to>/nuocad-<version>.tgz
-npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config]
+npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--example-config] [--mcp-setup]
 ```
 
 (`./node_modules/.bin/nuocad-bridge` is the same command.)
 
-It prints its adapters, the web origins it allows and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
+It prints its adapters, the web origins it allows, its MCP endpoint and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
 running, stops the programs it started (only those), and exits.
 
 ### Security model
@@ -206,6 +206,40 @@ All JSON; errors are `{"error": {"code", "message"}}` with the codes listed unde
 `svg.vectorize`'s input is `{image_base64, temperature?, max_tokens?}` (the padded PNG) and its result `{svg, meta:
 {model, tokens, takes}}`. The app reads events over `fetch` (an `EventSource` cannot send the token) and deletes its
 job when the person cancels or the app gives up. A reader that disconnects leaves the job running.
+
+### MCP relay
+
+A local agent (Claude Code, Codex) works in the open NuoCAD tab through the bridge
+(`docs/plans/2026-12-18-agent-views.md`, step V0; `src/bridge/relay.ts`). The tab runs NuoCAD's MCP tools on a runtime
+session of its own; the bridge only forwards. Its transport is the one GATE-LOCAL-BRIDGE chose
+(`scripts/gates/local-bridge/README.md`): the tab holds an event stream open and posts its answers.
+
+- **Turning it on.** Preferences › Compute › Agent access, with the tab paired (the same pairing as compute). The tab
+  then links; Chrome asks once whether the site may reach devices on the local network. A status chip in the app bar
+  says whether the link holds and names the call the agent is making. One tab holds the link; another tab says so
+  and offers Take Over.
+- **The agent's side.** `/mcp` speaks MCP over Streamable HTTP and needs the client credential: a random token made
+  on the first start and kept beside the state file (`bridge-mcp-token`, mode 0600). `nuocad-bridge --mcp-setup`
+  prints the commands that add the endpoint to Claude Code (`claude mcp add --transport http … --header
+  "Authorization: Bearer …"`) and Codex (`codex mcp add … --bearer-token-env-var NUOCAD_MCP_TOKEN`). A request with
+  an `Origin` is refused: `/mcp` is for local programs, not web pages.
+- **No tab, no call, but always the tools.** Without a linked tab, `tools/list` answers the list the last tab sent
+  (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked, and every call answers
+  `Unavailable`. Codex does not follow `tools/list_changed`, and an error from `tools/list` loses the server for a
+  client's session, so the list never fails. A mutation is never queued for a tab that comes back.
+- **Timeouts.** A request the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
+  `sideEffects: "unknown"`: the agent reads the state before calling again.
+- **Sessions.** At most 64 agent sessions; the least recently used is closed past that (Claude Code never ends its
+  own).
+- **The MCP SDK** is an optional peer: a bridge without it runs compute jobs and says at start that MCP is off.
+
+| Request (the tab's link, with the pairing token) | Answer |
+|---|---|
+| `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId}`, then `request` `{id, method, params}` for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
+| `POST /v1/tab/answers` `{tabId, id, result}` or `{tabId, id, error: {code?, message}}` | `{ok: true}`; 409 when no such request waits for this tab |
+| `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands"}` | `{ok: true}`: an agent that subscribed to a resource is told it changed; a new command list tells every agent the tools changed |
+
+`GET /v1/health` gains `mcp: {available, linked, sessions}` for a paired caller.
 
 ### Config
 

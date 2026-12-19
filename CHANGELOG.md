@@ -4,6 +4,24 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: a local agent works in the open tab (2026-12-19)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V0 of `docs/plans/2026-12-18-agent-views.md`, after
+GATE-LOCAL-BRIDGE (`scripts/gates/local-bridge/README.md`) chose the link between the bridge and the tab.
+
+- **Agent access** (Preferences › Compute): with it on and the tab paired with `nuocad-bridge`, a local agent (Claude
+  Code, Codex) reads and changes the design open in the tab over MCP. Its changes land in the history like the user's
+  and show at once; a chip in the app bar says whether the link holds and what the agent is doing. One tab holds the
+  link; another offers Take Over.
+- **`nuocad-bridge` relays MCP:** `/mcp` (Streamable HTTP, with a client credential kept in the state directory) and
+  the tab's link (`/v1/tab/requests`, `/v1/tab/answers`, `/v1/tab/events`). `nuocad-bridge --mcp-setup` prints the
+  commands that add it to Claude Code and Codex. Without a tab the tools are still listed and every call answers
+  `Unavailable`; a request the tab leaves unanswered for 60 s answers `Unavailable` with its side effects unknown.
+  Without the optional MCP SDK the bridge runs compute only.
+- **`src/mcp/dispatch.ts`:** MCP's tool and resource requests answered from tools and resources as values, without the
+  SDK; `nuocad/mcp/server` answers through it too.
+- **Preferences › Compute's notes** with inline code flow as text again instead of breaking into columns.
+
 ## Unreleased: components (step C1), ported from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **C1 (components)**

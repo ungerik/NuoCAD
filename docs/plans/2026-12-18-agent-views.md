@@ -1,6 +1,6 @@
 # Plan: agent views in the open app, the MCP debug window, and views as test oracles
 
-Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE (V0's first task) passed the same day. V0 builds next.
+Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day. V1 (the debug window) is next.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -349,6 +349,14 @@ debug token always, to an agent only when the app runs in development mode.
 | V4 Headless views | `thumbnail.ts` grown into the offscreen renderer; view tools in `nuocad-mcp`; view reads in calls files; Export as a calls file | V3 | ~1 week / ~1 day |
 | V5 Sketch-plane picture and checks | `TODOS.md`'s picture of one sketch plane (orthographic, mm per pixel, layers, a region in mm); upstream's `compare_picture`; the renderer parity test | V4 | ~1.5 weeks / ~1.5 days |
 | V6 Electron | design.md's ELECTRON-MCP: a local MCP server in the main process (the same forwarder, `/mcp` and `/debug` on loopback), the link over preload IPC | an Electron edition | not estimated |
+
+**V0 built 2026-12-19:** the relay in `nuocad-bridge` (`src/bridge/relay.ts`, the client credential and
+`--mcp-setup` in `mcpToken.ts`), the tab's link and Agent access (`src/ui/agent/`, Preferences › Compute, the app
+bar's chip), MCP requests answered from values without the SDK in one place for the tab and `nuocad/mcp/server`
+(`src/mcp/dispatch.ts`), tested end to end in `tests/bridge-mcp.test.ts` and checked by hand: Claude Code built a box
+in the dev app's tab and Codex read it back, and the tab relinked after the bridge restarted. Beyond the plan: the
+tab tells the bridge when the design or the command list changed (`POST /v1/tab/events`), so resource subscriptions
+work through the relay.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

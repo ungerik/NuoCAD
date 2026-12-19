@@ -1,13 +1,15 @@
 // nuocad-bridge's HTTP server (docs/compute-bridge.md; design.md "Local MCP in browser and Electron"): the local helper a
-// browser tab cannot be, on 127.0.0.1 only. This step gives it the compute role (compute/bridgeProtocol.ts); the MCP relay
-// design.md plans joins the same process later, on the same port, behind the same checks:
+// browser tab cannot be, on 127.0.0.1 only. Two roles on one port, behind the same checks: compute jobs
+// (compute/bridgeProtocol.ts) and the MCP relay (relay.ts), through which a local agent works in the linked NuoCAD tab:
 //
 //   - Host must be 127.0.0.1:<port> or localhost:<port> (a page on another name that resolves here, DNS rebinding, is
 //     refused).
 //   - Origin, when a browser sends one, must be an allowed origin (the app's dev and hosted origins, from the config);
 //     a request without Origin comes from a local program, which still needs the token.
 //   - Pairing: the bridge prints a short-lived code; POST /v1/pair trades it once for a bearer token (pairing.ts). Every
-//     job request carries the token.
+//     job request and the tab's agent link (/v1/tab/) carry the token.
+//   - /mcp is for local agents, not web pages: a request with an Origin is refused, and every request carries the
+//     client credential (mcpToken.ts).
 //   - Bodies are capped, results kept for a while and then dropped, one queue per adapter (one GPU job at a time).
 //   - Chrome's Local Network Access: a public page calling 127.0.0.1 asks the person's permission; the preflight answer
 //     carries Access-Control-Allow-Private-Network for browsers that still send the older Private Network Access
@@ -22,7 +24,9 @@ import type { ComputeEnv, Progress } from "../compute/types.js";
 import type { ChildProcess } from "node:child_process";
 import { openAiChatAdapter, stopTree, subprocessAdapter, type Adapter } from "./adapters.js";
 import { takesKind, type BridgeSettings } from "./config.js";
+import { mcpClientToken, mcpTokenFile, toolsFile } from "./mcpToken.js";
 import { Pairing } from "./pairing.js";
+import type { Relay } from "./relay.js";
 import { errorText } from "../util/error.js";
 
 /** The largest body /v1/pair takes. */
@@ -109,6 +113,12 @@ export interface BridgeOptions {
   readonly adapters?: readonly Adapter[];
   readonly env?: ComputeEnv;
   readonly now?: () => number;
+  /** The MCP client credential (tests); by default the one kept in the state directory (mcpToken.ts). */
+  readonly mcpToken?: string;
+  /** How long the relay waits for the tab (tests); default 60 s. */
+  readonly relayTimeoutMs?: number;
+  /** MCP sessions kept at once (tests); default 64. */
+  readonly maxMcpSessions?: number;
 }
 
 export interface Bridge {
@@ -118,6 +128,10 @@ export interface Bridge {
   close(): Promise<void>;
   readonly pairing: Pairing;
   readonly port: number | null;
+  /** The MCP client credential an agent sends to /mcp. */
+  readonly mcpToken: string;
+  /** Why /mcp is not served (the MCP SDK is not installed), or null once the relay runs; null before listen too. */
+  readonly relayProblem: string | null;
 }
 
 const json = (res: http.ServerResponse, status: number, body: unknown) => {
@@ -177,6 +191,9 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
     now,
     print: (code, minutes) => log(`Pairing code: ${code} (enter it in NuoCAD's Preferences › Compute within ${minutes} minute${minutes === 1 ? "" : "s"})`),
   });
+  const mcpToken = options.mcpToken ?? mcpClientToken(mcpTokenFile(settings.stateFile));
+  let relay: Relay | null = null;
+  let relayProblem: string | null = null;
   const jobs = new Map<string, Job>();
   const purgeTimers = new Set<ReturnType<typeof setTimeout>>();
   let port: number | null = null;
@@ -272,6 +289,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       if (route === "GET /v1/health") {
         const body: HealthReply = { ok: true, name: BRIDGE_NAME, version: options.version, paired };
         if (!paired) return json(res, 200, body);
+        const mcp = relay ? { available: true, ...relay.status() } : { available: false, linked: false, sessions: 0 };
         const adapterHealth: AdapterHealth[] = await Promise.all(
           adapters.map(async (a) => {
             const q = queues.get(a.name)!;
@@ -279,7 +297,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
             return { name: a.name, type: a.type, kinds: a.kinds, ...h, queued: q.waiting.length, running: q.running };
           }),
         );
-        return json(res, 200, { ...body, adapters: adapterHealth });
+        return json(res, 200, { ...body, adapters: adapterHealth, mcp } satisfies HealthReply);
       }
       if (route === "POST /v1/pair") {
         const b = await readJson(req, PAIR_BODY_BYTES);
@@ -338,8 +356,17 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
         }
         return refuse(res, 405, "malformed", `${req.method} is not a method of ${url.pathname}`);
       }
-      // Where design.md's MCP relay will answer (POST /mcp, and the browser's WebSocket), behind these same checks.
-      if (url.pathname === "/mcp") return refuse(res, 501, "unsupported", "this bridge does not relay MCP yet");
+      if (url.pathname.startsWith("/v1/tab/")) {
+        if (!paired) return refuse(res, 401, "auth", auth ? "The bridge does not know this token (it was unpaired, or its state file was removed): pair again." : "The bridge needs the token pairing gave.");
+        if (!relay) return refuse(res, 501, "unsupported", relayProblem ?? "the MCP relay is not running");
+        return await relay.tab(req, res, url);
+      }
+      if (url.pathname === "/mcp") {
+        if (origin !== undefined) return refuse(res, 403, "auth", "the MCP endpoint is for local agents, not web pages");
+        if (auth !== mcpToken) return refuse(res, 401, "auth", "the MCP endpoint needs the bridge's client credential: run nuocad-bridge --mcp-setup for the commands that add it to Claude Code and Codex");
+        if (!relay) return refuse(res, 501, "unsupported", relayProblem ?? "the MCP relay is not running");
+        return await relay.mcp(req, res);
+      }
       return refuse(res, 404, "server", `nothing at ${route}`);
     } catch (e) {
       if (!res.headersSent) refuse(res, 500, "server", errorText(e));
@@ -352,7 +379,18 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
     get port() {
       return port;
     },
-    listen(p = settings.port) {
+    mcpToken,
+    get relayProblem() {
+      return relayProblem;
+    },
+    async listen(p = settings.port) {
+      // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs.
+      try {
+        const { createRelay } = await import("./relay.js");
+        relay = createRelay({ version: options.version, log, maxAnswerBytes: settings.maxRequestBytes, toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
+      } catch (e) {
+        relayProblem = `the MCP relay needs @modelcontextprotocol/sdk installed beside NuoCAD (npm install @modelcontextprotocol/sdk): ${errorText(e)}`;
+      }
       return new Promise((resolve, reject) => {
         server.once("error", reject);
         // Loopback only: never 0.0.0.0, never another interface.
@@ -364,6 +402,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       });
     },
     async close() {
+      await relay?.close();
       for (const job of jobs.values()) cancel(job);
       // The programs the adapters started (and only those) are stopped; wait a little for them to go.
       const mine = [...owned];

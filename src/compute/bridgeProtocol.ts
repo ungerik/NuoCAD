@@ -38,6 +38,9 @@ export interface HealthReply {
   /** Whether the request carried a token the bridge accepts. */
   readonly paired: boolean;
   readonly adapters?: readonly AdapterHealth[];
+  /** The MCP relay (src/bridge/relay.ts), for a paired caller: whether it runs, whether a tab holds the agent link, and
+   *  how many agent sessions are open. */
+  readonly mcp?: { readonly available: boolean; readonly linked: boolean; readonly sessions: number };
 }
 
 export interface JobReply {

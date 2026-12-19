@@ -552,7 +552,7 @@ are the implementation references.
 **Client setup.** The examples below work with either edition's loopback listener, using
 the port shown in its local MCP settings. Setup must also provision the listener's client
 credential; the commands demonstrate transport selection, and the setup utility must add
-the credential. Claude Code supports Streamable HTTP and local stdio MCP servers:
+the credential (`nuocad-bridge --mcp-setup` prints both clients' commands with it, 2026-12-19). Claude Code supports Streamable HTTP and local stdio MCP servers:
 `claude mcp add --transport http nuocad http://127.0.0.1:8765/mcp`.
 Codex supports both too: `codex mcp add nuocad --url http://127.0.0.1:8765/mcp --bearer-token-env-var NUOCAD_MCP_TOKEN`,
 or `[mcp_servers.nuocad]` with
