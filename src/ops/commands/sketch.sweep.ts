@@ -173,7 +173,7 @@ export const sketchSweep = defineCommand({
           solved: s.solved,
           ...(s.dof !== undefined ? { dof: s.dof } : {}),
           ...(s.conflicting !== undefined ? { conflicting: [...s.conflicting] } : {}),
-          ...(s.points !== undefined ? { points: Object.fromEntries(Object.entries(s.points).map(([k, v]) => [k, [v[0], v[1]] as const])) } : {}),
+          ...(s.points !== undefined ? { points: s.points } : {}),
         })),
         refinements: [...swept.refinements],
       });

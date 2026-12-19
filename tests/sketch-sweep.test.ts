@@ -15,8 +15,8 @@ import { describeCommand } from "../src/runtime/commands.js";
 import { extensionError, defineCommand } from "../src/ops/registry.js";
 import { object } from "../src/ops/schema.js";
 import { ok } from "../src/ops/errors.js";
-import { buildSweepGrid, MAX_SWEEP_REFINEMENTS } from "../src/sketch/sweep.js";
-import { isAngle, type SketchModel } from "../src/sketch/model.js";
+import { DEFAULT_SWEEP_STEPS, MAX_SWEEP_REFINEMENTS, MAX_SWEEP_SOLVES } from "../src/sketch/sweep.js";
+import { isAngle, MODEL_RANGE_MM, type SketchModel } from "../src/sketch/model.js";
 import type { SketchSolver, SolveOptions, SolveReport } from "../src/sketch/solver.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
 
@@ -463,12 +463,9 @@ describe("sketch.sweep: read-only invariants, validation and own-command registr
   // zone; (4) unknown `/dimension` lists at most 5 candidates; fails_when=any of these four regressions recurs.
   it("handles huge steps, refinement budget exhaustion, wrapped angle approaches, and capped candidate lists", () => {
     // 1. Huge step >= span emits [from, to]; step > 1e9 is refused; from === to still validates step/steps.
-    expect(buildSweepGrid(2, 4, 1e9)).toEqual({ values: [2, 4], step: 1e9 });
-    expect(buildSweepGrid(0, 1e-3, 1e9)).toEqual({ values: [0, 1e-3], step: 1e9 });
-    expect(() => buildSweepGrid(2, 2, -1)).toThrow();
-    expect(() => buildSweepGrid(2, 2, undefined, 0)).toThrow();
-
     const { ops, dimId, qId } = buildFourBar({ d: 100, r: 40, c: 70, L: 60, initDeg: 30 });
+    expect(refused(ops.read("sketch.sweep", { sketch: "FourBar", dimension: dimId, from: 30, to: 30, step: -1 }), "BadParams").context["pointer"]).toBe("/step");
+    expect(refused(ops.read("sketch.sweep", { sketch: "FourBar", dimension: dimId, from: 30, to: 30, steps: 0 }), "BadParams").context["pointer"]).toBe("/steps");
     expect(refused(ops.read("sketch.sweep", { sketch: "FourBar", dimension: dimId, from: 0, to: 10, step: 1e308 }), "BadParams").context["pointer"]).toBe("/step");
     const bigStep = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 0, to: 60, step: 1e9 });
     expect(bigStep.samples.map((s) => s.value)).toEqual([0, 60]);
@@ -520,5 +517,336 @@ describe("sketch.sweep: read-only invariants, validation and own-command registr
     }
     const badDim = refused(manyOps.read("sketch.sweep", { dimension: "k999", from: 5, to: 15 }), "BadParams");
     expect(badDim.context["expected"]).toContain("… 2 more");
+  });
+});
+
+describe("sketch.sweep: offset_distance, backwards branch recovery and solver fault guards", () => {
+  // Value: protects=sweeping an `offset_distance` dimension keeps `m.offsets[idx].distance` synced with preserved sign,
+  // refines the inward collapse limit (5 mm on a 20x10 rectangle), appends the final `to` sample when `span` is not
+  // divisible by `step`, and defaults to `DEFAULT_SWEEP_STEPS` when neither `step` nor `steps` is given;
+  // fails_when=offset_distance updates only the constraint without syncing `m.offsets`, flips offset side, or drops `to`;
+  // why_new=covers `setDimensionValue` offset_distance branch, non-divisible `step`, and default `steps`; seam=none.
+  it("sweeps an offset_distance dimension up to inward collapse, handles non-divisible steps and default step count", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "OffsetBox" }, meta(ops, "offset sketch")));
+    const rect = must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 10] }, meta(ops, "20x10 rect")));
+    const [l1, l2] = rect.created!.curves;
+    must(ops.sketch.constraintFix({ entity: `${l1}.start` }, meta(ops, "fix origin corner")));
+    must(ops.sketch.dimension({ entities: [l1!], value: 20 }, meta(ops, "width 20")));
+    must(ops.sketch.dimension({ entities: [l2!], value: 10 }, meta(ops, "height 10")));
+    const off = must(ops.sketch.offset({ curves: [l1!], distance: 2, side: [10, 5] }, meta(ops, "inward offset 2 mm")));
+    const offsetDimId = must(ops.sketch.inspect({})).constraints.find((c) => c.name === "Offset")!.id;
+    const cornerRef = `${off.created!.curves[0]!}.start`;
+    must(ops.sketch.finish({}, meta(ops, "finish offset sketch")));
+    const inspectBefore = must(ops.sketch.inspect({ sketch: "OffsetBox" }));
+
+    // Non-divisible step 2.5 over 1..7 -> grid [1, 3.5, 6, 7]; inward offset of 20x10 rectangle collapses at 5 mm.
+    const refine = 1e-2;
+    const r = sweep(ops, { sketch: "OffsetBox", dimension: offsetDimId, from: 1, to: 7, step: 2.5, refine, points: [cornerRef] });
+    expect(validate("sketch.sweep", REGISTRY.get("sketch.sweep")!.result, r)).toBeNull();
+    expect(r.unit).toBe("mm");
+    expect(r.samples.map((s) => s.value)).toEqual([1, 3.5, 6, 7]);
+    expect(r.solved_all).toBe(false);
+    expect(r.samples[0]!.solved).toBe(true);
+    expect(r.samples[1]!.solved).toBe(true);
+    expect(r.samples[2]!.solved).toBe(false);
+    expect(r.samples[3]!.solved).toBe(false);
+    expect(Math.abs(r.stopped_at! - 5)).toBeLessThanOrEqual(refine);
+    expect(r.first_failure!).toBeGreaterThanOrEqual(5 - 1e-6);
+    expect(r.refinements).toHaveLength(1);
+    expect(r.refinements[0]!.kind).toBe("failure");
+
+    // Verify inward corner actually moved inward from 1 mm inset to 3.5 mm inset (sign preserved).
+    const pAt1 = r.samples[0]!.points![cornerRef]!;
+    const pAt35 = r.samples[1]!.points![cornerRef]!;
+    expect(Math.min(pAt1[0], 20 - pAt1[0])).toBeCloseTo(1, 5);
+    expect(Math.min(pAt1[1], 10 - pAt1[1])).toBeCloseTo(1, 5);
+    expect(Math.min(pAt35[0], 20 - pAt35[0])).toBeCloseTo(3.5, 5);
+    expect(Math.min(pAt35[1], 10 - pAt35[1])).toBeCloseTo(3.5, 5);
+
+    // Omitting both `step` and `steps` uses DEFAULT_SWEEP_STEPS (36 intervals -> 37 samples).
+    const defRun = sweep(ops, { sketch: "OffsetBox", dimension: offsetDimId, from: 1, to: 4 });
+    expect(defRun.solved_all).toBe(true);
+    expect(defRun.samples).toHaveLength(DEFAULT_SWEEP_STEPS + 1);
+    expect(must(ops.sketch.inspect({ sketch: "OffsetBox" }))).toEqual(inspectBefore);
+  });
+
+  // Value: protects=backwards recovery adjacent to `lastSolvedIdx` merges `solvable_ranges` and splices out the
+  // obsolete `"failure"` refinement when `sameBranch` holds, but refuses to merge and emits `"entry"` when resuming
+  // lands on the opposite assembly branch; fails_when=transient forward failure stays fragmented or a branch jump is
+  // silently merged into one continuous range; why_new=exercises `sameBranch` and lines 546-568 (previously uncovered);
+  // seam=none.
+  it("merges backwards recovery on the same branch and separates it on a branch flip", () => {
+    const readAngles = (model: SketchModel): { prevDeg: number; targetDeg: number } | null => {
+      const lineAngle = model.constraints.find((c) => !c.driven && isAngle(c.kind));
+      if (!lineAngle || lineAngle.kind.kind !== "line_angle") return null;
+      const curveId = lineAngle.kind.curve;
+      const l = model.curves.find((c) => c.id === curveId);
+      if (l?.type !== "line") return null;
+      const s = model.points.find((p) => p.id === l.start)!.pos;
+      const e = model.points.find((p) => p.id === l.end)!.pos;
+      return { prevDeg: Math.atan2(e[1] - s[1], e[0] - s[0]) * RAD_TO_DEG, targetDeg: lineAngle.kind.value * RAD_TO_DEG };
+    };
+
+    const makeDirectionalSolver = (flipOnResume: boolean): SketchSolver => ({
+      solve(model: SketchModel, options?: SolveOptions): SolveReport {
+        const ang = readAngles(model);
+        if (ang) {
+          // Block forward motion into (25, 35] so coarse sample 30° fails going forward, while 60° solves and walking
+          // backwards from 60° through 30° to 0° succeeds.
+          if (ang.prevDeg < ang.targetDeg - 1e-6 && ang.targetDeg > 25 && ang.targetDeg <= 35) {
+            return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "directional-trap" };
+          }
+          if (flipOnResume && ang.targetDeg >= 55) {
+            // Seed coupler-rocker joint Q on the lower branch (-Y) before solving at 60° so recovery lands flipped.
+            const qPt = model.points.find((p) => p.id === "l2.end");
+            if (qPt && qPt.pos[1] > 0) qPt.pos = [qPt.pos[0], -qPt.pos[1]];
+          }
+        }
+        return solver.solve(model, options);
+      },
+    });
+
+    // Case A: Same assembly branch -> merges ranges, splices obsolete failure refinement, solved_all becomes true.
+    const same = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, makeDirectionalSolver(false));
+    const rSame = sweep(same.ops, { sketch: "FourBar", dimension: same.dimId, from: 0, to: 60, step: 30, refine: 1e-2, points: [same.qId] });
+    expect(rSame.solved_all).toBe(true);
+    expect(rSame.first_failure).toBeNull();
+    expect(rSame.stopped_at).toBeNull();
+    expect(rSame.solvable_ranges).toEqual([{ from: 0, to: 60 }]);
+    expect(rSame.samples.every((s) => s.solved)).toBe(true);
+    expect(rSame.refinements).toHaveLength(1);
+    expect(rSame.refinements[0]).toMatchObject({ from: 0, to: 60, kind: "recovery", solved: 60, failed: null, bracket: 0 });
+
+    // Case B: Opposite assembly branch -> does NOT merge ranges; keeps both failure and entry refinements.
+    const flipped = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, makeDirectionalSolver(true));
+    const rFlip = sweep(flipped.ops, { sketch: "FourBar", dimension: flipped.dimId, from: 0, to: 60, step: 30, refine: 1e-2, points: [flipped.qId] });
+    expect(rFlip.solved_all).toBe(false);
+    expect(rFlip.solvable_ranges).toHaveLength(2);
+    expect(rFlip.refinements.map((x) => x.kind)).toEqual(["failure", "entry"]);
+    // Sample at 60° landed on the lower branch (-Y), confirming the branch jump was detected.
+    expect(rFlip.samples[2]!.points![flipped.qId]![1]).toBeLessThan(0);
+  });
+
+  // Value: protects=when sample 0 fails initially and a later coarse sample walks backwards all the way to `grid[0]`,
+  // `samples[0]` is rewritten as solved, `first_failure`/`stopped_at` reset to null, `solved_all` becomes true, and a
+  // `"recovery"` refinement is recorded; fails_when=sample 0 stays failed after full backwards recovery;
+  // why_new=exercises `recoveredAll` branch (lines 539-545, previously uncovered); seam=none.
+  it("recovers sample 0 via backwards continuation and clears the initial failure", () => {
+    let sweepActive = false;
+    const sample0Trap: SketchSolver = {
+      solve(model: SketchModel, options?: SolveOptions): SolveReport {
+        if (sweepActive) {
+          const lineAngle = model.constraints.find((c) => !c.driven && isAngle(c.kind));
+          if (lineAngle && lineAngle.kind.kind === "line_angle") {
+            const curveId = lineAngle.kind.curve;
+            const l = model.curves.find((c) => c.id === curveId);
+            if (l?.type === "line") {
+              const s = model.points.find((p) => p.id === l.start)!.pos;
+              const e = model.points.find((p) => p.id === l.end)!.pos;
+              const prevDeg = Math.atan2(e[1] - s[1], e[0] - s[0]) * RAD_TO_DEG;
+              const targetDeg = lineAngle.kind.value * RAD_TO_DEG;
+              // Fail at 0° when seeded from near 0°, but succeed when approached backwards from > 5°.
+              if (Math.abs(targetDeg) < 1e-6 && prevDeg <= 5) {
+                return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "sample0-trap" };
+              }
+            }
+          }
+        }
+        return solver.solve(model, options);
+      },
+    };
+
+    const { ops, dimId, qId } = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, sample0Trap);
+    sweepActive = true;
+    const r = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 0, to: 30, step: 30, refine: 1e-2, points: [qId] });
+    expect(r.solved_all).toBe(true);
+    expect(r.first_failure).toBeNull();
+    expect(r.stopped_at).toBeNull();
+    expect(r.solvable_ranges).toEqual([{ from: 0, to: 30 }]);
+    expect(r.samples).toHaveLength(2);
+    expect(r.samples[0]!.solved).toBe(true);
+    expect(r.samples[1]!.solved).toBe(true);
+    expect(r.refinements).toHaveLength(1);
+    expect(r.refinements[0]).toMatchObject({ from: 0, to: 30, kind: "recovery", solved: 0, failed: null, bracket: 0 });
+  });
+
+  // Value: protects=`modelInRange` rejects solved poses whose coordinates escape `MODEL_RANGE_MM` or turn non-finite,
+  // and `sketch.sweep` catches solver exceptions as typed `KernelFailed` refusals without mutating the document;
+  // fails_when=corrupted coordinates pass as solved or a solver crash escapes as an uncaught throw;
+  // why_new=exercises `modelInRange` false path and `sketch.sweep`'s `catch -> kernelFailed`; seam=none.
+  it("rejects out-of-range solver poses via modelInRange and turns solver throws into KernelFailed", () => {
+    let mode: "normal" | "explode" | "throw" = "normal";
+    const faultySolver: SketchSolver = {
+      solve(model: SketchModel, options?: SolveOptions): SolveReport {
+        if (mode === "throw") throw new Error("simulated solver crash");
+        const rep = solver.solve(model, options);
+        if (mode === "explode" && rep.status === "ok") {
+          const lineAngle = model.constraints.find((c) => !c.driven && isAngle(c.kind));
+          if (lineAngle && lineAngle.kind.kind === "line_angle" && lineAngle.kind.value * RAD_TO_DEG >= 25) {
+            model.points[0]!.pos = [MODEL_RANGE_MM * 2, 0];
+          }
+        }
+        return rep;
+      },
+    };
+
+    const { ops, dimId } = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, faultySolver);
+    const revBefore = ops.getState().revision;
+
+    // 1. Out-of-range point coordinate reported with status:"ok" is treated as unsolved.
+    mode = "explode";
+    const r = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 0, to: 30, step: 10, refine: 1e-2 });
+    expect(r.solved_all).toBe(false);
+    expect(r.samples.map((s) => s.solved)).toEqual([true, true, true, false]);
+    expect(Math.abs(r.stopped_at! - 25)).toBeLessThanOrEqual(1e-2);
+
+    // 2. Solver throwing an exception is returned as typed KernelFailed without changing revision.
+    mode = "throw";
+    const err = refused(ops.sketch.sweep({ sketch: "FourBar", dimension: dimId, from: 0, to: 30, step: 10 }), "KernelFailed");
+    expect(err.what).toContain("simulated solver crash");
+    expect(ops.getState().revision).toBe(revBefore);
+  });
+
+  // Value: protects=all-unsolvable dead-zone and single-point sweeps return empty solvable_ranges, null stopped_at,
+  // first_failure=from, and no refinements; distance dimensions allow from=0; empty-dimension sketches report "has none";
+  // refine and combined samples*points bounds return BadParams; fails_when=any of these boundary contracts regresses;
+  // why_new=covers all-failing sweep, non-positive distance bound, empty sketch, refine bounds, and payload cap; seam=none.
+  it("handles all-unsolvable sweeps, zero distance bounds, empty sketches, refine limits, and combined point-reading caps", () => {
+    const { ops, dimId, qId } = buildFourBar({ d: 100, r: 40, c: 70, L: 60, initDeg: 30 });
+
+    const dead = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 150, to: 210, step: 15 });
+    expect(validate("sketch.sweep", REGISTRY.get("sketch.sweep")!.result, dead)).toBeNull();
+    expect(dead.solved_all).toBe(false);
+    expect(dead.solvable_ranges).toEqual([]);
+    expect(dead.stopped_at).toBeNull();
+    expect(dead.first_failure).toBe(150);
+    expect(dead.refinements).toEqual([]);
+    expect(dead.samples.every((s) => !s.solved && s.dof === undefined)).toBe(true);
+
+    const single = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 180, to: 180 });
+    expect(single.solved_all).toBe(false);
+    expect(single.solvable_ranges).toEqual([]);
+    expect(single.stopped_at).toBeNull();
+    expect(single.first_failure).toBe(180);
+    expect(single.step).toBe(0);
+
+    // Combined samples * points cap: 1001 samples * 60 points = 60,060 > 50,000 -> BadParams at /points.
+    const tooManyReadings = refused(
+      ops.read("sketch.sweep", { sketch: "FourBar", dimension: dimId, from: 0, to: 60, steps: 1000, points: Array.from({ length: 60 }, () => qId) }),
+      "BadParams",
+    );
+    expect(tooManyReadings.context["pointer"]).toBe("/points");
+
+    // Empty driving-dimension sketch, from=0 on distance dimension, and refine outside [1e-6, 1000].
+    const eOps = new PilotCadOps(kernel, solver);
+    must(eOps.sketch.create({ plane: "XY", name: "Empty" }, meta(eOps, "empty sketch")));
+    const noDims = refused(eOps.read("sketch.sweep", { dimension: "k1", from: 0, to: 10 }), "BadParams");
+    expect(noDims.context["pointer"]).toBe("/dimension");
+    expect(noDims.context["expected"]).toContain("has none");
+
+    const pt = must(eOps.sketch.point({ point: [10, 0] }, meta(eOps, "free point")));
+    const dist = must(eOps.sketch.dimension({ entities: ["origin", pt.created!.points[0]!], value: 10 }, meta(eOps, "distance")));
+    const dId = dist.created!.dimensions[0]!;
+    const distSweep = sweep(eOps, { dimension: dId, from: 0, to: 10, steps: 2 });
+    expect(distSweep.samples[0]!.value).toBe(0);
+    expect(distSweep.solved_all).toBe(true);
+    expect(refused(eOps.read("sketch.sweep", { dimension: dId, from: 1, to: 10, refine: 1e-7 }), "BadParams").context["pointer"]).toBe("/refine");
+    expect(refused(eOps.read("sketch.sweep", { dimension: dId, from: 1, to: 10, refine: 1001 }), "BadParams").context["pointer"]).toBe("/refine");
+  });
+
+  // Value: protects=complementary-arc angle approach when shorter <=180° arc hits a dead zone, off-origin translation
+  // invariance in sameBranch, and global MAX_SWEEP_SOLVES budget cap across repeated refinement transitions;
+  // fails_when=263°-arc linkage approaches into dead zone, off-origin branch flip falsely merges, or stiff sweep exceeds budget;
+  // why_new=exercises Red Team & security specialist findings (complementary approach, off-origin sameBranch, global solve cap); seam=none.
+  it("falls back to complementary angle approach, keeps off-origin sameBranch invariant, and caps total solver calls", () => {
+    // 1. Complementary angle approach: non-Grashof four-bar solvable on [-131.49°, +131.49°] (263° contiguous arc).
+    //    Built at -110° on the upper branch; sweeping from +110° to -110° wraps the shorter arc (+220° -> -140°) into
+    //    the dead zone at 228.51°, so approach must fall back to the complementary arc (-110° -> 0° -> +110°).
+    const { ops: arcOps, dimId: arcDim, qId: arcQ } = buildFourBar({ d: 100, r: 40, c: 70, L: 60, initDeg: -110 });
+    const arcSweep = sweep(arcOps, { sketch: "FourBar", dimension: arcDim, from: 110, to: -110, step: 20, points: [arcQ] });
+    expect(arcSweep.solved_all).toBe(true);
+    const p110: [number, number] = [40 * Math.cos(110 * DEG_TO_RAD), 40 * Math.sin(110 * DEG_TO_RAD)];
+    expectPointClose(arcSweep.samples[0]!.points?.[arcQ], circleIntersect(p110, 70, [100, 0], 60, 1)!, POS_TOL_MM, "Q at +110° via complementary approach");
+
+    // 2. Off-origin sameBranch: a 40 mm four-bar translated to (2000, -200) must still detect an elbow flip (~30 mm)
+    //    rather than inflating tolerance from distance-to-origin (~20 mm).
+    const dx = 2000;
+    const dy = -200;
+    const flipOffOriginSolver: SketchSolver = {
+      solve(model: SketchModel, options?: SolveOptions): SolveReport {
+        const lineAngle = model.constraints.find((c) => !c.driven && isAngle(c.kind));
+        if (lineAngle && lineAngle.kind.kind === "line_angle") {
+          const curveId = lineAngle.kind.curve;
+          const l = model.curves.find((c) => c.id === curveId);
+          if (l?.type === "line") {
+            const s = model.points.find((p) => p.id === l.start)!.pos;
+            const e = model.points.find((p) => p.id === l.end)!.pos;
+            const prevDeg = Math.atan2(e[1] - s[1], e[0] - s[0]) * RAD_TO_DEG;
+            const targetDeg = lineAngle.kind.value * RAD_TO_DEG;
+            if (prevDeg < targetDeg - 1e-6 && targetDeg > 25 && targetDeg <= 35) {
+              return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "directional-trap" };
+            }
+            if (targetDeg >= 55) {
+              const qPt = model.points.find((p) => p.id === "l2.end");
+              if (qPt && qPt.pos[1] > dy) qPt.pos = [qPt.pos[0], 2 * dy - qPt.pos[1]];
+            }
+          }
+        }
+        return solver.solve(model, options);
+      },
+    };
+    const offOps = new PilotCadOps(kernel, flipOffOriginSolver);
+    must(offOps.sketch.create({ plane: "XY", name: "OffOrigin" }, meta(offOps, "off-origin four-bar")));
+    const oA: [number, number] = [dx, dy];
+    const oP: [number, number] = [dx + 10, dy];
+    const oB: [number, number] = [dx + 40, dy];
+    const oQ = circleIntersect(oP, 30, oB, 25, 1)!;
+    const oCrank = must(offOps.sketch.line({ points: [oA, oP], infer: false }, meta(offOps, "crank")));
+    const oAId = oCrank.created!.points[0]!;
+    const oPId = oCrank.created!.points[1]!;
+    const oCoupler = must(offOps.sketch.line({ points: [oPId, oQ], infer: false }, meta(offOps, "coupler")));
+    const oQId = oCoupler.created!.points[0]!;
+    const oRocker = must(offOps.sketch.line({ points: [oB, oQId], infer: false }, meta(offOps, "rocker")));
+    const oBId = oRocker.created!.points[0]!;
+    must(offOps.sketch.constraintFix({ entity: oAId }, meta(offOps, "fix A")));
+    must(offOps.sketch.constraintFix({ entity: oBId }, meta(offOps, "fix B")));
+    must(offOps.sketch.dimension({ entities: [oCrank.created!.curves[0]!], value: 10 }, meta(offOps, "r=10")));
+    must(offOps.sketch.dimension({ entities: [oCoupler.created!.curves[0]!], value: 30 }, meta(offOps, "c=30")));
+    must(offOps.sketch.dimension({ entities: [oRocker.created!.curves[0]!], value: 25 }, meta(offOps, "L=25")));
+    const oDim = must(offOps.sketch.dimension({ entities: [oCrank.created!.curves[0]!], value: 0, type: "angle" }, meta(offOps, "theta"))).created!.dimensions[0]!;
+    must(offOps.sketch.finish({}, meta(offOps, "finish off-origin")));
+    const offRes = sweep(offOps, { sketch: "OffOrigin", dimension: oDim, from: 0, to: 60, step: 30, refine: 1e-2, points: [oQId] });
+    expect(offRes.solved_all).toBe(false);
+    expect(offRes.solvable_ranges).toHaveLength(2);
+    expect(offRes.refinements.map((x) => x.kind)).toEqual(["failure", "entry"]);
+    expect(offRes.samples[2]!.points![oQId]![1]).toBeLessThan(dy);
+
+    // 3. Global solve budget cap: stiff solver requiring tiny sub-steps over 1999 coarse steps stays <= MAX_SWEEP_SOLVES.
+    let calls = 0;
+    const stiffCountingSolver: SketchSolver = {
+      solve(model: SketchModel, options?: SolveOptions): SolveReport {
+        calls++;
+        const lineAngle = model.constraints.find((c) => !c.driven && isAngle(c.kind));
+        if (lineAngle && lineAngle.kind.kind === "line_angle") {
+          const curveId = lineAngle.kind.curve;
+          const l = model.curves.find((c) => c.id === curveId);
+          if (l?.type === "line") {
+            const s = model.points.find((p) => p.id === l.start)!.pos;
+            const e = model.points.find((p) => p.id === l.end)!.pos;
+            const prevDeg = Math.atan2(e[1] - s[1], e[0] - s[0]) * RAD_TO_DEG;
+            const targetDeg = lineAngle.kind.value * RAD_TO_DEG;
+            if (Math.abs(targetDeg - prevDeg) > 0.5) {
+              return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "stiff-budget" };
+            }
+          }
+        }
+        return solver.solve(model, options);
+      },
+    };
+    const { ops: capOps, dimId: capDim } = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, stiffCountingSolver);
+    calls = 0;
+    sweep(capOps, { sketch: "FourBar", dimension: capDim, from: 0, to: 3600, steps: 1999, refine: 1e-6 });
+    expect(calls).toBeLessThanOrEqual(MAX_SWEEP_SOLVES);
   });
 });

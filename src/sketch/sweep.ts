@@ -21,6 +21,10 @@ export const MAX_SWEEP_STEP = 1e9;
 export const MAX_SWEEP_SAMPLES = 2000;
 /** Most refinement solves per transition (matches upstream joint.sweep's MAX_BISECTIONS). */
 export const MAX_SWEEP_REFINEMENTS = 64;
+/** Most total solver calls across approach, coarse samples, and refinements in one sweep. */
+export const MAX_SWEEP_SOLVES = 8000;
+/** Most total sample × point position entries returned by one sweep. */
+export const MAX_SWEEP_POINT_READINGS = 50_000;
 /** Largest magnitude of a swept angle in degrees (ten full turns). */
 export const MAX_SWEEP_ANGLE_DEG = 3600;
 /** Most steps taken when walking from the sketch's current value to `from` to preserve branch continuity. */
@@ -53,7 +57,7 @@ export interface SweepSample {
   readonly solved: boolean;
   readonly dof?: number;
   readonly conflicting?: readonly string[];
-  readonly points?: Readonly<Record<string, Vec2>>;
+  readonly points?: Record<string, Vec2>;
 }
 
 export interface SweepRange {
@@ -120,18 +124,18 @@ export type SweepPreparation =
   | { readonly ok: false; readonly error: SweepPrepError };
 
 /** Whether a linear dimension kind requires a strictly positive value (never zero). */
-export function requiresPositiveValue(kind: DimensionKind): boolean {
+function requiresPositiveValue(kind: DimensionKind): boolean {
   return kind.kind === "length" || kind.kind === "radius" || kind.kind === "diameter" || kind.kind === "arc_length" || kind.kind === "offset_distance";
 }
 
 /** Valid numeric bounds `[min, max]` (in the command's external unit: degrees or mm) for a dimension kind. */
-export function dimensionValueBounds(kind: DimensionKind): readonly [number, number] {
+function dimensionValueBounds(kind: DimensionKind): readonly [number, number] {
   if (isAngle(kind)) return [-MAX_SWEEP_ANGLE_DEG, MAX_SWEEP_ANGLE_DEG];
   return [requiresPositiveValue(kind) ? MIN_LENGTH_MM : 0, MODEL_RANGE_MM];
 }
 
 /** Builds the coarse sample values from `from` to `to`, plus the actual step size. Throws RangeError if out of bounds. */
-export function buildSweepGrid(from: number, to: number, step?: number, steps?: number): { values: number[]; step: number } {
+function buildSweepGrid(from: number, to: number, step?: number, steps?: number): { values: number[]; step: number } {
   if (step !== undefined && steps !== undefined) throw new RangeError("give `step` or `steps`, not both");
   if (step !== undefined && !(Number.isFinite(step) && step > 0 && step <= MAX_SWEEP_STEP)) {
     throw new RangeError(`\`step\` must be a number above 0, at most ${MAX_SWEEP_STEP}`);
@@ -217,6 +221,17 @@ export function prepareSweep(model: Readonly<SketchModel>, options: SweepOptions
     return { ok: false, error: { pointer, expected: e.message, got: pointer === "/step" ? options.step : options.steps } };
   }
 
+  if (grid.length * resolvedPoints.length > MAX_SWEEP_POINT_READINGS) {
+    return {
+      ok: false,
+      error: {
+        pointer: "/points",
+        expected: `at most ${MAX_SWEEP_POINT_READINGS} total point readings (${grid.length} samples × ${resolvedPoints.length} points exceeds limit; request fewer points or fewer steps)`,
+        got: points.length,
+      },
+    };
+  }
+
   const currentVal = angle ? constraint.kind.value * RAD_TO_DEG : constraint.kind.value;
   return {
     ok: true,
@@ -267,8 +282,19 @@ function modelInRange(m: SketchModel): boolean {
 
 /** Whether two solved models sit on the same assembly branch (all shared point positions match within tolerance). */
 function sameBranch(a: SketchModel, b: SketchModel): boolean {
-  let extent = 1;
-  for (const p of a.points) extent = Math.max(extent, Math.abs(p.pos[0]), Math.abs(p.pos[1]));
+  // Use the bounding-box span of non-origin points so off-origin linkages keep linkage-scale tolerance.
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of a.points) {
+    if (p.id === "origin") continue;
+    if (p.pos[0] < minX) minX = p.pos[0];
+    if (p.pos[0] > maxX) maxX = p.pos[0];
+    if (p.pos[1] < minY) minY = p.pos[1];
+    if (p.pos[1] > maxY) maxY = p.pos[1];
+  }
+  const extent = Number.isFinite(minX) ? Math.max(1, maxX - minX, maxY - minY) : 1;
   const tol = 1e-2 * extent;
   const bPos = new Map(b.points.map((p) => [p.id, p.pos] as const));
   for (const p of a.points) {
@@ -294,13 +320,17 @@ function setDimensionValue(m: SketchModel, dimIndex: number, valueInUnit: number
   }
 }
 
-/** Reads the named points' positions from a solved sketch model (omitting any point retired by a convex offset). */
+/** Reads the named points' positions from a solved sketch model (re-resolving curve roles if an offset arc revived). */
 function readPoints(m: SketchModel, resolvedPoints: readonly (readonly [string, string])[]): Record<string, Vec2> | undefined {
   if (!resolvedPoints.length) return undefined;
   const byId = new Map(m.points.map((p) => [p.id, p.pos] as const));
   const out: Record<string, Vec2> = {};
   for (const [label, pointId] of resolvedPoints) {
-    const pos = byId.get(pointId);
+    let pos = byId.get(pointId);
+    if (!pos && label.includes(".")) {
+      const freshId = resolvePoint(m, label);
+      if (freshId !== null) pos = byId.get(freshId);
+    }
     if (pos) out[label] = [pos[0], pos[1]];
   }
   return out;
@@ -325,6 +355,7 @@ function marchRefine(
   targetVal: number,
   refine: number,
   solveAt: (seed: SketchModel, value: number) => SolveAttempt,
+  canSolve: () => boolean,
 ): MarchResult {
   const totalDist = Math.abs(targetVal - start.value);
   if (totalDist === 0) {
@@ -338,7 +369,7 @@ function marchRefine(
   let subdivisions = 0;
   let streak = 0;
 
-  while (subdivisions < MAX_SWEEP_REFINEMENTS) {
+  while (subdivisions < MAX_SWEEP_REFINEMENTS && canSolve()) {
     const rem = Math.abs(targetVal - cur.value);
     if (rem === 0) {
       return { recovered: true, pose: cur, failed: null, subdivisions, bracket: 0 };
@@ -377,7 +408,13 @@ function marchRefine(
 export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solve: Solve): SweepResult {
   const { dimIndex, angle, unit, currentVal, from, to, grid, step: actualStep, refine, resolvedPoints } = plan;
 
+  let totalSolves = 0;
+  const canSolve = (): boolean => totalSolves < MAX_SWEEP_SOLVES;
   const solveAt = (seed: SketchModel, valueInUnit: number): SolveAttempt => {
+    if (!canSolve()) {
+      return { ok: false, report: { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "sweep-budget" } };
+    }
+    totalSolves++;
     const trial = structuredClone(seed);
     setDimensionValue(trial, dimIndex, valueInUnit, angle);
     const report = solve(trial);
@@ -388,8 +425,9 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
   };
 
   // Seed from the sketch's current pose, walking continuously from the current dimension value to `from` so the
-  // sweep starts on the sketch's assembly branch rather than jumping across branches. For 2π-periodic angles, wrap
-  // the starting angle modulo 360° to take the shorter route (<= 180°) to `from`.
+  // sweep starts on the sketch's assembly branch rather than jumping across branches. For 2π-periodic angles, try
+  // the shorter wrapped arc (<= 180°) first and, if that stalls at a dead zone, try the complementary arc around
+  // the circle before falling back to an unguided direct jump.
   const baseClone = structuredClone(model) as SketchModel;
   const initAttempt = solveAt(baseClone, currentVal);
   let initialSolvedModel: SketchModel | null = initAttempt.ok ? initAttempt.pose.model : null;
@@ -397,33 +435,48 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
   let startAttempt: SolveAttempt | null = null;
 
   if (initAttempt.ok) {
-    const approachStart = angle ? from - (((((from - currentVal) % 360) + 540) % 360) - 180) : currentVal;
-    const approachSpan = Math.abs(from - approachStart);
-    if (approachSpan <= 1e-12) {
-      startAttempt = { ok: true, pose: { ...initAttempt.pose, value: from } };
-    } else {
-      const approachStep = Math.max(actualStep > 0 ? actualStep : approachSpan / DEFAULT_SWEEP_STEPS, approachSpan / MAX_APPROACH_STEPS);
-      const nApproach = Math.max(1, Math.ceil(approachSpan / approachStep));
+    const walkApproach = (approachStart: number): { reached: boolean; pose: SolvedPose; seed: SketchModel } => {
+      const span = Math.abs(from - approachStart);
+      const approachStep = Math.max(actualStep > 0 ? actualStep : span / DEFAULT_SWEEP_STEPS, span / MAX_APPROACH_STEPS);
+      const nApproach = Math.max(1, Math.ceil(span / approachStep));
       let curPose: SolvedPose = { ...initAttempt.pose, value: approachStart };
-      let reached = true;
+      let seed: SketchModel = curPose.model;
       for (let k = 1; k <= nApproach; k++) {
         const nextVal = k === nApproach ? from : approachStart + (from - approachStart) * (k / nApproach);
         const stepRes = solveAt(curPose.model, nextVal);
         if (stepRes.ok) {
           curPose = stepRes.pose;
-          closestSeed = curPose.model;
+          seed = curPose.model;
         } else {
-          const ref = marchRefine(curPose, nextVal, refine, solveAt);
-          closestSeed = ref.pose.model;
+          const ref = marchRefine(curPose, nextVal, refine, solveAt, canSolve);
+          seed = ref.pose.model;
           if (ref.recovered) {
             curPose = ref.pose;
           } else {
-            reached = false;
-            break;
+            return { reached: false, pose: curPose, seed };
           }
         }
       }
-      if (reached) startAttempt = { ok: true, pose: curPose };
+      return { reached: true, pose: curPose, seed };
+    };
+
+    const approachStart = angle ? from - (((((from - currentVal) % 360) + 540) % 360) - 180) : currentVal;
+    const approachSpan = Math.abs(from - approachStart);
+    if (approachSpan <= 1e-12) {
+      startAttempt = { ok: true, pose: { ...initAttempt.pose, value: from } };
+    } else {
+      const first = walkApproach(approachStart);
+      closestSeed = first.seed;
+      if (first.reached) {
+        startAttempt = { ok: true, pose: first.pose };
+      } else if (angle) {
+        const altStart = from >= approachStart ? approachStart + 360 : approachStart - 360;
+        const alt = walkApproach(altStart);
+        if (alt.reached) {
+          closestSeed = alt.seed;
+          startAttempt = { ok: true, pose: alt.pose };
+        }
+      }
     }
   }
 
@@ -463,7 +516,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
         samples.push(makeSample(vCurr, res, resolvedPoints));
       } else {
         // Coarse step failed after a solved pose: refine with adaptive continuation before reporting a failure.
-        const ref = marchRefine(curPose!, vCurr, refine, solveAt);
+        const ref = marchRefine(curPose!, vCurr, refine, solveAt, canSolve);
         if (ref.recovered) {
           curPose = ref.pose;
           curSeed = ref.pose.model;
@@ -513,7 +566,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
           const prevIdx = backIdx - 1;
           const prevVal = grid[prevIdx]!;
           const currVal = grid[backIdx]!;
-          const ref = marchRefine(backPose, prevVal, refine, solveAt);
+          const ref = marchRefine(backPose, prevVal, refine, solveAt, canSolve);
           totalSubdivisions += ref.subdivisions;
           if (ref.recovered) {
             samples[prevIdx] = makeSample(prevVal, { ok: true, pose: ref.pose }, resolvedPoints);
@@ -547,7 +600,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
           // Recovered back to the first failed sample right after `lastSolvedIdx`: refine the gap against `lastSolvedIdx`.
           const prevVal = grid[lastSolvedIdx]!;
           const currVal = grid[backIdx]!;
-          const ref = marchRefine(backPose, prevVal, refine, solveAt);
+          const ref = marchRefine(backPose, prevVal, refine, solveAt, canSolve);
           totalSubdivisions += ref.subdivisions;
           if (ref.recovered && lastSolvedModel && sameBranch(lastSolvedModel, ref.pose.model)) {
             // Same assembly branch bridged cleanly across the interval: drop the obsolete failure refinement and merge.
@@ -600,15 +653,4 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
     samples,
     refinements,
   };
-}
-
-/**
- * Drives `options.dimension` from `options.from` to `options.to` on a copy of `model`.
- * Each sample starts from the previous sample's solved pose so a linkage stays on one branch.
- * Never mutates `model`.
- */
-export function sweepSketch(model: Readonly<SketchModel>, options: SweepOptions, solve: Solve): SweepResult {
-  const prep = prepareSweep(model, options);
-  if (!prep.ok) throw new RangeError(prep.error.expected);
-  return runSweepPlan(model, prep.plan, solve);
 }
