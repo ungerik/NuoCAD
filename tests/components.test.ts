@@ -835,5 +835,180 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     const grown = rt.handle({ kind: "replay.grow", history: "path", upTo: count, fraction: 0.5 }, ui);
     expect(grown.kind === "replay.grown" && grown.ok).toBe(true);
     rt.handle({ kind: "replay.end" }, ui);
+
+    // Public snapshot(ui) reflects ui's activeComponent even right after agent ran an op.
+    expect(rt.snapshot(ui).state.activeComponent).toBeUndefined();
+    expect(rt.snapshot(agent).state.activeComponent).toBe(agentComp);
+
+    // Retrying activation with the same operationId after reconnect activates the component on the new session.
+    const actRev = rt.ops.revision;
+    const a1 = rt.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "component.activate", params: { component: agentComp } }, intent: "act", expectedRevision: actRev, operationId: "retry-act" } }, ui);
+    expect(a1.kind === "mutated" && a1.ok).toBe(true);
+    const ui2 = rt.connect();
+    const a2 = rt.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "component.activate", params: { component: agentComp } }, intent: "act", expectedRevision: actRev, operationId: "retry-act" } }, ui2);
+    expect(a2.kind === "mutated" && a2.ok).toBe(true);
+    if (a2.kind === "mutated" && a2.ok) {
+      expect(a2.result.active).toBe(agentComp);
+      expect(a2.snapshot.state.activeComponent).toBe(agentComp);
+    }
+  });
+
+  it("evaluates amended moved features in their destination component, preserves transferred fillets across sketch edits, and blocks deleting components with consumed transferred bodies", () => {
+    // 1. Amending a moved extrusion to implicit cut cuts ONLY the destination component's body, leaving root intact.
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, 10, 10, 10, "RootCube"); // 1000 mm^3 in root
+    const child = must(ops.component.create({ name: "Child" }, meta(ops, "child"))).component!;
+    box(ops, 10, 10, 10, "ChildCube"); // 1000 mm^3 in Child
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const tool = box(ops, 6, 6, 5, "ToolBox"); // 180 mm^3 overlapping both
+    must(ops.component.moveFeatures({ features: [tool.sketch, tool.extrude], component: child }, meta(ops, "move tool")));
+    must(ops.amend(tool.extrude, { operation: "cut" }, meta(ops, "amend to cut")));
+    expectClose(ops.getState().bodies.find((b) => b.name === "RootCube")!.measures.volume_mm3!, 1000, 1);
+    expectClose(ops.getState().bodies.find((b) => b.name === "ChildCube")!.measures.volume_mm3!, 820, 1);
+    const cold1 = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(cold1.getState().bodies.find((b) => b.name === "RootCube")!.measures.volume_mm3!, 1000, 1);
+    expectClose(cold1.getState().bodies.find((b) => b.name === "ChildCube")!.measures.volume_mm3!, 820, 1);
+
+    // 2. Transferred body's fillet survives editing an unrelated root sketch on both live and cold replay.
+    const ops2 = new PilotCadOps(kernel, solver);
+    const b1 = box(ops2, 10, 10, 10, "Box1");
+    const b2 = box(ops2, 12, 12, 12, "Box2");
+    const dest = must(ops2.component.create({ name: "Dest" }, meta(ops2, "dest"))).component!;
+    must(ops2.component.moveBodies({ bodies: [b2.body], component: dest }, meta(ops2, "move b2")));
+    const fil = must(ops2.solid.fillet({ edges: { all: b2.extrude }, radius: 1 }, meta(ops2, "fillet b2"))).feature;
+    must(ops2.component.activate({ component: "root" }, meta(ops2, "root")));
+    must(ops2.sketch.edit({ sketch: b1.sketch }, meta(ops2, "edit b1 sk")));
+    must(ops2.sketch.finish({}, meta(ops2, "finish b1 sk")));
+    expect(ops2.getState().steps.find((s) => s.stepId === fil)?.status).toBe("ok");
+    const cold2 = PilotCadOps.fromEntries(kernel, solver, ops2.entries().map((e) => e.entry));
+    expect(cold2.getState().steps.find((s) => s.stepId === fil)?.status).toBe("ok");
+
+    // 3. Combining a transferred body from CompA into CompB blocks deleting CompA.
+    const ops3 = new PilotCadOps(kernel, solver);
+    const compA = must(ops3.component.create({ name: "CompA" }, meta(ops3, "cA"))).component!;
+    const boxA = box(ops3, 10, 10, 10, "BoxA");
+    const compB = must(ops3.component.create({ name: "CompB", parent: "root" }, meta(ops3, "cB"))).component!;
+    const boxB = box(ops3, 20, 20, 10, "BoxB");
+    must(ops3.component.moveBodies({ bodies: [boxA.body], component: compB }, meta(ops3, "mv A->B")));
+    must(ops3.solid.combine({ target: boxB.body, tools: [boxA.body], operation: "join" }, meta(ops3, "join A into B")));
+    refused(ops3.component.delete({ component: compA }, meta(ops3, "delete consumed source")), "BadParams");
+
+    // 4. move_features refuses splitting an implicit-target cut that completely consumed its target body.
+    const ops4 = new PilotCadOps(kernel, solver);
+    const victim = box(ops4, 10, 10, 10, "Victim");
+    const bigSk = must(ops4.sketch.create({ plane: "XY" }, meta(ops4, "big sk"))).feature;
+    must(ops4.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [15, 15] }, meta(ops4, "big rect")));
+    must(ops4.sketch.finish({}, meta(ops4, "big fin")));
+    const wipe = must(ops4.solid.extrude({ sketch: bigSk, distance: 20, operation: "cut" }, meta(ops4, "wipe"))).feature;
+    expect(ops4.getState().bodies).toHaveLength(0);
+    const emp = must(ops4.component.create({ name: "Empty" }, meta(ops4, "emp"))).component!;
+    refused(ops4.component.moveFeatures({ features: [bigSk, wipe], component: emp }, meta(ops4, "split consumed cut")), "BadParams");
+    expect(victim.body).toBe("Victim");
+  });
+
+  it("isolates retracted feature moves, keeps intended contacts in root, verifies extension ownership, and cleans up transitive retractions and deleted later sketches", () => {
+    // 1. Retracting a feature transfer fails the root consumer of the child sketch on replay.
+    const ops = new PilotCadOps(kernel, solver);
+    const c1 = must(ops.component.create({ name: "Child" }, meta(ops, "child"))).component!;
+    const cSk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "csk"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "crect")));
+    must(ops.sketch.finish({}, meta(ops, "cfin")));
+    const mv = must(ops.component.moveFeatures({ features: [cSk], component: "root" }, meta(ops, "move sk to root"))).feature;
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const ex = must(ops.solid.extrude({ sketch: cSk, distance: 5, name: "RootEx" }, meta(ops, "ex"))).feature;
+    must(ops.retract(mv, meta(ops, "retract move")));
+    expect(ops.getState().steps.find((s) => s.stepId === ex)?.status).toBe("failed");
+    expect(ops.getState().bodies).toHaveLength(0);
+
+    // 2. Intended contacts always record in root and survive deleting or retracting an active child component.
+    const ops2 = new PilotCadOps(kernel, solver);
+    box(ops2, 10, 10, 10, "Part1");
+    box(ops2, 10, 10, 10, "Part2");
+    const tmp = must(ops2.component.create({ name: "Tmp" }, meta(ops2, "tmp"))).component!;
+    must(ops2.execute("assembly.intended_contact.add", { a: "Part1", b: "Part2", reason: "bolt" }, meta(ops2, "contact")));
+    must(ops2.retract(tmp, meta(ops2, "retract tmp")));
+    const listed = must(ops2.read("assembly.intended_contact.list", {})) as { contacts: unknown[] };
+    expect(listed.contacts).toHaveLength(1);
+
+    // 3. Transitive component retraction frees body names and marks child steps retracted in foldedSteps.
+    const ops3 = new PilotCadOps(kernel, solver);
+    const pComp = must(ops3.component.create({ name: "P" }, meta(ops3, "p"))).component!;
+    const pBox = box(ops3, 10, 10, 5, "ReuseMe");
+    must(ops3.retract(pComp, meta(ops3, "retract p")));
+    expect(ops3.foldedSteps().find((s) => s.stepId === pBox.extrude)?.retracted).toBe(true);
+    const fresh = box(ops3, 8, 8, 4, "ReuseMe");
+    expect(fresh.body).toBe("ReuseMe");
+
+    // 4. Deleting a later component with a sketch does not obstruct retracting an earlier extension step.
+    const ops4 = new PilotCadOps(kernel, solver);
+    const wing = must(ops4.execute("test.comp.wing/make", { span: 20, name: "Wing1" }, meta(ops4, "wing")));
+    const later = must(ops4.component.create({ name: "Later" }, meta(ops4, "later"))).component!;
+    box(ops4, 5, 5, 5, "LaterBox");
+    must(ops4.component.delete({ component: later }, meta(ops4, "del later")));
+    must(ops4.retract(wing.feature, meta(ops4, "retract wing")));
+    expect(ops4.getState().components).toBeUndefined();
+
+    // 5. Retracting an extension step whose decided.component points to an unrelated user component does NOT delete it.
+    const ops5 = new PilotCadOps(kernel, solver);
+    const userComp = must(ops5.component.create({ name: "UserOwned" }, meta(ops5, "user comp"))).component!;
+    box(ops5, 10, 10, 5, "UserBody");
+    const forgedExt: Entry[] = [
+      ...ops5.entries().map((e) => e.entry),
+      {
+        kind: "op",
+        at: "2026-12-19T00:00:00Z",
+        intent: "forged ext",
+        operationId: "forged-ext",
+        stepId: "01KD0000000000000000000099",
+        command: "test.comp.wing/make",
+        params: { span: 20 },
+        decided: { extension: "1.0.0", generated: {}, component: userComp },
+      },
+    ];
+    const ops5Loaded = PilotCadOps.fromEntries(kernel, solver, forgedExt);
+    must(ops5Loaded.retract("01KD0000000000000000000099", meta(ops5Loaded, "retract forged ext")));
+    expect(ops5Loaded.getState().components?.some((c) => c.id === userComp)).toBe(true);
+    expect(ops5Loaded.getState().bodies.some((b) => b.name === "UserBody")).toBe(true);
+    expect(c1).toBeTruthy();
+  });
+
+  it("enforces loadedParamsError amend bounds, parseComponentName/move_features boundaries, and component-scoped canvases", () => {
+    // 1. loadedParamsError mirrors component.create / component.rename immutability checks.
+    expect(loadedParamsError("component.create", { name: "A", parent: "root" }, { parent: "root" })).toMatch(/parent/);
+    expect(loadedParamsError("component.create", { name: "A", activate: false }, { activate: false })).toMatch(/activate/);
+    expect(loadedParamsError("component.create", { name: "A" }, { name: null })).toMatch(/name/);
+    expect(loadedParamsError("component.rename", { component: "root", name: "A" }, { component: "root" })).toMatch(/target/);
+    expect(loadedParamsError("component.rename", { component: "root", name: "A" }, { name: null })).toMatch(/name/);
+
+    // 2. parseComponentName 128 code-point boundary + control characters, and move_features transferred-maker/non-movable refusals.
+    const ops = new PilotCadOps(kernel, solver);
+    refused(ops.component.create({ name: "Bad\nName" }, meta(ops, "newline")), "BadParams");
+    refused(ops.component.create({ name: "Bad\tName" }, meta(ops, "tab")), "BadParams");
+    refused(ops.component.create({ name: "α".repeat(129) }, meta(ops, "129")), "BadParams");
+    must(ops.component.create({ name: "α".repeat(128) }, meta(ops, "128")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const dest = must(ops.component.create({ name: "Dest", activate: false }, meta(ops, "dest"))).component!;
+    const b = box(ops, 10, 10, 5, "MovedBox");
+    const mv = must(ops.component.moveBodies({ bodies: [b.body], component: dest }, meta(ops, "mv")));
+    refused(ops.component.moveFeatures({ features: [b.sketch, b.extrude], component: dest }, meta(ops, "transferred maker")), "BadParams");
+    refused(ops.component.moveFeatures({ features: [mv.feature], component: dest }, meta(ops, "non-movable")), "BadParams");
+
+    // 3. Component-scoped canvases: insert in child, refuse cross-component anchor edit & frame_sketch, delete cleans up canvas.
+    const png1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const opsC = new PilotCadOps(kernel, solver);
+    const asset = must(opsC.addAsset(png1x1));
+    const rootSk = must(opsC.sketch.create({ plane: "XY" }, meta(opsC, "rsk"))).feature;
+    must(opsC.sketch.finish({}, meta(opsC, "rfin")));
+    const part = must(opsC.component.create({ name: "Part" }, meta(opsC, "part"))).component!;
+    const cv = must(opsC.execute("canvas.insert", { path: asset.asset, plane: "XY", width: 20, name: "Blueprint" }, meta(opsC, "insert canvas")));
+    expect(opsC.getState().canvases?.find((c) => c.id === cv.canvas)?.component).toBe(part);
+    // Cross-component frame_sketch against an open sketch in root is refused.
+    must(opsC.component.activate({ component: "root" }, meta(opsC, "root")));
+    must(opsC.sketch.edit({ sketch: rootSk }, meta(opsC, "open root sk")));
+    refused(opsC.execute("canvas.frame_sketch", { canvas: cv.canvas }, meta(opsC, "cross frame")), "BadParams");
+    must(opsC.sketch.finish({}, meta(opsC, "close root sk")));
+    // Deleting Part removes its canvas.
+    must(opsC.component.delete({ component: part }, meta(opsC, "del part")));
+    expect(opsC.getState().canvases ?? []).toHaveLength(0);
   });
 });

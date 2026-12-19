@@ -1559,7 +1559,7 @@ export class PilotCadOps implements CadOps {
       const m = makers.value!;
       const replaced = contacts.some((c) => (c.a === m.a && c.b === m.b) || (c.a === m.b && c.b === m.a));
       if (!replaced && contacts.length >= MAX_CONTACTS) return fail(badParams(id, "/", `a design saves at most ${MAX_CONTACTS} intended contacts`, contacts.length));
-      const r = this.appendOp(id, { a: params["a"], b: params["b"], reason: String(params["reason"]).trim() }, meta, this.mintStep(), m);
+      const r = this.appendOp(id, { a: params["a"], b: params["b"], reason: String(params["reason"]).trim() }, meta, this.mintStep(), m, ROOT_COMPONENT);
       if (!r.ok) return r;
       const after = this.draft?.state ?? this.state;
       const saved = after.contacts.find((c) => (c.a === m.a && c.b === m.b) || (c.a === m.b && c.b === m.a))!;
@@ -1571,7 +1571,7 @@ export class PilotCadOps implements CadOps {
     const at = contacts.find((c) => (names(params["a"], c.a, c.a_name) && names(params["b"], c.b, c.b_name)) || (names(params["a"], c.b, c.b_name) && names(params["b"], c.a, c.a_name)));
     if (!at) return fail(badParams(id, "/", "a pair saved as an intended contact (assembly.intended_contact.list lists them)", { a: params["a"], b: params["b"] }));
     const removed = contactInfo(this.state, at);
-    const r = this.appendOp(id, { a: params["a"], b: params["b"] }, meta, this.mintStep(), { a: at.a, b: at.b });
+    const r = this.appendOp(id, { a: params["a"], b: params["b"] }, meta, this.mintStep(), { a: at.a, b: at.b }, ROOT_COMPONENT);
     if (!r.ok) return r;
     return ok({ ...r.value, intended_contact: { removed, count: (this.draft?.state ?? this.state).contacts.length } });
   }
@@ -1659,7 +1659,7 @@ export class PilotCadOps implements CadOps {
     const stepId = this.mintStep();
     const r = this.appendOp(id, p, meta, stepId, undefined, parent);
     if (!r.ok) return r;
-    if (params["activate"] !== false && !this.draft) this._activeComponent = stepId;
+    if (params["activate"] !== false && !this.draft && this.state.components.has(stepId)) this._activeComponent = stepId;
     return r;
   }
 
@@ -1718,11 +1718,20 @@ export class PilotCadOps implements CadOps {
         if (ownLock) return fail(ownLock);
       }
     }
-    // Upstream component_removal.rs: refuse deleting a component if a body transferred out of it still lives outside.
+    // Upstream component_removal.rs: refuse deleting a component if a body transferred out of it still lives outside
+    // or was consumed by a live non-delete step outside the deleted subtree.
+    const stepById = new Map(this.folded.steps.map((s) => [s.stepId, s]));
     for (const [bName, b] of this.state.bodies) {
       if (gone.has(b.component)) continue;
       if (gone.has(this.stepComponentOf(b.maker)) || gone.has(this.stepComponentOf(b.step))) {
         return fail(componentRefused(id, "/component", `can't delete \`${target.name}\`: body \`${bName}\` in another component was transferred from it`, params["component"]));
+      }
+    }
+    for (const [consumedMaker, byStep] of this.state.consumedBy) {
+      if (this.folded.retracted.has(byStep) || this.state.deletedSteps.has(byStep)) continue;
+      if (stepById.get(byStep)?.command === "component.delete") continue;
+      if (!gone.has(this.stepComponentOf(byStep)) && gone.has(this.stepComponentOf(consumedMaker))) {
+        return fail(componentRefused(id, "/component", `can't delete \`${target.name}\`: step ${byStep} in another component consumed a body from it`, params["component"]));
       }
     }
     return this.appendOp(id, { component: resolved.id }, meta, this.mintStep(), undefined, target.parent);
@@ -1954,6 +1963,13 @@ export class PilotCadOps implements CadOps {
             return clash(s.stepId, maker, "modified body from");
           }
         }
+        // Also check bodies completely consumed (absorbed or removed) by this modifying op (recorded in consumedBy).
+        for (const [consumedMaker, byStep] of this.state.consumedBy) {
+          if (byStep !== s.stepId || consumedMaker === s.stepId) continue;
+          if ((sMoves || moving.has(consumedMaker)) && proposedMaker(consumedMaker) !== sComp) {
+            return clash(s.stepId, consumedMaker, "consumed body from");
+          }
+        }
       }
       return null;
     };
@@ -1977,7 +1993,10 @@ export class PilotCadOps implements CadOps {
             for (const raw of links) {
               const r = parseLinkRef(raw);
               if (typeof r === "string") continue;
-              if (r.kind === "sketch" && (sMoves || moving.has(r.sketch)) && proposedStep(r.sketch) !== sComp) return clash(s.stepId, r.sketch, "sketch");
+              if (r.kind === "sketch") {
+                const effSk = resolveRef(op.stepId, { step: r.sketch }).step;
+                if ((sMoves || moving.has(effSk)) && proposedStep(effSk) !== sComp) return clash(s.stepId, effSk, "sketch");
+              }
               if (r.kind === "body" || r.kind === "face" || r.kind === "edge" || r.kind === "vertex") {
                 const eff = resolveRef(op.stepId, r.ref);
                 const pr = proposedRef(eff.step, r.kind, eff);
@@ -3010,10 +3029,12 @@ export class PilotCadOps implements CadOps {
         bodyNames = { ...bodyNames, bodies: s.params["bodies"].map((b, i) => (i === 0 ? nameOf(maker, b) : String(b))) };
       }
       // A surface extrude's or engrave's curves as later cuts left them, as upstream's list rewritten at a cut.
-      const followed = this.state.steps.find((r) => r.stepId === s.stepId)?.followed;
+      const res = this.state.steps.find((r) => r.stepId === s.stepId);
+      const followed = res?.followed;
       const params = followed ? { ...structuredClone(s.params), curves: [...followed] } : structuredClone(s.params);
       const comp = this.state.stepComponent.get(s.stepId) ?? s.component;
-      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted: this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId), ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
+      const retracted = this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || res?.status === "retracted";
+      return { stepId: s.stepId, command: s.command, params, intent: s.intent, retracted, ...(comp && comp !== ROOT_COMPONENT ? { component: comp } : {}), ...(picks ? { picks: structuredClone(picks) } : {}), ...(nested ? { nested: true as const } : {}), ...(bodyNames ? { bodyNames } : {}) };
     });
   }
 
@@ -3353,7 +3374,9 @@ export class PilotCadOps implements CadOps {
     const was = this.buildSteps(def, step.params, stepId);
     const builtBefore = new Map((was.ok ? was.value : []).map((g) => [g.local, g.params]));
     const valuesChanged = valueChanges(step.params, values);
-    const ownComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
+    const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
+    const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
+    const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
     return this.inUnit(meta, (next) => this.withActiveComponent(targetComp, () => {
       const outer = this.regenerating;
@@ -3404,7 +3427,9 @@ export class PilotCadOps implements CadOps {
   private retractExtension(stepId: string, meta: Meta): Result<OpResult> {
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
     const owned = Object.values((step.decided?.["generated"] ?? {}) as Record<string, string>);
-    const ownComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
+    const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
+    const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
+    const ownComp = ownCompStep?.stepId;
     return this.inUnit(meta, (next) => {
       const outer = this.regenerating;
       this.regenerating = stepId;
@@ -3449,10 +3474,23 @@ export class PilotCadOps implements CadOps {
     } catch {
       return fail(badParams(id, "/", "JSON-serialisable params (no BigInt, no cycles)", "(not serialisable)"));
     }
+    const sessionOnly = id === "component.activate" || id === "component.activate.parent";
     const prior = this.draft ? undefined : this.committed.get(meta.operationId);
     if (prior) {
-      if (prior.request === fingerprint) return ok(structuredClone(prior.result));
-      return fail(badParams(id, "/operationId", `a fresh operationId (this one committed a different request at revision ${prior.result.revision})`, meta.operationId));
+      if (prior.request === fingerprint) {
+        if (sessionOnly) {
+          const target = prior.result.active;
+          if (typeof target === "string" && (target === ROOT_COMPONENT || this.state.components.has(target))) {
+            this._activeComponent = target;
+            return ok(structuredClone(prior.result));
+          }
+          // Component no longer exists: fall through to re-run against live state.
+        } else {
+          return ok(structuredClone(prior.result));
+        }
+      } else {
+        return fail(badParams(id, "/operationId", `a fresh operationId (this one committed a different request at revision ${prior.result.revision})`, meta.operationId));
+      }
     }
     // A result too old to keep still has its entry: the operationId is spent, whatever the request.
     const landed = this.log.findOperation(meta.operationId);
@@ -3744,7 +3782,8 @@ export class PilotCadOps implements CadOps {
   private laterSketch(finishStep: string): string | null {
     const order = this.folded.steps.map((s) => s.stepId);
     const at = order.indexOf(finishStep);
-    const later = this.folded.steps.slice(at + 1).find((s) => s.command === "sketch.create" && !this.folded.retracted.has(s.stepId));
+    const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
+    const later = this.folded.steps.slice(at + 1).find((s) => s.command === "sketch.create" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && !retractedByRes.has(s.stepId));
     return later?.stepId ?? null;
   }
 
@@ -4004,7 +4043,7 @@ export class PilotCadOps implements CadOps {
   private replane(id: KeyedCommand | "amend", sketch: string, plane: unknown, flip: unknown, extra: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const sk = this.state.sketches.get(sketch);
     const now = sk?.frame;
-    const placed = this.placedPlane(id, plane, flip, now, sketch, sk?.component ?? this._activeComponent);
+    const placed = this.placedPlane(id, plane, flip, now, sketch, sk?.component ?? this.stepComponentOf(sketch));
     if (!placed.ok) return placed;
     const amended = { ...extra, plane: placed.value.plane, flip: placed.value.flip ?? null };
     const entry: Entry = { kind: "amend", stepId: sketch, params: json(amended), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
@@ -4684,9 +4723,10 @@ export class PilotCadOps implements CadOps {
    *  surface extrude or a thicken; built or not). */
   private namesHeld(exceptStep?: string): Set<string> {
     const held = new Set<string>();
+    const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     for (const [name, b] of this.state.bodies) if (b.step !== exceptStep) held.add(name);
     for (const s of this.folded.steps) {
-      if (!BODY_MAKERS.has(s.command) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId)) continue;
+      if (!BODY_MAKERS.has(s.command) || s.stepId === exceptStep || this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
       if (typeof s.params["name"] === "string" && extrudeMayName(s.params)) held.add(s.params["name"]);
     }
     return held;
@@ -5339,6 +5379,15 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
   if (sent && NON_AMENDABLE_COMPONENT_COMMANDS.has(id)) {
     return `amend: ${id} cannot be amended`;
+  }
+  if (sent && id === "component.create") {
+    if ("parent" in sent) return "amend: component.create parent cannot be amended";
+    if ("activate" in sent) return "amend: component.create activate is session state and cannot be amended";
+    if ("name" in sent && sent["name"] === null) return "amend: component.create name cannot be cleared";
+  }
+  if (sent && id === "component.rename") {
+    if ("component" in sent) return "amend: component.rename target cannot be amended";
+    if ("name" in sent && sent["name"] === null) return "amend: component.rename name cannot be cleared";
   }
   // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
   const allowed: readonly string[] = KEYS[id as KeyedCommand];

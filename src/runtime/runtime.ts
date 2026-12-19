@@ -297,6 +297,10 @@ export class CadRuntime {
   /** The committed design as a client draws it. Meshes the client already holds are not sent again. */
   snapshot(session: RuntimeSession = this.primary): Snapshot {
     const shown = this.viewFor(session);
+    if (shown === this._ops) {
+      this._ops.setActiveComponent(session.activeComponent);
+      session.activeComponent = this._ops.activeComponent;
+    }
     const state: State = shown.getState();
     const steps = shown.foldedSteps();
     const sketches = shown.sketches();
