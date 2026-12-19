@@ -279,16 +279,17 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
 10. **Selections are references, never points.** Upstream's `[x,y,z]` picks and `{body, index}`
     become `(stepId, index, role?)` (§6). A command whose upstream params are only picks gets a
     reference-taking shape in NuoCAD.
-11. **NuoCAD's own commands** (ids upstream does not have; the first is `solid.engrave`, 2026-12-13) follow rules 1–6
-    and are implemented as the other mutating commands are (`src/ops/cadops.ts` `KEYS`, `paramsError`, `execute`;
-    `src/ops/replay.ts` `runStep`). The catalogue overlay and the UI's generated command list come from upstream's
-    registry, so they cannot hold them; `src/ops/own-commands.ts` gives each what those give an upstream command: its
-    toolbar label, tab, panel and icon (`src/ui/commands.ts` places it after the upstream command it names), the
-    sentence and the params' JSON Schema `describe_command` shows (`src/runtime/commands.ts`), which the hostile-params
-    test sends its hostile values through. Its id is listed in `scripts/port-docs-allowlist.txt` so the docs may name
-    it; it has no ledger row and no `featureKinds` entry, and its icon is drawn in `src/ui/assets/icons-nuocad`.
-    `tests/engrave.test.ts` fails when upstream's extracted command list gains the id: the port then follows upstream's
-    command instead.
+11. **NuoCAD's own commands** (ids upstream does not have; the first is `solid.engrave`, 2026-12-13; the first read is
+    `sketch.sweep`, 2026-12-18) follow rules 1–6. The catalogue overlay and the UI's generated command list come from
+    upstream's registry, so they cannot hold them. Mutating own commands not yet in the command registry (`solid.engrave`)
+    are implemented as the other mutating commands are (`src/ops/cadops.ts` `KEYS`, `paramsError`, `execute`;
+    `src/ops/replay.ts` `runStep`), with `src/ops/own-commands.ts` holding their toolbar label, tab, panel, icon
+    (`src/ui/commands.ts` places them after the upstream command named, drawn in `src/ui/assets/icons-nuocad`), summary
+    and params JSON Schema (`src/runtime/commands.ts`). Registry own commands (`sketch.sweep`) are defined in
+    `src/ops/commands/` with `own: true` on `CommandDef` and publish their summary and params/result schemas straight
+    from the registry. Every own command's id is listed in `scripts/port-docs-allowlist.txt` so the docs may name it; it
+    has no ledger row and no `featureKinds` entry, and its tests fail if upstream's extracted command list later gains
+    the id (the port then follows upstream's command instead).
 
 ## 5. Unit conventions
 

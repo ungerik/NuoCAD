@@ -19,7 +19,7 @@ export interface ReadContext {
   readonly folded: Folded;
   readonly revision: number;
   readonly head: number;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {
@@ -48,6 +48,8 @@ export interface CommandDef<P = unknown, R = unknown> {
   readonly build?: (values: P, ctx: BuildContext) => readonly GeneratedStep[];
   /** The extension that registered this command (absent for NuoCAD's own). */
   readonly extension?: { readonly id: string; readonly version: string };
+  /** NuoCAD's own command (no upstream solidcraft id, so not in the generated catalogue overlay). */
+  readonly own?: true;
 }
 
 /** One step a builder generates: an ordinary NuoCAD command and its params, under a local name that is stable across
@@ -91,6 +93,7 @@ export function extensionError(ext: ExtensionDef): string | null {
     if (typeof def.summary !== "string" || !def.summary) return `${def.id}: no summary`;
     if (def.params?.kind !== "object" || !def.result) return `${def.id}: params is an object schema and result a schema (defineCommand with the schema builder)`;
     if (def.ownChecks) return `${def.id}: ownChecks is NuoCAD's own`;
+    if (def.own) return `${def.id}: own is NuoCAD's own`;
     switch (def.effects) {
       case "mutating":
         if (typeof def.build !== "function" || def.read) return `${def.id}: a step (mutating) has a build function and no read`;
