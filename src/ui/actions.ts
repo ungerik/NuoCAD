@@ -277,13 +277,13 @@ export async function start(id: string): Promise<void> {
           }
           if (planar) {
             const a = mesh.indices[face.start]!, b = mesh.indices[face.start + 1]!, c = mesh.indices[face.start + 2]!;
-            const pt: [number, number, number] = [
+            const pos: [number, number, number] = [
               (mesh.positions[a * 3]! + mesh.positions[b * 3]! + mesh.positions[c * 3]!) / 3,
               (mesh.positions[a * 3 + 1]! + mesh.positions[b * 3 + 1]! + mesh.positions[c * 3 + 1]!) / 3,
               (mesh.positions[a * 3 + 2]! + mesh.positions[b * 3 + 2]! + mesh.positions[c * 3 + 2]!) / 3,
             ];
-            const pos: [number, number, number] = [Number(pt[0].toFixed(3)), Number(pt[1].toFixed(3)), Number(pt[2].toFixed(3))];
-            s.openDialog(newHoleDialog({ position: pos, positionLabel: `${faceSel.body} (${pos.join(", ")})` }), true);
+            const label = pos.map((v) => Number(v.toFixed(2))).join(", ");
+            s.openDialog(newHoleDialog({ position: pos, positionLabel: `${faceSel.body} (${label})` }), true);
             return;
           }
         }

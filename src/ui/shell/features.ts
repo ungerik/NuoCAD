@@ -59,7 +59,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
     let error = st?.error;
     if (s.command === "sketch.create") {
       for (const own of snap.steps) {
-        if (own.params["sketch"] !== s.stepId || own.retracted || own.command === "solid.extrude" || own.command === "surface.extrude") continue;
+        if (own.params["sketch"] !== s.stepId || own.retracted || own.command in ICON) continue;
         const o = status.get(own.stepId);
         if (o && o.status !== "ok" && o.status !== "retracted") (worst = o.status), (error = o.error);
       }

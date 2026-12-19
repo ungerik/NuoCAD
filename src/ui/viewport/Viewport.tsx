@@ -511,7 +511,12 @@ export function Viewport() {
     return out;
   }, [dialog, bodies]);
   const consumed = useMemo(() => new Set((snap?.steps ?? []).filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"]))), [snap]);
-  const dialogSketch = dialog?.kind === "extrude" || dialog?.kind === "emboss" ? extrudeSketch()?.stepId : dialog?.kind === "engrave" ? (dialog.sketch ?? undefined) : undefined;
+  const dialogSketch =
+    dialog?.kind === "extrude" || dialog?.kind === "emboss"
+      ? extrudeSketch()?.stepId
+      : dialog?.kind === "engrave" || (dialog?.kind === "hole" && dialog.placement === "sketch")
+        ? (dialog.sketch ?? undefined)
+        : undefined;
   const shownSketches = preview?.snapshot.sketches ?? snap?.sketches;
   const activeSketchId = snap?.state.activeSketch;
   // Memoised: profileLit below depends on it, and a fresh list each render rebuilt the dialog sketch's geometry.
@@ -702,8 +707,26 @@ export function Viewport() {
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
         if (dlg.placement === "point" && p?.sel.kind === "face") {
-          const pos: [number, number, number] = [Number(p.point.x.toFixed(3)), Number(p.point.y.toFixed(3)), Number(p.point.z.toFixed(3))];
-          s.patchDialog({ position: pos, positionLabel: `${p.sel.body} (${pos.join(", ")})` });
+          const sel = p.sel;
+          let pos: [number, number, number] = [p.point.x, p.point.y, p.point.z];
+          // Display-mesh triangles on cylindrical walls sag inward by up to MESH_TOLERANCE (0.01 mm), which can exceed
+          // facesAt's B-rep tolerance on small cylinders; project onto the exact cylinder carried on the face ref.
+          const wall = s.snapshot?.bodies.find((b) => b.name === sel.body)?.faces[sel.index]?.wall;
+          if (wall) {
+            const vx = pos[0] - wall.origin[0], vy = pos[1] - wall.origin[1], vz = pos[2] - wall.origin[2];
+            const h = vx * wall.axis[0] + vy * wall.axis[1] + vz * wall.axis[2];
+            const rx = vx - h * wall.axis[0], ry = vy - h * wall.axis[1], rz = vz - h * wall.axis[2];
+            const rLen = Math.hypot(rx, ry, rz);
+            if (rLen > 1e-12) {
+              pos = [
+                wall.origin[0] + h * wall.axis[0] + (rx / rLen) * wall.radius,
+                wall.origin[1] + h * wall.axis[1] + (ry / rLen) * wall.radius,
+                wall.origin[2] + h * wall.axis[2] + (rz / rLen) * wall.radius,
+              ];
+            }
+          }
+          const label = pos.map((v) => Number(v.toFixed(2))).join(", ");
+          s.patchDialog({ position: pos, positionLabel: `${sel.body} (${label})`, fromPosition: undefined, direction: undefined });
         }
         return;
       }

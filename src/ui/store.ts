@@ -199,6 +199,11 @@ export type Dialog =
       readonly threadFullDepth: boolean;
       readonly threadDepth: string;
       readonly hand: "right" | "left";
+      /** API-authored placement/series fields preserved on Edit Hole until the user changes placement or thread. */
+      readonly fromPosition?: true | undefined;
+      readonly direction?: readonly [number, number, number] | undefined;
+      readonly single?: true | undefined;
+      readonly series?: string | undefined;
       readonly editing?: string;
     }
   | {

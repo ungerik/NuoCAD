@@ -6,7 +6,7 @@ import { parseAngle, parseLength } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
-import { clearanceDiameter, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
+import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
@@ -263,7 +263,7 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
           ? { ref: { point: toPt }, label: `(${toPt.map((c) => Number(c.toFixed(2))).join(", ")})` }
           : null;
   const extent: HoleDialogState["extent"] = to || p["to"] !== undefined ? "to" : typeof p["depth"] === "number" ? "distance" : "all";
-  const clearanceSize = rawClearance || "M5";
+  const clearanceSize = rawClearance ? (clearanceSizeName(rawClearance) ?? rawClearance) : "M5";
   const gapVal = typeof p["head_gap"] === "number" && Number.isFinite(p["head_gap"]) && p["head_gap"] >= 0 ? p["head_gap"] : HEAD_GAP_MM;
   const parsedT = rawThread ? parseTappedThread(rawThread) : null;
   const defaultDia =
@@ -276,6 +276,19 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
   const csAuto = rawHead === "ISO 10642" ? headCountersink(rawHead, clearanceSize, gapVal) : null;
   const tipVal = typeof p["tip_angle"] === "number" ? p["tip_angle"] : undefined;
   const angled = tipVal !== undefined ? tipVal < 180 : rawType === "drilled";
+  const dirRaw = p["direction"];
+  const direction: readonly [number, number, number] | undefined =
+    Array.isArray(dirRaw) && dirRaw.length === 3 && dirRaw.every((x) => typeof x === "number" && Number.isFinite(x))
+      ? [dirRaw[0]!, dirRaw[1]!, dirRaw[2]!]
+      : dirRaw && typeof dirRaw === "object" && !Array.isArray(dirRaw) &&
+          typeof (dirRaw as Record<string, unknown>)["x"] === "number" &&
+          typeof (dirRaw as Record<string, unknown>)["y"] === "number" &&
+          typeof (dirRaw as Record<string, unknown>)["z"] === "number"
+        ? [(dirRaw as { x: number; y: number; z: number }).x, (dirRaw as { x: number; y: number; z: number }).y, (dirRaw as { x: number; y: number; z: number }).z]
+        : undefined;
+  const fromPosition = p["from_position"] === true ? true : undefined;
+  const single = p["single"] === true ? true : undefined;
+  const series = typeof p["series"] === "string" && p["series"].trim() ? p["series"].trim() : undefined;
   return newHoleDialog({
     placement: useSketch ? "sketch" : "point",
     position: posArr,
@@ -305,22 +318,37 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
     threadFullDepth: typeof p["thread_depth"] !== "number",
     threadDepth: num(p["thread_depth"], "mm", "10 mm"),
     hand: p["hand"] === "left" ? "left" : "right",
+    ...(fromPosition ? { fromPosition } : {}),
+    ...(direction ? { direction } : {}),
+    ...(single ? { single } : {}),
+    ...(series ? { series } : {}),
     editing: stepId,
   });
 }
 
 /** The Hole dialog's call (upstream dialogs.rs Hole apply): simple, counterbore or countersink, with Simple, Clearance
  *  (ISO 273 + optional screw head recess) or Tapped (cosmetic) sizing, placed on a face point or at sketch points. */
-export function holeCall(d: HoleDialogState, shown: readonly string[] | null = null): OpCall | string {
+export function holeCall(
+  d: HoleDialogState,
+  shown: readonly string[] | null = null,
+  sketchFaceBody: string | null = null,
+): OpCall | string {
   const params: Record<string, unknown> = {};
   if (d.placement === "sketch") {
     if (!d.sketch) return "select a finished sketch with hole points";
     params["sketch"] = d.sketch;
     if (d.points.length) params["points"] = [...d.points];
-    if (d.flip) params["flip"] = true;
+    if (d.single) {
+      params["single"] = true;
+      if (d.direction) params["direction"] = [...d.direction];
+    } else if (d.flip) {
+      params["flip"] = true;
+    }
   } else {
     if (!d.position) return "select a point on a face in the viewport";
     params["position"] = [...d.position];
+    if (d.fromPosition) params["from_position"] = true;
+    if (d.direction) params["direction"] = [...d.direction];
   }
 
   // Sizing: Simple, Clearance (ISO 273 + optional screw head), or Tapped (cosmetic)
@@ -357,6 +385,7 @@ export function holeCall(d: HoleDialogState, shown: readonly string[] | null = n
     const parsed = parseTappedThread(t);
     if (!parsed.ok) return parsed.error;
     params["thread"] = t;
+    if (d.series) params["series"] = d.series;
     if (d.threadClass.trim()) params["thread_class"] = d.threadClass.trim();
     if (d.hand === "left") params["hand"] = "left";
     if (!d.threadFullDepth) {
@@ -446,9 +475,16 @@ export function holeCall(d: HoleDialogState, shown: readonly string[] | null = n
     };
     return { op: "amend", stepId: d.editing, params: cleared };
   }
-  if (shown && d.placement === "point") {
+  if (shown) {
     if (!shown.length) return NO_SHOWN_BODY;
-    params["targets"] = [...shown];
+    if (d.placement === "point") {
+      params["targets"] = [...shown];
+    } else if (sketchFaceBody) {
+      if (!shown.includes(sketchFaceBody)) return NO_SHOWN_BODY;
+      // Visible face-sketch host body: let replay target that single visible host body rather than widening to all shown.
+    } else {
+      params["targets"] = [...shown];
+    }
   }
   return { op: "execute", id: "solid.hole", params };
 }

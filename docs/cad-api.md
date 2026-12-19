@@ -242,7 +242,7 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 at the `b01cd951` pin (no API key was available in the implementation session): 560 tools (554 catalogue
 + 6 non-catalogue), 97 params schemas, 457 of 554 fell
 back to a draft from the params doc (765 params were opaque and carry only a description; every draft
-validates as JSON Schema), 643,410 bytes of serialised tool definitions (641,844 on 2026-12-18 before `solid.hole`'s
+validates as JSON Schema), 643,460 bytes of serialised tool definitions (641,844 on 2026-12-18 before `solid.hole`'s
 authored schema; 637,288 earlier that day, before the clearance, interference and requirement schemas and upstream's
 intended contacts came in; 637,816 before `engine.script_types` and `model.select` were classed read-only and
 `file.export_face_dxf` file-io; 636,876 earlier that day, before the `sketch.dimension` `far` row schema; 635,826

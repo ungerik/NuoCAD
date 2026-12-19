@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -391,11 +391,13 @@ export class Replayer {
     this.evictStale();
     const consumedBy = new Map<string, string>();
     for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.body === null) consumedBy.set(h.maker, h.step);
-    const liveNameByMaker = new Map<string, string>();
-    for (const [name, b] of ctx.bodies) liveNameByMaker.set(b.maker, name);
+    const liveByMaker = new Map<string, { readonly name: string; readonly body: Body }>();
+    for (const [name, b] of ctx.bodies) liveByMaker.set(b.maker, { name, body: b.body });
     const threads = ctx.threads.flatMap((t) => {
-      const current = liveNameByMaker.get(t.maker);
-      return current === undefined ? [] : [current === t.body ? t : { ...t, body: current }];
+      const live = liveByMaker.get(t.maker);
+      if (!live) return [];
+      if (!this.hasThreadBore(live.body, t)) return [];
+      return [live.name === t.body ? t : { ...t, body: live.name }];
     });
     const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads };
     // Requirements are evaluated against the end of the path, after every step (requirements.ts).
@@ -554,7 +556,7 @@ export class Replayer {
    *  resolution retracted on this pass (ctx.sketchesOff) takes its steps alike. */
     const noSketch = (): { result: StepResult } => {
       const id = String(p["sketch"]);
-      if (step.command !== "solid.extrude" && step.command !== "surface.extrude" && (folded.retracted.has(id) || ctx.sketchesOff.has(id))) {
+      if ((editsSketch(step.command) || step.command === "sketch.finish" || step.command === "sketch.edit") && (folded.retracted.has(id) || ctx.sketchesOff.has(id))) {
         ctx.onPath.delete(step.stepId);
         return stepRetracted(base);
       }
@@ -2035,7 +2037,7 @@ export class Replayer {
     let scope: { targets: ResolvedBody[]; named: boolean };
     const all = this.extrudeScope(step, folded, ctx, "cut", false);
     if ("result" in all) return all;
-    if (!all.named && useSketch && !single) {
+    if (!all.named && useSketch) {
       const faceBody = this.faceBody(folded, ctx, p["sketch"], step.stepId);
       const raw = faceBody ? [faceBody] : all.targets;
       const solids = this.solidScope(raw, Boolean(faceBody), "cut");
@@ -2118,18 +2120,23 @@ export class Replayer {
         if (explicitDir) {
           dir = explicitDir;
         } else {
-          const entry = this.findHoleEntryFace(ctx, scope.targets, spots[0]!.at);
+          const entry = this.findHoleEntryFace(scope.targets, spots[0]!.at);
           if (!entry) return failed("no face at `position`; give `direction`");
+          if (!entry.outwardNormal) return failed("cannot infer drilling direction on this curved face; pass an explicit `direction`");
           dir = [-entry.outwardNormal[0] || 0, -entry.outwardNormal[1] || 0, -entry.outwardNormal[2] || 0];
         }
       } else {
-        const baseDir = this.sketchHoleDir(ctx, scope.targets, spots.map((s) => s.at), target.frame.normal);
+        const baseDir = this.sketchHoleDir(scope.targets, spots.map((s) => s.at), target.frame.normal);
         dir = flip ? [-baseDir[0] || 0, -baseDir[1] || 0, -baseDir[2] || 0] : [baseDir[0] || 0, baseDir[1] || 0, baseDir[2] || 0];
       }
+      // Upstream holes_on_surface: snap floating sketch points in air forward along `dir` to the first entry face
+      // they reach, so blind depths and counterbore shoulders measure from the material surface rather than air.
+      // Points already on a face or strictly inside a body stay where placed.
+      spots = spots.map((s) => ({ ...s, at: this.snapSpotToEntryFace(scope.targets, s.at, dir) }));
     } else {
       const pos = parseVec3Param(p["position"], false);
       if (!pos) return failed("`position` must be [x, y, z] (or give `sketch` and `points`)");
-      const entry = this.findHoleEntryFace(ctx, scope.targets, pos);
+      const entry = this.findHoleEntryFace(scope.targets, pos);
       if (fromPosition) {
         if (entry) return failed("the hole's position is already on a face. Omit from_position");
         if (!explicitDir) return failed("`from_position` needs `direction`");
@@ -2138,9 +2145,12 @@ export class Replayer {
         if (!entry) {
           return failed(`\`position\` [${pos[0]}, ${pos[1]}, ${pos[2]}] is not on a face of a body; pick a point on the face to drill`);
         }
-        dir = explicitDir
-          ? [explicitDir[0] || 0, explicitDir[1] || 0, explicitDir[2] || 0]
-          : [-entry.outwardNormal[0] || 0, -entry.outwardNormal[1] || 0, -entry.outwardNormal[2] || 0];
+        if (explicitDir) {
+          dir = [explicitDir[0] || 0, explicitDir[1] || 0, explicitDir[2] || 0];
+        } else {
+          if (!entry.outwardNormal) return failed("cannot infer drilling direction on this curved face; pass an explicit `direction`");
+          dir = [-entry.outwardNormal[0] || 0, -entry.outwardNormal[1] || 0, -entry.outwardNormal[2] || 0];
+        }
       }
       spots = [{ at: pos, point: null }];
     }
@@ -2177,6 +2187,9 @@ export class Replayer {
       // Compute bbox extent of a body along `dir` from `spot`.
       const aheadOf = (b: ResolvedBody, spot: Vec3): number => bboxAhead(this.measure(b.body).bbox, spot, dir);
 
+      const recess = holeRecessDepth(diameter, form);
+      const negDir: Vec3 = [-dir[0] || 0, -dir[1] || 0, -dir[2] || 0];
+
       // Build cutting tool for each spot.
       const spotData: { spot: { at: Vec3; point: string | null }; body: Body; faceRoles: string[]; depth: number; finiteDepth: boolean; isBlind: boolean }[] = [];
       for (const spot of spots) {
@@ -2202,9 +2215,13 @@ export class Replayer {
           spotDepth = explicitDepth;
           isBlind = true;
         } else {
-          // Through All: reach past every target body along `dir`.
+          // Through All: reach past every target body along this hole's ray (ignoring laterally disjoint bodies so an
+          // unrelated tall body off to the side cannot defeat the #9088 recess-depth check).
           let maxAhead = 0;
-          for (const t of scope.targets) maxAhead = Math.max(maxAhead, aheadOf(t, spot.at));
+          for (const t of scope.targets) {
+            const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
+            if (span && span[1] > maxAhead) maxAhead = span[1];
+          }
           // Upstream #9088: through-all counterbore or countersink head clearance must stop before the far exit face.
           if (maxAhead > 0) {
             if (form.kind === "counterbore" && !(form.cbDepth < maxAhead - 1e-6)) {
@@ -2214,53 +2231,96 @@ export class Replayer {
               throw new RangeError("the countersink head clearance must be shallower than the hole");
             }
           }
-          spotDepth = Math.max(maxAhead, 0) + Math.max(maxDiag * 0.2, 2.0);
+          spotDepth = Math.max(Math.max(maxAhead, 0) + Math.max(maxDiag * 0.2, 2.0), recess + 1.0);
           isBlind = false;
         }
 
         // Upstream #17873: a finite depth or To Object ending on a far exit face (with no other target body right behind
         // it) is a through hole — extend the bore slightly past the exit face so OCCT never leaves a coplanar film or tip.
+        // Uses a fixed 1e-4 mm surface distance check (not facesAt's diagonal-scaled tolerance) and clamps extension to
+        // half the gap before any next target body so adjacent bodies across a small gap are never gouged.
         const nominalDepth = spotDepth;
         const finiteDepth = isBlind;
         if (isBlind && !fromPosition) {
           const endPt: Vec3 = [spot.at[0] + dir[0] * spotDepth, spot.at[1] + dir[1] * spotDepth, spot.at[2] + dir[2] * spotDepth];
           let exitsFace = false;
           let entersNext = false;
+          let nextGap = Infinity;
           for (const t of scope.targets) {
             if (this.isSurface(t.body)) continue;
+            const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
+            if (span && span[0] > spotDepth + 1e-4 && span[0] - spotDepth < nextGap) {
+              nextGap = span[0] - spotDepth;
+            }
             const hits = this.kernel.facesAt(t.body, endPt);
             if (!hits.length) continue;
             const surfaces = this.reads.faceSurfaces(t.body);
-            const topo = ctx.topologyOf.get(t.body) ?? this.kernel.topology(t.body);
             for (const idx of hits) {
               const surf = surfaces[idx];
-              const n = surf?.kind === "plane" ? normalize(surf.normal) : topo.faces[idx] ? normalize(topo.faces[idx]!.normal) : null;
-              if (!n) continue;
-              const align = dot(n, dir);
+              if (!surf) continue;
+              const info = surfaceNormalAndDist(surf, endPt);
+              if (!info || info.dist > 1e-4) continue;
+              const align = dot(info.normal, dir);
               if (align > 0.5) exitsFace = true;
               else if (align < -0.5) entersNext = true;
             }
           }
           if (exitsFace && !entersNext) {
-            spotDepth += Math.min(0.5, Math.max(maxDiag * 0.01, 0.1));
-            isBlind = false;
+            const wantExt = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1));
+            const safeExt = Number.isFinite(nextGap) ? Math.min(wantExt, nextGap * 0.5) : wantExt;
+            if (safeExt >= 1e-4) {
+              spotDepth += safeExt;
+              isBlind = false;
+            }
           }
         }
 
-        // Run-on above the entry face: 0 for from_position, else enough to pierce flat, slanted, or curved entries cleanly.
+        // Run-on above the entry face: 0 for from_position, outward/flipped holes, internal sketches, or backed
+        // interfaces; otherwise enough to pierce flat, slanted, or curved entries cleanly without gouging any body
+        // overhanging behind spot.at.
         let top = 0;
         if (!fromPosition) {
-          const entry = this.findHoleEntryFace(ctx, scope.targets, spot.at);
-          let rise = 0;
-          if (entry) {
-            if (entry.isCurved) {
-              rise = maxRadius * 1.1;
-            } else {
-              const cos = Math.min(1, Math.abs(dot(entry.outwardNormal, dir)));
-              if (cos < 1 - 1e-6 && cos > 1e-6) rise = (maxRadius * Math.sqrt(1 - cos * cos)) / cos;
+          let entering: { outwardNormal: Vec3 | null; isCurved: boolean } | null = null;
+          let backed = false;
+          let backGap = Infinity;
+          for (const t of scope.targets) {
+            if (this.isSurface(t.body)) continue;
+            const backSpan = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, negDir, maxRadius);
+            if (backSpan && backSpan[0] > 1e-4 && backSpan[0] < backGap) backGap = backSpan[0];
+            const hits = this.kernel.facesAt(t.body, spot.at);
+            if (!hits.length) continue;
+            const surfaces = this.reads.faceSurfaces(t.body);
+            for (const idx of hits) {
+              const surf = surfaces[idx];
+              if (!surf) continue;
+              const info = surfaceNormalAndDist(surf, spot.at);
+              if (!info) {
+                // Unknown curved surface: treat as entering only if nothing else contradicted it.
+                if (!entering) entering = { outwardNormal: null, isCurved: true };
+                continue;
+              }
+              if (info.dist > 1e-3) continue;
+              const align = dot(info.normal, dir);
+              if (align < -1e-6) {
+                if (!entering || !entering.outwardNormal) entering = { outwardNormal: info.normal, isCurved: info.isCurved };
+              } else if (align > 1e-6) {
+                backed = true;
+              }
             }
           }
-          top = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1)) + rise;
+          if (entering && !backed) {
+            let rise = 0;
+            if (entering.isCurved) {
+              rise = maxRadius * 1.1;
+            } else if (entering.outwardNormal) {
+              const cos = Math.min(1, Math.abs(dot(entering.outwardNormal, dir)));
+              if (cos < 1 - 1e-6 && cos > 1e-6) {
+                rise = Math.min((maxRadius * Math.sqrt(1 - cos * cos)) / cos, maxRadius * 10);
+              }
+            }
+            const wantTop = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1)) + rise;
+            top = Number.isFinite(backGap) ? Math.min(wantTop, backGap * 0.5) : wantTop;
+          }
         }
 
         const frame = holeRevolveFrame(spot.at, dir);
@@ -2276,7 +2336,6 @@ export class Replayer {
       const changes: Outcome["changes"][number][] = [];
       const warnings: string[] = [];
       const threads: ThreadInfo[] = [];
-      const recess = holeRecessDepth(diameter, form);
 
       for (const t of scope.targets) {
         const hitting = spotData.filter((sd) => this.kernel.meets(t.body, sd.body));
@@ -2290,21 +2349,31 @@ export class Replayer {
         changes.push({ name: t.name, maker: t.maker, body: made.body, ...(made.body ? { topology: made.topology } : {}) });
         if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
         if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
+          const bbox = this.measure(t.body).bbox;
           for (const sd of hitting) {
-            const wallEnd = sd.finiteDepth ? sd.depth : aheadOf(t, sd.spot.at);
-            if (wallEnd <= recess + 1e-6) {
+            const span = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
+            const bodyStart = span ? Math.max(0, span[0]) : 0;
+            const bodyEnd = span ? Math.max(0, span[1]) : Math.max(0, aheadOf(t, sd.spot.at));
+            const wallStart = Math.max(recess, bodyStart);
+            const wallEnd = sd.finiteDepth ? Math.min(sd.depth, bodyEnd) : bodyEnd;
+            if (wallEnd <= wallStart + 1e-6) {
               warnings.push("the hole recess leaves no cylindrical wall to thread");
               continue;
             }
             let end = wallEnd;
             if (threadSpec.threadDepth !== undefined) {
-              if (recess + threadSpec.threadDepth > wallEnd + 1e-6) {
+              const askedEnd = recess + threadSpec.threadDepth;
+              if (askedEnd <= bodyStart + 1e-6) {
+                warnings.push("thread_depth ends before the hole enters the body; no thread recorded");
+                continue;
+              }
+              if (askedEnd > wallEnd + 1e-6) {
                 warnings.push("thread_depth exceeds the cylindrical wall; threading the full wall");
               } else {
-                end = recess + threadSpec.threadDepth;
+                end = askedEnd;
               }
             }
-            threads.push({
+            const info: ThreadInfo = {
               step: step.stepId,
               body: t.name,
               maker: t.maker,
@@ -2317,11 +2386,12 @@ export class Replayer {
               internal: true,
               axis_point: sd.spot.at,
               axis: dir,
-              start: recess,
+              start: wallStart,
               end,
               ...(threadSpec.threadClass ? { class: threadSpec.threadClass } : {}),
               hand: threadSpec.hand,
-            });
+            };
+            if (this.hasThreadBore(made.body, info)) threads.push(info);
           }
         }
       }
@@ -2346,49 +2416,123 @@ export class Replayer {
     return res;
   }
 
-  /** Find a face of one of `bodies` that holds `at`, returning its outward normal at `at` and whether it is curved. */
+  /** Infer the drilling axis at a 3D point on a body face (used by `holeTo` when `direction` is omitted). */
+  holeDirectionAt(state: ReplayState, at: Vec3, targets?: readonly string[]): Vec3 | null {
+    const scope: { readonly body: Body }[] = [];
+    if (targets?.length) {
+      for (const name of targets) {
+        const b = state.bodies.get(name);
+        if (b) scope.push(b);
+      }
+    } else {
+      for (const b of state.bodies.values()) scope.push(b);
+    }
+    const entry = this.findHoleEntryFace(scope, at);
+    if (!entry?.outwardNormal) return null;
+    return [-entry.outwardNormal[0] || 0, -entry.outwardNormal[1] || 0, -entry.outwardNormal[2] || 0];
+  }
+
+  /** Whether `body` still contains a concave cylindrical bore matching cosmetic thread `t`. */
+  private hasThreadBore(body: Body, t: ThreadInfo): boolean {
+    if (this.isSurface(body)) return false;
+    const rWant = t.drill_diameter / 2;
+    const surfaces = this.reads.faceSurfaces(body);
+    for (const surf of surfaces) {
+      if (surf.kind !== "cylinder" || surf.convex) continue;
+      if (Math.abs(surf.radius - rWant) > 1e-2) continue;
+      if (Math.abs(dot(surf.axis, t.axis)) < 1 - 1e-4) continue;
+      const d = sub(t.axis_point, surf.origin);
+      const along = dot(d, surf.axis);
+      const perp = Math.hypot(d[0] - along * surf.axis[0], d[1] - along * surf.axis[1], d[2] - along * surf.axis[2]);
+      if (perp <= 1e-2) return true;
+    }
+    return false;
+  }
+
+  /** Find a face of one of `bodies` that holds `at`, returning its exact outward normal at `at` (null for unsupported
+   *  non-planar/non-cylindrical surfaces where a single midpoint normal would be wrong) and whether it is curved. */
   private findHoleEntryFace(
-    ctx: Ctx,
-    bodies: readonly ResolvedBody[],
+    bodies: readonly { readonly body: Body }[],
     at: Vec3,
-  ): { body: ResolvedBody; faceIndex: number; outwardNormal: Vec3; isCurved: boolean } | null {
+  ): { faceIndex: number; outwardNormal: Vec3 | null; isCurved: boolean } | null {
     for (const b of bodies) {
       if (this.isSurface(b.body)) continue;
       const hits = this.kernel.facesAt(b.body, at);
       if (!hits.length) continue;
       const surfaces = this.reads.faceSurfaces(b.body);
-      const topo = ctx.topologyOf.get(b.body) ?? this.kernel.topology(b.body);
       const idx = hits[0]!;
       const surf = surfaces[idx];
-      if (surf?.kind === "plane") {
-        return { body: b, faceIndex: idx, outwardNormal: normalize(surf.normal), isCurved: false };
-      }
-      if (surf?.kind === "cylinder") {
-        const v = sub(at, surf.origin);
-        const along = dot(v, surf.axis);
-        const radial: Vec3 = [v[0] - along * surf.axis[0], v[1] - along * surf.axis[1], v[2] - along * surf.axis[2]];
-        const len = Math.hypot(radial[0], radial[1], radial[2]);
-        if (len > 1e-12) {
-          const sign = surf.convex ? 1 : -1;
-          return { body: b, faceIndex: idx, outwardNormal: [(radial[0] / len) * sign, (radial[1] / len) * sign, (radial[2] / len) * sign], isCurved: true };
-        }
-      }
-      const face = topo.faces[idx];
-      if (face) {
-        return { body: b, faceIndex: idx, outwardNormal: normalize(face.normal), isCurved: true };
-      }
+      const info = surf ? surfaceNormalAndDist(surf, at) : null;
+      if (info) return { faceIndex: idx, outwardNormal: info.normal, isCurved: info.isCurved };
+      return { faceIndex: idx, outwardNormal: null, isCurved: true };
     }
     return null;
   }
 
+  /** Snap an off-face sketch point in air forward along `dir` to the first entry face it reaches (matching upstream
+   *  `holes_on_surface`), leaving points already on a face or strictly inside a body unchanged. */
+  private snapSpotToEntryFace(bodies: readonly ResolvedBody[], at: Vec3, dir: Vec3): Vec3 {
+    if (this.findHoleEntryFace(bodies, at)) return at;
+    let bestT = Infinity;
+    let bestIsEntry = false;
+    let bestPt: Vec3 | null = null;
+    for (const b of bodies) {
+      if (this.isSurface(b.body)) continue;
+      const surfaces = this.reads.faceSurfaces(b.body);
+      for (let idx = 0; idx < surfaces.length; idx++) {
+        const surf = surfaces[idx]!;
+        const ts: number[] = [];
+        if (surf.kind === "plane") {
+          const n = normalize(surf.normal);
+          const denom = dot(dir, n);
+          if (Math.abs(denom) > 1e-9) {
+            const t = dot(sub(surf.origin, at), n) / denom;
+            if (t > 1e-6 && t < bestT) ts.push(t);
+          }
+        } else if (surf.kind === "cylinder") {
+          const ax = surf.axis;
+          const d0 = sub(at, surf.origin);
+          const dDotA = dot(d0, ax);
+          const dirDotA = dot(dir, ax);
+          const ox = d0[0] - dDotA * ax[0], oy = d0[1] - dDotA * ax[1], oz = d0[2] - dDotA * ax[2];
+          const dx = dir[0] - dirDotA * ax[0], dy = dir[1] - dirDotA * ax[1], dz = dir[2] - dirDotA * ax[2];
+          const A = dx * dx + dy * dy + dz * dz;
+          if (A > 1e-12) {
+            const B = 2 * (ox * dx + oy * dy + oz * dz);
+            const C = ox * ox + oy * oy + oz * oz - surf.radius * surf.radius;
+            const disc = B * B - 4 * A * C;
+            if (disc >= 0) {
+              const sq = Math.sqrt(disc);
+              for (const t of [(-B - sq) / (2 * A), (-B + sq) / (2 * A)]) {
+                if (t > 1e-6 && t < bestT) ts.push(t);
+              }
+            }
+          }
+        }
+        for (const t of ts) {
+          const pt: Vec3 = [at[0] + dir[0] * t, at[1] + dir[1] * t, at[2] + dir[2] * t];
+          if (!this.kernel.facesAt(b.body, pt).includes(idx)) continue;
+          const info = surfaceNormalAndDist(surf, pt);
+          if (!info) continue;
+          const align = dot(info.normal, dir);
+          if (Math.abs(align) <= 1e-6) continue;
+          bestT = t;
+          bestIsEntry = align < 0;
+          bestPt = pt;
+        }
+      }
+    }
+    return bestIsEntry && bestPt ? bestPt : at;
+  }
+
   /** Upstream `sketch_hole_dir`: choose `-normal` if material touches or lies on that side of the sketch spots, else
    *  `+normal` if material touches or lies on that side, else `-normal`. */
-  private sketchHoleDir(ctx: Ctx, bodies: readonly ResolvedBody[], spots: readonly Vec3[], normal: Vec3): Vec3 {
+  private sketchHoleDir(bodies: readonly ResolvedBody[], spots: readonly Vec3[], normal: Vec3): Vec3 {
     const down: Vec3 = [-normal[0], -normal[1], -normal[2]];
     let anyTouchUp = false;
     for (const spot of spots) {
-      const entry = this.findHoleEntryFace(ctx, bodies, spot);
-      if (!entry) continue;
+      const entry = this.findHoleEntryFace(bodies, spot);
+      if (!entry?.outwardNormal) continue;
       const align = dot(entry.outwardNormal, normal);
       if (align > 0.5) return down;
       if (align < -0.5) anyTouchUp = true;
@@ -3367,6 +3511,67 @@ function bboxAhead(bbox: { readonly min: Vec3; readonly max: Vec3 }, origin: Vec
     best = Math.max(best, dot(sub(c, origin), dir));
   }
   return best;
+}
+
+/** When the cylinder of radius `pad` around line `origin + t * dir` intersects `bbox`, return the body's un-inflated
+ *  axial `[tMin, tMax]` extent along `dir`; otherwise null. */
+function rayHitsBboxSpan(
+  bbox: { readonly min: Vec3; readonly max: Vec3 },
+  origin: Vec3,
+  dir: Vec3,
+  pad: number,
+): readonly [number, number] | null {
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const lo = bbox.min[i]! - pad;
+    const hi = bbox.max[i]! + pad;
+    const d = dir[i]!;
+    const o = origin[i]!;
+    if (Math.abs(d) <= 1e-12) {
+      if (o < lo || o > hi) return null;
+    } else {
+      let a = (lo - o) / d;
+      let b = (hi - o) / d;
+      if (a > b) [a, b] = [b, a];
+      if (a > tMin) tMin = a;
+      if (b < tMax) tMax = b;
+      if (tMin > tMax) return null;
+    }
+  }
+  const { min, max } = bbox;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let k = 0; k < 8; k++) {
+    const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
+    const proj = dot(sub(c, origin), dir);
+    if (proj < lo) lo = proj;
+    if (proj > hi) hi = proj;
+  }
+  return [lo, hi];
+}
+
+/** Exact outward surface normal and signed distance magnitude at `at` for planar and cylindrical faces; null for other
+ *  curved surfaces where a single midpoint normal would misrepresent the local tangent plane. */
+function surfaceNormalAndDist(
+  surf: FaceSurface,
+  at: Vec3,
+): { readonly normal: Vec3; readonly dist: number; readonly isCurved: boolean } | null {
+  if (surf.kind === "plane") {
+    const normal = normalize(surf.normal);
+    return { normal, dist: Math.abs(dot(sub(at, surf.origin), normal)), isCurved: false };
+  }
+  if (surf.kind === "cylinder") {
+    const v = sub(at, surf.origin);
+    const along = dot(v, surf.axis);
+    const radial: Vec3 = [v[0] - along * surf.axis[0], v[1] - along * surf.axis[1], v[2] - along * surf.axis[2]];
+    const len = Math.hypot(radial[0], radial[1], radial[2]);
+    if (len <= 1e-12) return null;
+    const sign = surf.convex ? 1 : -1;
+    const normal: Vec3 = [(radial[0] / len) * sign, (radial[1] / len) * sign, (radial[2] / len) * sign];
+    return { normal, dist: Math.abs(len - surf.radius), isCurved: true };
+  }
+  return null;
 }
 
 /** A vector of length 1 along `v`. */

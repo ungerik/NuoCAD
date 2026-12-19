@@ -6,8 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import { clearanceDiameter, clearanceSizes, screwHeadDimensions } from "../src/ops/hole.js";
-import { parseTappedThread, tapDrillRange } from "../src/ops/threads.js";
-import { box, kernel, meta, must, solver } from "./support.js";
+import { checkTappedClass, parseTappedThread, tapDrillRange } from "../src/ops/threads.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 function plate(ops: PilotCadOps, w: number, d: number, h: number, name = "Plate") {
   return box(ops, { p1: [w, d], distance: h, name });
@@ -548,5 +548,356 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
     const cold = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
     expect(measureBody(cold, "Flange").volume_mm3).toBeCloseTo(volM10, 6);
     expect(cold.getState().threads).toEqual(ops.getState().threads);
+  });
+
+  // Value: protects=thread parser, series check, tolerance class, tap-drill lower bound, and cross-field sizing refusals
+  // across threads.ts and hole.ts; fails_when=external classes (6g/2A), embedded classes (M8-6H), external pipe R,
+  // undersize tap drills, or mismatched head/type combinations slip past validation; why_new=covers refusal & class
+  // branches in threads.ts and resolveHoleSizing; seam=PilotCadOps.solid.hole -> resolveHoleSizing -> threads.ts;
+  // no_claim=none.
+  it("refuses invalid thread spellings, classes, undersize drills, series mismatches and cross-field sizing errors", () => {
+    // Thread parsing refusals (embedded class, external pipe R, missing coarse pitch, wrong UNC/UNF hint).
+    expect(parseTappedThread("M8-6H")).toMatchObject({ ok: false, error: expect.stringMatching(/thread_class/) });
+    expect(parseTappedThread("1/4-20 UNC-2B")).toMatchObject({ ok: false, error: expect.stringMatching(/thread_class/) });
+    expect(parseTappedThread("R 1/4")).toMatchObject({ ok: false, error: expect.stringMatching(/external thread/) });
+    expect(parseTappedThread("M28")).toMatchObject({ ok: false, error: expect.stringMatching(/no coarse ISO pitch/) });
+    expect(parseTappedThread("1/4-20 UNF")).toMatchObject({ ok: false, error: expect.stringMatching(/1\/4-20 UNC/) });
+
+    // Tolerance class rules: compound metric, external hints (6g / 2A), Unified 1B < 1/4 in, pipe refusal, 6G & 3B ranges.
+    const m8 = parseTappedThread("M8");
+    const n10 = parseTappedThread("#10-24 UNC");
+    const pipeG = parseTappedThread("G 1/4");
+    if (!m8.ok || !n10.ok || !pipeG.ok) throw new Error("expected valid threads");
+    expect(checkTappedClass(m8.thread, "5H6H")).toBeNull();
+    expect(checkTappedClass(m8.thread, "6H6H")).toMatch(/ISO 965-1/);
+    expect(checkTappedClass(m8.thread, "6g")).toMatch(/external thread/);
+    expect(checkTappedClass(n10.thread, "2A")).toMatch(/external thread/);
+    expect(checkTappedClass(n10.thread, "1B")).toMatch(/2B or 3B/);
+    expect(checkTappedClass(pipeG.thread, "6H")).toMatch(/no tolerance class/);
+    const m8_6G = tapDrillRange(m8.thread, "6G");
+    const m8_6H = tapDrillRange(m8.thread, "6H");
+    expect(m8_6G[0]).toBeGreaterThan(m8_6H[0]); // G position adds positive fundamental deviation EI
+    const n10_3B = tapDrillRange(n10.thread, "3B");
+    expect(n10_3B[1]).toBeGreaterThan(n10_3B[0]);
+
+    const ops = new PilotCadOps(kernel, solver);
+    plate(ops, 40, 40, 15, "Plate");
+    const rev = ops.revision;
+
+    // Cross-field & domain refusals through PilotCadOps.solid.hole (zero side effects).
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], thread: "M8", series: "unc", depth: 8 }, meta(ops, "series mismatch")), "BadParams").what).toMatch(/not UNC/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], thread: "M8", thread_class: "6H", diameter: 6.0, depth: 8 }, meta(ops, "undersize drill")), "BadParams").what).toMatch(/smaller than the thread's minor diameter/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], diameter: 6, head: "ISO 4762" }, meta(ops, "head without clearance")), "BadParams").what).toMatch(/needs `clearance`/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], clearance: "M5", head_gap: 0.5 }, meta(ops, "head_gap without head")), "BadParams").what).toMatch(/needs `head`/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], clearance: "M5", head: "ISO 4762", head_gap: 10 }, meta(ops, "head_gap too big")), "BadParams").what).toMatch(/head_gap/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], clearance: "M5", head: "ISO 4762", type: "countersink" }, meta(ops, "head type mismatch")), "BadParams").what).toMatch(/counterbore/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], diameter: 6, type: "simple", cb_diameter: 12, cb_depth: 3 }, meta(ops, "cb on simple")), "BadParams").what).toMatch(/counterbore/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], diameter: 6, type: "simple", cs_diameter: 12 }, meta(ops, "cs on simple")), "BadParams").what).toMatch(/countersink/);
+    expect(refused(ops.solid.hole({ position: [20, 20, 15], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 3, head_clearance: 1 }, meta(ops, "head_clearance on cbore")), "BadParams").what).toMatch(/countersink/);
+    expect(ops.revision).toBe(rev);
+  });
+
+  // Value: protects=type:"drilled" default 118 deg cone, truncated countersink cone with drill tip (holeToolSection
+  // zConeEnd <= bottom + hasTip), and oblique/slanted planar entry rise; fails_when=drilled omits default tip, truncated
+  // tipped countersink drops its cone/tip geometry, or oblique entry leaves a hanging lip; why_new=covers remaining
+  // holeToolSection and run-on rise branches; seam=holeToolSection + Replayer.hole; no_claim=none.
+  it("builds default drilled 118 deg tip, truncated tipped countersink, and oblique planar entry cleanly", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    plate(ops, 100, 40, 20, "Plate");
+    const v0 = 100 * 40 * 20;
+
+    // 1. type: "drilled" without tip_angle -> defaults to 118 deg cone.
+    must(ops.solid.hole({ position: [15, 20, 20], diameter: 8, type: "drilled", depth: 10 }, meta(ops, "drilled default 118")));
+    const r1 = 4;
+    const tipH1 = r1 / Math.tan((118 * Math.PI) / 360);
+    const vDrilled = Math.PI * r1 * r1 * 10 + (Math.PI * r1 * r1 * tipH1) / 3;
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(v0 - vDrilled, 3);
+
+    // 2. Shallow countersink (depth=2 < coneH=(8-2)/tan(45)=6) WITH tip_angle=118 -> truncated frustum (rTop=8 -> rEnd=6) + tip cone (r=2).
+    must(
+      ops.solid.hole(
+        { position: [45, 20, 20], diameter: 4, type: "countersink", cs_diameter: 16, cs_angle: 90, depth: 2, tip_angle: 118 },
+        meta(ops, "truncated tipped csink"),
+      ),
+    );
+    const rTop = 8;
+    const rEnd = 6; // 8 - 2 * tan(45°)
+    const rBore = 2;
+    const tipH2 = rBore / Math.tan((118 * Math.PI) / 360);
+    const vTrunc = (Math.PI * 2 / 3) * (rTop * rTop + rTop * rEnd + rEnd * rEnd) + (Math.PI * rBore * rBore * tipH2) / 3;
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(v0 - vDrilled - vTrunc, 3);
+
+    // 3. Oblique/slanted through-hole at 30 deg from -Z on top face: length through 20 mm plate is 20 / cos(30°).
+    const ang = Math.PI / 6;
+    must(
+      ops.solid.hole(
+        { position: [75, 20, 20], direction: [Math.sin(ang), 0, -Math.cos(ang)], diameter: 6 },
+        meta(ops, "oblique 30 deg through hole"),
+      ),
+    );
+    const vOblique = Math.PI * 3 * 3 * (20 / Math.cos(ang));
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(v0 - vDrilled - vTrunc - vOblique, 2);
+  });
+
+  // Value: protects=To Object with {vertex}, raw [x,y,z] resolution, stacked-body entersNext guard (#17873), parallel
+  // to-face refusal, and conflict rebind via ops.resolve on solid.hole to:{face}; fails_when=vertex target is ignored,
+  // blind hole at interface leaks into lower body, or resolve cannot rebind a hole's lost To face; why_new=covers
+  // holeTo, entersNext, and cadops resolve branches for solid.hole; seam=PilotCadOps.solid.hole/resolve + Replayer.hole;
+  // no_claim=none.
+  it("supports To Object vertex/array, stacked-body interface guard, parallel-face refusal and resolve rebind", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude: plateExt } = plate(ops, 60, 40, 10, "Plate");
+
+    // Stacked Base body directly beneath Plate (z = -10..0).
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "base sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [60, 40] }, meta(ops, "base rect")));
+    must(ops.sketch.finish({}, meta(ops, "finish base")));
+    must(ops.solid.extrude({ distance: 10, direction: "negative", name: "Base" }, meta(ops, "extrude base")));
+    const baseVol = measureBody(ops, "Base").volume_mm3!;
+
+    // 1. Blind hole depth 10 with BOTH Plate & Base targeted stops at z=0 interface without extending into Base (entersNext guard).
+    must(
+      ops.solid.hole(
+        { position: [15, 20, 10], diameter: 6, depth: 10, targets: ["Plate", "Base"] },
+        meta(ops, "stop at stacked interface"),
+      ),
+    );
+    expect(measureBody(ops, "Base").volume_mm3).toBeCloseTo(baseVol, 4);
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(60 * 40 * 10 - Math.PI * 9 * 10, 3);
+
+    // 2. To Object using raw [x,y,z] corner of StopA (z = 4): resolves to { vertex } and stops at z=4 (depth = 6 mm).
+    const stopA = box(ops, { p0: [80, 0], p1: [90, 10], distance: 4, name: "StopA" }).extrude;
+    const stopB = box(ops, { p0: [100, 0], p1: [110, 10], distance: 7, name: "StopB" }).extrude;
+    const vertHole = must(
+      ops.solid.hole(
+        { position: [30, 20, 10], direction: [0, 0, -1], diameter: 6, to: [80, 0, 4], targets: ["Plate"] },
+        meta(ops, "hole to vertex z=4"),
+      ),
+    );
+    const vertEntry = ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === vertHole.feature);
+    expect(vertEntry?.kind === "op" && Object.keys(vertEntry.params["to"] as object)).toEqual(["vertex"]);
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(60 * 40 * 10 - Math.PI * 9 * 10 - Math.PI * 9 * 6, 3);
+
+    // 3. Parallel To face (side wall of StopA) is refused cleanly.
+    const sideFace = stopA.faces!.find((f) => f.role.startsWith("side:"))!;
+    expect(
+      refused(
+        ops.solid.hole(
+          { position: [45, 20, 10], diameter: 6, to: { face: { step: stopA.feature, role: sideFace.role } }, targets: ["Plate"] },
+          meta(ops, "parallel to face"),
+        ),
+        "BadParams",
+      ).what,
+    ).toMatch(/parallel to the hole axis/);
+
+    // 4. To face conflict + ops.resolve rebind from StopA:top (z=4 -> depth 6) to StopB:top (z=7 -> depth 3).
+    const bound = must(
+      ops.solid.hole(
+        { position: [45, 20, 10], diameter: 6, to: { face: { step: stopA.feature, role: "top" } }, targets: ["Plate"] },
+        meta(ops, "hole to StopA top"),
+      ),
+    );
+    const volBeforeDrop = measureBody(ops, "Plate").volume_mm3!;
+    expect(volBeforeDrop).toBeCloseTo(60 * 40 * 10 - Math.PI * 9 * (10 + 6 + 6), 3);
+
+    must(ops.retract(stopA.feature, meta(ops, "retract StopA")));
+    const c = ops.getState().conflicts.find((x) => x.ownerStep === bound.feature)!;
+    expect(c).toBeDefined();
+    must(ops.resolve(c.conflictKey, { rebind: { step: stopB.feature, role: "top" } }, meta(ops, "rebind hole to StopB top")));
+    // Also retract the vertex hole or rebind it to StopB so Plate volume reflects the rebound face hole cleanly:
+    const cVert = ops.getState().conflicts.find((x) => x.ownerStep !== bound.feature);
+    if (cVert) must(ops.resolve(cVert.conflictKey, { retract: true }, meta(ops, "retract vertex hole")));
+    expect(ops.getState().conflicts).toHaveLength(0);
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(60 * 40 * 10 - Math.PI * 9 * (10 + 3), 3);
+    void plateExt;
+  });
+
+  // Value: protects=sketchHolePoints exclusions (arc ends/centre, spline points, construction-rect diagonal midpoint,
+  // circular pattern centre), sketchHoleDir +normal auto-direction, flip:true no-material warning, and deleted sketch-point
+  // skip warning; fails_when=non-hole sketch reference points get drilled, underside sketch drills into air, or deleted
+  // points crash instead of warning; why_new=covers sketchHolePoints & sketchHoleDir branches; seam=hole.ts + replay.ts;
+  // no_claim=none.
+  it("excludes reference sketch points, auto-directs underside sketches, warns on flip-into-air and gone points", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops, 80, 60, 10, "Plate");
+
+    // 1. Face sketch on top face with: 1 standalone point, 1 circle, 1 arc (3 points: center + start + end, all excluded),
+    // 1 spline (control points excluded), 1 construction center-rectangle (corners + diagonal midpoint excluded), and a
+    // circular pattern of the standalone point (pattern center excluded).
+    const sk = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } }, name: "RefSketch" }, meta(ops, "ref sketch")));
+    const pt = must(ops.sketch.point({ point: [20, 30] }, meta(ops, "hole pt"))).created!.points[0]!;
+    must(ops.sketch.circleCenter({ center: [60, 30], radius: 3 }, meta(ops, "hole circle")));
+    must(ops.sketch.arcCenterPoint({ center: [40, 15], start: [45, 15], end: [40, 20] }, meta(ops, "ref arc")));
+    must(ops.sketch.splineFitPoint({ points: [[10, 50], [20, 55], [30, 50]] }, meta(ops, "ref spline")));
+    must(ops.sketch.rectangleCenter({ center: [40, 45], corner: [48, 50], construction: true }, meta(ops, "construction center rect")));
+    const patCenter = must(ops.sketch.point({ point: [20, 20] }, meta(ops, "pattern center"))).created!.points[0]!;
+    must(ops.execute("sketch.pattern.circular", { entities: [pt], center: patCenter, count: 2, angle: 180 }, meta(ops, "2-pt circular pattern")));
+    must(ops.sketch.finish({}, meta(ops, "finish ref sketch")));
+
+    // Expected hole sites: pt, its 1 circular copy, and the circle centre = 3 holes total (NOT arc, spline, rect midpoint, or pattern center).
+    const hRef = must(ops.solid.hole({ sketch: sk.feature, diameter: 4 }, meta(ops, "drill filtered sketch points")));
+    const bores = hRef.faces!.filter((f) => f.role.endsWith(":bore"));
+    expect(bores).toHaveLength(3);
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(80 * 60 * 10 - 3 * Math.PI * 4 * 10, 3);
+
+    // 2. Sketch on XY plane (bottom of Plate, normal +Z -> material is on +normal side): auto-direction drills +Z into Plate.
+    const skBot = must(ops.sketch.create({ plane: "XY", name: "BottomPts" }, meta(ops, "bottom sketch")));
+    const bp1 = must(ops.sketch.point({ point: [40, 30] }, meta(ops, "bottom pt 1"))).created!.points[0]!;
+    const bp2 = must(ops.sketch.point({ point: [50, 30] }, meta(ops, "bottom pt 2"))).created!.points[0]!;
+    must(ops.sketch.finish({}, meta(ops, "finish bottom sketch")));
+
+    const up = must(ops.solid.hole({ sketch: skBot.feature, points: [bp1, bp2], diameter: 4, depth: 5 }, meta(ops, "drill up from XY")));
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(80 * 60 * 10 - 3 * Math.PI * 4 * 10 - 2 * Math.PI * 4 * 5, 3);
+
+    // 3. Flipping the bottom-sketch hole points it into air (-Z) -> succeeds with no-material warning and preserves volume.
+    const volBeforeFlip = measureBody(ops, "Plate").volume_mm3!;
+    const flipped = must(ops.solid.hole({ sketch: skBot.feature, points: [bp1], flip: true, diameter: 4, depth: 5 }, meta(ops, "flip into air")));
+    expect(flipped.warnings.some((w) => /removes no material/i.test(w))).toBe(true);
+    expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(volBeforeFlip, 4);
+
+    // 4. Retracting bp2 in BottomPts leaves bp1 alive: replay skips the gone point with a warning on `up`.
+    const bp2Step = ops.entries().find((e) => e.entry.kind === "op" && e.entry.command === "sketch.point" && JSON.stringify(e.entry.params["point"]) === "[50,30]")!.entry;
+    if (bp2Step.kind !== "op") throw new Error("expected op");
+    must(ops.retract(bp2Step.stepId, meta(ops, "delete bp2")));
+    const upStep = ops.getState().steps.find((s) => s.stepId === up.feature)!;
+    expect(upStep.status).toBe("ok");
+    expect(upStep.warning).toMatch(/no longer exist in the sketch/);
+  });
+
+  // Value: protects=cosmetic threads attached to a body are automatically removed from State.threads when that body is
+  // consumed by a boolean; fails_when=stale threads remain in State.threads after their host body is gone; why_new=covers
+  // ReplayState.threads liveNameByMaker filtering in replay.ts; seam=Replayer.replay + solid.combine; no_claim=none.
+  it("drops cosmetic threads from state when their host body is consumed", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    plate(ops, 40, 40, 15, "Plate");
+    box(ops, { p0: [30, 0], p1: [70, 40], distance: 15, name: "Host" });
+    must(ops.solid.hole({ position: [20, 20, 15], thread: "M8", thread_class: "6H", depth: 10, targets: ["Plate"] }, meta(ops, "tapped hole")));
+    expect(ops.getState().threads).toHaveLength(1);
+    expect(ops.getState().threads![0]!.body).toBe("Plate");
+
+    // Combine consumes Plate (keep_tools: false) into Host -> Plate is no longer live, its thread is dropped.
+    must(ops.execute("solid.combine", { target: "Host", tools: ["Plate"], operation: "join", keep_tools: false }, meta(ops, "consume Plate")));
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Host"]);
+    expect(ops.getState().threads ?? []).toHaveLength(0);
+  });
+
+  // Value: protects=Pass-1 review fixes for exit gap clamping, large-plate blind depth preservation, outward/internal
+  // run-on guards, single face-sketch targeting, offset sketch snapping, #9088 lateral exclusion, thread clipping/pruning,
+  // narrow cbore:floor annulus role, sketch retraction failure status, inferred To Object associativity, and tiny drill refusal;
+  // fails_when=any of these geometry/replay/contract regressions reappear; why_new=direct regression tests for review findings;
+  // seam=none; no_claim=interactive WebGL raycasts.
+  it("guards adjacent gaps, large-plate blind depths, outward/internal run-on, single targeting, offset sketches, threads, narrow annuli and To associativity", () => {
+    // 1. Finite-depth exit cleanup does not gouge an adjacent body across a 0.2 mm gap, and a 9.9 mm blind hole in a
+    //    1500 x 100 x 10 mm plate stays blind (does not turn into a through-hole under diagonal-scaled tolerance).
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      box(ops, { plane: "XY", p0: [0, 0], p1: [40, 40], distance: 10, name: "Top" });
+      box(ops, { plane: { origin: [0, 0, -10.2], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, p0: [0, 0], p1: [40, 40], distance: 10, name: "Bottom" });
+      const bottomBefore = measureBody(ops, "Bottom").volume_mm3!;
+      must(ops.solid.hole({ position: [20, 20, 10], diameter: 6, depth: 10 }, meta(ops, "through Top only")));
+      expect(measureBody(ops, "Bottom").volume_mm3).toBeCloseTo(bottomBefore, 6);
+      expect(measureBody(ops, "Top").volume_mm3).toBeCloseTo(40 * 40 * 10 - Math.PI * 9 * 10, 3);
+
+      const wide = new PilotCadOps(kernel, solver);
+      plate(wide, 1500, 100, 10, "Long");
+      must(wide.solid.hole({ position: [750, 50, 10], diameter: 6, depth: 9.9 }, meta(wide, "9.9 blind in long plate")));
+      expect(measureBody(wide, "Long").volume_mm3).toBeCloseTo(1500 * 100 * 10 - Math.PI * 9 * 9.9, 2);
+    }
+
+    // 2. Outward-facing flip on a fresh plate removes 0 mm3 (no run-on crater) and internal sketch cuts exact depth.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      const { extrude } = plate(ops, 40, 40, 10, "Plate");
+      const sk = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "top sk")));
+      must(ops.sketch.point({ point: [20, 20] }, meta(ops, "p")));
+      must(ops.sketch.finish({}, meta(ops, "fin")));
+      const vol0 = measureBody(ops, "Plate").volume_mm3!;
+      const out = must(ops.solid.hole({ sketch: sk.feature, flip: true, diameter: 6, depth: 5 }, meta(ops, "flipped fresh")));
+      expect(out.warnings.some((w) => /removes no material/i.test(w))).toBe(true);
+      expect(measureBody(ops, "Plate").volume_mm3).toBeCloseTo(vol0, 6);
+
+      // Internal sketch at z = 6 drilling down 2 mm removes exact pi * r^2 * 2 (no 0.5 mm upward run-on).
+      const inner = new PilotCadOps(kernel, solver);
+      plate(inner, 40, 40, 10, "Plate");
+      const isk = must(inner.sketch.create({ plane: { origin: [0, 0, 6], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(inner, "inner sk")));
+      must(inner.sketch.point({ point: [20, 20] }, meta(inner, "ip")));
+      must(inner.sketch.finish({}, meta(inner, "ifin")));
+      must(inner.solid.hole({ sketch: isk.feature, diameter: 6, depth: 2 }, meta(inner, "internal 2mm")));
+      expect(measureBody(inner, "Plate").volume_mm3).toBeCloseTo(40 * 40 * 10 - Math.PI * 9 * 2, 3);
+    }
+
+    // 3. single:true on a face sketch targets only the host face body; offset sketch snaps to entry face; laterally
+    //    separated tall body does not defeat #9088 counterbore depth check.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      box(ops, { plane: "XY", p0: [0, 0], p1: [40, 40], distance: 10, name: "Lower" });
+      const upper = box(ops, { plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, p0: [0, 0], p1: [40, 40], distance: 10, name: "Upper" });
+      const sk = must(ops.sketch.create({ plane: { face: { step: upper.extrude.feature, role: "top" } } }, meta(ops, "upper sk")));
+      must(ops.sketch.point({ point: [20, 20] }, meta(ops, "p1")));
+      must(ops.sketch.finish({}, meta(ops, "fin")));
+      const lowerVol = measureBody(ops, "Lower").volume_mm3!;
+      must(ops.solid.hole({ sketch: sk.feature, single: true, diameter: 6 }, meta(ops, "single on upper")));
+      expect(measureBody(ops, "Lower").volume_mm3).toBeCloseTo(lowerVol, 6);
+      expect(measureBody(ops, "Upper").volume_mm3).toBeCloseTo(40 * 40 * 10 - Math.PI * 9 * 10, 3);
+
+      // Offset sketch 5 mm above plate requesting 7 mm depth cuts a full 7 mm into the plate.
+      const off = new PilotCadOps(kernel, solver);
+      plate(off, 40, 40, 10, "Plate");
+      const osk = must(off.sketch.create({ plane: { origin: [0, 0, 15], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(off, "offset sk")));
+      must(off.sketch.point({ point: [20, 20] }, meta(off, "op")));
+      must(off.sketch.finish({}, meta(off, "ofin")));
+      must(off.solid.hole({ sketch: osk.feature, diameter: 6, depth: 7 }, meta(off, "offset 7mm")));
+      expect(measureBody(off, "Plate").volume_mm3).toBeCloseTo(40 * 40 * 10 - Math.PI * 9 * 7, 3);
+
+      // Tall laterally separated body cannot defeat #9088 through-all counterbore check on 10 mm plate.
+      const tall = new PilotCadOps(kernel, solver);
+      plate(tall, 40, 40, 10, "Plate");
+      box(tall, { plane: "XY", p0: [100, 0], p1: [120, 40], distance: 50, name: "Tower" });
+      expect(tall.solid.hole({ position: [20, 20, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(tall, "too deep cb")).ok).toBe(false);
+    }
+
+    // 4. Thread bounds clamp to plate thickness, omit air-only thread_depth, and prune stale threads when overwritten;
+    //    narrow counterbore floor (6.0 vs 6.4 mm) retains exact cbore:floor role.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, 40, 40, 10, "Plate");
+      const over = must(ops.solid.hole({ position: [10, 20, 10], thread: "M6", depth: 15 }, meta(ops, "over-deep M6")));
+      expect(over.threads).toHaveLength(1);
+      expect(over.threads![0]!.start).toBeCloseTo(0, 6);
+      expect(over.threads![0]!.end).toBeCloseTo(10, 6);
+
+      // Enlarging the M6 bore with a 10 mm plain bore removes the threaded cylindrical wall -> pruned from State.threads.
+      must(ops.solid.hole({ position: [10, 20, 10], from_position: true, direction: [0, 0, -1], diameter: 10 }, meta(ops, "enlarge bore")));
+      expect(ops.getState().threads ?? []).toHaveLength(0);
+
+      // from_position 5 mm above plate with thread_depth: 3 ends in air -> no thread recorded.
+      const air = must(ops.solid.hole({ position: [30, 20, 15], from_position: true, direction: [0, 0, -1], thread: "M6", depth: 10, thread_depth: 3 }, meta(ops, "air thread")));
+      expect(air.threads ?? []).toHaveLength(0);
+
+      // Narrow counterbore floor annulus (6.0 mm bore, 6.4 mm cbore) keeps cbore:floor role.
+      const narrow = must(ops.solid.hole({ position: [20, 10, 10], diameter: 6, type: "counterbore", cb_diameter: 6.4, cb_depth: 2, depth: 8 }, meta(ops, "narrow cb")));
+      expect(narrow.faces!.some((f) => f.role.endsWith(":cbore:floor"))).toBe(true);
+    }
+
+    // 5. Retracting a hole's sketch fails the hole (not retracted); inferred To Object binds to {face} associatively;
+    //    tiny custom metric thread M0.0005x0.0004 refuses with BadParams.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      const { extrude } = plate(ops, 40, 40, 10, "Plate");
+      const sk = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "sk")));
+      must(ops.sketch.point({ point: [20, 20] }, meta(ops, "p")));
+      must(ops.sketch.finish({}, meta(ops, "fin")));
+      const h = must(ops.solid.hole({ sketch: sk.feature, diameter: 6 }, meta(ops, "h")));
+      must(ops.retract(sk.feature, meta(ops, "delete sketch")));
+      expect(ops.getState().steps.find((s) => s.stepId === h.feature)!.status).toBe("failed");
+
+      const toOps = new PilotCadOps(kernel, solver);
+      const { extrude: plateStep } = plate(toOps, 40, 40, 10, "Plate");
+      const toHole = must(toOps.solid.hole({ position: [20, 20, 10], diameter: 6, to: [20, 20, 0] }, meta(toOps, "to bottom")));
+      const entry = toOps.entries().find((e) => e.entry.kind === "op" && e.entry.stepId === toHole.feature)!.entry;
+      expect(entry.kind === "op" && entry.params["to"]).toEqual({ face: { step: plateStep.feature, role: "bottom" } });
+
+      refused(toOps.solid.hole({ position: [10, 10, 10], thread: "M0.0005x0.0004", depth: 5 }, meta(toOps, "tiny thread")), "BadParams");
+    }
   });
 });

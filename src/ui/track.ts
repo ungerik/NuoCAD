@@ -167,6 +167,17 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+    case "hole":
+      return [
+        ["Placement", d.placement === "sketch" ? `Sketch (${d.sketch ?? "none"})` : (d.positionLabel ?? "none")],
+        ["Hole Type", d.holeType === "counterbore" ? "Counterbore" : d.holeType === "countersink" ? "Countersink" : "Simple"],
+        ...(d.tapType === "clearance"
+          ? ([["Clearance", `${d.clearanceSize} (${d.clearanceFit})`], ...(d.head ? ([["Head", d.head]] as [string, string][]) : [])] as [string, string][])
+          : d.tapType === "tapped"
+            ? ([["Thread", d.threadClass ? `${d.thread} ${d.threadClass}` : d.thread]] as [string, string][])
+            : ([["Diameter", d.diameter]] as [string, string][])),
+        ["Extent", d.extent === "all" ? "All" : d.extent === "to" ? (d.to?.label ?? "To Object") : d.depth],
+      ];
     default:
       return [];
   }

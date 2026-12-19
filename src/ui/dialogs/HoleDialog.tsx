@@ -27,7 +27,15 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
   const sketches = useStore((x) => x.snapshot?.sketches ?? []);
   const steps = useStore((x) => x.snapshot?.steps ?? []);
   const hidden = useStore((x) => x.hiddenBodies);
-  const call = holeCall(d, d.editing ? null : shownScope(bodies ?? [], hidden));
+  const sketchFaceBody = (() => {
+    if (d.placement !== "sketch" || !d.sketch) return null;
+    const create = steps.find((x) => x.stepId === d.sketch && x.command === "sketch.create");
+    const plane = create?.params["plane"] as { face?: { step?: unknown } } | undefined;
+    const faceStep = typeof plane?.face?.step === "string" ? plane.face.step : null;
+    if (!faceStep) return null;
+    return (bodies ?? []).find((b) => b.step === faceStep)?.name ?? null;
+  })();
+  const call = holeCall(d, d.editing ? null : shownScope(bodies ?? [], hidden), sketchFaceBody);
   const revision = useStore((x) => x.snapshot?.state.revision);
 
   useEffect(() => {
@@ -125,6 +133,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
     const parsed = parseTappedThread(thread);
     s.patchDialog({
       thread,
+      series: undefined,
       ...(parsed.ok ? { diameter: `${parsed.thread.tapDrill} mm`, threadClass: defaultTappedClass(parsed.thread) ?? "" } : {}),
     });
   };
@@ -146,7 +155,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
         onChange={(e) => {
           const placement = e.target.value as HoleDialogState["placement"];
           const sketch = placement === "sketch" ? (d.sketch ?? finishedSketches.at(-1)?.stepId ?? null) : d.sketch;
-          s.patchDialog({ placement, sketch, pickTo: false });
+          s.patchDialog({ placement, sketch, pickTo: false, fromPosition: undefined, direction: undefined, single: undefined });
         }}
       >
         <option value="point">At Point (Single Hole)</option>
@@ -161,7 +170,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
             filled={d.position !== null}
             active={!d.pickTo}
             title="click any face of a body in the viewport to place the hole"
-            onClear={() => s.patchDialog({ position: null, positionLabel: null, pickTo: false })}
+            onClear={() => s.patchDialog({ position: null, positionLabel: null, pickTo: false, fromPosition: undefined, direction: undefined })}
             onActivate={() => s.patchDialog({ pickTo: false })}
           />
         </>
@@ -171,7 +180,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
           <select
             aria-label="Sketch"
             value={d.sketch ?? ""}
-            onChange={(e) => s.patchDialog({ sketch: e.target.value || null, points: [] })}
+            onChange={(e) => s.patchDialog({ sketch: e.target.value || null, points: [], single: undefined, direction: undefined })}
           >
             {finishedSketches.length === 0 && <option value="">No finished sketch</option>}
             {finishedSketches.map((k) => (
@@ -184,8 +193,9 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
           <input
             type="checkbox"
             aria-label="Flip Direction"
+            style={{ justifySelf: "start" }}
             checked={d.flip}
-            onChange={(e) => s.patchDialog({ flip: e.target.checked })}
+            onChange={(e) => s.patchDialog({ flip: e.target.checked, single: e.target.checked ? undefined : d.single })}
           />
         </>
       )}
@@ -261,6 +271,7 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
           <input
             type="checkbox"
             aria-label="Full Thread Depth"
+            style={{ justifySelf: "start" }}
             checked={d.threadFullDepth}
             onChange={(e) => s.patchDialog({ threadFullDepth: e.target.checked })}
           />

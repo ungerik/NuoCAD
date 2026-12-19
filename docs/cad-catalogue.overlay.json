@@ -19832,7 +19832,7 @@
             "description": "drill one sketch point as a single-point hole"
           },
           "direction": {
-            "description": "drill direction [x, y, z] or {x, y, z}; default is into the entry face",
+            "description": "drill direction [x, y, z] or {x, y, z}; default is into the entry face; ignored with sketch points unless single is true",
             "oneOf": [
               {
                 "type": "array",

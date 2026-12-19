@@ -266,6 +266,7 @@ export function parseTappedThread(raw: string): { ok: true; thread: ParsedThread
     }
     const fine = ISO_METRIC_FINE.find(([m, fp]) => close(m, d) && close(fp, p));
     const tapDrill = fine ? fine[2] : round3(d - p);
+    if (!(tapDrill >= 1e-3)) return { ok: false, error: `tap drill for \`${text}\` is smaller than 0.001 mm` };
     return { ok: true, thread: { series: "iso_metric_fine", designation: `M${d}x${p}`, majorDiameter: d, pitch: p, minorInternal: minor, tapDrill, includedAngle: 60, family: "iso_metric" } };
   }
 

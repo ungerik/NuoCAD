@@ -9,7 +9,7 @@
 import type { Frame, ProfileLoop, ProfileSegment, Vec2, Vec3 } from "../kernel/types.js";
 import { MIN_LENGTH_MM } from "../kernel/types.js";
 import { cross, normalize } from "../geom/vec3.js";
-import type { SketchModel } from "../sketch/model.js";
+import { MODEL_RANGE_MM, type SketchModel } from "../sketch/model.js";
 import {
   checkTapDrill,
   checkTappedClass,
@@ -422,6 +422,14 @@ export function resolveHoleSizing(
   else if (clearanceDia !== null) diameter = clearanceDia;
   else if (parsedThread) diameter = parsedThread.tapDrill;
   else return err("/", "needs `diameter`, `thread` (a tapped hole) or `clearance` (a bolt size)", p);
+
+  if (!(Number.isFinite(diameter) && diameter >= MIN_LENGTH_MM && diameter <= MODEL_RANGE_MM)) {
+    return err(
+      explicitDia !== undefined ? "/diameter" : parsedThread ? "/thread" : "/clearance",
+      `hole diameter must be ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm, not ${diameter}`,
+      diameter,
+    );
+  }
 
   // If a tapped hole was given an explicit diameter (or clearance), verify the drill is within the thread's range.
   if (parsedThread && (explicitDia !== undefined || clearanceDia !== null)) {

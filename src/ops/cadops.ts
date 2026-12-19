@@ -3473,11 +3473,14 @@ export class PilotCadOps implements CadOps {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (typeof merged["sketch"] === "string") {
         const sketch = this.sketchByKey(merged["sketch"]) ?? merged["sketch"];
-        if ("sketch" in params && sketch !== current["sketch"]) {
+        const sketchChanged = "sketch" in params && sketch !== current["sketch"];
+        if (sketchChanged) {
           const unusable = this.sketchError(sketch, "solid.hole");
           if (unusable) return unusable;
         }
-        if ("sketch" in params || "points" in params || "single" in params) {
+        const pointsChanged = "points" in params && canonical(params["points"] ?? null) !== canonical(current["points"] ?? null);
+        const singleChanged = "single" in params && Boolean(params["single"]) !== Boolean(current["single"]);
+        if (sketchChanged || pointsChanged || singleChanged) {
           const ptErr = this.holePointsError("amend", sketch, merged["points"] as string[] | undefined, merged["single"] === true);
           if (ptErr) return ptErr;
         }
@@ -3904,12 +3907,19 @@ export class PilotCadOps implements CadOps {
       id,
       value,
       (point) => {
+        const useSketch = typeof p["sketch"] === "string";
+        const single = p["single"] === true;
+        const explicitDir = useSketch && !single ? undefined : parseVec3Param(p["direction"]);
+        const pos = parseVec3Param(p["position"], false);
+        const targets = Array.isArray(p["targets"]) ? p["targets"].filter((x): x is string => typeof x === "string") : undefined;
         const axis =
-          parseVec3Param(p["direction"]) ??
-          (typeof p["sketch"] === "string" ? this.state.sketches.get(p["sketch"])?.frame.normal : undefined);
+          explicitDir ??
+          (useSketch ? this.state.sketches.get(String(p["sketch"]))?.frame.normal : undefined) ??
+          (pos ? (this.replayer.holeDirectionAt(this.state, pos, targets) ?? undefined) : undefined);
         if (!axis) return ok({ point: [...point] });
         const found = this.replayer.toAtPoint(this.state, point, axis);
-        return "error" in found ? ok({ point: [...point] }) : ok(found.to as Record<string, unknown>);
+        if ("error" in found) return fail(sketchRefused(id, found.error));
+        return ok(found.to as Record<string, unknown>);
       },
       before,
       "hole",
