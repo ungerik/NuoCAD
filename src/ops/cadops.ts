@@ -41,7 +41,7 @@ import { resolveHoleSizing, sketchHolePoints, type ThreadInfo } from "./hole.js"
 import { MAX_CHAIN_CURVES } from "../sketch/sheets.js";
 import { badParams, clip, conflict, disabled, evaluationFailed, fail, internal, ok, sketchRefused, unknownCommand, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import { MAX_BREAK_POINTS, MAX_PATH_POINTS } from "../sketch/modify.js";
-import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
+import { farAsEntities, isLinkCommand, isModelOperand, MAX_REFS, modelOperands, OPERAND_KEYS, parseLinkRef, refEntity, referenceKind, refJson, stepRefs, type LinkRef, type ReferenceKind } from "./links.js";
 import { flipAxis, keepFacing, parseFacePlane, parseFaceRef, resolveFrame } from "./sketchplane.js";
 import { isEdgeRef, parseFilletEdges } from "./edgeRefs.js";
 import { canonical } from "../util/json.js";
@@ -857,6 +857,8 @@ export class PilotCadOps implements CadOps {
   private owning: Owned | null = null;
   /** The extension step whose rebuild may amend and retract the steps it owns (owned steps are locked otherwise). */
   private regenerating: string | null = null;
+  /** True while retractExtension is retracting an extension's own generated steps (finish + create in one unit). */
+  private retractingExtension = false;
   private previews = 0;
   /** Set while preview() runs its mutation (a trial inside a commit sets `draft` too, but is no preview). */
   private previewing = false;
@@ -1970,6 +1972,18 @@ export class PilotCadOps implements CadOps {
             return clash(s.stepId, consumedMaker, "consumed body from");
           }
         }
+        // Moving an implicit-target modifying op while another non-moving body stays before it in its original component
+        // would leave it chronologically evaluating against that body on replay.
+        if (sMoves && !Array.isArray(targets) && !tMakers.length) {
+          const origComp = this.stepComponentOf(s.stepId);
+          for (const prev of liveSteps) {
+            if (prev === s) break;
+            if (!BODY_MAKERS.has(prev.command) || moving.has(prev.stepId)) continue;
+            if (this.stepComponentOf(prev.stepId) === origComp) {
+              return componentRefused("component.move_features", "/features", `cannot move implicit-target ${s.command} (${labelOf(s.stepId)}) while another body (${labelOf(prev.stepId)}) stays in its original component; move that body too or set explicit targets`);
+            }
+          }
+        }
       }
       return null;
     };
@@ -1994,7 +2008,13 @@ export class PilotCadOps implements CadOps {
               const r = parseLinkRef(raw);
               if (typeof r === "string") continue;
               if (r.kind === "sketch") {
-                const effSk = resolveRef(op.stepId, { step: r.sketch }).step;
+                const named = refEntity(r);
+                const rawSk = named ? resolveRef(op.stepId, named).step : r.sketch;
+                const effSk = this.state.sketches.has(rawSk)
+                  ? rawSk
+                  : (liveSteps.find((x) => x.command === "sketch.create" && x.params["name"] === rawSk && this.stepComponentOf(x.stepId) === this.stepComponentOf(s.stepId))?.stepId
+                    ?? liveSteps.find((x) => x.command === "sketch.create" && x.params["name"] === rawSk)?.stepId
+                    ?? rawSk);
                 if ((sMoves || moving.has(effSk)) && proposedStep(effSk) !== sComp) return clash(s.stepId, effSk, "sketch");
               }
               if (r.kind === "body" || r.kind === "face" || r.kind === "edge" || r.kind === "vertex") {
@@ -2783,7 +2803,7 @@ export class PilotCadOps implements CadOps {
       const locked = this.ownedLock("retract", stepId);
       if (locked) return fail(locked);
       if (REGISTRY.get(target.value.command)?.build) return this.retractExtension(stepId, meta);
-      if (target.value.command === "sketch.finish") {
+      if (target.value.command === "sketch.finish" && !this.retractingExtension) {
         // Reopening an earlier sketch while a later one exists would leave it neither open nor finished.
         const later = this.laterSketch(stepId);
         if (later) return fail(disabled("retract", `sketch ${later} comes after this finish on the path; retracting it would strand the earlier sketch`, `a retract or undo of sketch ${later} first`));
@@ -2813,6 +2833,9 @@ export class PilotCadOps implements CadOps {
       // A projection's references (an edge's too) and a sketch's face name geometry before the sketch; a fillet's edges may
       // be rebound to a later producer (guide §6).
       const ownerComp = owner ? this.stepComponentOf(owner.stepId) : this._activeComponent;
+      if ("rebind" in choice && owner && ownerComp !== (owner.component ?? ROOT_COMPONENT)) {
+        return fail(badParams("resolve", "/choice/rebind", "an unmoved step (retract the component.move_features that moved this step before rebinding its references)", choice.rebind));
+      }
       const linked = owner !== undefined && (stepRefs(owner.command, owner.params) !== null || owner.command === "sketch.create");
       if ("rebind" in choice && onFace) {
         // Checked as the emboss (or engrave) checks its face: a flat-or-not face of a step's body, the body its targets name.
@@ -3382,9 +3405,12 @@ export class PilotCadOps implements CadOps {
       const outer = this.regenerating;
       this.regenerating = stepId;
       try {
+        const ownsGenerated = (local: string, id: unknown): id is string =>
+          typeof id === "string" && this.folded.steps.some((s) => s.stepId === id && s.owner === stepId && s.local === local);
         const generated: Record<string, string> = {};
         for (const g of built.value) {
-          const id = before[g.local];
+          const rawId = before[g.local];
+          const id = ownsGenerated(g.local, rawId) ? rawId : undefined;
           const live = id !== undefined ? this.state.steps.find((s) => s.stepId === id && s.status !== "retracted") : undefined;
           const current = live ? this.folded.steps.find((s) => s.stepId === id) : undefined;
           if (current && current.command === g.command) {
@@ -3409,6 +3435,7 @@ export class PilotCadOps implements CadOps {
         }
         for (const [local, id] of Object.entries(before)) {
           if (local in generated) continue;
+          if (!ownsGenerated(local, id)) continue;
           if (!this.state.steps.some((s) => s.stepId === id && s.status !== "retracted")) continue;
           const r = this.retract(id, next());
           if (!r.ok) return r;
@@ -3426,13 +3453,17 @@ export class PilotCadOps implements CadOps {
   /** A retract of an extension step: the steps it owns go with it, as one unit. */
   private retractExtension(stepId: string, meta: Meta): Result<OpResult> {
     const step = this.folded.steps.find((s) => s.stepId === stepId)!;
-    const owned = Object.values((step.decided?.["generated"] ?? {}) as Record<string, string>);
+    const owned = Object.entries((step.decided?.["generated"] ?? {}) as Record<string, unknown>)
+      .filter((pair): pair is [string, string] => typeof pair[1] === "string" && this.folded.steps.some((s) => s.stepId === pair[1] && s.owner === stepId && s.local === pair[0]))
+      .map(([, id]) => id);
     const rawOwnComp = typeof step.decided?.["component"] === "string" ? step.decided["component"] : undefined;
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
     return this.inUnit(meta, (next) => {
       const outer = this.regenerating;
+      const outerRetracting = this.retractingExtension;
       this.regenerating = stepId;
+      this.retractingExtension = true;
       try {
         // Latest first: a later generated step may read an earlier one.
         for (const id of [...owned].reverse()) {
@@ -3448,6 +3479,7 @@ export class PilotCadOps implements CadOps {
         return r.ok ? ok({ ...r.value, operationId: meta.operationId }) : r;
       } finally {
         this.regenerating = outer;
+        this.retractingExtension = outerRetracting;
       }
     });
   }
@@ -3479,6 +3511,14 @@ export class PilotCadOps implements CadOps {
     if (prior) {
       if (prior.request === fingerprint) {
         if (sessionOnly) {
+          if (meta.expected_revision !== this.log.revision) {
+            const since = this.log.since(meta.expected_revision);
+            const tail = since.slice(-CHANGELOG_LIMIT);
+            return fail(conflict(meta.expected_revision, this.log.revision, tail.map(historyEntry), since.length - tail.length));
+          }
+          if (this.state.openSketch) {
+            return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+          }
           const target = prior.result.active;
           if (typeof target === "string" && (target === ROOT_COMPONENT || this.state.components.has(target))) {
             this._activeComponent = target;
@@ -3783,7 +3823,9 @@ export class PilotCadOps implements CadOps {
     const order = this.folded.steps.map((s) => s.stepId);
     const at = order.indexOf(finishStep);
     const retractedByRes = new Set(this.state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
-    const later = this.folded.steps.slice(at + 1).find((s) => s.command === "sketch.create" && !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && !retractedByRes.has(s.stepId));
+    const later = this.folded.steps.slice(at + 1).find(
+      (s) => s.command === "sketch.create" && !this.folded.retracted.has(s.stepId) && !(retractedByRes.has(s.stepId) && !this.state.deletedSteps.has(s.stepId)),
+    );
     return later?.stepId ?? null;
   }
 
@@ -4043,7 +4085,12 @@ export class PilotCadOps implements CadOps {
   private replane(id: KeyedCommand | "amend", sketch: string, plane: unknown, flip: unknown, extra: Record<string, unknown>, meta: Meta): Result<OpResult> {
     const sk = this.state.sketches.get(sketch);
     const now = sk?.frame;
-    const placed = this.placedPlane(id, plane, flip, now, sketch, sk?.component ?? this.stepComponentOf(sketch));
+    const skComp = sk?.component ?? this.stepComponentOf(sketch);
+    const skStep = this.folded.steps.find((s) => s.stepId === sketch);
+    if (skStep && skComp !== (skStep.component ?? ROOT_COMPONENT) && parseFacePlane(plane)) {
+      return fail(badParams(id, "/plane", "an origin or custom plane (retract the component.move_features that moved this sketch before redefining it onto a face)", plane));
+    }
+    const placed = this.placedPlane(id, plane, flip, now, sketch, skComp);
     if (!placed.ok) return placed;
     const amended = { ...extra, plane: placed.value.plane, flip: placed.value.flip ?? null };
     const entry: Entry = { kind: "amend", stepId: sketch, params: json(amended), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
@@ -4084,17 +4131,32 @@ export class PilotCadOps implements CadOps {
     if ((isSketchEdit(command) || command === "sketch.finish") && "sketch" in params && params["sketch"] !== current["sketch"]) {
       return badParams("amend", "/sketch", `unchanged (${String(current["sketch"])}): geometry does not move between sketches`, params["sketch"]);
     }
+    const stepRec = this.folded.steps.find((s) => s.stepId === stepId);
     const stepComp = this.stepComponentOf(stepId);
+    if (stepRec && stepComp !== (stepRec.component ?? ROOT_COMPONENT)) {
+      const scopeKeys = [
+        "operation", "targets", "target", "tools", "bodies", "face", "to", "edges",
+        "sketch", "plane", "through_all", "through_all2", "refs", "entities",
+      ];
+      const touchesMovedScope =
+        scopeKeys.some((k) => k in params && canonical(params[k] ?? null) !== canonical(current[k] ?? null))
+        || (isSketchEdit(command) && (stepRefs(command, params) !== null || (Array.isArray(modelOperands(command, params)) && (modelOperands(command, params) as unknown[]).length > 0)));
+      if (touchesMovedScope) {
+        return badParams("amend", "/stepId", "an unmoved step (retract the component.move_features that moved this step before changing its boolean operation or references)", stepId);
+      }
+    }
     if (command === "component.create") {
-      if ("parent" in params && params["parent"] !== current["parent"]) return badParams("amend", "/parent", "unchanged: a component's parent cannot be changed by amend", params["parent"]);
+      if ("parent" in params) return badParams("amend", "/parent", "absent: a component's parent cannot be amended", params["parent"]);
       if ("activate" in params) return badParams("amend", "/activate", "absent: activate is session state and cannot be amended", params["activate"]);
       if ("name" in params && (params["name"] === null || (typeof params["name"] === "string" && !params["name"].trim()))) {
         return badParams("amend", "/name", "a non-empty string (a component keeps a name)", params["name"]);
       }
     }
     if (command === "component.rename") {
-      if ("component" in params && params["component"] !== current["component"]) return badParams("amend", "/component", "unchanged: rename targets the same component", params["component"]);
-      if ("name" in params && params["name"] === null) return badParams("amend", "/name", "a non-empty string", null);
+      if ("component" in params) return badParams("amend", "/component", "absent: rename target cannot be amended", params["component"]);
+      if ("name" in params && (params["name"] === null || (typeof params["name"] === "string" && !params["name"].trim()))) {
+        return badParams("amend", "/name", "a non-empty string", params["name"]);
+      }
     }
     // Only a new name is checked: a sketch from a log saved before the check may share its name with another and keep it.
     const renamed = command === "sketch.create" && typeof params["name"] === "string" && params["name"] !== current["name"];
@@ -5383,11 +5445,11 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   if (sent && id === "component.create") {
     if ("parent" in sent) return "amend: component.create parent cannot be amended";
     if ("activate" in sent) return "amend: component.create activate is session state and cannot be amended";
-    if ("name" in sent && sent["name"] === null) return "amend: component.create name cannot be cleared";
+    if ("name" in sent && (sent["name"] === null || (typeof sent["name"] === "string" && !sent["name"].trim()))) return "amend: component.create name cannot be cleared";
   }
   if (sent && id === "component.rename") {
     if ("component" in sent) return "amend: component.rename target cannot be amended";
-    if ("name" in sent && sent["name"] === null) return "amend: component.rename name cannot be cleared";
+    if ("name" in sent && (sent["name"] === null || (typeof sent["name"] === "string" && !sent["name"].trim()))) return "amend: component.rename name cannot be cleared";
   }
   // An amend's keys as sent, as amendError checks them before merging (a key set to null is checked too).
   const allowed: readonly string[] = KEYS[id as KeyedCommand];
