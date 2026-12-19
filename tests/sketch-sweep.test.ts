@@ -822,7 +822,8 @@ describe("sketch.sweep: offset_distance, backwards branch recovery and solver fa
     expect(offRes.refinements.map((x) => x.kind)).toEqual(["failure", "entry"]);
     expect(offRes.samples[2]!.points![oQId]![1]).toBeLessThan(dy);
 
-    // 3. Global solve budget cap: stiff solver requiring tiny sub-steps over 1999 coarse steps stays <= MAX_SWEEP_SOLVES.
+    // 3. Global solve budget cap: stiff solver requiring tiny sub-steps over 1999 coarse steps hits MAX_SWEEP_SOLVES
+    //    and fails explicitly with KernelFailed instead of silently fabricating kinematic locks.
     let calls = 0;
     const stiffCountingSolver: SketchSolver = {
       solve(model: SketchModel, options?: SolveOptions): SolveReport {
@@ -836,7 +837,9 @@ describe("sketch.sweep: offset_distance, backwards branch recovery and solver fa
             const e = model.points.find((p) => p.id === l.end)!.pos;
             const prevDeg = Math.atan2(e[1] - s[1], e[0] - s[0]) * RAD_TO_DEG;
             const targetDeg = lineAngle.kind.value * RAD_TO_DEG;
-            if (Math.abs(targetDeg - prevDeg) > 0.5) {
+            let delta = Math.abs(targetDeg - prevDeg) % 360;
+            if (delta > 180) delta = 360 - delta;
+            if (delta > 0.5) {
               return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "stiff-budget" };
             }
           }
@@ -846,7 +849,8 @@ describe("sketch.sweep: offset_distance, backwards branch recovery and solver fa
     };
     const { ops: capOps, dimId: capDim } = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, stiffCountingSolver);
     calls = 0;
-    sweep(capOps, { sketch: "FourBar", dimension: capDim, from: 0, to: 3600, steps: 1999, refine: 1e-6 });
-    expect(calls).toBeLessThanOrEqual(MAX_SWEEP_SOLVES);
+    const budgetErr = refused(capOps.sketch.sweep({ sketch: "FourBar", dimension: capDim, from: 0, to: 3600, steps: 1999, refine: 1e-6 }), "KernelFailed");
+    expect(budgetErr.what).toContain(`${MAX_SWEEP_SOLVES}-solve budget`);
+    expect(calls).toBe(MAX_SWEEP_SOLVES);
   });
 });

@@ -355,7 +355,6 @@ function marchRefine(
   targetVal: number,
   refine: number,
   solveAt: (seed: SketchModel, value: number) => SolveAttempt,
-  canSolve: () => boolean,
 ): MarchResult {
   const totalDist = Math.abs(targetVal - start.value);
   if (totalDist === 0) {
@@ -369,7 +368,7 @@ function marchRefine(
   let subdivisions = 0;
   let streak = 0;
 
-  while (subdivisions < MAX_SWEEP_REFINEMENTS && canSolve()) {
+  while (subdivisions < MAX_SWEEP_REFINEMENTS) {
     const rem = Math.abs(targetVal - cur.value);
     if (rem === 0) {
       return { recovered: true, pose: cur, failed: null, subdivisions, bracket: 0 };
@@ -409,10 +408,9 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
   const { dimIndex, angle, unit, currentVal, from, to, grid, step: actualStep, refine, resolvedPoints } = plan;
 
   let totalSolves = 0;
-  const canSolve = (): boolean => totalSolves < MAX_SWEEP_SOLVES;
   const solveAt = (seed: SketchModel, valueInUnit: number): SolveAttempt => {
-    if (!canSolve()) {
-      return { ok: false, report: { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "sweep-budget" } };
+    if (totalSolves >= MAX_SWEEP_SOLVES) {
+      throw new Error(`sketch.sweep exceeded its ${MAX_SWEEP_SOLVES}-solve budget; use a larger \`step\`, fewer \`steps\`, or a coarser \`refine\``);
     }
     totalSolves++;
     const trial = structuredClone(seed);
@@ -448,7 +446,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
           curPose = stepRes.pose;
           seed = curPose.model;
         } else {
-          const ref = marchRefine(curPose, nextVal, refine, solveAt, canSolve);
+          const ref = marchRefine(curPose, nextVal, refine, solveAt);
           seed = ref.pose.model;
           if (ref.recovered) {
             curPose = ref.pose;
@@ -516,7 +514,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
         samples.push(makeSample(vCurr, res, resolvedPoints));
       } else {
         // Coarse step failed after a solved pose: refine with adaptive continuation before reporting a failure.
-        const ref = marchRefine(curPose!, vCurr, refine, solveAt, canSolve);
+        const ref = marchRefine(curPose!, vCurr, refine, solveAt);
         if (ref.recovered) {
           curPose = ref.pose;
           curSeed = ref.pose.model;
@@ -566,7 +564,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
           const prevIdx = backIdx - 1;
           const prevVal = grid[prevIdx]!;
           const currVal = grid[backIdx]!;
-          const ref = marchRefine(backPose, prevVal, refine, solveAt, canSolve);
+          const ref = marchRefine(backPose, prevVal, refine, solveAt);
           totalSubdivisions += ref.subdivisions;
           if (ref.recovered) {
             samples[prevIdx] = makeSample(prevVal, { ok: true, pose: ref.pose }, resolvedPoints);
@@ -600,7 +598,7 @@ export function runSweepPlan(model: Readonly<SketchModel>, plan: SweepPlan, solv
           // Recovered back to the first failed sample right after `lastSolvedIdx`: refine the gap against `lastSolvedIdx`.
           const prevVal = grid[lastSolvedIdx]!;
           const currVal = grid[backIdx]!;
-          const ref = marchRefine(backPose, prevVal, refine, solveAt, canSolve);
+          const ref = marchRefine(backPose, prevVal, refine, solveAt);
           totalSubdivisions += ref.subdivisions;
           if (ref.recovered && lastSolvedModel && sameBranch(lastSolvedModel, ref.pose.model)) {
             // Same assembly branch bridged cleanly across the interval: drop the obsolete failure refinement and merge.
