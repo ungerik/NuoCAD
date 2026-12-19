@@ -12,6 +12,10 @@ import { REGISTRY } from "../src/ops/commands/index.js";
 import type { SketchSweepParams, SketchSwept } from "../src/ops/commands/sketch.sweep.js";
 import { validate } from "../src/ops/schema.js";
 import { describeCommand } from "../src/runtime/commands.js";
+import { extensionError, defineCommand } from "../src/ops/registry.js";
+import { object } from "../src/ops/schema.js";
+import { ok } from "../src/ops/errors.js";
+import { buildSweepGrid, MAX_SWEEP_REFINEMENTS } from "../src/sketch/sweep.js";
 import { isAngle, type SketchModel } from "../src/sketch/model.js";
 import type { SketchSolver, SolveOptions, SolveReport } from "../src/sketch/solver.js";
 import { kernel, meta, must, refused, solver } from "./support.js";
@@ -443,5 +447,78 @@ describe("sketch.sweep: read-only invariants, validation and own-command registr
     expect(desc.summary).toBe(def.summary);
     expect(desc.params).toMatchObject({ type: "object", additionalProperties: false });
     expect(desc.result).toMatchObject({ type: "object", additionalProperties: false });
+
+    // Extensions may not set `own: true` (reserved for NuoCAD's own commands).
+    const ext = {
+      id: "test.ext.own",
+      version: "1.0.0",
+      commands: [defineCommand({ id: "test.ext.own/probe", own: true, effects: "read-only", summary: "bad", params: object({}), result: object({}), read: () => ok({}) })],
+    };
+    expect(extensionError(ext)).toContain("own is NuoCAD's own");
+  });
+
+  // Value: protects=review-found edge cases: (1) step larger than span keeps [from, to] (never drops `from`), and
+  // step > MAX_SWEEP_STEP is refused; (2) hitting MAX_SWEEP_REFINEMENTS keeps `failed` strictly ahead of `solved`
+  // (`bracket > 0`); (3) angle approach wraps mod 360° so sweeping from 240..360° on a 30° four-bar avoids the dead
+  // zone; (4) unknown `/dimension` lists at most 5 candidates; fails_when=any of these four regressions recurs.
+  it("handles huge steps, refinement budget exhaustion, wrapped angle approaches, and capped candidate lists", () => {
+    // 1. Huge step >= span emits [from, to]; step > 1e9 is refused; from === to still validates step/steps.
+    expect(buildSweepGrid(2, 4, 1e9)).toEqual({ values: [2, 4], step: 1e9 });
+    expect(buildSweepGrid(0, 1e-3, 1e9)).toEqual({ values: [0, 1e-3], step: 1e9 });
+    expect(() => buildSweepGrid(2, 2, -1)).toThrow();
+    expect(() => buildSweepGrid(2, 2, undefined, 0)).toThrow();
+
+    const { ops, dimId, qId } = buildFourBar({ d: 100, r: 40, c: 70, L: 60, initDeg: 30 });
+    expect(refused(ops.read("sketch.sweep", { sketch: "FourBar", dimension: dimId, from: 0, to: 10, step: 1e308 }), "BadParams").context["pointer"]).toBe("/step");
+    const bigStep = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 0, to: 60, step: 1e9 });
+    expect(bigStep.samples.map((s) => s.value)).toEqual([0, 60]);
+    expect(bigStep.solvable_ranges).toEqual([{ from: 0, to: 60 }]);
+
+    // 2. Angle approach wraps mod 360°: built at 30°, sweeping from 240° to 360° approaches via 390° -> 240°
+    //    (avoiding the dead zone at 131.49°) and solves from sample 0 on the upper branch!
+    const wrapped = sweep(ops, { sketch: "FourBar", dimension: dimId, from: 240, to: 360, step: 20, points: [qId] });
+    expect(wrapped.solved_all).toBe(true);
+    expect(wrapped.samples[0]!.value).toBe(240);
+    expect(wrapped.samples[0]!.solved).toBe(true);
+    const p240: [number, number] = [40 * Math.cos(240 * DEG_TO_RAD), 40 * Math.sin(240 * DEG_TO_RAD)];
+    expectPointClose(wrapped.samples[0]!.points?.[qId], circleIntersect(p240, 70, [100, 0], 60, 1)!, POS_TOL_MM, "Q at 240° via wrapped approach");
+
+    // 3. Stiff solver hitting MAX_SWEEP_REFINEMENTS (span = 100°, max single jump = 2°): `failed` must stay
+    //    strictly ahead of `solved` with `bracket > 0` (never stale `failed <= solved`).
+    const stiff2: SketchSolver = {
+      solve(model: SketchModel, options?: SolveOptions): SolveReport {
+        const lineAngle = model.constraints.find((c) => !c.driven && isAngle(c.kind));
+        if (lineAngle && lineAngle.kind.kind === "line_angle") {
+          const curveId = lineAngle.kind.curve;
+          const target = lineAngle.kind.value;
+          const l = model.curves.find((c) => c.id === curveId);
+          if (l?.type === "line") {
+            const s = model.points.find((p) => p.id === l.start)!.pos;
+            const e = model.points.find((p) => p.id === l.end)!.pos;
+            const prev = Math.atan2(e[1] - s[1], e[0] - s[0]);
+            let diff = Math.abs(target - prev) % (2 * Math.PI);
+            if (diff > Math.PI) diff = 2 * Math.PI - diff;
+            if (diff > 2 * DEG_TO_RAD) return { status: "failed", dof: -1, redundant: [], conflicting: [], solver: "stiff-2" };
+          }
+        }
+        return solver.solve(model, options);
+      },
+    };
+    const { ops: stiffOps, dimId: stiffDim } = buildFourBar({ d: 80, r: 20, c: 60, L: 50, initDeg: 0 }, stiff2);
+    const exhausted = sweep(stiffOps, { sketch: "FourBar", dimension: stiffDim, from: 0, to: 100, steps: 1, refine: 1e-4 });
+    expect(exhausted.solved_all).toBe(false);
+    expect(exhausted.refinements[0]!.subdivisions).toBe(MAX_SWEEP_REFINEMENTS);
+    expect(exhausted.first_failure!).toBeGreaterThan(exhausted.stopped_at!);
+    expect(exhausted.refinements[0]!.bracket).toBeGreaterThan(0);
+
+    // 4. Driving dimension candidate list in `/dimension` BadParams is capped at 5.
+    const manyOps = new PilotCadOps(kernel, solver);
+    must(manyOps.sketch.create({ plane: "XY", name: "Many" }, meta(manyOps, "sketch with 7 dims")));
+    for (let i = 0; i < 7; i++) {
+      const l = must(manyOps.sketch.line({ points: [[i * 20, 0], [i * 20 + 10, 0]], infer: false }, meta(manyOps, `line ${i}`)));
+      must(manyOps.sketch.dimension({ entities: [l.created!.curves[0]!], value: 10 }, meta(manyOps, `len ${i}`)));
+    }
+    const badDim = refused(manyOps.read("sketch.sweep", { dimension: "k999", from: 5, to: 15 }), "BadParams");
+    expect(badDim.context["expected"]).toContain("… 2 more");
   });
 });

@@ -5,14 +5,13 @@
 // singular, such as an over-centre lock). Checks the sketch's constraints only: does not detect bodies colliding or
 // spatial 3D motion.
 
-import { isAngle, isDimension, resolvePoint } from "../../sketch/model.js";
 import {
-  buildSweepGrid,
-  dimensionValueBounds,
   MAX_SWEEP_REFINE,
   MAX_SWEEP_SAMPLES,
+  MAX_SWEEP_STEP,
   MIN_SWEEP_REFINE,
-  sweepSketch,
+  prepareSweep,
+  runSweepPlan,
 } from "../../sketch/sweep.js";
 import { errorText } from "../../util/error.js";
 import { isRecord } from "../../util/json.js";
@@ -22,14 +21,14 @@ import { array, count, flag, integer, nullable, number, object, oneOf, optional,
 
 const ID = "sketch.sweep";
 
-/** A strictly positive finite number (for `step`, matching upstream joint.sweep's positive step). */
-function positiveNumber(description: string): Schema<number> {
+/** A strictly positive finite number up to `max` (for `step`, matching upstream joint.sweep's positive step). */
+function positiveAtMost(max: number, description: string): Schema<number> {
   const base = number(description);
-  const expected = "a positive finite number";
+  const expected = `a number above 0, at most ${max}`;
   return {
     ...base,
-    check: (v, at) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? null : { pointer: at, expected, got: v }),
-    json: () => ({ ...base.json(), exclusiveMinimum: 0 }),
+    check: (v, at) => (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= max ? null : { pointer: at, expected, got: v }),
+    json: () => ({ ...base.json(), exclusiveMinimum: 0, maximum: max }),
   };
 }
 
@@ -44,21 +43,22 @@ function between(min: number, max: number, description: string): Schema<number> 
   };
 }
 
-/** A dictionary of string keys to values matching `value` (for per-sample named point positions). */
-function record<V>(value: Schema<V>, description: string): Schema<Record<string, V>> {
+/** A dictionary mapping requested point names to solved [x, y] positions in mm. */
+function pointMap(description: string): Schema<Record<string, readonly [number, number]>> {
+  const item = point2();
   return {
     kind: "object",
     optional: false,
     description,
     check: (v, at) => {
       if (!isRecord(v)) return { pointer: at || "/", expected: "an object mapping point names to [x, y] positions", got: v };
-      for (const [k, item] of Object.entries(v)) {
-        const bad = value.check(item, `${at}/${k}`);
+      for (const [k, pos] of Object.entries(v)) {
+        const bad = item.check(pos, `${at}/${k}`);
         if (bad) return bad;
       }
       return null;
     },
-    json: () => ({ type: "object", additionalProperties: value.json(), "x-kind": "object", description }),
+    json: () => ({ type: "object", additionalProperties: item.json(), "x-kind": "object", description }),
   };
 }
 
@@ -67,9 +67,9 @@ const params = object({
   dimension: text(undefined, "the driving dimension's constraint id (e.g. \"k5\")"),
   from: number("start value of the sweep, in the dimension's unit (degrees for angle dimensions, mm for linear dimensions)"),
   to: number("end value of the sweep, in the dimension's unit; may be below, above, or equal to `from`"),
-  step: optional(nullable(positiveNumber("step size between consecutive coarse samples, in the dimension's unit (mutually exclusive with `steps`)"))),
-  steps: optional(nullable(count(1, MAX_SWEEP_SAMPLES - 1, `number of coarse intervals from \`from\` to \`to\`, producing \`steps + 1\` samples (default 36; mutually exclusive with \`step\`)`))),
-  refine: optional(nullable(between(MIN_SWEEP_REFINE, MAX_SWEEP_REFINE, `refinement bracket tolerance in the dimension's unit near a failing sample (default 0.001)`))),
+  step: optional(nullable(positiveAtMost(MAX_SWEEP_STEP, `step size between consecutive coarse samples, in the dimension's unit (above 0, at most ${MAX_SWEEP_STEP}; mutually exclusive with \`steps\`)`))),
+  steps: optional(nullable(count(1, MAX_SWEEP_SAMPLES - 1, "number of coarse intervals from `from` to `to`, producing `steps + 1` samples (default 36; mutually exclusive with `step`)"))),
+  refine: optional(nullable(between(MIN_SWEEP_REFINE, MAX_SWEEP_REFINE, "refinement bracket tolerance in the dimension's unit near a failing sample (default 0.001)"))),
   points: optional(nullable(array(text(), { max: 1000 }, "point ids or curve endpoints (e.g. \"p3\", \"l2.end\") whose solved [x, y] positions to report at each solved sample"))),
 });
 
@@ -78,7 +78,7 @@ const sampleSchema = object({
   solved: flag("whether the sketch solved at this sample"),
   dof: optional(integer("degrees of freedom left when `solved` is true")),
   conflicting: optional(array(text(), {}, "constraint ids the solver named as conflicting when `solved` is false")),
-  points: optional(record(point2(), "positions [x, y] in mm of the requested `points` when `solved` is true")),
+  points: optional(pointMap("positions [x, y] in mm of the requested `points` when `solved` is true")),
 });
 
 const rangeSchema = object({
@@ -104,7 +104,7 @@ const result = object({
   to: number("end value of the sweep, in `unit`"),
   step: number("coarse step size used, in `unit` (0 when `from` equals `to`)"),
   refine: number("refinement tolerance used, in `unit`"),
-  solved_all: flag("true when every sample solved (including coarse steps recovered by refinement)"),
+  solved_all: flag("true when the entire range from `from` to `to` solved without failure (including coarse steps recovered by refinement)"),
   solvable_ranges: array(rangeSchema, {}, "contiguous sub-ranges along the sweep where the sketch solves"),
   stopped_at: nullable(number(), "last solved value before `first_failure` (refined), or null when all solved or `from` failed"),
   first_failure: nullable(number(), "first value along the sweep where solving fails (refined), or null when all solved"),
@@ -124,7 +124,7 @@ export const sketchSweep = defineCommand({
   result,
   supported: [
     "sketch (a step id or a name; default the open sketch)",
-    "dimension (a driving dimension's constraint id: angle, line_angle, length, distance, radius, diameter, arc_length)",
+    "dimension (any driving dimension's constraint id: angle, line_angle, length, distance, distance_x, distance_y, point_line_distance, radius, diameter, arc_length, point_circle_distance, line_circle_distance, circle_distance, radius_gap, offset_distance)",
     "from, to (degrees for angles, mm for linear dimensions; forward, reverse, or equal)",
     "step (coarse step size) or steps (coarse interval count, default 36); refine (default 0.001)",
     "points (point ids or curve endpoints whose [x, y] path to report per solved sample)",
@@ -144,62 +144,26 @@ export const sketchSweep = defineCommand({
   read: (p, doc) => {
     const sketchId = p.sketch!;
     const sk = doc.state.sketches.get(sketchId)!;
-    const m = sk.model;
-    const drivingIds = m.constraints.filter((c) => isDimension(c.kind) && !c.driven).map((c) => c.id);
-    const dim = m.constraints.find((c) => c.id === p.dimension);
-    if (!dim) {
-      return fail(badParams(ID, "/dimension", drivingIds.length ? `a driving dimension of the sketch (${drivingIds.join(", ")})` : "a driving dimension of the sketch (the sketch has none)", p.dimension));
-    }
-    if (!isDimension(dim.kind)) {
-      return fail(badParams(ID, "/dimension", `a dimension constraint (${p.dimension} is a geometric constraint)`, p.dimension));
-    }
-    if (dim.driven) {
-      return fail(badParams(ID, "/dimension", `a driving dimension (${p.dimension} is a reference/driven dimension)`, p.dimension));
-    }
-
-    const unit = isAngle(dim.kind) ? "deg" : "mm";
-    const [minVal, maxVal] = dimensionValueBounds(dim.kind);
-    if (p.from < minVal || p.from > maxVal) {
-      return fail(badParams(ID, "/from", `a number from ${minVal} to ${maxVal} ${unit}`, p.from));
-    }
-    if (p.to < minVal || p.to > maxVal) {
-      return fail(badParams(ID, "/to", `a number from ${minVal} to ${maxVal} ${unit}`, p.to));
-    }
-
     const step = p.step ?? undefined;
     const steps = p.steps ?? undefined;
     const refine = p.refine ?? undefined;
     const points = p.points ?? undefined;
 
-    if (points) {
-      for (let i = 0; i < points.length; i++) {
-        if (resolvePoint(m, points[i]!) === null) {
-          return fail(badParams(ID, `/points/${i}`, "a point id or curve endpoint of the sketch", points[i]));
-        }
-      }
+    const prep = prepareSweep(sk.model, {
+      dimension: p.dimension,
+      from: p.from,
+      to: p.to,
+      ...(step !== undefined ? { step } : {}),
+      ...(steps !== undefined ? { steps } : {}),
+      ...(refine !== undefined ? { refine } : {}),
+      ...(points !== undefined ? { points } : {}),
+    });
+    if (!prep.ok) {
+      return fail(badParams(ID, prep.error.pointer, prep.error.expected, prep.error.got));
     }
 
     try {
-      buildSweepGrid(p.from, p.to, step, steps);
-    } catch (e) {
-      if (!(e instanceof RangeError)) throw e;
-      return fail(badParams(ID, step !== undefined ? "/step" : "/steps", e.message, step ?? steps));
-    }
-
-    try {
-      const swept = sweepSketch(
-        m,
-        {
-          dimension: p.dimension,
-          from: p.from,
-          to: p.to,
-          ...(step !== undefined ? { step } : {}),
-          ...(steps !== undefined ? { steps } : {}),
-          ...(refine !== undefined ? { refine } : {}),
-          ...(points !== undefined ? { points } : {}),
-        },
-        (model, options) => doc.replayer.solveSketch(model, options),
-      );
+      const swept = runSweepPlan(sk.model, prep.plan, (model, options) => doc.replayer.solveSketch(model, options));
       return ok({
         sketch: sketchId,
         ...swept,
