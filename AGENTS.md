@@ -4,6 +4,10 @@
 
 Before planning or designing a feature, read `docs/plans/README.md`: the index of every plan, in the words a request
 would use. An idea is often the next part of an existing plan; extend that plan rather than start a new file.
+Its second table, "Research and decisions outside this folder", points at what was already researched and decided in
+`docs/design.md` and the other long documents: read the sections it names for the request's topic before writing.
+A section marked *(Decided <date>)* binds a new plan; a plan that departs from it lists the departure as an open
+decision for the owner, and a plan cites the research it builds on.
 
 # Porting solidcraft
 

@@ -263,6 +263,27 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** Stage 1 human ~6 days / CC ~4 h; per stage in the plan's table. **Priority:** P2. **Depends on:** nothing
   for stages 1 and 3.
 
+## P2 — Agent views in the open app, and the MCP debug window (the plan)
+
+- **What:** `docs/plans/2026-12-18-agent-views.md`, the spec of stage 6 of the agent-interface plan. In steps V0 to V6:
+  the relay that lets an agent work in the user's open tab (`/mcp` on `nuocad-bridge`, which answers 501 today); an
+  MCP debug window served by the bridge in a new browser tab, showing every call, reply and picture; the agent's own
+  canvas (an offscreen view with its own camera, so the agent looks without moving the user's view, and moves it only
+  to show its work); upstream's `screenshot` with labels
+  for bodies, faces, edges and sketch entities; upstream's `view.*` commands, `selection.get` and `agent_cursor`;
+  `view.highlight`; a headless renderer grown from `src/runtime/thumbnail.ts`; label tables as test oracles; a session
+  in the debug window exported as a calls file for `tests/sessions/`; the sketch-plane picture of the plan-scans entry
+  and `compare_picture`; Electron last.
+- **Why:** An agent cannot see the design or know what the user has selected, and nobody can see what an agent was
+  told.
+- **Context:** Plan of 2026-12-18; the owner decided on 2026-12-19: the local bridge as the web edition's endpoint,
+  the debug window in a new browser tab served by the bridge, the agent canvas. GATE-LOCAL-BRIDGE (design.md's check that a
+  hosted HTTPS page can reach the loopback bridge in Chrome) passed on 2026-12-19 with both transports
+  (`scripts/gates/local-bridge/README.md`); the owner took its fetch stream down
+  and POST up over the WebSocket (design.md amended). V0 builds next.
+- **Effort:** V0 to V5 human ~8 weeks / CC ~7.5 days, per the plan's table. **Priority:** P2. **Depends on:** stage 4
+  (built).
+
 ## P1 — Upstream's shell redesign (#2016), with its icons and palette
 
 - **Decided (owner, 2026-12-07): follow it, now,** at the current pin, before the UI's other open work. The plan is `docs/plans/2026-12-07-shell-redesign.md`.

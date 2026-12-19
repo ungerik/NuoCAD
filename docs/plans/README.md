@@ -19,12 +19,30 @@ it; `scripts/check-port-docs.sh` fails while a file in this folder has no line.
 | [2026-12-13-plan-scans.md](2026-12-13-plan-scans.md) | plan scans to sketches: SVG and DXF import with a clutter filter, canvases (a background image placed, calibrated, straightened, traced, a decal on a face), vectorizing a scan through a compute bridge (Unlimited-SVG on Hugging Face or a local bridge), emboss and engrave, extrude extents (taper, Through All, Two Sides, To Object); three views to a solid | P0 to P9, P11 and P12 built 2026-12-14 (PR #47); P10 (three views to a solid) planned only |
 | [2026-12-13-ui-port-backlog.md](2026-12-13-ui-port-backlog.md) | upstream UI commits triaged at `0d753a90`, waiting to be ported | backlog |
 | [2026-12-16-clearance-requirements.md](2026-12-16-clearance-requirements.md) | clearance and interference checks between bodies (`inspect.clearance`, `inspect.interference`, a directional gap); requirements in the log that are checked again on every replay (minimum gaps, fit bands, tolerance allowances, intended contact), never weakened silently, and warned about before an export | decided 2026-12-16, Q3 revised 2026-12-18; R0 (plan, design.md), R0 to R6 built (the inspect reads, the `requirement` entry and its evaluation, the weakening guard, upstream's intended contacts, notices and the export warning, the Interference dialog and the Requirements folder) |
+| [2026-12-18-agent-views.md](2026-12-18-agent-views.md) | an agent working in the user's open tab: screenshots with labelled faces, edges and sketch entities, camera and named views, the user's selection, highlighting entities for the user; the agent's own canvas and camera; the relay through `nuocad-bridge`; an MCP debug window showing every call, reply and picture; label tables and a headless renderer as test oracles; MCP sessions exported as regression tests | decided 2026-12-19, GATE-LOCAL-BRIDGE passed the same day; spec of stage 6 of the agent-interface plan |
 
-Outside this folder, read these too when a request touches them:
+## Research and decisions outside this folder
 
-- [`../design.md`](../design.md): NuoCAD's product design (approved 2026-07-31): the phases, the log as the document, the
-  knowledge library, Wingwright Studio's move onto NuoCAD.
-- [`../solidcraft-porting-guide.md`](../solidcraft-porting-guide.md): how a port iteration works and the milestone
-  roadmap (§16) every plan above names.
-- [`../../TODOS.md`](../../TODOS.md): the backlog; each plan above has an entry there with what is left.
-- Wingwright Studio's half of the extensions plan: `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`.
+Much of what was researched and decided lives outside the plans, in long documents whose titles do not say what they
+hold. Find a request's topic here before planning: a section marked *(Decided <date>)* is a decision, and a plan
+that departs from it says so in its open decisions and asks the owner.
+
+| Topic, in the words a request would use | Where | What it holds |
+|---|---|---|
+| MCP for an agent working in the open app: the local bridge, the browser tab, Electron, pairing, loopback, Local Network Access | [`../design.md`](../design.md) "Local MCP in browser and Electron" | *(Decided 2026-10-15, link amended 2026-12-19)*: the open UI runs the CAD and the MCP handlers; web: a bridge on `127.0.0.1:8765` relaying to the tab over the tab's outbound link (a fetch stream down and POST up, after GATE-LOCAL-BRIDGE; `scripts/gates/local-bridge/`); Electron: an MCP listener in the main process, preload IPC; one executor per document; client setup |
+| Building the MCP bridge, Electron MCP, agent readback, document sync: the gates and milestones | [`../design.md`](../design.md) "Next Steps" | GATE-LOCAL-BRIDGE (not run yet), LOCAL-BRIDGE, ELECTRON-MCP, MCP-READBACK, DOCUMENT-SYNC |
+| Renders, screenshots or pictures for an agent; how an agent checks a design | [`../design.md`](../design.md) "Premises" (premise 6), [`../cad-landscape.md`](../cad-landscape.md) "Approaches to the hard problems" (Verification) | renders alone cannot resolve dimensional error: an agent gets renders *and* exact measurements (ModelRift: renders "caught nothing that mattered") |
+| An embedded chat in the app, Pi, agent harness | [`../design.md`](../design.md) "Distribution Plan" and the harness paragraph under "Local MCP in browser and Electron" | Pi later, beside the renderer, without MCP; Claude API mechanisms kept for then |
+| The MCP contract: tools, annotations, errors, entity references, batch | [`../cad-api.md`](../cad-api.md) §2 to §6 | `intent`, `expected_revision`, `operationId`; results and errors as values; `(stepId, index, role?)`; MCP exposure |
+| MCP as a library, an MCP server of your own, agent tools without MCP | [`../library.md`](../library.md) "Agent tools", "An MCP server of your own"; [`2026-11-22-mcp-library.md`](2026-11-22-mcp-library.md) | `nuocad/mcp`, `nuocad/mcp/server`, extensions |
+| The local helper for heavy work, its pairing and Electron variant | [`../compute-bridge.md`](../compute-bridge.md) "nuocad-bridge", "Electron" | `nuocad-bridge`: pairing, Host and Origin checks, `/mcp` reserved; Electron's main process holding the tokens |
+| A runtime on a server, MCP as a server endpoint, a WebSocket transport | [`2026-11-21-remote-runtime-findings.md`](2026-11-21-remote-runtime-findings.md) | findings: what a server runtime takes |
+| What upstream solidcraft does: its MCP server, control protocol, browser API, agent skills, build versus wrap | [`../solidcraft-investigation.md`](../solidcraft-investigation.md) §9 to §13, §17 | upstream read at `f9342aa8` with `file:line` evidence |
+| Other CAD tools, competitors, AI CAD projects, benchmarks | [`../cad-landscape.md`](../cad-landscape.md) | the field as of 2026-10-14 |
+| The document: log entries, entity ids, replay, units, requirements, evaluations | [`../design.md`](../design.md) "The Document Specification" | *(Decided 2026-09-04)* sections |
+| The product: phases, the knowledge library, Wingwright Studio's move onto NuoCAD | [`../design.md`](../design.md) (approved 2026-07-31) | premises, approaches, success criteria |
+| How a port iteration works, the milestone roadmap | [`../solidcraft-porting-guide.md`](../solidcraft-porting-guide.md) (§16 the roadmap every plan names) | |
+| What is left of each plan | [`../../TODOS.md`](../../TODOS.md) | the backlog |
+| Wingwright Studio's half of the extensions plan | `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio` | |
+
+A new research or findings section outside this folder gets a row here in the commit that adds it.

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NuoCAD · GATE-LOCAL-BRIDGE</title>
+<!--
+  The page of GATE-LOCAL-BRIDGE (docs/design.md, "Next Steps"; scripts/gates/local-bridge/README.md): it stands in for
+  the NuoCAD tab. It pairs with the gate bridge on loopback, holds the link over a fetch stream or a WebSocket, and
+  answers the MCP requests the bridge forwards with three stub tools. One file, no build: the gate loads it from a
+  hosted HTTPS origin. window.gate holds the results for a script to read.
+-->
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  body { margin: 0 auto; max-width: 980px; padding: 16px 20px 40px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.lede { margin: 0 0 14px; opacity: .75; }
+  fieldset { border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; margin: 0 0 12px; padding: 10px 12px; }
+  legend { font-weight: 600; padding: 0 4px; }
+  label { display: inline-flex; gap: 6px; align-items: center; margin: 0 14px 6px 0; }
+  input[type=text] { font: 13px ui-monospace, monospace; padding: 4px 6px; }
+  button { font: inherit; padding: 4px 12px; margin: 0 6px 6px 0; cursor: pointer; }
+  #state { font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { text-align: left; padding: 3px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }
+  td.ok { color: #1a7f37; } td.fail { color: #cf222e; } td.wait { opacity: .6; }
+  #log { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; max-height: 360px; overflow: auto; background: color-mix(in srgb, currentColor 6%, transparent); padding: 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<h1>GATE-LOCAL-BRIDGE: a hosted page holding the link to a loopback bridge</h1>
+<p class="lede">This page stands in for the NuoCAD tab. Start <code>gate-bridge.ts</code>, pair with the code it prints,
+link over one transport, then have Claude Code or Codex call <code>gate_echo</code>. Page origin: <code id="origin"></code></p>
+
+<fieldset>
+  <legend>Bridge</legend>
+  <label>URL <input id="bridge" type="text" size="28"></label>
+  <label>Pairing code <input id="code" type="text" size="11" placeholder="XXXX-XXXX"></label>
+  <button id="probe">1 · Probe</button>
+  <button id="pair">2 · Pair</button>
+  <span>Paired: <b id="paired">no</b></span>
+</fieldset>
+
+<fieldset>
+  <legend>Link</legend>
+  <label><input type="radio" name="transport" value="stream" checked> fetch stream down, POST up</label>
+  <label><input type="radio" name="transport" value="ws"> WebSocket</label>
+  <label><input id="takeover" type="checkbox"> take over from another tab</label>
+  <br>
+  <button id="link">3 · Link</button>
+  <button id="unlink">Unlink</button>
+  <span>State: <span id="state">not linked</span></span>
+</fieldset>
+
+<fieldset>
+  <legend>Checks</legend>
+  <table><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead><tbody id="checks"></tbody></table>
+</fieldset>
+
+<fieldset>
+  <legend>Log</legend>
+  <div id="log"></div>
+</fieldset>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+$("origin").textContent = location.origin;
+$("bridge").value = params.get("bridge") || localStorage.getItem("gate.bridge") || "http://127.0.0.1:8799";
+if (params.get("code")) $("code").value = params.get("code");
+
+const gate = (window.gate = { checks: {}, calls: [], token: sessionStorage.getItem("gate.token"), link: null, log: [] });
+const bridge = () => $("bridge").value.replace(/\/+$/, "");
+const transport = () => document.querySelector("input[name=transport]:checked").value;
+
+function log(line) {
+  const at = new Date().toISOString().slice(11, 23);
+  gate.log.push(`${at} ${line}`);
+  $("log").textContent = gate.log.slice(-400).join("\n");
+  $("log").scrollTop = 1e9;
+}
+function check(name, ok, detail = "") {
+  gate.checks[name] = { ok, detail, at: new Date().toISOString() };
+  let row = document.querySelector(`tr[data-check="${CSS.escape(name)}"]`);
+  if (!row) {
+    row = document.createElement("tr");
+    row.dataset.check = name;
+    row.innerHTML = "<td></td><td></td><td></td>";
+    $("checks").append(row);
+  }
+  row.cells[0].textContent = name;
+  row.cells[1].textContent = ok === null ? "…" : ok ? "pass" : "fail";
+  row.cells[1].className = ok === null ? "wait" : ok ? "ok" : "fail";
+  row.cells[2].textContent = detail;
+}
+const errText = (e) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+function setPaired() { $("paired").textContent = gate.token ? "yes" : "no"; }
+function setState(s) { $("state").textContent = s; gate.state = s; }
+setPaired();
+
+// --- 1 · Probe: can this page reach loopback at all, by fetch and by WebSocket, before any token?
+$("probe").onclick = async () => {
+  localStorage.setItem("gate.bridge", bridge());
+  check("probe: fetch /gate/health", null);
+  const t0 = performance.now();
+  try {
+    const r = await fetch(`${bridge()}/gate/health`, { headers: gate.token ? { Authorization: `Bearer ${gate.token}` } : {} });
+    const body = await r.json();
+    check("probe: fetch /gate/health", r.ok, `HTTP ${r.status} in ${Math.round(performance.now() - t0)} ms: ${JSON.stringify(body)}`);
+  } catch (e) {
+    check("probe: fetch /gate/health", false, `${errText(e)} after ${Math.round(performance.now() - t0)} ms (a refused origin, a denied local-network permission and mixed content all show as this TypeError: see the console and the bridge's terminal)`);
+  }
+  check("probe: WebSocket open", null);
+  const t1 = performance.now();
+  await new Promise((resolve) => {
+    let ws;
+    try {
+      ws = new WebSocket(`${bridge().replace(/^http/, "ws")}/gate/tab/ws`);
+    } catch (e) {
+      check("probe: WebSocket open", false, `the constructor threw ${errText(e)} (mixed content blocks ws:// from https:// before any request)`);
+      return resolve();
+    }
+    ws.onopen = () => { check("probe: WebSocket open", true, `open in ${Math.round(performance.now() - t1)} ms`); ws.close(1000); resolve(); };
+    ws.onerror = () => {};
+    ws.onclose = (ev) => { if (!gate.checks["probe: WebSocket open"]?.ok) check("probe: WebSocket open", false, `closed with ${ev.code} before opening, after ${Math.round(performance.now() - t1)} ms`); resolve(); };
+  });
+};
+
+// --- 2 · Pair
+$("pair").onclick = async () => {
+  check("pair", null);
+  try {
+    const r = await fetch(`${bridge()}/gate/pair`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("code").value }) });
+    const body = await r.json();
+    if (!r.ok) return check("pair", false, body.error || `HTTP ${r.status}`);
+    gate.token = body.token;
+    sessionStorage.setItem("gate.token", body.token);
+    setPaired();
+    check("pair", true, "token kept for this tab (sessionStorage)");
+  } catch (e) {
+    check("pair", false, errText(e));
+  }
+};
+
+// --- The stub tools the tab answers: the bridge knows none of them.
+const TOOLS = [
+  { name: "gate_echo", description: "GATE-LOCAL-BRIDGE stub: answers the text it was sent, from the NuoCAD tab.", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, annotations: { readOnlyHint: true } },
+  { name: "gate_picture", description: "GATE-LOCAL-BRIDGE stub: a PNG drawn in the tab, `size` pixels square; `noise: true` makes it incompressible, to test a large payload.", inputSchema: { type: "object", properties: { size: { type: "integer", minimum: 16, maximum: 2048 }, noise: { type: "boolean" } } }, annotations: { readOnlyHint: true } },
+  { name: "gate_wait", description: "GATE-LOCAL-BRIDGE stub: answers after `ms` milliseconds, to test the bridge's timeout.", inputSchema: { type: "object", properties: { ms: { type: "integer", minimum: 0, maximum: 600000 } }, required: ["ms"] }, annotations: { readOnlyHint: true } },
+];
+
+async function picture(size, noise) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  const g = c.getContext("2d");
+  if (noise) {
+    const img = g.createImageData(size, size);
+    crypto.getRandomValues(img.data.subarray(0, Math.min(img.data.length, 65536)));
+    for (let i = 65536; i < img.data.length; i += 65536) crypto.getRandomValues(img.data.subarray(i, Math.min(img.data.length, i + 65536)));
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
+    g.putImageData(img, 0, 0);
+  } else {
+    const grad = g.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, "#3b6fd4"); grad.addColorStop(1, "#d48b3b");
+    g.fillStyle = grad; g.fillRect(0, 0, size, size);
+    g.fillStyle = "#fff"; g.font = `${Math.max(10, size / 10)}px system-ui`; g.fillText("NuoCAD tab", size * 0.08, size * 0.55);
+  }
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { data: btoa(bin), bytes: bytes.length };
+}
+
+async function handle(method, params) {
+  if (method === "tools/list") return { tools: TOOLS };
+  if (method !== "tools/call") throw new Error(`the tab answers no ${method}`);
+  const args = params.arguments || {};
+  const at = new Date().toISOString();
+  if (params.name === "gate_echo") return { content: [{ type: "text", text: `echo from ${location.origin} over ${gate.link?.transport}: ${args.text}` }], structuredContent: { text: args.text, origin: location.origin, transport: gate.link?.transport, at } };
+  if (params.name === "gate_picture") {
+    const p = await picture(args.size || 256, !!args.noise);
+    return { content: [{ type: "image", mimeType: "image/png", data: p.data }, { type: "text", text: `a ${args.size || 256} px PNG, ${p.bytes} bytes, from ${location.origin}` }], structuredContent: { bytes: p.bytes, at } };
+  }
+  if (params.name === "gate_wait") {
+    await new Promise((r) => setTimeout(r, args.ms));
+    return { content: [{ type: "text", text: `waited ${args.ms} ms` }] };
+  }
+  return { content: [{ type: "text", text: `no tool ${params.name}` }], isError: true };
+}
+
+async function serve(req, reply) {
+  const t0 = performance.now();
+  let out;
+  try { out = { result: await handle(req.method, req.params) }; } catch (e) { out = { error: { message: errText(e) } }; }
+  const call = { method: req.method, tool: req.params?.name ?? null, ms: 0, error: out.error?.message ?? null };
+  try { await reply({ id: req.id, ...out }); } catch (e) { call.error = `answer not delivered: ${errText(e)}`; }
+  call.ms = Math.round(performance.now() - t0);
+  gate.calls.push(call);
+  log(`${req.method}${call.tool ? ` ${call.tool}` : ""} answered in ${call.ms} ms${call.error ? ` (${call.error})` : ""}`);
+  if (req.method === "tools/call" && !call.error) check(`agent call over ${gate.link?.transport}`, true, `${call.tool}, ${gate.calls.filter((c) => c.method === "tools/call").length} call(s) so far`);
+}
+
+// --- 3 · Link: hold the connection the bridge sends requests down.
+async function linkStream(takeover) {
+  const ctl = new AbortController();
+  const link = (gate.link = { transport: "stream", stop: () => ctl.abort(), tabId: null });
+  const r = await fetch(`${bridge()}/gate/tab/requests${takeover ? "?takeover=1" : ""}`, { headers: { Authorization: `Bearer ${gate.token}`, Accept: "text/event-stream" }, signal: ctl.signal, cache: "no-store" });
+  if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 300)}`);
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  const answer = async (msg) => {
+    const a = await fetch(`${bridge()}/gate/tab/answers`, { method: "POST", headers: { Authorization: `Bearer ${gate.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ tabId: link.tabId, ...msg }) });
+    if (!a.ok) throw new Error(`HTTP ${a.status}: ${(await a.text()).slice(0, 200)}`);
+  };
+  (async () => {
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, i); buf = buf.slice(i + 2);
+          const ev = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (!ev || data === undefined) continue;
+          const msg = JSON.parse(data);
+          if (ev === "hello") { link.tabId = msg.tabId; setState("linked (stream)"); check("link over stream", true, `tab ${msg.tabId.slice(0, 8)}`); log("linked over the fetch stream"); }
+          else if (ev === "refused") { setState("refused"); check("link over stream", false, msg.reason); log(`refused: ${msg.reason}`); }
+          else if (ev === "unlinked") { log(`unlinked by the bridge: ${msg.reason}`); }
+          else if (ev === "request") void serve(msg, answer);
+        }
+      }
+      log("the stream ended");
+    } catch (e) {
+      if (e.name !== "AbortError") log(`the stream broke: ${errText(e)}`);
+    }
+    if (gate.link === link) { gate.link = null; setState("not linked"); }
+  })();
+}
+
+function linkWs(takeover) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${bridge().replace(/^http/, "ws")}/gate/tab/ws`);
+    const link = (gate.link = { transport: "ws", stop: () => ws.close(1000), tabId: null });
+    let opened = false;
+    ws.onopen = () => { opened = true; ws.send(JSON.stringify({ type: "hello", token: gate.token, takeover })); };
+    ws.onmessage = (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === "hello") { link.tabId = msg.tabId; setState("linked (WebSocket)"); check("link over ws", true, `tab ${msg.tabId.slice(0, 8)}`); log("linked over the WebSocket"); resolve(); }
+      else if (msg.type === "refused") { setState("refused"); check("link over ws", false, msg.reason); log(`refused: ${msg.reason}`); }
+      else if (msg.type === "request") void serve(msg, async (a) => ws.send(JSON.stringify({ type: "answer", ...a })));
+      else if (msg.type === "error") log(`the bridge refused an answer: ${msg.reason}`);
+    };
+    ws.onerror = () => {};
+    ws.onclose = (ev) => {
+      log(`the WebSocket closed: ${ev.code} ${ev.reason}`);
+      if (!opened) { check("link over ws", false, `closed with ${ev.code} before opening`); reject(new Error(`closed with ${ev.code}`)); }
+      if (gate.link === link) { gate.link = null; setState("not linked"); }
+    };
+  });
+}
+
+$("link").onclick = async () => {
+  if (!gate.token) return check(`link over ${transport()}`, false, "pair first");
+  gate.link?.stop();
+  setState("linking…");
+  try {
+    if (transport() === "stream") await linkStream($("takeover").checked);
+    else await linkWs($("takeover").checked);
+  } catch (e) {
+    setState("not linked");
+    check(`link over ${transport()}`, false, errText(e));
+  }
+};
+// ?auto=1 runs probe, pair and link in one load (with ?code= and ?transport=stream|ws), for a script or a quick rerun.
+if (params.get("transport")) document.querySelector(`input[name=transport][value=${CSS.escape(params.get("transport"))}]`).checked = true;
+if (params.get("auto") === "1") {
+  await $("probe").onclick();
+  if (!gate.token && $("code").value) await $("pair").onclick();
+  if (gate.token) await $("link").onclick();
+}
+$("unlink").onclick = () => { gate.link?.stop(); gate.link = null; setState("not linked"); log("unlinked by the page"); };
+</script>
+</body>
+</html>
