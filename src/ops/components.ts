@@ -9,7 +9,7 @@
 
 import type { Frame } from "../kernel/types.js";
 import { IDENTITY_FRAME } from "../geom/frame.js";
-import { ROOT_COMPONENT } from "../log/document.js";
+import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
 
 export { ROOT_COMPONENT };
@@ -71,7 +71,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 
 /** Validates a component name (`name`): 1..128 trimmed characters, no control characters. Returns the trimmed name or error. */
 export function parseComponentName(value: unknown): { readonly name: string } | { readonly error: string } {
-  if (typeof value !== "string") return { error: `\`name\` must be 1…${MAX_COMPONENT_NAME} characters` };
+  if (typeof value !== "string" || value.length > MAX_ID_CHARS) return { error: `\`name\` must be 1…${MAX_COMPONENT_NAME} characters` };
   const trimmed = value.trim();
   if (!trimmed || [...trimmed].length > MAX_COMPONENT_NAME) return { error: `\`name\` must be 1…${MAX_COMPONENT_NAME} characters` };
   if (CONTROL.test(trimmed)) return { error: "`name` must not contain line breaks or other control characters" };
@@ -174,7 +174,7 @@ export function componentRefused(id: string, pointer: string, reason: string, go
 function componentKeyError(id: string, key: string, value: unknown, required: boolean): ErrorBase | null {
   if (value === undefined) return required ? componentRefused(id, `/${key}`, `\`${key}\` must be a component id or name`, value) : null;
   const k = componentRefKey(value);
-  if (k === null || k === "") return componentRefused(id, `/${key}`, `\`${key}\` must be a component id or name`, value);
+  if (k === null || k === "" || k.length > MAX_ID_CHARS) return componentRefused(id, `/${key}`, `\`${key}\` must be a component id or name (at most ${MAX_ID_CHARS} characters)`, value);
   return null;
 }
 
@@ -183,7 +183,7 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
   switch (id) {
     case "component.create": {
       if (p["name"] !== undefined) {
-        if (typeof p["name"] !== "string") return componentRefused(id, "/name", `\`name\` must be 1…${MAX_COMPONENT_NAME} characters`, p["name"]);
+        if (typeof p["name"] !== "string" || p["name"].length > MAX_ID_CHARS) return componentRefused(id, "/name", `\`name\` must be 1…${MAX_COMPONENT_NAME} characters`, p["name"]);
         const trimmed = p["name"].trim();
         if (trimmed.length > 0) {
           const checked = parseComponentName(p["name"]);
@@ -234,11 +234,11 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
     }
     case "component.move_features": {
       const features = p["features"];
-      if (!Array.isArray(features) || features.some((x) => typeof x !== "string" || !x.trim())) {
-        return componentRefused(id, "/features", "`features` must be an array of feature ids or names", features);
+      if (!Array.isArray(features) || features.some((x) => typeof x !== "string" || !x.trim() || x.length > MAX_ID_CHARS)) {
+        return componentRefused(id, "/features", `\`features\` must be an array of feature ids or names (at most ${MAX_ID_CHARS} characters each)`, features);
       }
-      if (features.length === 0 || features.length > MAX_MOVE_ITEMS) {
-        return componentRefused(id, "/features", `\`features\` must list 1…${MAX_MOVE_ITEMS} features`, features.length);
+      if (features.length === 0 || features.length > MAX_MOVE_ITEMS || new Set(features).size !== features.length) {
+        return componentRefused(id, "/features", `\`features\` must list 1…${MAX_MOVE_ITEMS} distinct features`, features.length);
       }
       return componentKeyError(id, "component", p["component"], false);
     }
@@ -246,8 +246,8 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
 }
 
 function bodyListError(id: string, bodies: unknown): ErrorBase | null {
-  if (!Array.isArray(bodies) || bodies.some((b) => typeof b !== "string")) {
-    return componentRefused(id, "/bodies", "bodies must be an array of body names", bodies);
+  if (!Array.isArray(bodies) || bodies.some((b) => typeof b !== "string" || b.length > MAX_ID_CHARS)) {
+    return componentRefused(id, "/bodies", `bodies must be an array of body names (at most ${MAX_ID_CHARS} characters each)`, bodies);
   }
   const names = bodies as string[];
   if (names.length === 0 || names.length > MAX_MOVE_ITEMS || new Set(names).size !== names.length || names.some((n) => !n.trim())) {

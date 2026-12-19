@@ -93,8 +93,11 @@ function Row(p: RowProps) {
       </span>
       {p.eye ? <Eye on={p.eye.on} toggle={p.eye.toggle} /> : <span className="eye" />}
       {p.radio !== undefined && (
-        <span
+        <button
+          type="button"
           className="radio"
+          role="radio"
+          aria-checked={p.radio.active}
           title={p.radio.active ? "Active component" : "Activate component"}
           aria-label={p.radio.active ? "Active component" : "Activate component"}
           onClick={(e) => {
@@ -106,7 +109,7 @@ function Row(p: RowProps) {
             <circle cx="6" cy="6" r="5" fill="none" stroke={p.radio.active ? "var(--accent)" : "var(--text_dim)"} strokeWidth="1.2" />
             {p.radio.active && <circle cx="6" cy="6" r="2.8" fill="var(--accent)" />}
           </svg>
-        </span>
+        </button>
       )}
       <span className="bicon">
         <Icon id={p.icon} size={16} />
@@ -233,7 +236,10 @@ export function Browser() {
     }
   };
 
+  const visited = new Set<string>();
   const renderComponent = (compId: string, compLabel: string, depth: number): void => {
+    if (visited.has(compId)) return;
+    visited.add(compId);
     const isRoot = compId === ROOT_COMPONENT;
     const keyPrefix = isRoot ? "" : `c-${compId}-`;
     const foldKey = isRoot ? ROOT_COMPONENT : `comp-${compId}`;

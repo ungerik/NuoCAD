@@ -471,7 +471,8 @@ function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
   const s = useStore.getState();
   const call = engraveCall(d);
   const revision = useStore((x) => x.snapshot?.state.revision);
-  const sketches = useStore((x) => x.snapshot?.sketches ?? []).filter((k) => k.finished);
+  const activeComp = useStore((x) => x.snapshot?.state.activeComponent ?? ROOT_COMPONENT);
+  const sketches = useStore((x) => x.snapshot?.sketches ?? []).filter((k) => k.finished && (d.editing !== undefined || (k.component ?? ROOT_COMPONENT) === activeComp));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.sketch ? call : null);

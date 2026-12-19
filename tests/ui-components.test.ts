@@ -4,7 +4,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import { start } from "../src/ui/actions";
+import { disabledReason, showComponentProperties, start } from "../src/ui/actions";
 import { Browser } from "../src/ui/shell/Browser";
 import { useStore } from "../src/ui/store";
 import { connected, mutated, sketchOnXY } from "./ui-support";
@@ -68,10 +68,15 @@ describe("Browser component tree (C1)", () => {
     // Wrist is active right now; clicking Arm's radio button activates Arm.
     expect(store().snapshot?.state.activeComponent).not.toBe(c1.component);
     const armRadio = rowByLabel("Arm")!.querySelector(".radio") as HTMLElement;
+    expect(armRadio.tagName).toBe("BUTTON");
+    expect(armRadio.getAttribute("role")).toBe("radio");
+    expect(armRadio.getAttribute("aria-checked")).toBe("false");
     expect(armRadio.getAttribute("aria-label")).toBe("Activate component");
     act(() => armRadio.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     await until(() => store().snapshot?.state.activeComponent === c1.component, "Arm active");
-    expect(rowByLabel("Arm")!.querySelector(".radio")!.getAttribute("aria-label")).toBe("Active component");
+    const activeRadio = rowByLabel("Arm")!.querySelector(".radio")!;
+    expect(activeRadio.getAttribute("aria-checked")).toBe("true");
+    expect(activeRadio.getAttribute("aria-label")).toBe("Active component");
 
     // component.activate.parent returns to root.
     await start("component.activate.parent");
@@ -147,5 +152,32 @@ describe("Browser component tree (C1)", () => {
 
     await until(() => store().snapshot?.bodies.find((b) => b.name === "Block")?.component === c1.component, "Block moved to Bucket");
     expect(store().snapshot?.sketches[0]?.component).toBe(c1.component);
+  });
+
+  it("scopes disabledReason to activeComponent and shows component properties via showComponentProperties", async () => {
+    await connected();
+    await sketchOnXY();
+    // While sketching, component tree mutations report disabled.
+    expect(disabledReason("component.create")).toMatch(/finish the open sketch/);
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 10] } }, "rect");
+    await mutated({ op: "sketch.finish", params: {} }, "finish");
+    await mutated({ op: "solid.extrude", params: { distance: 5, name: "RootBlock" } }, "extrude");
+
+    // In root with 1 body: fillet is enabled, combine needs 2 bodies.
+    expect(disabledReason("solid.fillet")).toBeNull();
+    expect(disabledReason("solid.combine")).toMatch(/two bodies/);
+
+    // Switch to a fresh empty child component: fillet/emboss/engrave are disabled because active component has no bodies!
+    const c = await mutated({ op: "execute", id: "component.create", params: { name: "EmptyChild" } }, "create empty");
+    expect(disabledReason("solid.fillet")).toMatch(/no body/);
+    expect(disabledReason("solid.emboss")).toMatch(/no body/);
+    expect(disabledReason("solid.engrave")).toMatch(/no body/);
+    expect(disabledReason("component.activate.parent")).toBeNull();
+
+    // showComponentProperties reports mass properties in the status toast.
+    await showComponentProperties("root");
+    expect(store().status?.text).toMatch(/1 body/);
+    await showComponentProperties(c.component!);
+    expect(store().status?.text).toMatch(/0 bodies/);
   });
 });

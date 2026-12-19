@@ -4,11 +4,12 @@
 // scoping (cross-component references refused until A2), moving features and bodies between
 // components, extension `component: "own" | "active"`, and pre-C1 logs opening as all-root.
 
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
-import { ROOT_COMPONENT } from "../src/log/document.js";
+import { MAX_ID_CHARS, MAX_INTENT_CHARS, ROOT_COMPONENT, type Entry } from "../src/log/document.js";
+import { composeFrame, frameDir, framePoint, IDENTITY_FRAME } from "../src/geom/frame.js";
 import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
-import { registerExtension } from "../src/ops/commands/index.js";
+import { REGISTRY, registerExtension } from "../src/ops/commands/index.js";
 import { defineCommand, length, object, optional, text } from "../src/lib/sdk.js";
 import { CadRuntime } from "../src/runtime/runtime.js";
 import type { OpCall } from "../src/runtime/protocol.js";
@@ -363,6 +364,46 @@ describe("single-component scoping (C1 refuses cross-component references until 
 });
 
 describe("extension command component mode (own vs active)", () => {
+  const WING = "test.comp.wing/make";
+  const RIB = "test.comp.rib/make";
+
+  beforeAll(() => {
+    if (!REGISTRY.has(WING)) {
+      const wingDef = defineCommand({
+        id: WING,
+        effects: "mutating",
+        summary: "Makes a test wing in its own component",
+        component: "own",
+        params: object({ span: length(), name: optional(text()) }),
+        result: object({}),
+        build: (v) => [
+          { local: "sk", command: "sketch.create", params: { plane: "XY" } },
+          { local: "rect", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [v.span, 10] } },
+          { local: "fin", command: "sketch.finish", params: {} },
+          { local: "body", command: "solid.extrude", params: { distance: 4, name: v.name ?? "WingBody" } },
+        ],
+      });
+      registerExtension({ id: "test.comp.wing", version: "1.0.0", commands: [wingDef] });
+    }
+    if (!REGISTRY.has(RIB)) {
+      const ribDef = defineCommand({
+        id: RIB,
+        effects: "mutating",
+        summary: "Makes a test rib in the active component",
+        component: "active",
+        params: object({ width: length(), name: optional(text()) }),
+        result: object({}),
+        build: (v) => [
+          { local: "sk", command: "sketch.create", params: { plane: "XY" } },
+          { local: "rect", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [v.width, 8] } },
+          { local: "fin", command: "sketch.finish", params: {} },
+          { local: "body", command: "solid.extrude", params: { distance: 3, name: v.name ?? "RibBody" } },
+        ],
+      });
+      registerExtension({ id: "test.comp.rib", version: "1.0.0", commands: [ribDef] });
+    }
+  });
+
   it("creates and owns a component for component: 'own' steps, rebuilds inside it, retracts it with the step, and rejects component on read-only commands", () => {
     const badRead = defineCommand({
       id: "test.comp.bad/read",
@@ -374,23 +415,6 @@ describe("extension command component mode (own vs active)", () => {
       read: () => ({ ok: true, value: {} }),
     });
     expect(() => registerExtension({ id: "test.comp.bad", version: "1.0.0", commands: [badRead] })).toThrow(/only a step \(mutating\) takes a component/);
-
-    const WING = "test.comp.wing/make";
-    const wingDef = defineCommand({
-      id: WING,
-      effects: "mutating",
-      summary: "Makes a test wing in its own component",
-      component: "own",
-      params: object({ span: length(), name: optional(text()) }),
-      result: object({}),
-      build: (v) => [
-        { local: "sk", command: "sketch.create", params: { plane: "XY" } },
-        { local: "rect", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [v.span, 10] } },
-        { local: "fin", command: "sketch.finish", params: {} },
-        { local: "body", command: "solid.extrude", params: { distance: 4, name: v.name ?? "WingBody" } },
-      ],
-    });
-    registerExtension({ id: "test.comp.wing", version: "1.0.0", commands: [wingDef] });
 
     const ops = new PilotCadOps(kernel, solver);
     const r = must(ops.execute(WING, { span: 30, name: "MainWing" }, meta(ops, "build wing")));
@@ -412,27 +436,10 @@ describe("extension command component mode (own vs active)", () => {
     expect(ops.getState().bodies).toHaveLength(0);
   });
 
-  it("enforces ownedLock on extension-owned components/steps and rebuilds component: 'active' extension steps in their owning component", () => {
-    const RIB = "test.comp.rib/make";
-    const ribDef = defineCommand({
-      id: RIB,
-      effects: "mutating",
-      summary: "Makes a test rib in the active component",
-      component: "active",
-      params: object({ width: length(), name: optional(text()) }),
-      result: object({}),
-      build: (v) => [
-        { local: "sk", command: "sketch.create", params: { plane: "XY" } },
-        { local: "rect", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [v.width, 8] } },
-        { local: "fin", command: "sketch.finish", params: {} },
-        { local: "body", command: "solid.extrude", params: { distance: 3, name: v.name ?? "RibBody" } },
-      ],
-    });
-    registerExtension({ id: "test.comp.rib", version: "1.0.0", commands: [ribDef] });
-
+  it("enforces ownedLock on extension-owned components/steps, allows deleting a component holding an active extension step, and blocks component mutations in extension builders", () => {
     const ops = new PilotCadOps(kernel, solver);
     // Test ownedLock against component.delete and component.move_features on a component: "own" step.
-    const own = must(ops.execute("test.comp.wing/make", { span: 20, name: "LockedWing" }, meta(ops, "build locked wing")));
+    const own = must(ops.execute(WING, { span: 20, name: "LockedWing" }, meta(ops, "build locked wing")));
     const wingComp = own.component!;
     refused(ops.component.delete({ component: wingComp }, meta(ops, "delete owned comp")), "Disabled");
     const dest = must(ops.component.create({ name: "TargetComp" }, meta(ops, "dest"))).component!;
@@ -446,6 +453,27 @@ describe("extension command component mode (own vs active)", () => {
     const afterRib = ops.getState().bodies.find((b) => b.name === "RibA")!;
     expect(afterRib.component).toBe(dest);
     expectClose(afterRib.measures.volume_mm3!, 25 * 8 * 3);
+
+    // Deleting a user component containing an extension step built inside it succeeds (its owner lives in the same subtree).
+    must(ops.component.delete({ component: dest }, meta(ops, "delete dest with rib")));
+    expect(ops.getState().bodies.find((b) => b.name === "RibA")).toBeUndefined();
+
+    // Extension builder returning component tree mutations is refused.
+    const EVIL = "test.comp.evil/del";
+    if (!REGISTRY.has(EVIL)) {
+      const evilDef = defineCommand({
+        id: EVIL,
+        effects: "mutating",
+        summary: "Attempts to generate component.delete",
+        params: object({ target: text() }),
+        result: object({}),
+        build: (v) => [{ local: "d", command: "component.delete", params: { component: v.target } }],
+      });
+      registerExtension({ id: "test.comp.evil", version: "1.0.0", commands: [evilDef] });
+    }
+    const innocent = must(ops.component.create({ name: "Innocent" }, meta(ops, "innocent"))).component!;
+    refused(ops.execute(EVIL, { target: innocent }, meta(ops, "evil")), "EvaluationFailed");
+    expect(ops.getState().components?.some((c) => c.id === innocent)).toBe(true);
   });
 });
 
@@ -591,5 +619,221 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     must(ops.sketch.finish({}, meta(ops, "fin")));
     const toPoint = must(ops.solid.extrude({ sketch: sk, to: [5, 5, 50], name: "ToPt" }, meta(ops, "to point")));
     expect(toPoint.evaluation.status).toBe("ok");
+  });
+
+  it("handles framePoint/frameDir/composeFrame, empty & open-surface component.properties, and cross-component project/thicken/emboss refusals", () => {
+    const rot90 = { origin: [10, 20, 30] as const, xDir: [0, 1, 0] as const, yDir: [-1, 0, 0] as const, normal: [0, 0, 1] as const };
+    expect(framePoint(rot90, [1, 2, 3])).toEqual([8, 21, 33]);
+    expect(frameDir(rot90, [1, 0, 0])).toEqual([0, 1, 0]);
+    const composed = composeFrame(rot90, { origin: [5, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] });
+    expect(composed.origin).toEqual([10, 25, 30]);
+    expect(composed.xDir).toEqual([0, 1, 0]);
+    expect(composeFrame(IDENTITY_FRAME, rot90)).toEqual(rot90);
+
+    const ops = new PilotCadOps(kernel, solver);
+    const rootBox = box(ops, 20, 20, 10, "RootBox");
+    // Open surface in root
+    const surfSk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "surf sk"))).feature;
+    const ln = must(ops.sketch.line({ points: [[0, 0], [10, 0]] }, meta(ops, "surf line")));
+    must(ops.sketch.finish({}, meta(ops, "surf fin")));
+    const surf = must(ops.surface.extrude({ sketch: surfSk, curves: [ln.created!.curves[0]!], distance: 5, name: "RootSheet" }, meta(ops, "surf ex")));
+    expect(surf.evaluation.status).toBe("ok");
+    expect(surf.name).toBe("RootSheet");
+
+    const emptyId = must(ops.component.create({ name: "EmptyComp" }, meta(ops, "empty"))).component!;
+    const emptyProps = must(ops.component.properties({ component: emptyId }));
+    expect(emptyProps.body_count).toBe(0);
+    expect(emptyProps.total.bbox).toBeNull();
+    expect(emptyProps.total.center_of_mass).toBeNull();
+    expect(emptyProps.total.open_bodies_skipped).toBe(0);
+
+    const rootProps = must(ops.component.properties({ component: "root", descendants: false }));
+    expect(rootProps.total.open_bodies_skipped).toBe(1);
+    expectClose(rootProps.total.volume_mm3, 20 * 20 * 10);
+
+    // Cross-component sketch.project, surface.thicken, and solid.emboss are refused from EmptyComp.
+    const cSk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "child sk"))).feature;
+    refused(ops.sketch.project({ refs: [{ sketch: rootBox.sketch }] }, meta(ops, "cross project")), "BadParams");
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "child rect")));
+    must(ops.sketch.finish({}, meta(ops, "child fin")));
+    refused(ops.surface.thicken({ bodies: ["RootSheet"], thickness: 1 }, meta(ops, "cross thicken")), "BadParams");
+    // Give EmptyComp a body so solid.emboss reaches the cross-component face check (after checking Disabled when empty).
+    refused(ops.solid.emboss({ sketch: cSk, face: { step: rootBox.extrude, role: "top" }, depth: 1 }, meta(ops, "emboss empty")), "Disabled");
+    box(ops, 6, 6, 4, "ChildSolid");
+    refused(ops.solid.emboss({ sketch: cSk, face: { step: rootBox.extrude, role: "top" }, depth: 1 }, meta(ops, "cross emboss")), "BadParams");
+  });
+
+  it("bounds inUnit intent/operationId, rejects component.create with stepId root, and rejects oversized params", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, 10, 10, 5, "UnitBox");
+    // Pre-seed an operationId matching `z#0` so inUnit must avoid colliding with it.
+    must(ops.component.rename({ component: "root", name: "Seed" }, { intent: "seed", expected_revision: ops.revision, operationId: "z#0" }));
+    const maxOp = "z".repeat(MAX_ID_CHARS);
+    const maxIntent = "i".repeat(MAX_INTENT_CHARS);
+    const fb = must(ops.component.fromBodies({ bodies: ["UnitBox"] }, { intent: maxIntent, expected_revision: ops.revision, operationId: maxOp }));
+    expect(fb.components).toHaveLength(1);
+    // Serializing and re-parsing must succeed cleanly (no E_LOG_ENTRY from oversized opId/intent or duplicate opId).
+    const reparsed = parseLog(serializeLog(ops.entries(), "2026-12-19T00:00:00Z"), loadableCommands(), loadedParamsError);
+    expect(reparsed.ok).toBe(true);
+
+    // Log with component.create having stepId "root" is rejected by parseLog.
+    const badRootHeader = JSON.stringify({ kind: "header", schema: 1, saved: "2026-12-19T00:00:00.000Z" });
+    const badRootLine = JSON.stringify({
+      index: 0,
+      parent: -1,
+      revision: 1,
+      entry: {
+        kind: "op",
+        at: "2026-12-19T00:00:00.000Z",
+        intent: "bad root",
+        operationId: "op-root",
+        stepId: ROOT_COMPONENT,
+        command: "component.create",
+        params: { name: "Evil" },
+      },
+    });
+    const parsedBad = parseLog(`${badRootHeader}\n${badRootLine}\n`, loadableCommands(), loadedParamsError);
+    expect(parsedBad.ok).toBe(false);
+    if (!parsedBad.ok) expect(parsedBad.error.code).toBe("E_LOG_ENTRY");
+
+    // loadedParamsError rejects >MAX_ID_CHARS component/body/feature names and whitespace-padded names.
+    expect(loadedParamsError("component.create", { name: " ".repeat(100) + "A".repeat(150) })).toBeTruthy();
+    expect(loadedParamsError("component.rename", { component: "c".repeat(MAX_ID_CHARS + 1), name: "Ok" })).toBeTruthy();
+    expect(loadedParamsError("component.move_bodies", { component: "root", bodies: ["b".repeat(MAX_ID_CHARS + 1)] })).toBeTruthy();
+    expect(loadedParamsError("component.move_features", { component: "root", features: ["f1", "f1"] })).toBeTruthy();
+  });
+
+  it("keeps deleted component steps retracted (no zombie conflicts/fillets/sketches), isolates replay targets, and preserves non-retroactive move_bodies/move_features semantics", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const cA = must(ops.component.create({ name: "CompA" }, meta(ops, "cA"))).component!;
+    const boxA = box(ops, 10, 10, 10, "SharedName");
+    // Delete CompA, then recreate SharedName in root: old extrude step must NOT be usable for fillet/sketch.
+    must(ops.component.delete({ component: cA }, meta(ops, "del cA")));
+    const rootBox = box(ops, 20, 20, 10, "SharedName");
+    refused(ops.solid.fillet({ edges: { all: boxA.extrude }, radius: 1 }, meta(ops, "fillet deleted step")), "UnresolvedReference");
+    refused(ops.solid.extrude({ sketch: boxA.sketch, distance: 5 }, meta(ops, "extrude deleted sketch")), "UnresolvedReference");
+
+    // Historical move_bodies in A->B must NOT block unrelated move_features from B->root.
+    const comp1 = must(ops.component.create({ name: "Comp1" }, meta(ops, "c1"))).component!;
+    const b1 = box(ops, 10, 10, 5, "MovedBody");
+    const fillet1 = must(ops.solid.fillet({ edges: { all: b1.extrude }, radius: 1 }, meta(ops, "fillet b1"))).feature;
+    expect(fillet1).toBeTruthy();
+    const comp2 = must(ops.component.create({ name: "Comp2", parent: "root" }, meta(ops, "c2"))).component!;
+    must(ops.component.moveBodies({ bodies: ["MovedBody"], component: comp2 }, meta(ops, "transfer b1")));
+    const b2 = box(ops, 8, 8, 4, "UnrelatedBody", "UnrelatedSk");
+    must(ops.component.moveFeatures({ features: [b2.sketch, b2.extrude], component: "root" }, meta(ops, "move unrelated")));
+    expect(ops.getState().bodies.find((b) => b.name === "UnrelatedBody")?.component).toBeUndefined();
+
+    // move_bodies whose recorded maker is retracted must fail instead of falling back to another body with the same name.
+    const ops2 = new PilotCadOps(kernel, solver);
+    const d1 = must(ops2.component.create({ name: "Dest" }, meta(ops2, "dest"))).component!;
+    must(ops2.component.activate({ component: "root" }, meta(ops2, "root")));
+    const orig = box(ops2, 10, 10, 5, "Target");
+    const keep = box(ops2, 12, 12, 5, "Other");
+    const mv = must(ops2.component.moveBodies({ bodies: ["Target"], component: d1 }, meta(ops2, "move target")));
+    // Retract orig extrude and rename Other -> Target: move_bodies recorded orig.extrude as maker, so it must fail and NOT move Other!
+    must(ops2.retract(orig.extrude, meta(ops2, "retract orig")));
+    must(ops2.amend(keep.extrude, { name: "Target" }, meta(ops2, "rename other to Target")));
+    expect(ops2.getState().steps.find((s) => s.stepId === mv.feature)?.status).toBe("failed");
+    expect(ops2.getState().bodies.find((b) => b.name === "Target")?.component).toBeUndefined();
+
+    // Retracting parent component transitively retracts child component and grandchild steps cleanly (no "failed" errors).
+    const ops3 = new PilotCadOps(kernel, solver);
+    const parentId = must(ops3.component.create({ name: "Parent" }, meta(ops3, "parent"))).component!;
+    const childId = must(ops3.component.create({ name: "Child" }, meta(ops3, "child"))).component!;
+    const grandBox = box(ops3, 10, 10, 5, "GrandBody");
+    must(ops3.retract(parentId, meta(ops3, "retract parent")));
+    const st3 = ops3.getState();
+    expect(st3.components).toBeUndefined();
+    expect(st3.bodies).toHaveLength(0);
+    expect(st3.steps.find((s) => s.stepId === childId)?.status).toBe("retracted");
+    expect(st3.steps.find((s) => s.stepId === grandBox.extrude)?.status).toBe("retracted");
+
+    // component.delete + unrelated root sketch.edit + reused body name keeps the new root body intact.
+    const ops4 = new PilotCadOps(kernel, solver);
+    const rSk = must(ops4.sketch.create({ plane: "XY" }, meta(ops4, "rsk"))).feature;
+    must(ops4.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops4, "rrect")));
+    must(ops4.sketch.finish({}, meta(ops4, "rfin")));
+    const tmpComp = must(ops4.component.create({ name: "Temp" }, meta(ops4, "tmp"))).component!;
+    box(ops4, 5, 5, 5, "ReusedName");
+    must(ops4.component.activate({ component: "root" }, meta(ops4, "root")));
+    must(ops4.sketch.edit({ sketch: rSk }, meta(ops4, "edit rsk")));
+    must(ops4.sketch.finish({}, meta(ops4, "refin")));
+    must(ops4.component.delete({ component: tmpComp }, meta(ops4, "del tmp")));
+    must(ops4.solid.extrude({ sketch: rSk, distance: 8, name: "ReusedName" }, meta(ops4, "reuse name")));
+    const cold4 = PilotCadOps.fromEntries(kernel, solver, ops4.entries().map((e) => e.entry));
+    expect(cold4.getState().bodies.map((b) => b.name)).toEqual(["ReusedName"]);
+
+    // Replay enforces component isolation even on hand-crafted logs with explicit cross-component targets.
+    const crossEntries: Entry[] = [
+      ...ops.entries().slice(0, 1).map((e) => e.entry), // keep unused reference out
+    ];
+    void crossEntries;
+    const opsIso = new PilotCadOps(kernel, solver);
+    const rBox = box(opsIso, 20, 20, 10, "RootIso");
+    const isoComp = must(opsIso.component.create({ name: "Iso" }, meta(opsIso, "iso"))).component!;
+    const iSk = must(opsIso.sketch.create({ plane: "XY" }, meta(opsIso, "isk"))).feature;
+    must(opsIso.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(opsIso, "irect")));
+    must(opsIso.sketch.finish({}, meta(opsIso, "ifin")));
+    const forgedEntries: Entry[] = [
+      ...opsIso.entries().map((e) => e.entry),
+      {
+        kind: "op",
+        at: "2026-12-19T00:00:00Z",
+        intent: "cross target",
+        operationId: "forged-cross-target",
+        stepId: "01KD0000000000000000000001",
+        command: "solid.extrude",
+        component: isoComp,
+        params: { sketch: iSk, distance: 5, operation: "cut", targets: [rBox.body] },
+        decided: { targets: [rBox.extrude] },
+      },
+    ];
+    const forged = PilotCadOps.fromEntries(kernel, solver, forgedEntries);
+    expect(forged.getState().steps.find((s) => s.stepId === "01KD0000000000000000000001")?.status).toBe("failed");
+    expectClose(forged.getState().bodies.find((b) => b.name === "RootIso")!.measures.volume_mm3!, 20 * 20 * 10);
+    expect(rootBox.body).toBe("SharedName");
+  });
+
+  it("isolates activeComponent across concurrent CadRuntime sessions and avoids replay.grow operationId collisions", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const ui = rt.connect();
+    const agent = rt.connect();
+
+    const r1 = rt.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "component.create", params: { name: "AgentComp" } }, intent: "create", expectedRevision: 0 } }, agent);
+    expect(r1.kind === "mutated" && r1.ok).toBe(true);
+    const agentComp = r1.kind === "mutated" && r1.ok ? r1.result.component! : "";
+    expect(agentComp).toBeTruthy();
+
+    // UI session is still on root! Creating a sketch from UI must land in root, not AgentComp.
+    const rev1 = rt.ops.revision;
+    const r2 = rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "ui sk", expectedRevision: rev1 } }, ui);
+    expect(r2.kind === "mutated" && r2.ok).toBe(true);
+    if (r2.kind === "mutated" && r2.ok) {
+      expect(r2.snapshot.state.activeComponent).toBeUndefined();
+      expect(r2.snapshot.sketches[0]?.component).toBeUndefined();
+    }
+    const r3 = rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [10, 10] } }, intent: "rect", expectedRevision: rt.ops.revision } }, ui);
+    expect(r3.kind === "mutated" && r3.ok).toBe(true);
+    rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.finish", params: {} }, intent: "fin", expectedRevision: rt.ops.revision } }, ui);
+
+    // Agent session is still on AgentComp! Use operationId "grow-activate" to prove replay.grow no longer collides with it.
+    const r4 = rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.create", params: { plane: "XY" } }, intent: "agent sk", expectedRevision: rt.ops.revision, operationId: "grow-activate" } }, agent);
+    expect(r4.kind === "mutated" && r4.ok).toBe(true);
+    if (r4.kind === "mutated" && r4.ok) {
+      expect(r4.snapshot.state.activeComponent).toBe(agentComp);
+      expect(r4.snapshot.sketches.at(-1)?.component).toBe(agentComp);
+    }
+    rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [8, 8] } }, intent: "rect2", expectedRevision: rt.ops.revision } }, agent);
+    rt.handle({ kind: "mutate", mutation: { call: { op: "sketch.finish", params: {} }, intent: "fin2", expectedRevision: rt.ops.revision } }, agent);
+    const r5 = rt.handle({ kind: "mutate", mutation: { call: { op: "solid.extrude", params: { distance: 6, name: "AgentBox" } }, intent: "ex", expectedRevision: rt.ops.revision } }, agent);
+    expect(r5.kind === "mutated" && r5.ok).toBe(true);
+
+    const begun = rt.handle({ kind: "replay.begin" }, ui);
+    expect(begun.kind === "replay.begun" && begun.ok).toBe(true);
+    const count = begun.kind === "replay.begun" && begun.ok ? begun.histories.path.length : 0;
+    const grown = rt.handle({ kind: "replay.grow", history: "path", upTo: count, fraction: 0.5 }, ui);
+    expect(grown.kind === "replay.grown" && grown.ok).toBe(true);
+    rt.handle({ kind: "replay.end" }, ui);
   });
 });

@@ -117,16 +117,31 @@ export function disabledReason(id: string): string | null {
       return s.snapshot?.sketches.length ? null : "there is no sketch to export";
     case "sketch.edit":
       return s.snapshot?.sketches.length ? null : "there is no sketch to edit";
-    case "solid.fillet":
-      return state.bodies.length ? null : "no body to fillet yet";
-    case "solid.combine":
-      return state.bodies.length >= 2 ? null : "combine needs two bodies";
-    case "solid.emboss":
-      return !state.bodies.length ? "no body to emboss yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to emboss";
-    case "solid.engrave":
-      return !state.bodies.length ? "no body to engrave yet" : s.snapshot?.sketches.some((k) => k.finished) || state.activeSketch ? null : "there is no finished sketch to engrave";
-    case "solid.hole":
-      return state.bodies.length ? null : "no body to drill yet";
+    case "solid.fillet": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      return s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ? null : "no body to fillet yet";
+    }
+    case "solid.combine": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      const inComp = s.snapshot?.bodies.filter((b) => (b.component ?? ROOT_COMPONENT) === comp).length ?? 0;
+      return inComp >= 2 ? null : "combine needs two bodies";
+    }
+    case "solid.emboss": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
+      return !hasBody ? "no body to emboss yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to emboss";
+    }
+    case "solid.engrave": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      const hasBody = s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ?? false;
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
+      return !hasBody ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
+    }
+    case "solid.hole": {
+      const comp = state.activeComponent ?? ROOT_COMPONENT;
+      return s.snapshot?.bodies.some((b) => (b.component ?? ROOT_COMPONENT) === comp) ? null : "no body to drill yet";
+    }
     case "inspect.measure":
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":

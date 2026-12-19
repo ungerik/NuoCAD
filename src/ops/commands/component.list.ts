@@ -6,7 +6,7 @@
 
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { defineCommand } from "../registry.js";
-import { FEATURE_COMMANDS, featureNameOf } from "../replay.js";
+import { FEATURE_COMMANDS, featureNamesOf } from "../replay.js";
 import { array, flag, integer, nullable, object, optional, string, union, type Infer } from "../schema.js";
 
 const namesOrCount = union([array(string()), integer()], "names, or their count when compact is true");
@@ -65,11 +65,12 @@ export const componentList = defineCommand({
     const sketchesOf = new Map<string, string[]>();
     const featuresOf = new Map<string, string[]>();
     const retractedByRes = new Set(state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
+    const namesById = featureNamesOf(folded, state.deletedSteps, retractedByRes);
     for (const s of folded.steps) {
       if (folded.retracted.has(s.stepId) || state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
       if (!FEATURE_COMMANDS.has(s.command)) continue;
       const comp = state.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
-      const label = featureNameOf(folded, s.stepId, state.deletedSteps, retractedByRes);
+      const label = namesById.get(s.stepId) ?? s.stepId;
       if (s.command === "sketch.create") {
         if (!state.sketches.has(s.stepId)) continue;
         const list = sketchesOf.get(comp);

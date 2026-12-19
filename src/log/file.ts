@@ -174,6 +174,7 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
     case "op":
       if (!str("stepId") || !str("command") || !obj("params") || !optObj("decided")) return bad("an op entry has a string stepId and command, a params object and an optional decided object");
       if (e["component"] !== undefined && (typeof e["component"] !== "string" || e["component"] === "" || e["component"] === ROOT_COMPONENT)) return bad("an op entry's component is a component step id (leave it out for the root)");
+      if (e["command"] === "component.create" && e["stepId"] === ROOT_COMPONENT) return bad(`a component.create stepId cannot be the reserved root id "${ROOT_COMPONENT}"`);
       if (!optStr("owner") || !optStr("local") || (e["owner"] === undefined) !== (e["local"] === undefined)) return bad("an op entry's owner and local are strings, both or neither");
       if (!commands.has(e["command"] as string)) return { code: LOG_CODES.command, what: `no command ${JSON.stringify(e["command"])} in this app: the log was written by a NuoCAD that has it` };
       return null;
