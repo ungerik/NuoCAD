@@ -10,6 +10,7 @@ import type { Replayer, ReplayState, SketchState, StepStatus } from "./replay.js
 import { constraintRows, type ConstraintRow } from "./rows.js";
 import { isSketchDecision } from "./sketchops.js";
 import { changedKeys } from "./metadata.js";
+import type { RequirementStatus } from "./requirements.js";
 
 /** A length that changed by more than this (mm) moved; an area by more than this (mm²) changed. */
 export const MOVED_MM = 1e-6;
@@ -77,12 +78,36 @@ export interface Changed {
   /** The design properties whose values differ (metadata.ts), by key, sorted: what a document.metadata.set or .remove
    *  changed (upstream's `changed` and `removed`), and what an undo, a redo or a retract of one changes back. */
   readonly metadata?: readonly string[];
+  /** Requirements whose status differs (requirements.ts): new, gone, or moved between pass, fail, conflict, unknown and
+   *  inert, in the order made; at most CHANGED_LIMIT, the rest counted in `requirements_omitted`. */
+  readonly requirements?: readonly RequirementChange[];
+  readonly requirements_omitted?: number;
+}
+
+export interface RequirementChange {
+  readonly step: string;
+  /** Absent: the requirement is new (or back, after an undo); `after` absent: it is gone (retracted or undone). */
+  readonly before?: RequirementStatus;
+  readonly after?: RequirementStatus;
+}
+
+/** The requirements whose status differs between two states. */
+export function requirementChanges(before: Pick<ReplayState, "requirements">, after: Pick<ReplayState, "requirements">): RequirementChange[] {
+  const was = new Map(before.requirements.map((v) => [v.step, v.status]));
+  const out: RequirementChange[] = [];
+  for (const v of after.requirements) {
+    const b = was.get(v.step);
+    if (b !== v.status) out.push({ step: v.step, ...(b ? { before: b } : {}), after: v.status });
+    was.delete(v.step);
+  }
+  for (const [step, b] of was) out.push({ step, before: b });
+  return out;
 }
 
 /** The entry's own step: an op's step, or the target of an amend or a retract (sketch.cancel's too). Undo, redo and a
  *  resolution have none. */
 export function ownStep(entry: Entry): string | null {
-  return entry.kind === "op" || entry.kind === "amend" || entry.kind === "retract" ? entry.stepId : null;
+  return entry.kind === "op" || entry.kind === "amend" || entry.kind === "retract" || entry.kind === "requirement" ? entry.stepId : null;
 }
 
 /** The bodies an entry created, removed or rebuilt as another shape (a body whose handle differs), in the order of the
@@ -143,12 +168,14 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
 
   const steps = stepChanges(before, after, entry);
   const metadata = changedKeys(before.metadata, after.metadata);
+  const requirements = requirementChanges(before, after);
   const omitted = (key: string, n: number) => (n > CHANGED_LIMIT ? { [key]: n - CHANGED_LIMIT } : {});
   return {
     ...(sketches.length ? { sketches: sketches.slice(0, CHANGED_LIMIT), ...omitted("sketches_omitted", sketches.length) } : {}),
     ...(bodies.length ? { bodies, ...omitted("bodies_omitted", changedBodies.length) } : {}),
     ...(steps.length ? { steps: steps.slice(0, CHANGED_LIMIT), ...omitted("steps_omitted", steps.length) } : {}),
     ...(metadata.length ? { metadata } : {}),
+    ...(requirements.length ? { requirements: requirements.slice(0, CHANGED_LIMIT), ...omitted("requirements_omitted", requirements.length) } : {}),
   };
 }
 

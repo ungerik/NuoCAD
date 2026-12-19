@@ -5,8 +5,11 @@
 // gives (a line missing or out of order), a `head` entry that names no earlier entry. A trailing partial line (a torn
 // write) is dropped and reported. Every refusal carries a stable code (LOG_CODES) and the 1-based line it is about.
 
-import { DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, type Entry, type LogEntry } from "./document.js";
 import { isRecord } from "../util/json.js";
+import { DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, REQUIREMENT_CHECKS, type Entry, type LogEntry, type RequirementCheck } from "./document.js";
+
+/** The call that makes a requirement with this check. */
+const requirementCommand = (check: RequirementCheck | undefined) => (check === undefined ? "requirement.rationale" : `requirement.${check}`);
 
 /** The schema this code writes and the newest it reads. */
 export const LOG_SCHEMA = 1;
@@ -113,6 +116,11 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
       const out = paramsError(entry.command, entry.params);
       if (out) return refuse(LOG_CODES.entry, `line ${n}: ${out}`, n);
     }
+    // A requirement is checked as the call that makes it (requirement.clearance, .no_overlap, .rationale).
+    if (paramsError && entry.kind === "requirement") {
+      const out = paramsError(requirementCommand(entry.check), entry.params);
+      if (out) return refuse(LOG_CODES.entry, `line ${n}: ${out}`, n);
+    }
     // An amend is checked as its live call is: the step's params as they stand on the path where it lands, with the amend
     // applied (a key set to null removed), against the step's command.
     let amended: { command: string; params: Record<string, unknown> } | null = null;
@@ -120,7 +128,8 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
       if (stale) {
         folded += log.all().length;
         if (folded > MAX_FOLD_WORK) return refuse(LOG_CODES.entry, `line ${n}: the history moves its head between amends too often to check (more than ${MAX_FOLD_WORK} entries folded)`, n);
-        steps = new Map(log.fold().steps.map((s) => [s.stepId, { command: s.command, params: s.params }]));
+        const f = log.fold();
+        steps = new Map([...f.steps.map((s) => [s.stepId, { command: s.command, params: s.params }] as const), ...(f.requirements ?? []).map((r) => [r.stepId, { command: requirementCommand(r.check ?? undefined), params: r.params }] as const)]);
         stale = false;
       }
       const step = steps.get(entry.stepId);
@@ -139,6 +148,7 @@ export function parseLog(text: string, commands: ReadonlySet<string>, paramsErro
     const got = log.append(entry);
     if (entry.kind === "head") stale = true;
     else if (entry.kind === "op" && !stale) steps.set(entry.stepId, { command: entry.command, params: entry.params });
+    else if (entry.kind === "requirement" && !stale) steps.set(entry.stepId, { command: requirementCommand(entry.check), params: entry.params });
     else if (amended && !stale) steps.set((entry as { stepId: string }).stepId, amended);
     for (const k of ["index", "parent", "revision"] as const) {
       if (rec[k] !== got[k]) return refuse(LOG_CODES.order, `line ${n} records ${k} ${String(rec[k])} where the entries before it give ${got[k]}: a line is missing, repeated or out of order`, n);
@@ -169,7 +179,10 @@ function entryError(e: Record<string, unknown>, commands: ReadonlySet<string>): 
     case "amend":
       return str("stepId") && obj("params") && optObj("decided") ? null : bad("an amend entry has a string stepId, a params object and an optional decided object");
     case "retract":
-      return str("stepId") ? null : bad("a retract entry has a string stepId");
+      return str("stepId") && optObj("weaken") ? null : bad("a retract entry has a string stepId and an optional weaken object");
+    case "requirement":
+      if (!str("stepId") || !obj("params") || !optObj("decided")) return bad("a requirement entry has a string stepId, a params object and an optional decided object");
+      return e["check"] === undefined || (REQUIREMENT_CHECKS as readonly unknown[]).includes(e["check"]) ? null : bad(`a requirement's check is ${REQUIREMENT_CHECKS.join(" or ")}, or absent (rationale)`);
     case "resolution":
       return str("conflictKey") && obj("choice") && optObj("decided") ? null : bad("a resolution entry has a string conflictKey, a choice object and an optional decided object");
     case "head":

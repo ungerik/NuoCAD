@@ -4,6 +4,116 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: clearance, interference and requirements at 0d753a90 (2026-12-18)
+
+**solidcraft commit:** `0d753a903ace19a2d8c0ddee6f98d845df70b223` for `inspect.clearance` and `inspect.interference`;
+`b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, which main moved there while this branch was open) for the
+intended contacts, `pairs_below_threshold` and the Interference dialog. The plan is
+`docs/plans/2026-12-16-clearance-requirements.md`.
+
+- **`inspect.clearance`** (upstream `crates/engine/src/cmd/clearance.rs` and `crates/engine/src/schema/clearance.rs` at
+  `0d753a90`; `src/ops/clearance.ts`, `src/ops/commands/inspect.clearance.ts`): which bodies overlap and by how much (the
+  shared part's volume, area, box and centre), which come closer than `clearance` and where (the closest points), and each
+  body's `nearest` others, as upstream's. `bodies`, `against` and `pairs` choose the pairs, `min_volume` and `tolerance`
+  tell an overlap from contact; upstream's limits and refusals. Differences from upstream:
+  - Every pair whose boxes, grown by half the clearance each, meet is measured on the exact faces (the kernel's new
+    `distance`, OCCT BRepExtrema_DistShapeShape, and an intersect for the overlap); upstream rules pairs out by their
+    display meshes first, so `exact` is never false here.
+  - `skip_within`, `envelopes` and `ignore_thread_engagement` are taken with upstream's meaning and change nothing:
+    every body sits at the root, and there are no envelopes, library threads or mesh bodies yet.
+  - A name that is no body is UnresolvedReference listing the bodies, at its pointer.
+  - Each near pair and overlap has `a_side` and `b_side`: the body's maker step and the faces at the closest point as
+    `{step, role}`, so a requirement can name them.
+- **`inspect.gap`** (NuoCAD's own read, `src/ops/commands/inspect.gap.ts`): the gap a clearance requirement measures
+  between two bodies, or chosen faces of each by `{step, role}`: the shortest 3D distance, or with `along` (a world
+  axis, a vector, or a flat face's outward normal) how far the first travels along it before it touches the second, by
+  conservative advancement on the exact faces. Nothing of the second ahead of the first, a curved face as a direction or
+  a walk that does not settle within 1024 steps is `unknown`, never a gap; bodies that overlap have none
+  (`overlap_mm3`); a face the design no longer has is `lost`, with the roles its step exposes now.
+- **`inspect.interference`** (upstream `crates/engine/src/cmd/interference.rs` and
+  `crates/engine/src/schema/interference.rs` at `0d753a90`; `src/ops/commands/inspect.interference.ts`): the pairs of
+  bodies that share volume, each with its volume, area, box and centre and whether it is meant to be there (`intent`),
+  as upstream's: `bodies`, `against` (a list or `"*"`), `budget_s` (pairs past it are listed as not checked, never
+  dropped), `exclude_pairs`; upstream's threshold (a shared volume above 1e-9 of the first body's size cubed), counts and
+  refusals. Differences from upstream:
+  - Pairs are pruned by their boxes, then cleared by their exact distance without a boolean, and the rest intersected on
+    the calling thread (`threads` 0, `tessellate_ms` 0); upstream prunes by display meshes and runs pairs in parallel.
+  - An overlap's intent comes from the design: a Combine on the path that takes both bodies (`keep_tools`) makes it
+    "intended: combined by <step>". A reason in `exclude_pairs` (`[a, b, reason]`) is not kept for later calls, as
+    upstream keeps it for the session: `param_warnings` says so, and an intended contact (`assembly.intended_contact.add`) keeps it in the log.
+  - Every body sits at the root (`a_part` and `b_part` are `{component: "", path: [], path_ids: []}`); `skip_within`,
+    `envelopes` and `ignore_thread_engagement` are taken and change nothing; an `exclude_pairs` side names a body.
+- **Requirements** (NuoCAD's own; `src/ops/requirements.ts`, `src/ops/requirement-params.ts`,
+  `src/ops/commands/requirement.list.ts`): a new log entry kind, `requirement`, with a stepId, so amend, retract, undo
+  and redo work on it as on a step; it builds no geometry and has no timeline row. `requirement.clearance` (two bodies,
+  or chosen faces of each by `{step, role}`, at least `min_mm` apart after `allowances`, optionally at most `max_mm`,
+  optionally `along` a direction), `requirement.no_overlap` and `requirement.rationale` (prose only, inert) land one;
+  `requirement.list` reads them. Every replay that lands evaluates each against the end of the path: `pass`, `fail`,
+  `conflict` (a body or face it names is gone, with why), `unknown` (not measurable, or a step on the path does not
+  build) or `inert`; never a pass on missing evidence (a step that builds no geometry, a design property or an intended
+  contact, does not count). A preview (a widget drag) keeps the committed verdicts, so requirements settle when the
+  edit lands, not per frame; a preview of a requirement itself, or of an amend or retract of one, is evaluated. Bodies are bound by the steps that made them, so a rename keeps them. Two bodies that share no more
+  than 1e-9 of the larger one's box diagonal cubed only touch (inspect.interference's threshold), so a contact's
+  numerical sliver fails neither check. A requirement or an intended contact made while a sketch is open does not keep
+  Cancel Sketch from taking the sketch away.
+- **Limits are not weakened silently**: an amend that loosens a requirement (a lower minimum, a higher or dropped
+  maximum, smaller allowances, faces narrowed, a direction, other bodies; under a maximum also faces or a direction
+  dropped, as the gap can then only shrink) is refused without `weaken: {reason}`;
+  `requirement.list` with `history` shows each loosening, its reason and the status the requirement had ("weakened while
+  failing"). Retracting a requirement that is not met needs the reason too (`retract`'s new `weaken`, kept in the
+  retract entry; the MCP retract tool takes it); `weaken` on the retract of any other step is refused, and so is
+  `weaken` on an amend that loosens nothing. A reason is at most 2000 characters, as a requirement's prose. Moving a
+  side of a requirement to another body needs no reason only when that side's body is gone from the design (its step
+  off the path, or its body consumed); while its step does not build, the body is only missing for now and the move
+  needs one, whatever the other side's status. Each amend's entry keeps its own loosening; the history is gathered from
+  them. An amend checks faces on the bodies the requirement is bound to, through a rename.
+- **Requirements are reported where an edit lands**: notices `requirement_failed`, `requirement_unknown` and
+  `requirement_conflict` name each requirement that moved into that status; `changed.requirements` lists the moves;
+  `warnings` has a line for every requirement not met; `get_state` carries the counts (`requirements`) and a row per
+  requirement (`requirement_rows`).
+- **Export warning**: while a requirement fails, conflicts or is unknown, `file.save_mesh` and `sketch.export_dxf`
+  write nothing and answer `requirements_not_met` (a `Disabled` error listing them); with the new `proceed: true` they
+  export and name them in `requirements_unmet`. A step that does not build is still refused first, `proceed` or not.
+  The app asks before Export DXF and turns Save as mesh's OK into "Save anyway" with the list; the export's evidence
+  record keeps the requirements at that revision and `requirements_unmet`.
+- **Interference dialog** (upstream `crates/ui-egui/src/dialogs_assembly.rs` `Asm::Interference` at
+  `b01cd9515700`; `src/ui/interference.ts`, `src/ui/dialogs/InterferenceDialog.tsx`): SOLID › INSPECT › Interference,
+  promoted beside Measure. Bodies (all when none are picked), Clearance and Compute run `inspect.clearance`; the pairs
+  are listed as too close, nearest, interferes, not checked and intended, the shared volumes are drawn red in the view,
+  Copy CSV copies them, and a listed pair is marked intended with why or unmarked. NuoCAD adds Make requirement: the
+  chosen pair kept at least a minimum gap apart, checked on every later change. A pair is acted on only from a result
+  for the fields and the design as they are; after a change the dialog asks to compute again.
+- **Requirements in the app**: a Requirements folder in the browser lists each requirement with its status; a click
+  lights its two bodies and draws the gap between the closest points (green when met, red when not) and any shared
+  volume; its menu removes one, asking why when it is not met. While any is not met, a count stays beside the status
+  line.
+- **`inspect.clearance` `evidence`** (NuoCAD's): each overlap carries `evidence_mesh`, the shared volume's triangles,
+  for a view to draw.
+- **`assembly.intended_contact.add`, `.remove`, `.list`** (upstream `crates/engine/src/cmd/intended_contacts.rs` and
+  `crates/engine/src/schema/intended_contacts.rs`, #32248, at `b01cd9515700fedc2f2bc2051b472dc93859d65e`, the
+  ledger pin; `src/ops/requirements.ts`, `src/ops/commands/assembly.intended_contact.list.ts`): pairs of bodies saved as
+  touching or overlapping by design, with why; a pair saved again takes the new reason (`replaced`); upstream's limits
+  (500 characters, 10,000 pairs). `inspect.interference` gives such a pair the intent "intended: declared (reason)", and
+  `inspect.clearance` lists it under `intended` (with the sides to remove it by) instead of `overlaps` or `near`.
+  Differences from upstream: each is a step of the log (one undo step, as upstream's); a side is bound by the step that
+  made its body and is named by the body's name now (remove matches a saved name only for a body that is gone); no
+  occurrences yet. In scope as single ids of the otherwise
+  excluded `assembly` namespace (the ledger's `scope.ids`), with ledger rows and catalogue overlay entries.
+- **`inspect.interference`** gains `pairs_below_threshold` (upstream #32798 at `b01cd951`): pairs that share a volume
+  above 0 but at or below the threshold, left out of `count`.
+- **Kernel**: `distance(a, b, aFaces?, bFaces?, shift?)` (the closest points too, optionally between chosen faces, the
+  first body moved by `shift`). Whole bodies are measured solid by solid, so a body inside another is seen also when
+  the outer one is a compound (as every cut and join leaves it, of one solid or of several).
+- **No pass on doubtful evidence**: a distance or volume the kernel gives as NaN or infinite is no measurement (unknown,
+  or not checked), and so is a shared part without a volume or a body inside another whose intersection comes out empty; a directional gap adds the travel a contact found a hair apart still needs, and is unknown when that
+  is more than 1e-4 mm; `inspect.gap` is unknown where a kernel failure made a requirement unknown (it answered
+  Internal); only a Combine that built marks an overlap intended; a pair the nearest pass of `inspect.clearance` cannot
+  measure is listed in `unchecked`. A face named by `{step, role}` is matched by its centre and the kernel's normal
+  there, so a tube's bore and outer wall (both centred on the axis) are told apart. An extension's builder may not
+  generate a requirement or an intended contact. A body's topology is read once for its requirements, not on every
+  edit.
+- **Recorded sessions**: a read in a calls file names earlier results by `$<n>`, as a call does.
+
 ## Unreleased: one home for shared helpers, less repeated work (2026-12-18)
 
 Not a port iteration, so the solidcraft pin is unchanged. Designs, recorded sessions and exports come out bit for bit as

@@ -11,14 +11,14 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
-filtered by the ledger's `scope` block (551 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (554 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
-- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-five (`sketch`,
+- the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-six (`sketch`,
   `solid`, `surface`, `face`, `body`, `model`, `construct`, `parameters`, `expr`, `timeline`, `edit`, `select`,
   `selection`, `browser`, `view`, `inspect`, `file`, `doc`, `document`, `engine`, `component`,
-  `occurrence`, `material`, `mesh`, `canvas`; since 2026-12-04 the scope is one rule per namespace, porting
-  guide §1), method name = upstream id
+  `occurrence`, `material`, `mesh`, `canvas`, `assembly`; since 2026-12-04 the scope is one rule per namespace, porting
+  guide §1, and since 2026-12-18 `assembly` adds its three `assembly.intended_contact.*` ids alone), method name = upstream id
   camel-cased after the namespace
   (`sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`);
 - the MCP tool list: `toolName` per entry (`sketch_rectangle_two_point`), looked up in the overlay
@@ -48,9 +48,12 @@ schema (a refusal is `BadParams` at the JSON pointer of the bad value) and resol
 are #23's (no sketch open is `Disabled`, an unknown one `BadParams` at `/sketch`). The mutating commands move there in
 stage 2.
 
-**NuoCAD's own commands** (`solid.engrave`, 2026-12-13): ids upstream does not have are not in the overlay. They are
+**NuoCAD's own commands** (`solid.engrave`, 2026-12-13; `requirement.clearance`, `requirement.no_overlap` and
+`requirement.rationale`, 2026-12-18): ids upstream does not have are not in the overlay. They are
 implemented as the other mutating commands are, and `src/ops/own-commands.ts` holds the sentence, the params' JSON
-Schema and the toolbar place each has; `describe_command` shows them (the guide, §4 rule 11).
+Schema and the toolbar place each has; `describe_command` shows them (the guide, §4 rule 11). NuoCAD's own reads
+(`inspect.gap`, `requirement.list`, 2026-12-18) are registry definitions in `src/ops/commands/`, like the reads ported
+from upstream.
 
 The overlay also records, per command, `effects` (`read-only | mutating | file-io | external`),
 `batchable` (mutating, and not a history, cutoff, camera or document-lifecycle command: `edit.*`,
@@ -82,7 +85,8 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
   of the latest 1,000 operationIds; an older one answers `committed(revision)` without its result, and
   any resend of it is `BadParams` (the log keeps every operationId), so it is never applied twice.
 
-Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `document.metadata` through `read(id, params)` or
+Reads (`sketch.inspect`, `sketch.solve`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `document.metadata`,
+`inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list` through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -93,7 +97,8 @@ nothing; `execute` refuses a read with `BadParams` at `/`.
 (`revision`, `head`, `operationId`), what the step exposes for later references (`faces[]`,
 `edges[]` with `index` and `role`), the step's `evaluation` (`status`, and for a committed failure
 the `EvaluationFailed` error; for an orphaned binding the `conflict`), and `warnings[]` (open
-conflicts and unbuildable steps elsewhere on the path, at most 20 plus a line counting the rest;
+conflicts and unbuildable steps elsewhere on the path, and every requirement that fails, conflicts or is unknown
+(2026-12-18), at most 20 plus a line counting the rest;
 `get_state` lists them all). An error repeats an input it refuses only clipped to 200 characters.
 
 A registry command's `resultSchema` in the overlay is generated from its definition (§1), so the shape of a read's
@@ -107,13 +112,18 @@ minor radius), the ids it deleted, the constraints it made unasked (`inferred`: 
 recorded decision lists), its degrees of freedom (`null` where the sketch does not solve, as `sketch.inspect` and
 `sketch.solve` report it) and its profiles (count and area) before and after; per body created, changed or removed its
 volume and face and edge counts; the other steps whose status changed; and the keys of the design properties whose
-values differ (`metadata`, sorted, every key listed; 2026-12-17). Every other list stops at 20 rows: `moved`,
+values differ (`metadata`, sorted, every key listed; 2026-12-17); and the requirements whose status changed
+(`requirements`: each with `before` and `after`, either absent for one that is new or gone; 2026-12-18). Every other
+list stops at 20 rows: `moved`,
 `resized`, each list of `deleted` and a notice's `entities` count the rest (`moved_omitted`, `resized_omitted`,
-`deleted_omitted` for the three lists together, `entities_omitted`), and so do the report's own `sketches`, `bodies`
-and `steps` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`; only the bodies listed are measured). `notices` are
+`deleted_omitted` for the three lists together, `entities_omitted`), and so do the report's own `sketches`, `bodies`,
+`steps` and `requirements` (`sketches_omitted`, `bodies_omitted`, `steps_omitted`, `requirements_omitted`; only the
+bodies listed are measured). `notices` are
 rules over that diff: `profiles_changed` (the regions changed although no curve was added or removed), `open_ends` and
 `not_fully_constrained` on `sketch.finish`, `steps_broke` (a later step that built no longer does; it counts every such
-step, past the 20 that `steps` lists). A notice never refuses and never changes `evaluation.status`; a preview carries
+step, past the 20 that `steps` lists), and `requirement_failed`, `requirement_unknown` and `requirement_conflict` (a
+requirement, passing before or new, that now fails, cannot be checked, or names a body or face the design no longer
+has; 2026-12-18). A notice never refuses and never changes `evaluation.status`; a preview carries
 neither field, and a retry repeats the first answer's. A change report that fails to compute is left out, and the
 result's first warning says so; the entry has landed either way.
 
@@ -123,7 +133,7 @@ never thrown across the interface or the MCP boundary:
 | Code | When | `sideEffects` | `context` |
 |---|---|---|---|
 | `UnknownCommand` | id not in the catalogue | none | `id`, `nearest` (pointer to `list_commands`) |
-| `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it) |
+| `Disabled` | a precondition is false | none | `precondition`, `satisfiedBy` (the command that satisfies it); an export stopped by a requirement not met has `reason: "requirements_not_met"`, the `requirements` and `satisfiedBy: "proceed: true"` (2026-12-18) |
 | `BadParams` | params fail the schema or a rule | none | `pointer` (JSON pointer), `expected`, `got`, `schema`; a refused sketch edit has `reason` instead, and an over-constraining one `conflicting`: a row per constraint it conflicts with, as `sketch.inspect` shows them |
 | `Conflict` | stale `expected_revision` | none | `expectedRevision`, `currentRevision`, `changelog`, `omitted` |
 | `UnresolvedReference` | a reference names no entity of that step, no sketch, no body or no step that built one at call time | none | `ref`, `step`, `candidates` (the roles, sketches, bodies or steps that exist; `fix` lists them only up to five; a body's name where a step belongs names the step that last built it) |
@@ -222,13 +232,14 @@ Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-18 with `--dry-run`
-at the `b01cd951` pin (no API key was available in the implementation session): 557 tools (551 catalogue
-+ 6 non-catalogue), 93 params schemas, 458 of 551 fell
-back to a draft from the params doc (800 params were opaque and carry only a description; every draft
-validates as JSON Schema), 637,288 bytes of serialised tool definitions (637,816 before `engine.script_types` and
-`model.select` were classed read-only and `file.export_face_dxf` file-io; 636,876 earlier the same day, before the
-`sketch.dimension` `far` row schema; 635,826 at the pin move, before the b01cd951 ports' longer profiles and
-`inspect.measure` descriptions; 635,168 the same day before the
+at the `b01cd951` pin (no API key was available in the implementation session): 560 tools (554 catalogue
++ 6 non-catalogue), 96 params schemas, 458 of 554 fell
+back to a draft from the params doc (789 params were opaque and carry only a description; every draft
+validates as JSON Schema), 641,844 bytes of serialised tool definitions (637,288 earlier the same day, before the
+clearance, interference and requirement schemas and upstream's intended contacts came in; 637,816 before
+`engine.script_types` and `model.select` were classed read-only and `file.export_face_dxf` file-io; 636,876 earlier the
+same day, before the `sketch.dimension` `far` row schema; 635,826 at the pin move, before the b01cd951 ports' longer
+profiles and `inspect.measure` descriptions; 635,168 the same day before the
 `document.metadata*` schemas joined this pin; 619,044 at `0d753a90` with them; 617,425 on 2026-12-16 at `0d753a90`, before
 this pin's 10 new in-scope ids and its longer params docs; 616,693 on 2026-12-14, before `surface.extrude`
 and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`
@@ -257,7 +268,8 @@ understate the authored ones.
 - `GeometryKernel`: extrude, revolve, loft, sweep, primitives, boolean, fillet, chamfer, shell,
   draft, offsetFaces, split, transform, section, measure, tessellate, topology, and the reads reference
   geometry needs (edgeCurve, faceInside, faceGeometry, silhouette; 2026-11-19), and meets (whether two bodies touch
-  or overlap; 2026-12-13), sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
+  or overlap; 2026-12-13), distance (the shortest distance between two bodies, or chosen faces of each, with a closest
+  point on each, optionally with the first body shifted; 2026-12-18), sweep (a closed section along a planar path, its up held on a fixed direction) and revolve
 (a section turned about an axis in its plane), which `solid.engrave` builds its tool from (2026-12-13), and for surface
 bodies extrudeSheet, thicken and openEdges (2026-12-07; `measure` answers `closed`, and null volume and centre of mass
 for a surface body). Degrees and mm on

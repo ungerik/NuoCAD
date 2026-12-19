@@ -40,10 +40,29 @@ export type Entry =
   | ({ readonly kind: "op"; readonly stepId: string; readonly command: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & Partial<Owned> & EntryMeta)
   /** An amend's `decided` replaces the step's; an amend without one clears it (the replay decides again each pass). */
   | ({ readonly kind: "amend"; readonly stepId: string; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
-  | ({ readonly kind: "retract"; readonly stepId: string } & EntryMeta)
+  /** A requirement (design.md §Requirements; src/ops/requirements.ts): design intent with its prose and source in
+   *  `params`, and a typed `check` the replay evaluates after the steps (absent: inert rationale). It carries a stepId, so
+   *  amend, retract, undo and redo work on it as on a step; it builds no geometry and has no timeline row. `decided`: the
+   *  steps that made its bodies, and the loosenings its amends made (`weakened`). */
+  | ({ readonly kind: "requirement"; readonly stepId: string; readonly check?: RequirementCheck; readonly params: Record<string, unknown>; readonly decided?: Decided } & EntryMeta)
+  /** `weaken`: a requirement retracted while not met, and why (requirements.ts). */
+  | ({ readonly kind: "retract"; readonly stepId: string; readonly weaken?: { readonly reason: string; readonly while: string } } & EntryMeta)
   /** `decided`: a rebind by index recorded as the role it meant. */
   | ({ readonly kind: "resolution"; readonly conflictKey: string; readonly choice: ResolutionChoice; readonly decided?: ResolutionChoice } & EntryMeta)
   | ({ readonly kind: "head"; readonly to: number } & EntryMeta);
+
+/** The checks a requirement entry may carry (design.md §Requirements, the typed form). */
+export type RequirementCheck = "clearance" | "no_overlap";
+export const REQUIREMENT_CHECKS: readonly RequirementCheck[] = ["clearance", "no_overlap"];
+
+/** A requirement on the path with its amends applied. */
+export interface FoldedRequirement {
+  readonly stepId: string;
+  readonly check: RequirementCheck | null;
+  readonly params: Record<string, unknown>;
+  readonly intent: string;
+  readonly decided?: Decided;
+}
 
 export type ResolutionChoice = { readonly rebind: EntityRef } | { readonly retract: true };
 
@@ -80,6 +99,8 @@ export interface LogMark {
 
 export interface Folded {
   readonly steps: readonly FoldedStep[];
+  /** The requirements on the path, in the order made (amends applied; a retracted one is in `retracted`). Absent: none. */
+  readonly requirements?: readonly FoldedRequirement[];
   readonly retracted: ReadonlySet<string>;
   readonly resolutions: ReadonlyMap<string, ResolutionChoice>;
 }
@@ -202,6 +223,8 @@ export class DocumentLog {
     const byStep = new Map<string, number>();
     const retracted = new Set<string>();
     const resolutions = new Map<string, ResolutionChoice>();
+    const requirements: FoldedRequirement[] = [];
+    const byRequirement = new Map<string, number>();
     for (const rec of this.path()) {
       const e = rec.entry;
       switch (e.kind) {
@@ -210,7 +233,24 @@ export class DocumentLog {
           // A JSON copy: what replay and its results hand out never aliases the log.
           steps.push({ stepId: e.stepId, command: e.command, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}), ...(e.owner !== undefined && e.local !== undefined ? { owner: e.owner, local: e.local } : {}) });
           break;
+        case "requirement":
+          byRequirement.set(e.stepId, requirements.length);
+          requirements.push({ stepId: e.stepId, check: e.check ?? null, params: copy(e.params), intent: e.intent, ...(e.decided ? { decided: copy(e.decided) } : {}) });
+          break;
         case "amend": {
+          const r = byRequirement.get(e.stepId);
+          if (r !== undefined) {
+            // The same merge as a step's; an amend's `decided` replaces the requirement's (it carries the makers forward),
+            // but for `weakened`: each amend keeps its own loosening, and the requirement gathers them in order.
+            const params: Record<string, unknown> = { ...requirements[r]!.params, ...copy(e.params) };
+            for (const [k, v] of Object.entries(params)) if (v === null) delete params[k];
+            const { decided: was, ...rest } = requirements[r]!;
+            const own = Array.isArray(e.decided?.["weakened"]) ? (copy(e.decided["weakened"]) as unknown[]) : [];
+            const weakened = [...(Array.isArray(was?.["weakened"]) ? (was["weakened"] as unknown[]) : []), ...own];
+            const decided = e.decided ? { ...copy(e.decided), ...(weakened.length ? { weakened } : {}) } : weakened.length ? { weakened } : undefined;
+            requirements[r] = { ...rest, params, ...(decided ? { decided } : {}) };
+            break;
+          }
           const i = byStep.get(e.stepId);
           if (i !== undefined) {
             const { decided, prior, ...s } = steps[i]!;
@@ -235,7 +275,7 @@ export class DocumentLog {
           break;
       }
     }
-    return { steps, retracted, resolutions };
+    return { steps, retracted, resolutions, ...(requirements.length ? { requirements } : {}) };
   }
 }
 

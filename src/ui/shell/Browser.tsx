@@ -1,10 +1,10 @@
 // The browser: the design as a tree (ui-egui browser.rs:277-1966, browser_model.rs). Root, Document Settings, Named
 // Views, Origin (with its eye and planes), Bodies, Sketches and the closed Features folder (features other than sketches,
-// shown when there are any); 22 px rows indented 14 px, fold arrow, eye column, icon and label (a long one ends in an
-// ellipsis and shows in full as its tooltip); selection and hover fills; double-click a sketch row to edit it. The
-// Canvases folder (browser.rs:3465-3600) lists the reference images: an eye that shows or hides each (a canvas.edit
-// step, as upstream's), a lock badge, a warning when its image or its frame's sketch is gone, double-click to edit, F2
-// or Rename to rename in place, and upstream's context menu.
+// shown when there are any), and NuoCAD's Requirements (each with its status); 22 px rows indented 14 px, fold arrow,
+// eye column, icon and label (a long one ends in an ellipsis and shows in full as its tooltip); selection and hover
+// fills; double-click a sketch row to edit it. The Canvases folder (browser.rs:3465-3600) lists the reference images:
+// an eye that shows or hides each (a canvas.edit step, as upstream's), a lock badge, a warning when its image or its
+// frame's sketch is gone, double-click to edit, F2 or Rename to rename in place, and upstream's context menu.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
@@ -21,6 +21,8 @@ import { profileAtPoint, profileByCurves, type ProfilePick } from "../../sketch/
 import type { Vec2 } from "../../kernel/types";
 import { parseFilletEdges } from "../../ops/edgeRefs";
 import { pickBody } from "../dialogs/bodyPicks";
+import { focusRequirement, removeRequirement, requirementTitle, statusText } from "../interference";
+import { isUnmet } from "../../ops/requirements";
 import { extrudeDirection, extrudeExtentFields } from "../dialogs/calls";
 
 function Eye({ on, toggle }: { on: boolean; toggle: () => void }) {
@@ -125,7 +127,7 @@ export function Browser() {
   const hidden = useStore((s) => s.hiddenBodies);
   const showOrigin = useStore((s) => s.showOrigin);
   const docName = useStore((s) => s.doc.name);
-  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true, canvases: true });
+  const [open, setOpen] = useState<Record<string, boolean>>({ root: true, bodies: true, sketches: true, canvases: true, requirements: true });
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const renaming = useCanvasRename((r) => r.id);
   const missing = useMissingAssets((m) => m.names);
@@ -257,6 +259,32 @@ export function Browser() {
                 </>
               }
               {...(renaming === c.id ? { editor: <RenameField name={c.name} done={(name) => { useCanvasRename.setState({ id: null }); if (name !== null) void renameCanvas(c.id, name); }} /> } : {})}
+            />,
+          );
+        }
+      }
+    }
+    // Requirements (docs/plans/2026-12-16-clearance-requirements.md): each with its status, checked on every change; a
+    // click shows it in the view, the menu removes it (with why, when it is not met).
+    const requirements = snap?.state.requirement_rows ?? [];
+    if (requirements.length) {
+      const unmet = requirements.filter((r) => isUnmet(r.status)).length;
+      rows.push(<Row key="requirements" depth={1} icon="folder" label={unmet ? `Requirements (${unmet} not met)` : "Requirements"} open={open["requirements"]} onFold={() => fold("requirements")} />);
+      if (open["requirements"]) {
+        for (const r of requirements) {
+          rows.push(
+            <Row key={`rq-${r.step}`}
+              depth={2}
+              icon="interference"
+              label={r.prose}
+              title={requirementTitle(r)}
+              dim={r.status === "inert"}
+              onClick={() => void focusRequirement(r.step)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY, items: [{ label: "Show", icon: "interference", run: () => void focusRequirement(r.step) }, "sep", { label: "Remove Requirement", icon: "delete", run: () => void removeRequirement(r) }] });
+              }}
+              badges={<span className={`badge req ${r.status}`} title={statusText(r.status)} aria-label={statusText(r.status)}>{r.status === "pass" ? "✓" : r.status === "inert" ? "–" : "!"}</span>}
             />,
           );
         }

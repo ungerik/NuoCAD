@@ -181,6 +181,10 @@ export type Dialog =
       readonly all?: string;
     }
   | { readonly kind: "measure"; readonly items: readonly Sel[] }
+  /** Interference (ui-egui dialogs_assembly.rs Asm::Interference, src/ui/interference.ts): the bodies picked (all when
+   *  none), the clearance as typed, the listed pair chosen (by its "a · b" label), why it is meant as typed, and NuoCAD's
+   *  Make requirement fields: the minimum gap as typed and the requirement's prose. */
+  | InterferenceState
   /** Intersect (dialogs.rs SketchIntersect): the picked geometry or bodies, as the references the command takes, the
    *  selection filter (Geometry or Bodies) and Projection Link. */
   | { readonly kind: "intersect"; readonly items: readonly { readonly ref: unknown; readonly label: string }[]; readonly bodies: boolean; readonly projectionLink: boolean }
@@ -204,6 +208,25 @@ export type Dialog =
   | TraceCanvasState
   /** File › Save as mesh… (dialogs_save_mesh.rs, with NuoCAD's chord, ASCII, unit and per-body rows): src/ui/meshExport.ts. */
   | SaveMeshState;
+
+export interface InterferenceState {
+  readonly kind: "interference";
+  readonly bodies: readonly string[];
+  readonly clearance: string;
+  readonly pair: string | null;
+  readonly reason: string;
+  readonly minimum: string;
+  readonly prose: string;
+}
+
+/** What the viewport draws over the design for a check (src/ui/interference.ts): the volumes two bodies share in red,
+ *  and the closest points of a gap joined by a line (green when it holds, red when not). Drawn only while the design is
+ *  at `revision`, so it never shows over a design it was not worked out for. */
+export interface Overlay {
+  readonly revision: number;
+  readonly meshes: readonly { readonly positions: readonly number[]; readonly indices: readonly number[] }[];
+  readonly gaps: readonly { readonly from: readonly [number, number, number]; readonly to: readonly [number, number, number]; readonly ok: boolean }[];
+}
 
 export interface Status {
   readonly text: string;
@@ -289,6 +312,9 @@ export interface AppState {
    *  opening, and opening the same dialog again starts afresh. */
   readonly dialogGen: number;
   readonly dialogError: string | null;
+  /** A check's evidence over the design (the Interference dialog, a requirement's row); a dialog opening or closing
+   *  takes it away. */
+  readonly overlay: Overlay | null;
   readonly status: Status | null;
   readonly messages: readonly Status[];
   /** A mutation is in flight or queued (sketch tools ignore clicks meanwhile). */
@@ -330,6 +356,7 @@ export interface AppState {
   cancelDialog(): void;
   patchDialog(patch: Partial<Dialog>): void;
   setDialogError(e: string | null): void;
+  setOverlay(o: Overlay | null): void;
   /** Opens (fresh, as upstream's) or closes the Design Properties window; `applied`, what OK applied, when its OK landed a
    *  step. */
   openProperties(d: DesignPropertiesState | null, applied?: Readonly<Record<string, string>>): void;
@@ -533,6 +560,7 @@ export const useStore = create<AppState>()((set, get) => {
     propertiesApplied: null,
     dialogGen: 0,
     dialogError: null,
+    overlay: null,
     status: null,
     messages: [],
     busy: false,
@@ -668,7 +696,7 @@ export const useStore = create<AppState>()((set, get) => {
       // While a pick dialog is open, its inputs alone show what the command will use (dialogs.rs take_preselection).
       const taken = d && takeSelection && s.selection.length > 0;
       preselection = taken ? { gen, items: s.selection, revision: s.snapshot?.state.revision, sketch: s.snapshot?.state.activeSketch ?? null } : null;
-      set({ dialog: d, dialogGen: gen, dialogError: null, tool: d ? null : s.tool, hover: null, ...(taken ? { selection: [] } : {}) });
+      set({ dialog: d, dialogGen: gen, dialogError: null, tool: d ? null : s.tool, hover: null, overlay: null, ...(taken ? { selection: [] } : {}) });
     },
 
     cancelDialog() {
@@ -693,6 +721,10 @@ export const useStore = create<AppState>()((set, get) => {
 
     setDialogError(e) {
       set({ dialogError: e });
+    },
+
+    setOverlay(o) {
+      set({ overlay: o });
     },
 
     openProperties(d, applied) {

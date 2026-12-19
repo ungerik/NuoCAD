@@ -5,11 +5,11 @@
 import type { Entry } from "../log/document.js";
 import { looseEnds } from "../sketch/ends.js";
 import { outerCurves } from "../sketch/profiles.js";
-import { CHANGED_LIMIT, stepChanges } from "./changed.js";
+import { CHANGED_LIMIT, requirementChanges, stepChanges } from "./changed.js";
 import type { Replayer, ReplayState } from "./replay.js";
 
 export interface Notice {
-  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke";
+  readonly code: "profiles_changed" | "open_ends" | "not_fully_constrained" | "steps_broke" | "requirement_failed" | "requirement_unknown" | "requirement_conflict";
   readonly what: string;
   /** What it points at; at most CHANGED_LIMIT, the rest counted in `entities_omitted`. */
   readonly entities?: string[];
@@ -56,5 +56,13 @@ export function noticesOf(before: ReplayState, after: ReplayState, entry: Entry,
   // All of them: the change report lists at most CHANGED_LIMIT.
   const broke = stepChanges(before, after, entry).filter((s) => s.before === "ok" && (s.after === "failed" || s.after === "conflict" || s.after === "skipped"));
   if (broke.length) out.push(notice("steps_broke", `${plural(broke.length, "later step")} no longer ${broke.length === 1 ? "builds" : "build"}`, broke.map((s) => s.step)));
+  // requirement_failed, _unknown, _conflict: a requirement (passing before, or new) that is now in that status
+  // (requirements.ts); requirement.list says why.
+  const moved = requirementChanges(before, after);
+  const into = (status: string) => moved.filter((m) => m.after === status).map((m) => m.step);
+  const failed = into("fail"), unknown = into("unknown"), conflicting = into("conflict");
+  if (failed.length) out.push(notice("requirement_failed", `${plural(failed.length, "requirement")} ${failed.length === 1 ? "fails" : "fail"} now (requirement.list says why)`, failed));
+  if (unknown.length) out.push(notice("requirement_unknown", `${plural(unknown.length, "requirement")} cannot be checked now (requirement.list says why)`, unknown));
+  if (conflicting.length) out.push(notice("requirement_conflict", `${plural(conflicting.length, "requirement")} ${conflicting.length === 1 ? "names" : "name"} a body or face the design no longer has (requirement.list says which)`, conflicting));
   return out;
 }

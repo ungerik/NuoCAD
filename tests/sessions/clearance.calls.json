@@ -1,0 +1,25 @@
+{
+  "description": "Clearance (inspect.clearance, a read): two blocks 2 mm apart, near at a clearance of 2.5 and not at 2; a third block overlapping the first, listed among the overlaps; the second block moved 1 mm closer by an amend of its sketch, near at a clearance of 1.5 then; `pairs` with `bodies` and a body that names none refused.",
+  "calls": [
+    { "intent": "block A's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "block A's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "block A", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "A" } } },
+    { "intent": "block B's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "block B's outline, 2 mm past A", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [42, 0], "p1": [60, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "block B", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "B" } } },
+    { "intent": "nothing within 2 mm: the gap is exactly 2", "read": "inspect.clearance", "params": { "clearance": 2 }, "expect": { "overlaps": [], "near": [], "pairs_checked": 1 } },
+    { "intent": "A and B within 2.5 mm", "read": "inspect.clearance", "params": { "clearance": 2.5 }, "expect": { "overlaps": [], "near": [{ "a": "A", "b": "B" }], "unchecked_count": 0 } },
+    { "intent": "block C's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "block C's outline, into A's corner", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [30, 20], "p1": [38, 40] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "block C", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "C" } } },
+    { "intent": "C overlaps A, and is 4 mm from B", "read": "inspect.clearance", "params": { "bodies": ["C"], "against": ["A", "B"], "clearance": 5 }, "expect": { "overlaps": [{ "a": "A", "b": "C" }], "near": [{ "a": "B", "b": "C" }] } },
+    { "intent": "B 1 mm closer to A", "call": { "op": "amend", "stepId": "$5", "params": { "p0": [41, 0] } } },
+    { "intent": "A and B within 1.5 mm now", "read": "inspect.clearance", "params": { "pairs": [["A", "B"]], "clearance": 1.5 }, "expect": { "near": [{ "a": "A", "b": "B" }], "pairs_checked": 1 } },
+    { "intent": "pairs with bodies", "read": "inspect.clearance", "params": { "pairs": [["A", "B"]], "bodies": ["A"] }, "refused": "BadParams" },
+    { "intent": "a body that names none", "read": "inspect.clearance", "params": { "bodies": ["A", "Z"] }, "refused": "UnresolvedReference" },
+    { "intent": "the shared volume of A and C as triangles to draw", "read": "inspect.clearance", "params": { "pairs": [["A", "C"]], "evidence": true }, "expect": { "overlaps": [{ "a": "A", "b": "C", "evidence_mesh": {} }] } }
+  ]
+}

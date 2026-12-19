@@ -8,7 +8,7 @@ import { DXF_UNITS, DxfProfileError, DxfRangeError, sketchDxf, type DxfExport, t
 import { badParams, disabled, fail, ok, type ErrorBase, type Result } from "./errors.js";
 import type { StepStatus } from "./replay.js";
 
-export const EXPORT_DXF_KEYS = ["sketch", "units", "layer", "layers", "join", "path"] as const;
+export const EXPORT_DXF_KEYS = ["sketch", "units", "layer", "layers", "join", "path", "proceed"] as const;
 
 export interface ExportDxfParams {
   /** The sketch.create step id or the sketch's name; default the open sketch. */
@@ -18,6 +18,8 @@ export interface ExportDxfParams {
   readonly layers?: string | null;
   readonly join?: boolean | null;
   readonly path?: null;
+  /** true: export although a requirement is not met (after asking the user). */
+  readonly proceed?: boolean | null;
 }
 
 const ID = "sketch.export_dxf";
@@ -43,6 +45,8 @@ export function exportDxfOptions(params: Record<string, unknown>): Result<DxfOpt
   if (join !== undefined && typeof join !== "boolean") return fail(badParams(ID, "/join", "true or false", join));
   const path = given("path");
   if (path !== undefined) return fail(badParams(ID, "/path", "absent: NuoCAD's core writes no files; the DXF text is returned, and the app saves it (right-click the sketch in the timeline › Export DXF…)", path));
+  const proceed = given("proceed");
+  if (proceed !== undefined && typeof proceed !== "boolean") return fail(badParams(ID, "/proceed", "true or false: true exports although a requirement is not met", proceed));
   const sketch = given("sketch");
   if (sketch !== undefined && typeof sketch !== "string") return fail(badParams(ID, "/sketch", "a sketch's sketch.create step id or its name", sketch));
   return ok({

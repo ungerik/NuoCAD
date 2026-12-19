@@ -15,6 +15,10 @@ export function pickBody(body: string): boolean {
     else s.patchDialog({ tools: d.tools.includes(body) ? d.tools.filter((t) => t !== body) : [...d.tools, body] });
     return true;
   }
+  if (d?.kind === "interference") {
+    s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body] });
+    return true;
+  }
   if (d?.kind === "extrude" && d.pickTargets) {
     const targets = d.targets ?? [];
     s.patchDialog({ targets: targets.includes(body) ? targets.filter((t) => t !== body) : [...targets, body] });
@@ -25,13 +29,13 @@ export function pickBody(body: string): boolean {
 
 /** Whether the open dialog takes bodies from a click now. */
 export function takesBodies(d: Dialog | null): boolean {
-  return d?.kind === "combine" || (d?.kind === "extrude" && d.pickTargets === true);
+  return d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "extrude" && d.pickTargets === true);
 }
 
 /** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one
  *  being picked (dialogs.rs, upstream 0bec5dbbc6): lit the rest of the time, the whole target drew over the sketch being
  *  extruded. */
 export function pickedBodies(d: Dialog | null): Sel[] {
-  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "extrude" && (d.operation === "join" || d.operation === "cut") && d.pickTargets ? (d.targets ?? []) : [];
+  const names = d?.kind === "combine" ? [...(d.target ? [d.target] : []), ...d.tools] : d?.kind === "interference" ? [...d.bodies] : d?.kind === "extrude" && (d.operation === "join" || d.operation === "cut") && d.pickTargets ? (d.targets ?? []) : [];
   return names.map((body) => ({ kind: "body", body }));
 }

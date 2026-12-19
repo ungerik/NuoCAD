@@ -1,0 +1,567 @@
+// Requirements in construction (docs/plans/2026-12-16-clearance-requirements.md, NuoCAD's own) and intended contacts
+// (upstream assembly.intended_contact.*, #32248, at b01cd9515700fedc2f2bc2051b472dc93859d65e), called through
+// PilotCadOps as an agent calls them. The oracle values are exact for boxes: a gap is the distance between parallel faces.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps, type OpResult } from "../src/ops/cadops.js";
+import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
+import type { InterferenceResult } from "../src/ops/commands/inspect.interference.js";
+import { loosens, type RequirementVerdict } from "../src/ops/requirements.js";
+import { MAX_PROSE } from "../src/ops/requirement-params.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+/** A: 40 × 30 × 20 from the origin. B: x 42..60, 2 mm past A. */
+function design() {
+  const ops = new PilotCadOps(kernel, solver);
+  const a = box(ops, { name: "A" });
+  const b = box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
+  return { ops, a, b };
+}
+
+const PROSE = "the lid must clear the chip";
+const clearanceReq = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", ...params }, meta(ops, "a clearance requirement")));
+const verdict = (r: OpResult) => r.requirement!;
+const listed = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.requirement.list(params)) as { requirements: (RequirementVerdict & { weakened?: { reason: string; loosened: string; while: string }[] })[]; counts: Record<string, number> };
+const statusOf = (ops: PilotCadOps, step: string) => listed(ops).requirements.find((v) => v.step === step)!;
+
+describe("requirements", () => {
+  // Value: protects=a requirement is checked again on every change: it passes with its margin, a parameter edit that
+  // closes the gap fails it, an undo passes it again; fails_when=the verdict is computed once when the requirement lands,
+  // or the margin ignores the minimum; why_new=requirements were prose in a plan; seam=evaluateRequirements after every
+  // replay; no_claim=the faces named at the closest point (inspect.clearance's tests).
+  it("passes with its margin, fails when an edit closes the gap, and passes again on undo", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    expect(verdict(r)).toMatchObject({ status: "pass", why: null, measured: "shortest_3d", a: { maker: expect.any(String), body: "A" }, b: { body: "B" } });
+    expectClose(verdict(r).nominal_mm!, 2);
+    expectClose(verdict(r).margin_mm!, 0.5);
+    must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    const now = statusOf(ops, r.feature);
+    expect(now.status).toBe("fail");
+    expectClose(now.margin_mm!, -0.5);
+    expect(now.why).toMatch(/0\.5 mm short of 1\.5 mm/);
+    must(ops.edit.undo(meta(ops, "undo")));
+    expect(statusOf(ops, r.feature).status).toBe("pass");
+    expect(listed(ops).counts).toEqual({ pass: 1, fail: 0, conflict: 0, unknown: 0, inert: 0 });
+  });
+
+  // Value: protects=the worst case: allowances close the gap before the minimum is compared, a band's maximum bounds the
+  // nominal gap, a direction measures the gap along it; fails_when=allowances are ignored or added, or max_mm compares the
+  // worst gap; why_new=as above; seam=evaluateRequirements; no_claim=statistical stacking (not built).
+  it("takes allowances off the gap, bounds a fit band, and measures along a direction", () => {
+    const { ops } = design();
+    const tight = verdict(clearanceReq(ops, { min_mm: 1.5, allowances: [{ label: "print tolerance, A", mm: 0.3 }, { label: "print tolerance, B", mm: 0.3 }] }));
+    expect(tight.status).toBe("fail");
+    expectClose(tight.worst_mm!, 1.4);
+    expectClose(tight.allowances_mm, 0.6);
+    const band = verdict(clearanceReq(ops, { min_mm: 0.5, max_mm: 1.8 }));
+    expect(band.status).toBe("fail");
+    expect(band.why).toMatch(/over the 1\.8 mm the fit allows/);
+    const along = verdict(clearanceReq(ops, { min_mm: 2, along: "x" }));
+    expect(along).toMatchObject({ status: "pass", measured: "along", along: [1, 0, 0] });
+    expectClose(along.nominal_mm!, 2);
+    refused(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", min_mm: 2, max_mm: 1 }, meta(ops, "upside down")), "BadParams");
+    expect(refused(ops.requirement.clearance({ prose: " ", a: "A", b: "B", min_mm: 2 }, meta(ops, "no prose")), "BadParams").context).toMatchObject({ pointer: "/prose" });
+    expect(refused(ops.requirement.clearance({ prose: PROSE, a: "A", b: "Nope", min_mm: 2 }, meta(ops, "no body")), "UnresolvedReference").context).toMatchObject({ pointer: "/b", candidates: ["A", "B"] });
+    expect(refused(ops.requirement.clearance({ prose: PROSE, a: "A", b: "A", min_mm: 2 }, meta(ops, "itself")), "BadParams").context).toMatchObject({ pointer: "/b" });
+    expect(refused(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", min_mm: 2, a_faces: [{ step: "nope", role: "top" }] }, meta(ops, "no face")), "UnresolvedReference").context).toMatchObject({ pointer: "/a_faces/0" });
+  });
+
+  // Value: protects=references survive renames, and a body gone is a conflict that names why, mended by an amend; a step
+  // that does not build makes every check unknown, never a pass; fails_when=a rename orphans the requirement, a consumed
+  // body passes, or a broken design passes; why_new=as above; seam=evaluateRequirements, requirementMakers;
+  // no_claim=resolution entries (a conflict is mended by an amend).
+  it("follows a rename, is a conflict when a body is consumed, and unknown while a step does not build", () => {
+    const { ops, a, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    must(ops.amend(a.extrude.feature, { name: "Base" }, meta(ops, "rename")));
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "pass", a: { maker: a.extrude.feature, body: "Base" } });
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    must(ops.solid.combine({ target: "C", tools: ["B"] }, meta(ops, "join B into C")));
+    const gone = statusOf(ops, r.feature);
+    expect(gone.status).toBe("conflict");
+    expect(gone.why).toMatch(/consumed the body/);
+    must(ops.amend(r.feature, { b: "C" }, meta(ops, "the joined body now")));
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "pass", b: { body: "C" } });
+    // A fillet on the consumed tool fails: the design is not what the log says, so nothing passes.
+    const broken = must(ops.solid.fillet({ edges: [{ step: b.extrude.feature, role: "side:l1|side:l2" }], radius: 1 }, meta(ops, "round the tool")));
+    expect(broken.evaluation.status).toBe("failed");
+    const unknown = statusOf(ops, r.feature);
+    expect(unknown.status).toBe("unknown");
+    expect(unknown.why).toMatch(/did not build/);
+  });
+
+  // Value: protects=limits are not weakened silently: an amend that loosens a requirement is refused without a reason, and
+  // with one the history keeps it and the status it had ("weakened while failing"); a tighter amend needs none; retracting
+  // a requirement that is not met needs a reason too; fails_when=the checker can be edited until it passes with no trace;
+  // why_new=the plan's Q2 (owner, 2026-12-16); seam=amendRequirement, loosens, retract; no_claim=the wording beyond the
+  // pointer.
+  it("refuses a loosening without a reason, and keeps the reason and the failing status", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    must(ops.amend(r.feature, { min_mm: 1.8 }, meta(ops, "tighter")));
+    must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B closer")));
+    expect(statusOf(ops, r.feature).status).toBe("fail");
+    expect(refused(ops.amend(r.feature, { min_mm: 0.5 }, meta(ops, "looser")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+    expect(refused(ops.amend(r.feature, { along: "z" }, meta(ops, "another measure")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+    const w = must(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: "the datasheet allows 0.5 mm" } }, meta(ops, "looser, with why")));
+    expect(verdict(w).status).toBe("pass");
+    expect(listed(ops, { history: true }).requirements[0]!.weakened).toEqual([{ reason: "the datasheet allows 0.5 mm", loosened: "min_mm 1.8 → 0.5", while: "fail", at: expect.any(String) }]);
+    // Not met again: a retract needs a reason; a passing one goes without.
+    must(ops.amend(r.feature, { min_mm: 1.2 }, meta(ops, "tighter again")));
+    expect(statusOf(ops, r.feature).status).toBe("fail");
+    expect(refused(ops.retract(r.feature, meta(ops, "away")), "BadParams").context).toMatchObject({ pointer: "/weaken" });
+    must(ops.retract(r.feature, meta(ops, "away, with why"), { reason: "the lid is redesigned" }));
+    expect(listed(ops).requirements).toEqual([]);
+    const retract = ops.entries().at(-1)!.entry;
+    expect(retract).toMatchObject({ kind: "retract", weaken: { reason: "the lid is redesigned", while: "fail" } });
+    const ok2 = clearanceReq(ops, { min_mm: 0.5 });
+    must(ops.retract(ok2.feature, meta(ops, "a passing one")));
+  });
+
+  // Value: protects=no_overlap fails on shared volume and passes on contact, rationale is inert (never a pass), and a
+  // requirement is no timeline feature and builds nothing; fails_when=contact fails no_overlap, or prose reads as passing;
+  // why_new=as above; seam=evaluateRequirements; no_claim=the overlap's box.
+  it("checks no_overlap, keeps rationale inert, and builds nothing", () => {
+    const { ops } = design();
+    box(ops, { p0: [35, 0], p1: [41, 30], name: "C" });
+    const clash = verdict(must(ops.requirement.noOverlap({ prose: "C sits beside A", a: "A", b: "C" }, meta(ops, "no overlap"))));
+    expect(clash.status).toBe("fail");
+    expectClose(clash.overlap_mm3!, 5 * 30 * 20);
+    const touch = verdict(must(ops.requirement.noOverlap({ prose: "B may touch C", a: "B", b: "C" }, meta(ops, "touching is fine"))));
+    expect(touch.status).toBe("pass");
+    const why = verdict(must(ops.requirement.rationale({ prose: "keep the walls printable", source: "stated by the owner" }, meta(ops, "why"))));
+    expect(why).toMatchObject({ status: "inert", source: "stated by the owner", a: null });
+    expect(listed(ops).counts).toEqual({ pass: 1, fail: 1, conflict: 0, unknown: 0, inert: 1 });
+    expect(ops.getState().bodies.map((x) => x.name).sort()).toEqual(["A", "B", "C"]);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(listed(fresh).counts).toEqual(listed(ops).counts);
+  });
+});
+
+describe("requirements, surfaced", () => {
+  // Value: protects=an edit that breaks a requirement says so in its own result: a requirement_failed notice naming the
+  // requirement, its move in `changed.requirements`, a line in `warnings`, and the counts and rows in get_state; an undo
+  // reports the move back; fails_when=a requirement fails silently and only requirement.list shows it; why_new=R5 of the
+  // plan (surfacing); seam=noticesOf, requirementChanges, the warnings builder, getState; no_claim=the notice's wording
+  // beyond the code.
+  it("reports a requirement that fails in the edit's notices, changed, warnings and the state", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    expect(r.changed?.requirements).toEqual([{ step: r.feature, after: "pass" }]);
+    expect(r.notices?.map((n) => n.code) ?? []).not.toContain("requirement_failed");
+    const broke = must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    expect(broke.notices).toContainEqual(expect.objectContaining({ code: "requirement_failed", entities: [r.feature] }));
+    expect(broke.changed?.requirements).toEqual([{ step: r.feature, before: "pass", after: "fail" }]);
+    expect(broke.warnings.join("\n")).toMatch(new RegExp(`requirement ${r.feature} fails: .*${PROSE}`));
+    const s = ops.getState();
+    expect(s.requirements).toEqual({ pass: 0, fail: 1, conflict: 0, unknown: 0, inert: 0 });
+    expect(s.requirement_rows).toMatchObject([{ step: r.feature, status: "fail" }]);
+    const back = must(ops.edit.undo(meta(ops, "undo")));
+    expect(back.changed?.requirements).toEqual([{ step: r.feature, before: "fail", after: "pass" }]);
+    expect(back.warnings.join("\n")).not.toMatch(/requirement/);
+  });
+
+  // Value: protects=requirement_conflict and requirement_unknown: a Combine that consumes a body the requirement names, and
+  // a step that stops building, each say so in the edit's own notices, changed and warnings, and a conflict holds an
+  // export back as a failure does; fails_when=only `fail` raises a notice, or the gate lets a conflict through;
+  // why_new=plan audit of R5 (only requirement_failed had a test); seam=none; no_claim=the notices' wording beyond the code.
+  it("reports a requirement that conflicts or turns unknown in the edit's notices, changed and warnings", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    const joined = must(ops.solid.combine({ target: "C", tools: ["B"] }, meta(ops, "join B into C")));
+    expect(joined.notices).toContainEqual(expect.objectContaining({ code: "requirement_conflict", entities: [r.feature] }));
+    expect(joined.changed?.requirements).toEqual([{ step: r.feature, before: "pass", after: "conflict" }]);
+    expect(joined.warnings.join("\n")).toMatch(new RegExp(`requirement ${r.feature} conflicts: .*${PROSE}`));
+    expect(refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled").context).toMatchObject({ reason: "requirements_not_met", requirements: [{ step: r.feature, status: "conflict" }] });
+    must(ops.amend(r.feature, { b: "C" }, meta(ops, "the joined body now")));
+    // A fillet on the consumed tool does not build: nothing measured on the design is evidence now.
+    const broken = must(ops.solid.fillet({ edges: [{ step: b.extrude.feature, role: "side:l1|side:l2" }], radius: 1 }, meta(ops, "round the tool")));
+    expect(broken.notices).toContainEqual(expect.objectContaining({ code: "requirement_unknown", entities: [r.feature] }));
+    expect((broken.notices ?? []).map((n) => n.code)).not.toContain("requirement_failed");
+    expect(broken.changed?.requirements).toEqual([{ step: r.feature, before: "pass", after: "unknown" }]);
+    expect(broken.warnings.join("\n")).toMatch(new RegExp(`requirement ${r.feature} is unknown: .*did not build`));
+  });
+
+  // Value: protects=an undo of the requirement entry itself takes it out of requirement.list, get_state and the export
+  // warning, reported as gone in `changed`; a redo brings it back with its bodies; fails_when=an undone requirement is
+  // still evaluated (an export keeps asking for proceed), or a redo loses it; why_new=plan audit of R3 (undo was tested
+  // only on an edit under a requirement); seam=none; no_claim=undo past several requirements at once.
+  it("undoes the requirement itself, out of the list, the state and the export warning, and redoes it", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 3 });
+    expect(verdict(r).status).toBe("fail");
+    const undone = must(ops.edit.undo(meta(ops, "no such requirement after all")));
+    expect(undone.changed?.requirements).toEqual([{ step: r.feature, before: "fail" }]);
+    expect(listed(ops)).toMatchObject({ requirements: [], counts: { pass: 0, fail: 0, conflict: 0, unknown: 0, inert: 0 } });
+    const s = ops.getState();
+    expect(s.requirements).toBeUndefined();
+    expect(s.requirement_rows).toBeUndefined();
+    expect(must(ops.file.saveMesh({ bodies: ["A"] })).requirements_unmet).toBeUndefined();
+    const redone = must(ops.edit.redo(meta(ops, "it stands after all")));
+    expect(redone.changed?.requirements).toEqual([{ step: r.feature, after: "fail" }]);
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "fail", a: { body: "A" }, b: { body: "B" } });
+    expect(refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled").context).toMatchObject({ reason: "requirements_not_met" });
+  });
+
+  // Value: protects=the export warning (Q3, revised 2026-12-18: warn and ask, never refuse): with a requirement not met,
+  // file.save_mesh and sketch.export_dxf write nothing and answer requirements_not_met with the list, and with
+  // proceed: true they export and name the unmet requirements in the result; a passing or inert requirement never warns;
+  // a step that does not build is still refused first, proceed or not; fails_when=an export goes out silently with a
+  // failing requirement, or proceed also overrides the unbuildable-step gate; why_new=R5 of the plan; seam=requirementsGate
+  // beside exportGateError; no_claim=the UI's confirm (tests/ui*.test.ts).
+  it("holds an export back while a requirement is not met, until proceed: true", () => {
+    const { ops, a, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    must(ops.requirement.rationale({ prose: "keep the walls printable" }, meta(ops, "why")));
+    expect(must(ops.file.saveMesh({ bodies: ["A"] })).requirements_unmet).toBeUndefined();
+    expect(must(ops.sketch.exportDxf({ sketch: a.sketch.feature })).requirements_unmet).toBeUndefined();
+    must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B closer")));
+    for (const e of [refused(ops.file.saveMesh({ bodies: ["A"] }), "Disabled"), refused(ops.sketch.exportDxf({ sketch: a.sketch.feature }), "Disabled")]) {
+      expect(e.what).toMatch(/requirements_not_met/);
+      expect(e.context).toMatchObject({ reason: "requirements_not_met", satisfiedBy: "proceed: true", requirements: [{ step: r.feature, prose: PROSE, status: "fail", margin_mm: expect.any(Number) }] });
+    }
+    const mesh = must(ops.file.saveMesh({ bodies: ["A"], proceed: true }));
+    expect(mesh.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
+    const dxf = must(ops.sketch.exportDxf({ sketch: a.sketch.feature, proceed: true }));
+    expect(dxf.requirements_unmet).toMatchObject([{ step: r.feature, status: "fail" }]);
+    refused(ops.sketch.exportDxf({ sketch: a.sketch.feature, proceed: "yes" } as never), "BadParams");
+    // A step that does not build: refused before the requirements, proceed or not.
+    must(ops.solid.fillet({ edges: { all: a.extrude.feature }, radius: 50 }, meta(ops, "a radius that cannot fit")));
+    const gate = refused(ops.file.saveMesh({ bodies: ["A"], proceed: true }), "Disabled");
+    expect(gate.what).toMatch(/steps do not build/);
+  });
+});
+
+describe("assembly.intended_contact", () => {
+  // Value: protects=upstream's intended contacts: a saved pair is "intended: declared (reason)" in interference and listed
+  // apart in clearance with the sides to remove it by; a pair saved again takes the new reason (`replaced`); the sides
+  // follow a rename; remove takes the pair by its names; fails_when=a saved pair still reads as a clash, or a rename drops
+  // it; why_new=upstream #32248; seam=applyContactStep, declaredContact; no_claim=occurrences (not ported).
+  it("saves a pair, marks its overlap intended, follows a rename and removes it", () => {
+    const { ops, a } = design();
+    box(ops, { p0: [35, 0], p1: [41, 30], name: "C" });
+    const add = must(ops.assembly.intendedContactAdd({ a: "A", b: "C", reason: "  press fit  " }, meta(ops, "the press fit is meant")));
+    expect(add.intended_contact).toEqual({ contact: { a: { body: "A", name: "A", found: true }, b: { body: "C", name: "C", found: true }, reason: "press fit" }, replaced: false, count: 1 });
+    const hit = (must(ops.inspect.interference()) as InterferenceResult).interferences.find((h) => h.a === "A" && h.b === "C")!;
+    expect(hit.intent).toBe("intended: declared (press fit)");
+    const c = must(ops.inspect.clearance({ clearance: 1 })) as ClearanceResult;
+    expect(c.overlaps).toEqual([]);
+    expect(c.intended).toMatchObject([{ a: "A", b: "C", reason: "press fit", saved: { a: { body: "A" }, b: { body: "C" } } }]);
+    expectClose(c.intended![0]!.volume_mm3!, 5 * 30 * 20);
+    const again = must(ops.assembly.intendedContactAdd({ a: "C", b: "A", reason: "interference fit, 0.1 mm" }, meta(ops, "a better reason")));
+    expect(again.intended_contact).toMatchObject({ replaced: true, count: 1 });
+    must(ops.amend(a.extrude.feature, { name: "Base" }, meta(ops, "rename")));
+    expect(must(ops.assembly.intendedContactList())).toEqual({ contacts: [{ a: { body: "Base", name: "Base", found: true }, b: { body: "C", name: "C", found: true }, reason: "interference fit, 0.1 mm" }] });
+    refused(ops.amend(add.feature, { reason: "x" }, meta(ops, "edit")), "Disabled");
+    refused(ops.assembly.intendedContactAdd({ a: "C", b: "C", reason: "x" }, meta(ops, "itself")), "BadParams");
+    refused(ops.assembly.intendedContactAdd({ a: "C", b: "B", reason: " " }, meta(ops, "no reason")), "BadParams");
+    refused(ops.assembly.intendedContactRemove({ a: "C", b: "B" }, meta(ops, "not saved")), "BadParams");
+    const rm = must(ops.assembly.intendedContactRemove({ a: "C", b: "Base" }, meta(ops, "not meant after all")));
+    expect(rm.intended_contact).toMatchObject({ removed: { reason: "interference fit, 0.1 mm" }, count: 0 });
+    expect((must(ops.inspect.interference()) as InterferenceResult).interferences.find((h) => h.b === "C")!.intent).toBe("unintended");
+  });
+});
+
+describe("requirements, at the edges", () => {
+  // Value: protects=a face reference is bound only on the body its step built: a step that built another body is named
+  // as such; fails_when=the step's faces are matched on the wrong body (a face of A bound by B's step) or the refusal
+  // blames a later step; why_new=review of R3 (faceIndexOn fell back to any single-body step's topology);
+  // seam=Replayer.faceIndexOn; no_claim=faces after a boolean (a step that changed several bodies).
+  it("refuses a face whose step built the other body", () => {
+    const { ops, b } = design();
+    const e = refused(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", min_mm: 1, a_faces: [{ step: b.extrude.feature, role: "top" }] }, meta(ops, "B's face on A")), "UnresolvedReference");
+    expect(e.what).toMatch(/did not build A/);
+    expect(e.context).toMatchObject({ pointer: "/a_faces/0" });
+  });
+
+  // Value: protects=a requirement and an intended contact build nothing, so neither blocks Cancel Sketch, and both stay
+  // after it; fails_when=cancelBlocker counts them as "something outside the sketch changed"; why_new=review of R3/R4;
+  // seam=PilotCadOps.cancelBlocker; no_claim=a body edit while the sketch is open (still blocks).
+  it("lets a sketch opened before a requirement or an intended contact be cancelled", () => {
+    const { ops } = design();
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    const r = must(ops.requirement.noOverlap({ prose: "A and B stay apart", a: "A", b: "B" }, meta(ops, "no overlap")));
+    must(ops.amend(r.feature, { prose: "A and B stay apart, always" }, meta(ops, "say it better")));
+    must(ops.assembly.intendedContactAdd({ a: "A", b: "B", reason: "they may touch" }, meta(ops, "meant")));
+    must(ops.sketch.cancel({}, meta(ops, "never mind the sketch")));
+    expect(ops.getState().activeSketch).toBeNull();
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "pass", prose: "A and B stay apart, always" });
+    expect(must(ops.assembly.intendedContactList())).toMatchObject({ contacts: [{ reason: "they may touch" }] });
+  });
+
+  // Value: protects=a retract keeps `weaken` only for a requirement: sent with another step it is refused, not dropped
+  // unsaid; fails_when=the extrude is retracted and the reason lost; why_new=review of R4; seam=PilotCadOps.retract;
+  // no_claim=none beyond protects.
+  it("refuses weaken on the retract of a step that is no requirement", () => {
+    const { ops, b } = design();
+    expect(refused(ops.retract(b.extrude.feature, meta(ops, "away"), { reason: "not needed" }), "BadParams").context).toMatchObject({ pointer: "/weaken" });
+    expect(ops.getState().bodies.map((x) => x.name).sort()).toEqual(["A", "B"]);
+  });
+
+  // Value: protects=a requirement is moved to another body without a reason only when its body is gone from the design (a
+  // conflict), never while a step does not build and the body is merely missing for now; fails_when=the rebinding
+  // exemption reads "no body by that maker" as gone, so a broken step lets an agent rebind a failing requirement silently;
+  // why_new=review of R4 (the red team's rebinding finding); seam=none; no_claim=which steps can fail after they land.
+  it("refuses to rebind a requirement without a reason while a step does not build", () => {
+    const { ops, b } = design();
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    const r = clearanceReq(ops, { min_mm: 1 });
+    // B's outline taken away: its extrude does not build, so B is missing until the outline comes back.
+    must(ops.retract(b.rect.feature, meta(ops, "B's outline away")));
+    expect(statusOf(ops, r.feature)).toMatchObject({ status: "unknown", why: expect.stringMatching(/did not build/) });
+    expect(refused(ops.amend(r.feature, { b: "C" }, meta(ops, "rebind, no reason")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+    must(ops.amend(r.feature, { b: "C", weaken: { reason: "C is the part now" } }, meta(ops, "rebind with why")));
+    expect(listed(ops, { history: true }).requirements[0]!.weakened![0]).toMatchObject({ reason: "C is the part now", while: "unknown" });
+  });
+
+  // Value: protects=each way an amend can loosen a clearance requirement is named, and a tighter amend is not; fails_when=
+  // one comparison in loosens is inverted or dropped, so that loosening passes without a reason; why_new=review of R4 (only
+  // a lower min_mm and a new direction were tested); seam=none (loosens is what amendRequirement calls); no_claim=the
+  // refusal around it (the amend tests above).
+  it.each([
+    [{ min_mm: 1 }, { min_mm: 0.5 }, "min_mm 1 → 0.5"],
+    [{ min_mm: 1, max_mm: 2.5 }, { min_mm: 1, max_mm: 3 }, "max_mm 2.5 → 3"],
+    [{ min_mm: 1, max_mm: 2.5 }, { min_mm: 1 }, "max_mm 2.5 → none"],
+    [{ min_mm: 1, allowances: [{ label: "tolerance", mm: 0.2 }] }, { min_mm: 1 }, "allowances 0.2 → 0 mm"],
+    [{ min_mm: 1 }, { min_mm: 1, a_faces: [{ step: "s", role: "top" }] }, "a_faces narrowed or changed"],
+    [{ min_mm: 1, b_faces: [{ step: "s", role: "top" }] }, { min_mm: 1, b_faces: [{ step: "s", role: "side:l1" }] }, "b_faces narrowed or changed"],
+    [{ min_mm: 1 }, { min_mm: 1, along: "z" }, "a direction instead of the shortest gap"],
+    [{ min_mm: 1, along: "z" }, { min_mm: 1, along: "x" }, "another direction"],
+    [{ min_mm: 1, max_mm: 3, allowances: [{ label: "t", mm: 0.1 }] }, { min_mm: 1.5, max_mm: 2, allowances: [{ label: "t", mm: 0.3 }] }, null],
+    // Under a maximum, the whole body or the shortest gap can only measure less (outside review, C3); without one, more.
+    [{ min_mm: 1, max_mm: 3, a_faces: [{ step: "s", role: "top" }] }, { min_mm: 1, max_mm: 3 }, "a_faces dropped under max_mm 3"],
+    [{ min_mm: 1, max_mm: 3, along: "z" }, { min_mm: 1, max_mm: 3 }, "the shortest gap instead of a direction under max_mm 3"],
+    [{ min_mm: 1, a_faces: [{ step: "s", role: "top" }], along: "z" }, { min_mm: 1 }, null],
+  ])("names the loosening from %o to %o", (before, after, named) => {
+    expect(loosens("requirement.clearance", before, after, { a: "m1", b: "m2" }, { a: "m1", b: "m2" })).toBe(named);
+  });
+
+  // Value: protects=moving a requirement to another body is a loosening, unless the body it named is gone; fails_when=the
+  // maker comparison or the gone exemption is inverted; why_new=review of R4; seam=none; no_claim=what counts as gone
+  // (the rebinding test below).
+  it("names a move to other bodies, but not one in place of a body that is gone", () => {
+    expect(loosens("requirement.no_overlap", {}, {}, { a: "m1", b: "m2" }, { a: "m3", b: "m2" })).toBe("other bodies");
+    expect(loosens("requirement.no_overlap", {}, {}, { a: "m1", b: "m2" }, { a: "m3", b: "m2" }, (m) => m === "m1")).toBeNull();
+  });
+
+  // Value: protects=weaken is refused on an amend that loosens nothing, as on the retract of a step that is no requirement,
+  // so no reason is dropped unsaid; fails_when=the reason is accepted and never kept; why_new=review of R4; seam=none;
+  // no_claim=none beyond protects.
+  it("refuses weaken on an amend that loosens nothing", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    expect(refused(ops.amend(r.feature, { min_mm: 1.5, weaken: { reason: "tighter" } }, meta(ops, "tighter, with why")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+    must(ops.amend(r.feature, { min_mm: 1.5 }, meta(ops, "tighter")));
+    expect(listed(ops, { history: true }).requirements[0]!.weakened ?? []).toEqual([]);
+  });
+
+  // Value: protects=a preview (a widget drag) keeps the committed requirement verdicts and the edit re-checks them when it
+  // lands, so requirements settle on release, not per frame (plan, "Statuses on replay"); fails_when=every preview
+  // evaluates every requirement again (exact distances and booleans per frame); why_new=review of R3 (owner decision
+  // 2026-12-18: skip in previews); seam=none; no_claim=how long a preview takes.
+  it("keeps the committed verdicts in a preview, and checks them when the edit lands", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    const p = must(ops.preview((m) => ops.amend(b.rect.feature, { p0: [41, 0] }, m)));
+    expect(p.result.warnings ?? []).not.toContainEqual(expect.stringMatching(/^requirement /));
+    expect(statusOf(ops, r.feature).status).toBe("pass");
+    const landed = must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    expect(landed.warnings).toContainEqual(expect.stringMatching(/^requirement .* fails/));
+    expect(statusOf(ops, r.feature).status).toBe("fail");
+  });
+
+  // Value: protects=a preview of a requirement itself answers with the verdict it would land with, while a preview of a
+  // geometry edit keeps the committed ones; fails_when=a draft keeps the committed verdicts for every entry, so previewing
+  // requirement.clearance gives no verdict and previewing an amend of one gives the old verdict; why_new=review of the
+  // preview change (pass 2 red team); seam=none; no_claim=a retract's preview (the requirement is gone either way).
+  it("evaluates a previewed requirement, or a previewed amend of one", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    const added = must(ops.preview((m) => ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", min_mm: 5 }, m)));
+    expect(added.result.requirement).toMatchObject({ status: "fail" });
+    const amended = must(ops.preview((m) => ops.amend(r.feature, { min_mm: 5 }, m)));
+    expect(amended.result.requirement).toMatchObject({ step: r.feature, status: "fail" });
+    expect(statusOf(ops, r.feature).status).toBe("pass");
+  });
+
+  // Value: protects=the reason a weakening keeps is bounded like the requirement's prose (MAX_PROSE characters, no other
+  // keys), on an amend and on a retract; fails_when=weaken skips the schema check and an agent writes any size of text into
+  // the log; why_new=review of R4 (the red team's unbounded reason); seam=none; no_claim=the MCP tool's own schema.
+  it("refuses a weakening reason longer than MAX_PROSE, or with other keys", () => {
+    const { ops, b } = design();
+    const r = clearanceReq(ops, { min_mm: 1.5 });
+    must(ops.amend(b.rect.feature, { p0: [41, 0] }, meta(ops, "B 1 mm closer")));
+    const long = "x".repeat(MAX_PROSE + 1);
+    expect(refused(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: long } }, meta(ops, "too long")), "BadParams").context).toMatchObject({ pointer: "/params/weaken/reason" });
+    expect(refused(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: "ok", by: "me" } }, meta(ops, "another key")), "BadParams").context).toMatchObject({ pointer: expect.stringMatching(/^\/params\/weaken/) });
+    expect(refused(ops.retract(r.feature, meta(ops, "too long"), { reason: long }), "BadParams").context).toMatchObject({ pointer: "/weaken/reason" });
+    expect(statusOf(ops, r.feature).status).toBe("fail");
+    must(ops.retract(r.feature, meta(ops, "with a short why"), { reason: "x".repeat(MAX_PROSE) }));
+  });
+
+  // Value: protects=a step that builds no geometry (a design property) leaves the requirements' verdicts as measured when
+  // it fails; fails_when=every requirement turns unknown (and every export asks for proceed) over a property step;
+  // why_new=review of R3 (broken skipped only intended contacts); seam=evaluateRequirements; no_claim=how a property step
+  // comes to fail (its params are checked when it lands and when a file opens).
+  it("keeps verdicts when a design property step does not apply", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    const op = ops.entries().find((e) => e.entry.kind === "op")!.entry;
+    const bad = { ...op, stepId: "m-bad", command: "document.metadata.set", params: { values: 7 } } as typeof op;
+    const fresh = PilotCadOps.fromEntries(kernel, solver, [...ops.entries().map((e) => e.entry), bad]);
+    expect(fresh.getState().steps.find((s) => s.stepId === "m-bad")!.status).toBe("failed");
+    expect(statusOf(fresh, r.feature).status).toBe("pass");
+  });
+});
+
+describe("requirements, after review", () => {
+  // Value: protects=a body inside another is an overlap however the outer body was built; fails_when=the outer body is a
+  // compound of solids after a disjoint join, and the kernel reads the gap to its nearest wall instead of containment;
+  // why_new=found by the outside review of the branch (C1); seam=kernel.distance, solid by solid.
+  it("sees a body inside another after a disjoint join made the outer one a compound", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [0, 0], p1: [40, 30], distance: 40, extent: "symmetric", name: "A" });
+    box(ops, { p0: [10, 10], p1: [15, 15], distance: 10, name: "B" });
+    box(ops, { p0: [200, 0], p1: [210, 10], distance: 10, name: "C" });
+    const apart = verdict(must(ops.requirement.noOverlap({ prose: "B stays out of A", a: "A", b: "B" }, meta(ops, "no overlap"))));
+    const clear = clearanceReq(ops, { min_mm: 1 });
+    expect(apart.status).toBe("fail");
+    expect(verdict(clear).status).toBe("fail");
+    must(ops.solid.combine({ target: "A", tools: ["C"], operation: "join" }, meta(ops, "join C into A")));
+    expect(statusOf(ops, apart.step)).toMatchObject({ status: "fail" });
+    expectClose(statusOf(ops, apart.step).overlap_mm3!, 5 * 5 * 10);
+    expect(statusOf(ops, clear.feature).status).toBe("fail");
+  });
+});
+
+describe("requirements on a tube, after review", () => {
+  // Value: protects=a tube's bore is a face a requirement can name, and its outer wall another, though both have their
+  // centre on the axis: the gap is measured from the face named; fails_when=faces are told apart by centre alone, so the
+  // bore matches two faces and the requirement is refused (or binds the wall); why_new=outside and native review of the
+  // branch (C2, N1); seam=Replayer.faceIndexOn, facesNamedAt (sameFace); no_claim=faces that share centre and normal.
+  it("measures from a tube's bore, not its outer wall", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const disc = (radii: number[], name: string) => {
+      must(ops.sketch.create({ plane: "XY" }, meta(ops, `${name}'s sketch`)));
+      for (const radius of radii) must(ops.sketch.circleCenter({ center: [0, 0], radius }, meta(ops, "a circle")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      return must(ops.solid.extrude({ distance: 20, name }, meta(ops, name)));
+    };
+    const tube = disc([10, 6], "Tube");
+    disc([4], "Pin");
+    const roles = ops.getState().steps.find((s) => s.stepId === tube.feature)!.topology!.faces.map((f) => f.role);
+    expect(roles).toEqual(expect.arrayContaining(["side:c1", "side:c2"]));
+    const bore = verdict(must(ops.requirement.clearance({ prose: "the pin clears the bore", a: "Tube", b: "Pin", a_faces: [{ step: tube.feature, role: "side:c2" }], min_mm: 1 }, meta(ops, "bore"))));
+    expect(bore.status).toBe("pass");
+    expectClose(bore.nominal_mm!, 2);
+    const wall = verdict(must(ops.requirement.clearance({ prose: "the pin clears the wall", a: "Tube", b: "Pin", a_faces: [{ step: tube.feature, role: "side:c1" }], min_mm: 1 }, meta(ops, "wall"))));
+    expectClose(wall.nominal_mm!, 6);
+  });
+});
+
+describe("requirements, cost per edit, after review", () => {
+  // Value: protects=a requirement naming faces reads its bodies' topology once, not again on every later edit that leaves
+  // the bodies as they were (requirements are evaluated after every replay); fails_when=faceIndexOn asks the kernel for
+  // the whole topology each time; why_new=native review of the branch (N3); seam=Replayer.topologyOf; no_claim=time.
+  it("reads a body's topology once across edits that leave it alone", () => {
+    let calls = 0;
+    const counting = new Proxy(kernel, {
+      get(target, key) {
+        const v = Reflect.get(target, key) as unknown;
+        if (key === "topology") return (...a: unknown[]) => (calls++, (v as (...x: unknown[]) => unknown).apply(target, a));
+        return typeof v === "function" ? (v as (...x: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const ops = new PilotCadOps(counting, solver);
+    const a = box(ops, { name: "A" });
+    box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
+    must(ops.requirement.clearance({ prose: PROSE, a: "A", b: "B", a_faces: [{ step: a.extrude.feature, role: "side:l2" }], min_mm: 1 }, meta(ops, "faces")));
+    const before = calls;
+    for (let k = 0; k < 5; k++) must(ops.execute("document.metadata.set", { values: { project: `P${k}` } }, meta(ops, "a property")));
+    expect(calls - before).toBeLessThanOrEqual(1);
+    expect(statusOf(ops, listed(ops).requirements[0]!.step).status).toBe("pass");
+  });
+});
+
+describe("requirements and contacts, amends after review", () => {
+  // Value: protects=each side of a requirement is judged gone by its own maker: a side whose step does not build is only
+  // missing for now, and moving it needs a reason even while the other side's body was consumed (a conflict);
+  // fails_when=the exemption reads the requirement's status, so the other side's conflict lets a broken side move
+  // silently; why_new=outside review of the branch (C4); seam=amendRequirement's gone; no_claim=the history row.
+  it("needs a reason to move a side whose step does not build, while the other side is a conflict", () => {
+    const { ops, b } = design();
+    box(ops, { p0: [70, 0], p1: [80, 30], name: "C" });
+    box(ops, { p0: [0, 0], p1: [10, 10], name: "D" });
+    const r = clearanceReq(ops, { min_mm: 1 });
+    must(ops.solid.combine({ target: "D", tools: ["A"] }, meta(ops, "A into D")));
+    must(ops.retract(b.rect.feature, meta(ops, "B's outline away")));
+    expect(statusOf(ops, r.feature).status).toBe("conflict");
+    expect(refused(ops.amend(r.feature, { b: "C" }, meta(ops, "move b, no reason")), "BadParams").context).toMatchObject({ pointer: "/params/weaken" });
+  });
+
+  // Value: protects=an amend's entry keeps its own loosening only, and the list gathers every one in order: the log grows
+  // by one row per weakening, not by the whole history each time; fails_when=each amend copies the history before it
+  // (quadratic growth), or the fold keeps only the last amend's; why_new=outside review of the branch (C9);
+  // seam=amendRequirement's decided, the fold of a requirement's amends; no_claim=the row's other fields.
+  it("records each weakening once, and lists them all in order", () => {
+    const { ops } = design();
+    const r = clearanceReq(ops, { min_mm: 1 });
+    must(ops.amend(r.feature, { min_mm: 0.5, weaken: { reason: "first" } }, meta(ops, "looser")));
+    must(ops.amend(r.feature, { min_mm: 0.2, weaken: { reason: "second" } }, meta(ops, "looser still")));
+    const amends = ops.entries().map((e) => e.entry).filter((e) => e.kind === "amend");
+    expect(amends.map((e) => (e.decided?.["weakened"] as unknown[]).length)).toEqual([1, 1]);
+    expect(listed(ops, { history: true }).requirements[0]!.weakened!.map((w) => w.reason)).toEqual(["first", "second"]);
+    const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(listed(fresh, { history: true }).requirements[0]!.weakened!.map((w) => w.reason)).toEqual(["first", "second"]);
+  });
+
+  // Value: protects=an amend checks a requirement's faces on the body it is bound to, renamed or not, never on a new body
+  // that took the old name; fails_when=faces are looked up by the recorded name, so an unrelated amend is refused after a
+  // rename; why_new=outside review of the branch (C10); seam=requirementError's bound names; no_claim=a side moved by the
+  // amend (checked by its new name, as a call's).
+  it("checks an amend's faces on the renamed body, not on one that took its old name", () => {
+    const { ops, a } = design();
+    const r = clearanceReq(ops, { min_mm: 1, a_faces: [{ step: a.extrude.feature, role: "side:l2" }] });
+    must(ops.amend(a.extrude.feature, { name: "Base" }, meta(ops, "rename A")));
+    box(ops, { p0: [0, 100], p1: [10, 110], name: "A" });
+    const amended = must(ops.amend(r.feature, { min_mm: 1.5 }, meta(ops, "tighter")));
+    expect(amended.requirement).toMatchObject({ status: "pass", a: { body: "Base" } });
+  });
+
+  // Value: protects=remove takes the pair its sides name now: a body that took a renamed body's old name removes its own
+  // pair, and the renamed one's stays; fails_when=a saved name is matched before the current bodies; why_new=outside
+  // review of the branch (C5); seam=changeContacts' names; no_claim=a pair whose body is gone (removed by its saved
+  // name, the test above the edges).
+  it("removes the pair the names mean now, not one saved under an old name", () => {
+    const { ops, a } = design();
+    box(ops, { p0: [35, 0], p1: [41, 30], name: "C" });
+    must(ops.assembly.intendedContactAdd({ a: "A", b: "C", reason: "press fit" }, meta(ops, "A and C meet")));
+    must(ops.amend(a.extrude.feature, { name: "Base" }, meta(ops, "rename A")));
+    box(ops, { p0: [38, 0], p1: [45, 30], name: "A" });
+    must(ops.assembly.intendedContactAdd({ a: "A", b: "C", reason: "a second fit" }, meta(ops, "the new A and C meet")));
+    const rm = must(ops.assembly.intendedContactRemove({ a: "A", b: "C" }, meta(ops, "not the new one")));
+    expect(rm.intended_contact).toMatchObject({ removed: { reason: "a second fit" }, count: 1 });
+    expect(must(ops.assembly.intendedContactList())).toMatchObject({ contacts: [{ a: { body: "Base" }, b: { body: "C" }, reason: "press fit" }] });
+  });
+});
+
+describe("requirements, after the second review", () => {
+  // Value: protects=a body inside another is an overlap after a cut of the outer one, which leaves it a compound of one
+  // solid (every cut and join answers a compound); fails_when=kernel.distance hands a one-solid compound to OCCT as it
+  // is, which reads the gap to the nearest wall instead of containment; why_new=native review of the fixes (C1 covered
+  // only compounds of several solids); seam=kernel.distance, solid by solid; no_claim=sheets (measured as they are).
+  it("sees a body inside another after a cut made the outer one a compound of one solid", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [0, 0], p1: [40, 30], distance: 40, extent: "symmetric", name: "A" });
+    box(ops, { p0: [10, 10], p1: [15, 15], distance: 10, name: "B" });
+    box(ops, { p0: [35, 25], p1: [45, 35], distance: 40, extent: "symmetric", name: "Corner" });
+    const apart = verdict(must(ops.requirement.noOverlap({ prose: "B stays out of A", a: "A", b: "B" }, meta(ops, "no overlap"))));
+    must(ops.solid.combine({ target: "A", tools: ["Corner"], operation: "cut" }, meta(ops, "cut a corner off A")));
+    expect(statusOf(ops, apart.step).status).toBe("fail");
+    expectClose(statusOf(ops, apart.step).overlap_mm3!, 5 * 5 * 10);
+    const r = must(ops.read("inspect.interference", { bodies: ["A", "B"] })) as InterferenceResult;
+    expect(r.count).toBe(1);
+  });
+});

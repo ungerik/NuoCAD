@@ -144,7 +144,14 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
   }
   for (const [i, c] of file.calls.entries()) {
     if ("read" in c) {
-      const r = rt.handle({ kind: "read", id: c.read, params: c.params ?? {} });
+      // A read names earlier results as a call does ($<n>: the step id call n made).
+      let params: unknown;
+      try {
+        params = substituteRefs(c.params ?? {}, results as unknown as (Record<string, unknown> | null)[]);
+      } catch (e) {
+        return { ok: false, what: `read ${i} ("${c.intent}"): ${e instanceof Error ? e.message : String(e)}` };
+      }
+      const r = rt.handle({ kind: "read", id: c.read, params });
       if (r.kind !== "read") return { ok: false, what: `read ${i} ("${c.intent}"): the runtime answered ${r.kind}${r.kind === "failed" ? `: ${r.error.what}` : ""}` };
       results.push(null);
       if (c.refused) {

@@ -23,6 +23,8 @@
 
 import { KernelFailure } from "../../kernel/types.js";
 import { exportGateError } from "../dxfops.js";
+import { unmetRow } from "../requirement-params.js";
+import { requirementsGate, unmetRequirements } from "../requirements.js";
 import { badParams, fail, kernelFailed, ok, unresolvedReference, disabled } from "../errors.js";
 import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
@@ -74,6 +76,7 @@ const params = object({
   quality: optional(nullable(caseless(["standard", "fine", "finest"], "how closely the mesh follows curved faces: a chord tolerance of 2e-4, 5e-5 or 1e-5 of each body's size (its box diagonal), at least 0.001 mm; default standard"))),
   chord: optional(nullable(between(MIN_CHORD, MAX_CHORD, "instead of quality: the farthest a facet may stand off a curved face, in mm, the same for every body; coarser gives fewer triangles"))),
   units: optional(nullable(caseless(UNITS, "the unit one coordinate in the file is: mm (default), cm, m, in or ft; the coordinates are scaled to it; a 3MF names it (`<model unit>`), a binary STL's header text names it, since STL itself has no unit field"))),
+  proceed: optional(nullable(flag("true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export writes nothing and lists them (requirements_not_met)"))),
   name: optional(nullable(text(200, "the solid's name, as the file's stem would give it (ASCII STL: `solid <name>`, one ASCII word; binary STL: the header text; not written into a 3MF, whose Title, Designer, Description and LicenseTerms come from the design properties: document.metadata.set); default the one body's name, else \"design\""))),
 });
 
@@ -86,6 +89,7 @@ const result = object({
   bytes: integer("the file's size in bytes"),
   triangles: integer("how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"),
   bodies: array(object({ name: text(), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm") })),
+  requirements_unmet: optional(array(unmetRow, {}, "with proceed: the requirements the file went out with unmet")),
   warnings: array(string("a text the file holds changed: control characters, lone surrogates and noncharacters written as U+FFFD, invisible ones left out (3MF only)")),
 });
 
@@ -122,6 +126,10 @@ export const fileSaveMesh = defineCommand({
     const intents = new Map(doc.folded.steps.map((s) => [s.stepId, s.intent]));
     const gate = exportGateError(doc.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })), ID);
     if (gate) return fail(gate);
+    const unmet = requirementsGate(ID, doc.state.requirements, p.proceed === true);
+    if (unmet) return fail(unmet);
+    const unmetNow = unmetRequirements(doc.state.requirements);
+    const went = unmetNow.length ? { requirements_unmet: unmetNow } : {};
     const all = [...doc.state.bodies.keys()];
     if (!all.length) return fail(disabled(ID, "the design has no body to save", "solid.extrude"));
     const asked = p.bodies ?? [];
@@ -155,7 +163,7 @@ export const fileSaveMesh = defineCommand({
       const { bytes, triangles, warnings } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, threemfMetadata(doc.state.metadata));
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-      return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings });
+      return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings, ...went });
     }
     const solid = asciiWord(named);
     const ascii = p.ascii === true;
@@ -163,10 +171,10 @@ export const fileSaveMesh = defineCommand({
       // ASCII: one byte per character.
       const { text: stl, triangles } = stlAscii(meshes, solid, units);
       if (!triangles) return fail(kernelFailed(ID, "STL export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-      return ok({ format: "StlAscii" as const, units, name: solid, encoding: "text" as const, data: stl, bytes: stl.length, triangles, bodies, warnings: [] });
+      return ok({ format: "StlAscii" as const, units, name: solid, encoding: "text" as const, data: stl, bytes: stl.length, triangles, bodies, warnings: [], ...went });
     }
     const { bytes, triangles } = stlBinary(meshes, solid, units);
     if (!triangles) return fail(kernelFailed(ID, "STL export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
-    return ok({ format: "StlBinary" as const, units, name: solid, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles, bodies, warnings: [] });
+    return ok({ format: "StlBinary" as const, units, name: solid, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles, bodies, warnings: [], ...went });
   },
 });

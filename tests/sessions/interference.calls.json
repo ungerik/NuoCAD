@@ -1,0 +1,25 @@
+{
+  "description": "Interference (inspect.interference): a block, an insert overlapping it by 5 mm and a third block touching the insert; the overlap listed as unintended with its volume, the touching pair not; the pair left out by exclude_pairs; the insert joined into the block with keep_tools, the overlap then intended (combined by that step); the insert narrowed by an amend of its outline, the join following it; the stop, touching both, overlapping neither; a budget of 0 refused.",
+  "calls": [
+    { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "its outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the block", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Block" } } },
+    { "intent": "the insert's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "5 mm into the block", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [35, 0], "p1": [50, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the insert", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Insert" } } },
+    { "intent": "the stop's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "against the insert's far side", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [50, 0], "p1": [60, 30] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the stop", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Stop" } } },
+    { "intent": "what overlaps", "read": "inspect.interference", "params": {}, "expect": { "count": 1, "interferences": [{ "a": "Block", "b": "Insert", "volume_mm3": 3000, "intent": "unintended" }], "pairs_candidate": 2, "pairs_intersected": 2 } },
+    { "intent": "the insert's pair left out", "read": "inspect.interference", "params": { "exclude_pairs": [["Insert", "Block"]] }, "expect": { "count": 0, "pairs_excluded": 1 } },
+    { "intent": "join the insert, keeping it", "call": { "op": "solid.combine", "params": { "target": "Block", "tools": ["Insert"], "keep_tools": true } } },
+    { "intent": "the overlap is meant now", "read": "inspect.interference", "params": { "bodies": ["Block", "Insert"] }, "expect": { "count": 1, "interferences": [{ "volume_mm3": 9000 }] } },
+    { "intent": "a narrower insert", "call": { "op": "amend", "stepId": "$5", "params": { "p0": [45, 0], "p1": [50, 30] } } },
+    { "intent": "the join follows it", "read": "inspect.interference", "params": { "bodies": ["Insert"], "against": "*" }, "expect": { "count": 1, "interferences": [{ "a": "Block", "b": "Insert", "volume_mm3": 3000 }] } },
+    { "intent": "the stop only touches", "read": "inspect.interference", "params": { "bodies": ["Stop"], "against": "*" }, "expect": { "count": 0, "pairs_candidate": 2 } },
+    { "intent": "no time to check", "read": "inspect.interference", "params": { "budget_s": 0 }, "refused": "BadParams" }
+  ]
+}

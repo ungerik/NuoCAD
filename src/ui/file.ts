@@ -12,6 +12,7 @@ import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
+import { isUnmet, type RequirementRow } from "../ops/requirements";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -34,14 +35,29 @@ export interface FileIO {
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
    *  the user cancels. `type`: the kind of file the picker offers (an export's), default a NuoCAD project. */
   save(suggestedName: string, bytes: Uint8Array, handle: unknown, type?: FileAccept): Promise<{ name: string; handle: unknown } | null>;
-  /** Asks the user to confirm dropping unsaved changes. */
+  /** Asks the user to confirm: dropping unsaved changes, or an export while requirements are not met. */
   confirm(text: string): boolean;
+  /** Asks the user for a line of text (why a requirement not met is removed); null when they cancel. Without it, the
+   *  answer is null. */
+  ask?(text: string): string | null;
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
    *  the page itself. */
   read?(bytes: Uint8Array): Promise<DesignRead>;
 }
 
 let io: FileIO | null = null;
+
+/** Asks the person for a line of text; null when they cancel (or nothing can ask). */
+export function askUser(text: string): string | null {
+  return fileIO().ask?.(text) ?? null;
+}
+
+/** Asks the person whether to export although requirements are not met (the plan's Q3): true to go ahead. */
+export function confirmUnmet(what: string, unmet: readonly RequirementRow[]): boolean {
+  const lines = unmet.slice(0, 8).map((r) => `• ${r.prose}: ${r.status}${r.why ? ` (${r.why})` : ""}`);
+  const more = unmet.length > 8 ? `\n…and ${unmet.length - 8} more` : "";
+  return fileIO().confirm(`${what}: ${unmet.length === 1 ? "a requirement is" : `${unmet.length} requirements are`} not met:\n${lines.join("\n")}${more}\n\nExport anyway?`);
+}
 /** Counts the designs Open and New Design put in place of the open one: a Save that returns after one of them must not
  *  name the design that replaced it (two Saves of the same design leave it as it is). */
 let replaced = 0;
@@ -79,10 +95,12 @@ export async function saveExport(suggestedName: string, bytes: Uint8Array, type:
  *  log revision it read. The record is the design's from now on and goes into its file at the next Save, as a voice note
  *  does. `design` is what saveExport answered: when another design was opened while the picker waited, none is added.
  *  Answers the record's id, or why none was added (the export itself stands). */
-export function recordExport(command: string, params: Readonly<Record<string, unknown>>, rev: number, design: number, files: readonly EvidenceFile[]): { id: string } | { error: string } {
+export function recordExport(command: string, params: Readonly<Record<string, unknown>>, rev: number, design: number, files: readonly EvidenceFile[], requirements: readonly RequirementRow[] = []): { id: string } | { error: string } {
   if (design !== replaced) return { error: "another design was opened meanwhile, so no export record was added" };
   const doc = useStore.getState().doc;
-  const r = addEvidence(doc.project ?? newProject(""), { rev, at: new Date().toISOString(), command, params, files });
+  // The requirements at that revision, and those it went out with unmet (the person chose to export anyway).
+  const unmet = requirements.filter((r) => isUnmet(r.status)).map((r) => r.step);
+  const r = addEvidence(doc.project ?? newProject(""), { rev, at: new Date().toISOString(), command, params, files, ...(requirements.length ? { requirements } : {}), ...(unmet.length ? { requirements_unmet: unmet } : {}) });
   if (!r.ok) return { error: r.what };
   useStore.getState().setDoc({ ...doc, project: r.project, changed: true });
   return { id: r.record.id };
@@ -317,6 +335,9 @@ function browserIO(): FileIO {
     },
     confirm(text) {
       return globalThis.confirm(text);
+    },
+    ask(text) {
+      return globalThis.prompt(text);
     },
     read(bytes) {
       return new Promise((resolve) => {

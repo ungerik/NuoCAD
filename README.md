@@ -45,7 +45,8 @@ NuoCAD is built around three pillars:
   silent `ok`.
 - **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
-  and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
+  it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
+  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
   `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
   file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
   `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
@@ -96,6 +97,12 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, and mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body).
+- **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
+  [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
+  `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
+  upstream's intended contacts; requirements in the log (`requirement.clearance`, `requirement.no_overlap`,
+  `requirement.rationale`) checked again on every replay, never loosened without a reason; and the Interference dialog
+  (SOLID › INSPECT) with Make requirement, beside a Requirements folder in the browser.
 - **Canvases and plan scans** (`src/ops/canvas*.ts`, `src/image/`, `src/compute/`, `src/bridge/`,
   [docs/compute-bridge.md](docs/compute-bridge.md)): reference images on a plane or a body's face
   (decals), calibrated, straightened and framed by a sketch; tracing an image into a sketch

@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadCadRuntime, RuntimeClient, type Transport } from "../src/lib/index.js";
 import { answer, callTool, defaultInstructions, defineTool, DEFAULT_TOOLS, listTools, nuocadResources, nuocadTools, refusal, renderCompact, toolContext, wrapTools, type Pushed, type RuntimeEndpoint, type Tool, type ToolContext, type ToolResult } from "../src/lib/mcp.js";
 import { serveRuntime, type WorkerScope } from "../src/lib/worker.js";
+import { MAX_PROSE } from "../src/ops/requirement-params.js";
 
 /** A 40 × 30 × 20 box, as an agent builds it through execute. */
 async function buildBox(tools: Tool[], ctx: ToolContext, prefix = ""): Promise<ToolResult> {
@@ -69,7 +70,8 @@ describe("nuocadTools over a runtime in process", () => {
     expect(conflict.isError).toBe(true);
 
     const listed = await callTool(tools, "list_commands", { filter: ["inspect.*"] }, ctx);
-    expect(listed.structured).toEqual({ commands: [expect.objectContaining({ id: "inspect.measure", effects: "read-only" })] });
+    expect(listed.structured).toEqual({ commands: expect.arrayContaining([expect.objectContaining({ id: "inspect.measure", effects: "read-only" }), expect.objectContaining({ id: "inspect.clearance", effects: "read-only" }), expect.objectContaining({ id: "inspect.gap", effects: "read-only" }), expect.objectContaining({ id: "inspect.interference", effects: "read-only" })]) });
+    expect((listed.structured as { commands: unknown[] }).commands).toHaveLength(4);
     expect(listed.text).toContain("| id | effects | signature | summary |");
     const described = await callTool(tools, "describe_command", { id: "sketch.solve" }, ctx);
     expect(described.structured).toMatchObject({ id: "sketch.solve", registered: true });
@@ -115,6 +117,40 @@ describe("nuocadTools over a runtime in process", () => {
     expect(first.structured).toMatchObject({ revision: 1, operationId: "op-1" });
     expect(again.structured).toMatchObject({ revision: 1, operationId: "op-1" });
     expect(runtime.ops.getState().steps).toHaveLength(1);
+  });
+
+  // Value: protects=the retract tool carries `weaken` to the runtime: an agent retracts a requirement that is not met only
+  // with why, and the log keeps the reason; fails_when=the handler or its input schema drops `weaken`, so a failing
+  // requirement can never be retracted through MCP; why_new=the retract tool gained `weaken` (R4 of
+  // docs/plans/2026-12-16-clearance-requirements.md); seam=none; no_claim=amend's `weaken` (a param of the amend itself).
+  it("retracts a requirement that is not met only with weaken, and keeps the reason", async () => {
+    const runtime = await loadCadRuntime();
+    const ctx = toolContext(runtime);
+    const tools = nuocadTools();
+    // The tool states the op layer's limit on a reason as a literal (its entry loads no op layer): they must agree.
+    const schema = tools.find((t) => t.name === "retract")!.inputSchema as { properties: { weaken: { properties: { reason: { maxLength: number } } } } };
+    expect(schema.properties.weaken.properties.reason.maxLength).toBe(MAX_PROSE);
+    await buildBox(tools, ctx);
+    const steps: [string, Record<string, unknown>][] = [
+      ["sketch.create", { plane: "XY" }],
+      ["sketch.rectangle.two_point", { p0: [42, 0], p1: [60, 30] }],
+      ["sketch.finish", {}],
+      ["solid.extrude", { distance: 20, name: "Pin" }],
+      // 2 mm apart, 5 required: the requirement fails.
+      ["requirement.clearance", { prose: "the pin clears the box", a: "Box", b: "Pin", min_mm: 5 }],
+    ];
+    for (const [id, params] of steps) {
+      const r = await callTool(tools, "execute", { id, params, intent: id, expected_revision: ctx.revision }, ctx);
+      expect(r.isError, r.text).toBeUndefined();
+    }
+    const req = runtime.ops.getState().requirement_rows![0]!;
+    expect(req.status).toBe("fail");
+    const bare = await callTool(tools, "retract", { step_id: req.step, intent: "away", expected_revision: ctx.revision }, ctx);
+    expect(bare).toMatchObject({ isError: true, structured: { error: { code: "BadParams", context: { pointer: "/weaken" } } } });
+    const why = await callTool(tools, "retract", { step_id: req.step, weaken: { reason: "the pin moves in the next revision" }, intent: "away, with why", expected_revision: ctx.revision }, ctx);
+    expect(why.isError, why.text).toBeUndefined();
+    expect(runtime.ops.getState().requirement_rows).toBeUndefined();
+    expect(runtime.ops.entries().at(-1)!.entry).toMatchObject({ kind: "retract", stepId: req.step, weaken: { reason: "the pin moves in the next revision", while: "fail" } });
   });
 });
 

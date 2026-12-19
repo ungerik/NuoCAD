@@ -59,7 +59,7 @@ how it is recorded.
 
 **Scope** is the ledger's `scope` block (`docs/solidcraft-port-ledger.json`), defined by category
 (owner, 2026-12-04): a category is an upstream namespace, and every id in an in-scope namespace is in
-scope, including the ones upstream adds later. That is 551 of upstream's 1181
+scope, including the ones upstream adds later. That is 554 of upstream's 1181
 command ids at `b01cd951` and 75 of its 108 `FeatureKind`
 variants. In scope:
 
@@ -76,6 +76,7 @@ variants. In scope:
 | History and workflow: timeline, folders, copy and paste, undo, repeat | `timeline` 26, `edit` 5 |
 | View and browser: named views, fit, home, visibility, isolate | `view` 50, `browser` 16 |
 | Inspect and analysis | `inspect` 41 |
+| Intended contacts, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts) | `assembly` 3 |
 | Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
 
@@ -244,7 +245,7 @@ product name while a rename is under consideration (gate uc5a). Line counts are 
    id needs a lowercase canonical id before it can come into scope.
 2. **Method = id camel-cased after the namespace.** `solid.extrude` → `ops.solid.extrude(params,
    meta)`; `sketch.rectangle.two_point` → `ops.sketch.rectangleTwoPoint`. One nested interface per
-   upstream namespace with an in-scope id (twenty-five; `docs/cad-api.md` §1). Ids without a typed
+   upstream namespace with an in-scope id (twenty-six; `docs/cad-api.md` §1). Ids without a typed
    method go through `ops.execute(id, params, meta)`; ids with one may still be called through it.
    A read-only command of the registry goes through `ops.read(id, params)` instead, without `meta`
    (`execute` refuses a read).

@@ -409,8 +409,9 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       },
     },
     retract: {
-      description: "Take a step out of the design (Delete): the steps after it rebuild without it; undo brings it back.",
-      inputSchema: { type: "object", properties: { step_id: { type: "string", description: "The step's id (get_state)" }, ...META_PROPERTIES }, required: ["step_id", "intent", "expected_revision"], additionalProperties: false },
+      description: "Take a step out of the design (Delete): the steps after it rebuild without it; undo brings it back. A requirement that is not met is retracted only with `weaken`: why it may go.",
+      // maxLength 2000 is MAX_PROSE of src/ops/requirement-params.ts, written out: this entry loads no op layer (tests/mcp.test.ts checks they agree).
+      inputSchema: { type: "object", properties: { step_id: { type: "string", description: "The step's id (get_state)" }, weaken: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["reason"], additionalProperties: false, description: "Retracting a requirement that fails, conflicts or is unknown: why (the log keeps it)" }, ...META_PROPERTIES }, required: ["step_id", "intent", "expected_revision"], additionalProperties: false },
       annotations: MUTATING,
       async handler(args, ctx) {
         const tool = nameOf("retract");
@@ -418,7 +419,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (outside) return refusal(outside);
         const meta = metaOf(ctx, tool, args);
         if (isError(meta)) return refusal(meta);
-        return mutation(ctx, { op: "retract", stepId: args["step_id"] as string }, meta);
+        const weaken = args["weaken"] as { reason: string } | undefined;
+        return mutation(ctx, { op: "retract", stepId: args["step_id"] as string, ...(weaken ? { weaken } : {}) }, meta);
       },
     },
     resolve: {

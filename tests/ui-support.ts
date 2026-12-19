@@ -29,7 +29,7 @@ function inProcess(rt: CadRuntime): Transport {
 export async function connected(): Promise<CadRuntime> {
   const rt = new CadRuntime(kernel, solver);
   endTool();
-  useStore.setState({ dialog: null, selection: [], hover: null, busy: false, messages: [], status: null, replay: null });
+  useStore.setState({ dialog: null, selection: [], hover: null, busy: false, messages: [], status: null, replay: null, overlay: null });
   await useStore.getState().connect(inProcess(rt));
   view.width = 800;
   view.height = 600;

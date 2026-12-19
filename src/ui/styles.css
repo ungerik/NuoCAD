@@ -189,6 +189,7 @@ input, select, textarea { font: inherit; }
 .chip .x { margin-left: auto; opacity: 0.8; cursor: default; }
 .dialog .error { color: var(--error); font-size: 12.5px; white-space: normal; max-width: 280px; }
 .dialog .hint { color: var(--text_dim); font-size: 12.5px; white-space: normal; max-width: 280px; }
+.dialog .hint.warn { color: var(--error); }
 .dialog .footer { display: flex; align-items: center; gap: 6px; padding: 6px 8px 8px; }
 .dialog .footer .info { width: 14px; height: 14px; border-radius: 7px; border: 1px solid var(--text_dim); color: var(--text_dim); font-size: 10px; display: flex; align-items: center; justify-content: center; }
 .dialog .footer .spacer { flex: 1; }
@@ -221,6 +222,9 @@ input, select, textarea { font: inherit; }
 .cmdline input { width: 520px; height: 20px; background: transparent; border: none; color: var(--text); outline: none; font-size: 13px; }
 .cmdline:focus-within { box-shadow: inset 0 0 0 1px var(--accent); }
 .cmdline input::placeholder { color: var(--text_dim); }
+.cmdline .reqs { color: var(--error); font-size: 11.5px; font-weight: 600; white-space: nowrap; cursor: pointer; background: none; border: 0; padding: 0; font-family: inherit; }
+.cmdline .reqs:hover { text-decoration: underline; }
+.cmdline .reqs:focus-visible { outline: 2px solid var(--error); outline-offset: 2px; }
 .cmdline .log { color: var(--text_dim); font-size: 11.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* ---- timeline, 40 h (timeline.rs:251-508) --------------------------------------------------------------------- */
@@ -485,3 +489,14 @@ input, select, textarea { font: inherit; }
 .svg-preview g:hover path:not(.hit) { stroke: var(--accent); opacity: 1; }
 .svg-preview .caption { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text_dim); }
 .svg-preview .caption .btn { min-width: 0; height: 20px; font-size: 12px; }
+/* Interference results (dialogs_assembly.rs interference_rows): a group per kind, its rows pair and value. */
+.dialog .results { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; max-width: 260px; }
+.dialog .results .head { color: var(--text_dim); font-weight: 600; }
+.dialog .results .group.error .head { color: var(--error); }
+.dialog .results .row { display: flex; justify-content: space-between; gap: 8px; }
+.dialog .results .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A requirement's status in the browser: met green, not met (fail, conflict, unknown) red, rationale dim. */
+.brow .badge.req { font-weight: 700; }
+.brow .badge.req.pass { color: var(--form_success); }
+.brow .badge.req.fail, .brow .badge.req.conflict, .brow .badge.req.unknown { color: var(--error); }
+.brow .badge.req.inert { color: var(--text_dim); }

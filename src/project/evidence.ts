@@ -17,6 +17,7 @@
 import { sha256Bytes } from "../util/sha256.js";
 import type { Project } from "./container.js";
 import { isRecord } from "../util/json.js";
+import type { RequirementRow } from "../ops/requirements.js";
 
 export const EVIDENCE_INDEX = "evidence.jsonl";
 export const EVIDENCE_SCHEMA = 1;
@@ -44,6 +45,11 @@ export interface ExportEvidence {
   readonly command: string;
   readonly params: Readonly<Record<string, unknown>>;
   readonly files: readonly EvidenceFile[];
+  /** The design's requirements at `rev` (src/ops/requirements.ts RequirementRow), when it has any: what a pass covered. */
+  readonly requirements?: readonly RequirementRow[];
+  /** The requirements the export went out with unmet (fail, conflict, unknown), after the person or agent chose to
+   *  proceed (the plan's Q3). */
+  readonly requirements_unmet?: readonly string[];
 }
 
 /** A file's evidence: its name, size and SHA-256, with an archive's members. */

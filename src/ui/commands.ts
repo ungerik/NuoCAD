@@ -103,6 +103,7 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "solid.emboss",
   "solid.engrave",
   "inspect.measure",
+  "inspect.interference",
   "sketch.inspect",
   "sketch.toggle_driven",
   "sketch.delete",
@@ -143,8 +144,8 @@ const PROMOTED_COUNT: Record<string, number> = {
 };
 const PROMOTED_IDS: Record<string, readonly string[]> = {
   "SKETCH/CREATE": ["sketch.line", "sketch.rectangle.two_point", "sketch.circle.center", "sketch.arc.three_point", "sketch.slot.center_to_center", "sketch.polygon.inscribed", "sketch.spline.fit_point", "sketch.point"],
-  // Upstream promotes Interference and Bill of Materials here, both outside the port scope.
-  "SOLID/INSPECT": ["inspect.measure", "inspect.section"],
+  // Upstream promotes Bill of Materials here too, outside the port scope.
+  "SOLID/INSPECT": ["inspect.measure", "inspect.interference", "inspect.section"],
   "SOLID/CONFIGURE": ["parameters.change"],
   // As upstream's SECTIONS at 54dafd85 (workspace.rs:869-917, MODEL › MODIFY at :676): the registry's order would
   // promote commands NuoCAD has not ported ahead of these.

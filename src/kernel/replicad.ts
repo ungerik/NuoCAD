@@ -46,6 +46,7 @@ import {
   type Body,
   type BooleanOperation,
   type BooleanResult,
+  type BodyDistance,
   type RoledBody,
   type FilletNames,
   type EdgeCurve,
@@ -619,6 +620,72 @@ export class ReplicadKernel implements GeometryKernel {
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("meets", e, "two bodies");
+    }
+  }
+
+  distance(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[], shift?: Vec3): BodyDistance {
+    refuseIfTrapped("distance");
+    const o = getOC() as unknown as OcBoolean;
+    const summary = `two bodies${aFaces ? `, ${aFaces.length} face(s) of the first` : ""}${bFaces ? `, ${bFaces.length} face(s) of the second` : ""}${shift ? `, the first moved by ${JSON.stringify(shift)}` : ""}`;
+    const made: unknown[] = [];
+    try {
+      // Only the faces asked for, as one compound: the rest of the body takes no part. A moved copy keeps the face order.
+      const pick = (body: Body, faces: readonly number[] | undefined, which: string, by?: Vec3) => {
+        let shape = (body as ReplicadBody).shape;
+        if (by) {
+          shape = shape.clone().translate([by[0], by[1], by[2]]) as Shape3D;
+          made.push(shape);
+        }
+        if (!faces) return shape.wrapped;
+        const all = shape.faces;
+        const bad = faces.find((k) => !Number.isInteger(k) || k < 0 || k >= all.length);
+        if (bad !== undefined || !faces.length) {
+          free(...all);
+          throw new KernelFailure("distance", bad === undefined ? `no face of the ${which} body to measure from` : `the ${which} body has no face ${bad}`, summary);
+        }
+        const compound = makeCompound(faces.map((k) => all[k]!) as never);
+        made.push(compound, ...all);
+        return (compound as unknown as { wrapped: unknown }).wrapped;
+      };
+      const one = (x: unknown, y: unknown, whole: boolean): BodyDistance => {
+        const d = new o.BRepExtrema_DistShapeShape(x, y);
+        try {
+          if (!d.IsDone() || d.NbSolution() < 1) throw new KernelFailure("distance", "the kernel could not measure the distance between the bodies", summary);
+          const p1 = d.PointOnShape1(1), p2 = d.PointOnShape2(1);
+          try {
+            const inner = whole && d.InnerSolution();
+            return { distance: inner ? 0 : d.Value(), from: [p1.X(), p1.Y(), p1.Z()], to: [p2.X(), p2.Y(), p2.Z()], inner };
+          } finally {
+            p1.delete(), p2.delete();
+          }
+        } finally {
+          d.delete();
+        }
+      };
+      const x = pick(a, aFaces, "first", shift), y = pick(b, bFaces, "second");
+      if (aFaces || bFaces) return one(x, y, false);
+      // OCCT tells one solid inside another (InnerSolution) only between two solids: a body a boolean left as a compound
+      // (of one solid, as every cut and join answers, or of several after a disjoint join) would read the gap to its
+      // nearest wall instead. So solid by solid, the nearest pair counting; a side without a solid (a sheet) as it is.
+      const xs = explore(x as Occ, "TopAbs_SOLID"), ys = explore(y as Occ, "TopAbs_SOLID");
+      try {
+        let best: BodyDistance | undefined;
+        for (const sx of xs.length ? xs : [x]) {
+          for (const sy of ys.length ? ys : [y]) {
+            const r = one(sx, sy, true);
+            if (!best || r.distance < best.distance) best = r;
+            if (best.inner) return best;
+          }
+        }
+        return best!;
+      } finally {
+        freeAll(xs), freeAll(ys);
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("distance", e, summary);
+    } finally {
+      free(...made);
     }
   }
 
@@ -1933,9 +2000,15 @@ interface OcBoolean {
   BRepAlgoAPI_Common: new () => OcBooleanBuilder;
   NCollection_List_TopoDS_Shape: new (from?: unknown) => OcShapeList;
   BRepCheck_Analyzer: new (s: unknown, geom?: boolean) => { IsValid(): boolean; delete(): void };
-  BRepExtrema_DistShapeShape: new (a: unknown, b: unknown) => { IsDone(): boolean; Value(): number; InnerSolution(): boolean; delete(): void };
+  BRepExtrema_DistShapeShape: new (a: unknown, b: unknown) => { IsDone(): boolean; Value(): number; InnerSolution(): boolean; NbSolution(): number; PointOnShape1(n: number): OcPnt; PointOnShape2(n: number): OcPnt; delete(): void };
   TopAbs_ShapeEnum: { TopAbs_SOLID: unknown };
   TopExp_Explorer: new (s: unknown, kind: unknown, avoid?: unknown) => { More(): boolean; Next(): void; delete(): void };
+}
+interface OcPnt {
+  X(): number;
+  Y(): number;
+  Z(): number;
+  delete(): void;
 }
 interface OcShapeList {
   Append(s: unknown): unknown;
@@ -2082,7 +2155,7 @@ type OccMember =
   | "BRepOffsetAPI_MakeOffsetShape" | "BRepOffsetAPI_ThruSections" | "BRepPrimAPI_MakePrism" | "Message_ProgressRange"
   | "ReplicadShapeHasher" | "ShapeFix_Face" | "ShapeFix_Solid" | "BRepBuilderAPI_MakeFace" | "TopExp_Explorer" | "TopoDS" | "gp_Vec"
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
-  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SHAPE";
+  | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;
@@ -2099,8 +2172,8 @@ function listItems(l: Occ): Occ[] {
   return out;
 }
 
-/** The sub-shapes of `shape` of one type (TopAbs_FACE, TopAbs_EDGE, TopAbs_SHELL), in explorer order, repeats kept. */
-function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL"): Occ[] {
+/** The sub-shapes of `shape` of one type (TopAbs_FACE, TopAbs_EDGE, TopAbs_SHELL, TopAbs_SOLID), in explorer order, repeats kept. */
+function explore(shape: Occ, type: "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID"): Occ[] {
   const o = occ();
   const ex = new o.TopExp_Explorer(shape, o.TopAbs_ShapeEnum[type], o.TopAbs_ShapeEnum.TopAbs_SHAPE);
   const out: Occ[] = [];

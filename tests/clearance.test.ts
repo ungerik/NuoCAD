@@ -1,0 +1,420 @@
+// inspect.clearance (upstream crates/engine/src/cmd/clearance.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223), called
+// through PilotCadOps.read as an agent calls it. The oracle values are exact for boxes: a gap is the distance between
+// parallel faces, an overlap the volume of the shared box.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import type { ClearanceResult } from "../src/ops/commands/inspect.clearance.js";
+import type { GapResult } from "../src/ops/commands/inspect.gap.js";
+import { directionalGap, GAP_STEPS, GAP_TRAVEL_MM, measureGap, type GapReads } from "../src/ops/clearance.js";
+import type { ReplayState } from "../src/ops/replay.js";
+import { KernelFailure, type Body, type BodyDistance, type Vec3 } from "../src/kernel/types.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
+
+/** A: 40 × 30 × 20 from the origin. B: 18 wide, 2 mm past A in x (x 42..60). C: overlaps A by 5 × 30 × 20 (x 35..50,
+ *  further along y so it stays clear of B). */
+function design() {
+  const ops = new PilotCadOps(kernel, solver);
+  const a = box(ops, { name: "A" }).extrude;
+  const b = box(ops, { p0: [42, 0], p1: [60, 30], name: "B" }).extrude;
+  return { ops, a, b };
+}
+
+const clearance = (ops: PilotCadOps, params: Record<string, unknown> = {}) => must(ops.read("inspect.clearance", params)) as ClearanceResult;
+
+describe("inspect.clearance", () => {
+  // Value: protects=upstream's near list: a pair closer than `clearance` is listed with its exact distance and closest
+  // points, and NuoCAD names the faces there by step and role; fails_when=the distance is measured on a mesh, a clearance
+  // of 2 lists a pair 2 apart (upstream's test is strict), or the faces are not A's +x side and B's -x side;
+  // why_new=no command measured between bodies; seam=GeometryKernel.distance, Replayer.facesNamedAt; no_claim=the order of
+  // faces at an edge.
+  it("lists a pair closer than the clearance with its distance, closest points and faces", () => {
+    const { ops, a, b } = design();
+    const none = clearance(ops, { clearance: 2 });
+    expect(none.near).toEqual([]);
+    expect(none.pairs_checked).toBe(1);
+    const r = clearance(ops, { clearance: 2.5 });
+    expect(r.overlaps).toEqual([]);
+    expect(r.near).toHaveLength(1);
+    const n = r.near[0]!;
+    expect([n.a, n.b]).toEqual(["A", "B"]);
+    expectClose(n.distance_mm, 2);
+    expectClose(n.from[0], 40);
+    expectClose(n.to[0], 42);
+    expect(n.a_side.maker).toBe(a.feature);
+    expect(n.b_side.maker).toBe(b.feature);
+    // The closest points of two parallel faces lie on A's wall at x 40 and B's wall at x 42 (an edge or corner of them).
+    const walls = (side: typeof n.a_side) => side.faces.map((f) => f.role);
+    expect(walls(n.a_side)).toContain("side:l2");
+    expect(walls(n.b_side)).toContain("side:l4");
+    expect(r.pairs_reused).toBe(1);
+  });
+
+  // Value: protects=upstream's overlaps: volume, box and centre of the shared part, and a pair that only touches is contact
+  // (not near at clearance 0, near at 0 with a clearance); fails_when=an overlap is reported as near, or contact as an
+  // overlap; why_new=as above; seam=Replayer.overlapOf (GeometryKernel.boolean intersect); no_claim=area beyond positive.
+  it("measures an overlap's volume, box and centre, and counts touching as contact", () => {
+    const { ops } = design();
+    box(ops, { p0: [35, 0], p1: [50, 30], name: "C" });
+    const r = clearance(ops, { bodies: ["A", "C"] });
+    expect(r.overlaps).toHaveLength(1);
+    const o = r.overlaps[0]!;
+    expectClose(o.volume_mm3, 5 * 30 * 20);
+    expectClose([...o.bbox.min, ...o.bbox.max], [35, 0, 0, 40, 30, 20], 1e-4);
+    expectClose(o.center, [37.5, 15, 10]);
+    expect(o.area_mm2).toBeGreaterThan(0);
+
+    const touch = new PilotCadOps(kernel, solver);
+    box(touch, { name: "A" });
+    box(touch, { p0: [40, 0], p1: [60, 30], name: "D" });
+    expect(clearance(touch)).toMatchObject({ overlaps: [], near: [] });
+    const c = clearance(touch, { clearance: 1 });
+    expect(c.overlaps).toEqual([]);
+    expect(c.near).toHaveLength(1);
+    expect(c.near[0]!.distance_mm).toBe(0);
+  });
+
+  // Value: protects=upstream's pair selection: `against` pairs only across the two lists, `pairs` names exactly the
+  // pairs, boxes rule far pairs out, `nearest` lists each body's nearest others; fails_when=pairs inside `against` are
+  // checked, or a far pair is measured; why_new=as above; seam=clearance() selection; no_claim=timings.
+  it("selects pairs by bodies, against and pairs, prunes by boxes, and lists the nearest", () => {
+    const { ops } = design();
+    box(ops, { p0: [200, 0], p1: [210, 10], name: "Far" });
+    const all = clearance(ops, { clearance: 5, nearest: 2 });
+    expect(all.bodies).toBe(3);
+    expect(all.pairs_checked).toBe(1);
+    expect(all.pairs_pruned).toBe(2);
+    expect(all.near.map((n) => [n.a, n.b])).toEqual([["A", "B"]]);
+    expect(all.nearest["A"]!.map((x) => x.body)).toEqual(["B", "Far"]);
+    expectClose(all.nearest["A"]![0]!.distance_mm, 2);
+    expectClose(all.nearest["A"]![1]!.distance_mm, 160);
+    const against = clearance(ops, { bodies: ["A"], against: ["Far"], clearance: 500 });
+    expect(against.near.map((n) => [n.a, n.b])).toEqual([["A", "Far"]]);
+    const listed = clearance(ops, { pairs: [["Far", "B"], ["B", "Far"]], clearance: 500 });
+    expect(listed.pairs_checked).toBe(1);
+    expect(listed.near.map((n) => [n.a, n.b])).toEqual([["B", "Far"]]);
+    expect(clearance(ops, { bodies: ["A"] }).note).toMatch(/nothing was checked/);
+  });
+
+  // Value: protects=upstream's refusals: `pairs` with `bodies`, a body paired with itself, a clearance out of range, and a
+  // name that is no body (NuoCAD: UnresolvedReference listing the bodies); fails_when=any is accepted; why_new=as above;
+  // seam=the schema and clearance(); no_claim=the wording beyond the pointer.
+  it("refuses pairs with bodies, a body paired with itself, a range and an unknown body", () => {
+    const { ops } = design();
+    expect(refused(ops.read("inspect.clearance", { pairs: [["A", "B"]], bodies: ["A"] }), "BadParams").context).toMatchObject({ pointer: "/pairs" });
+    expect(refused(ops.read("inspect.clearance", { pairs: [["A", "A"]] }), "BadParams").context).toMatchObject({ pointer: "/pairs/0" });
+    expect(refused(ops.read("inspect.clearance", { clearance: -1 }), "BadParams").context).toMatchObject({ pointer: "/clearance" });
+    const unknown = refused(ops.read("inspect.clearance", { bodies: ["A", "Nope"] }), "UnresolvedReference");
+    expect(unknown.context).toMatchObject({ pointer: "/bodies/1", candidates: ["A", "B"] });
+  });
+
+  // Value: protects=the kernel seam's face narrowing: a distance between chosen faces ignores the rest of each body;
+  // fails_when=the faces are ignored (the shortest gap comes back) or an index past the body is accepted; why_new=the seam
+  // gained distance(a, b, aFaces, bFaces); seam=GeometryKernel.distance; no_claim=closest points at ties.
+  it("measures between chosen faces only, and refuses a face the body does not have", () => {
+    const { ops } = design();
+    const bodies = new Map(ops.displayBodies().map((x) => [x.name, x.body]));
+    const a = bodies.get("A")!, b = bodies.get("B")!;
+    const top = kernel.topology(a).faces.find((f) => Math.abs(f.center[2] - 20) < 1e-9)!.index;
+    const bottom = kernel.topology(b).faces.find((f) => Math.abs(f.center[2]) < 1e-9)!.index;
+    expectClose(kernel.distance(a, b).distance, 2);
+    // A's top (z 20, x 0..40) and B's bottom (z 0, x 42..60): 2 across and 20 down.
+    expectClose(kernel.distance(a, b, [top], [bottom]).distance, Math.hypot(2, 20));
+    expect(() => kernel.distance(a, b, [99])).toThrow(/has no face 99/);
+    // `shift` measures a moved: 1 mm toward B leaves 1 mm.
+    expectClose(kernel.distance(a, b, undefined, undefined, [1, 0, 0]).distance, 1);
+  });
+
+  // Value: protects=NuoCAD's `evidence`: each overlap carries the shared volume's triangles, inside the overlap's box, for
+  // the view to draw in red; without it no triangles are sent; fails_when=the mesh is another body's or missing;
+  // why_new=R6 of docs/plans/2026-12-16-clearance-requirements.md (the overlay); seam=Replayer.overlapMesh;
+  // no_claim=the triangle count (the kernel's mesher).
+  it("sends the shared volume's triangles with evidence", () => {
+    const { ops } = design();
+    box(ops, { p0: [35, 0], p1: [41, 30], name: "C" });
+    expect(clearance(ops).overlaps[0]!.evidence_mesh).toBeUndefined();
+    const o = clearance(ops, { evidence: true }).overlaps[0]!;
+    const m = o.evidence_mesh!;
+    expect(m.indices.length).toBeGreaterThan(0);
+    expect(m.indices.length % 3).toBe(0);
+    expect(Math.max(...m.indices)).toBeLessThan(m.positions.length / 3);
+    for (let k = 0; k < m.positions.length; k++) {
+      const axis = k % 3;
+      expect(m.positions[k]!).toBeGreaterThanOrEqual(o.bbox.min[axis]! - 1e-3);
+      expect(m.positions[k]!).toBeLessThanOrEqual(o.bbox.max[axis]! + 1e-3);
+    }
+  });
+});
+
+/** A 10 mm cube (Chip) under an L-shaped lid (Lid): a plate 3 mm above the cube's top (z 13..15) and a wall 1 mm past
+ *  its side (x 11..13, z 0..13), both 10 deep in y. */
+function chipUnderLid() {
+  const ops = new PilotCadOps(kernel, solver);
+  const chip = box(ops, { p1: [10, 10], distance: 10, name: "Chip" }).extrude;
+  must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the lid's section")));
+  // On XZ a sketch's y runs along world -z.
+  const section: [number, number][] = [[-5, 13], [11, 13], [11, 0], [13, 0], [13, 13], [30, 13], [30, 15], [-5, 15]];
+  must(ops.sketch.line({ points: section.map(([x, z]) => [x, -z]), closed: true }, meta(ops, "the lid's L")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  const lid = must(ops.solid.extrude({ distance: 10, name: "Lid" }, meta(ops, "the lid")));
+  return { ops, chip, lid };
+}
+
+const gap = (ops: PilotCadOps, params: Record<string, unknown>) => must(ops.read("inspect.gap", params)) as GapResult;
+
+describe("inspect.gap", () => {
+  // Value: protects=the directional gap (the plugin's "axial gap above the chip, not the sidewall"): along z the chip
+  // travels 3 before it meets the lid's plate while the shortest gap is 1 (the wall), and a tilted direction meets the
+  // wall; fails_when=the directional gap returns the shortest distance, overshoots the plate, or a tilted walk misses the
+  // wall; why_new=no command measured a gap along a direction; seam=clearance.ts directionalGap, Replayer.gapAlong;
+  // no_claim=the closest points' faces at a corner.
+  it("measures the gap along an axis, a vector and a face's normal beside the shortest gap", () => {
+    const { ops, chip } = chipUnderLid();
+    const shortest = gap(ops, { a: "Chip", b: "Lid" });
+    expect(shortest.measured).toBe("shortest_3d");
+    expectClose(shortest.gap_mm!, 1);
+    const up = gap(ops, { a: "Chip", b: "Lid", along: "z" });
+    expect(up).toMatchObject({ measured: "along", along: [0, 0, 1], unknown: null, overlap_mm3: null });
+    expectClose(up.gap_mm!, 3);
+    expectClose(up.shortest_mm!, 1);
+    expectClose(up.from![2], 10);
+    expectClose(up.to![2], 13);
+    expect(up.a_side!.faces.map((f) => f.role)).toContain("top");
+    expectClose(gap(ops, { a: "Chip", b: "Lid", along: [1, 0, 1] }).gap_mm!, Math.SQRT2);
+    expectClose(gap(ops, { a: "Chip", b: "Lid", along: { normal: { step: chip.feature, role: "top" } } }).gap_mm!, 3);
+    expectClose(gap(ops, { a: "Chip", b: "Lid", along: { normal: { step: chip.feature, role: "side:l2" } } }).gap_mm!, 1);
+    // Only the chip's top takes part: still 3 along z, and the shortest from the top's edge to the wall is 1.
+    expectClose(gap(ops, { a: "Chip", b: "Lid", a_faces: [{ step: chip.feature, role: "top" }], along: "z" }).gap_mm!, 3);
+  });
+
+  // Value: protects=a direction with nothing ahead is unknown, never a pass, and bodies that overlap have no gap;
+  // fails_when=a walk away from the lid reports a number, or an overlap reports a gap; why_new=as above;
+  // seam=directionalGap's reach, measureGap's overlap check; no_claim=the wording beyond its gist.
+  it("is unknown with nothing ahead, none when the bodies overlap, and names a lost face", () => {
+    const { ops, chip } = chipUnderLid();
+    const down = gap(ops, { a: "Chip", b: "Lid", along: "-z" });
+    expect(down.gap_mm).toBeNull();
+    expect(down.unknown).toMatch(/nothing of b lies ahead/);
+    expect(gap(ops, { a: "Chip", b: "Lid", along: "-x" }).unknown).toMatch(/nothing of b lies ahead/);
+    expect(gap(ops, { a: "Chip", b: "Lid", along: [0, 0, 0] }).unknown).toMatch(/zero vector/);
+    const lost = gap(ops, { a: "Chip", b: "Lid", a_faces: [{ step: chip.feature, role: "side:l9" }] });
+    expect(lost.lost).toMatchObject({ side: "a", error: expect.stringMatching(/does not exist/) });
+    expect(lost.lost!.candidates).toContain("top");
+    box(ops, { p0: [5, 5], p1: [8, 8], distance: 12, name: "Pin" });
+    const pinned = gap(ops, { a: "Chip", b: "Pin", along: "z" });
+    expect(pinned.gap_mm).toBeNull();
+    expectClose(pinned.overlap_mm3!, 3 * 3 * 10);
+    refused(ops.read("inspect.gap", { a: "Chip", b: "Chip" }), "BadParams");
+  });
+
+  // Value: protects=a body beside the other, out of its path, is unknown at once: the walk would otherwise step by the
+  // sideways hair up to GAP_STEPS exact distances on every replay; one in the path is still walked; fails_when=the box
+  // shadows are not compared before the walk, or compared so that a body ahead is missed; why_new=review of R1b;
+  // seam=directionalGap; no_claim=bodies whose boxes' shadows meet but whose shapes do not (still walked).
+  it("gives up at once on a body beside the path, and still walks to one ahead", () => {
+    const counted = (gapAt: (t: number) => number) => {
+      let calls = 0;
+      const distance = (shift: Vec3) => {
+        calls++;
+        const d = Math.max(0, gapAt(shift[2]));
+        return { distance: d, from: [0, 0, 10 + shift[2]] as Vec3, to: [0, 0, 10 + shift[2] + d] as Vec3, inner: false };
+      };
+      return { distance, calls: () => calls };
+    };
+    const a = { min: [0, 0, 0] as Vec3, max: [10, 10, 100] as Vec3 };
+    const beside = counted(() => 0.05);
+    expect(directionalGap(beside.distance, { a, b: { min: [10.05, 0, 0], max: [20, 10, 100] } }, [0, 0, 1])).toMatchObject({ unknown: expect.stringMatching(/nothing of b lies ahead/) });
+    expect(beside.calls()).toBe(0);
+    const ahead = counted((t) => 3 - t);
+    const hit = directionalGap(ahead.distance, { a: { min: [0, 0, 0], max: [10, 10, 10] }, b: { min: [2, 2, 13], max: [8, 8, 20] } }, [0, 0, 1]);
+    expect(hit).toMatchObject({ gap: 3 });
+    expect(ahead.calls()).toBe(2);
+  });
+
+  // Value: protects=a grazing walk (b ahead, a sliding past it at a hair's distance) that has not touched within GAP_STEPS
+  // exact distances is unknown, never the distance walked; fails_when=the loop's end returns {gap: t}, or the cap is lost
+  // and the walk runs on; why_new=plan audit of R1b (the cap had no test); seam=none; no_claim=how small a hair the kernel
+  // measures.
+  it("is unknown, never a gap, when a grazing walk does not settle within GAP_STEPS steps", () => {
+    let calls = 0;
+    const graze = (shift: Vec3) => {
+      calls++;
+      return { distance: 1e-3, from: [0, 0, 10 + shift[2]] as Vec3, to: [0, 0, 10.001 + shift[2]] as Vec3, inner: false };
+    };
+    // b reaches 90 mm past a's top, so the walk (1 µm a step, 1.024 mm in all) never passes it.
+    const r = directionalGap(graze, { a: { min: [0, 0, 0], max: [10, 10, 10] }, b: { min: [0, 0, 10.001], max: [10, 10, 100] } }, [0, 0, 1]);
+    expect(r).toEqual({ unknown: expect.stringMatching(new RegExp(`did not settle within ${GAP_STEPS} steps`)) });
+    expect(calls).toBe(GAP_STEPS);
+  });
+
+  // Value: protects=`along: {normal}` is the named face's outward normal as built: a sloped face gives a diagonal, and the
+  // direction turns when an amend tilts the face (the reference keeps its role); fails_when=the normal is a world axis,
+  // points inward (nothing ahead), or is read once and kept after the amend; why_new=plan audit of R1b (only axis-aligned
+  // faces were tested); seam=none; no_claim=curved faces (unknown by design).
+  it("takes a sloped face's outward normal as the direction, and turns it when the slope is amended", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    // On XZ a sketch's y runs along world -z. The wedge: x ≥ 0, z ≥ 0, x + z ≤ 10; the block: x 10..20, z 10..20.
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the wedge's section")));
+    const tri = must(ops.sketch.line({ points: [[0, 0], [10, 0], [0, -10]], closed: true }, meta(ops, "a right triangle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const wedge = must(ops.solid.extrude({ distance: 10, name: "Wedge" }, meta(ops, "the wedge")));
+    must(ops.sketch.create({ plane: "XZ" }, meta(ops, "the block's section")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, -10], p1: [20, -20] }, meta(ops, "beyond the slope")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 10, name: "Block" }, meta(ops, "the block")));
+    const slope = ops.getState().steps.find((s) => s.stepId === wedge.feature)!.topology!.faces.find((f) => Math.abs(f.center[0] - 5) < 1e-6 && Math.abs(f.center[2] - 5) < 1e-6)!.role;
+    const along = { normal: { step: wedge.feature, role: slope } };
+    // Along the slope's normal (1, 0, 1)/√2 the slope meets the block's near edge after 5√2; straight up it takes 10.
+    const g = gap(ops, { a: "Wedge", b: "Block", along });
+    expectClose(g.along!, [Math.SQRT1_2, 0, Math.SQRT1_2]);
+    expectClose(g.gap_mm!, 5 * Math.SQRT2);
+    expectClose(gap(ops, { a: "Wedge", b: "Block", along: "z" }).gap_mm!, 10, 1e-5);
+    // The apex raised to z 20: the slope 2x + z = 20, its normal (2, 0, 1)/√5; it meets the block's edge (10, 10) after 2√5.
+    must(ops.amend(tri.feature, { points: [[0, 0], [10, 0], [0, -20]] }, meta(ops, "a steeper slope")));
+    const turned = gap(ops, { a: "Wedge", b: "Block", along });
+    expectClose(turned.along!, [2 / Math.sqrt(5), 0, 1 / Math.sqrt(5)]);
+    expectClose(turned.gap_mm!, 2 * Math.sqrt(5));
+  });
+
+  // Value: protects=a shared volume at the noise of a touching pair's boolean is contact (a gap of 0), not an overlap, for
+  // a requirement and inspect.gap; a real one is an overlap; fails_when=any volume above 0 fails a clearance or no_overlap
+  // requirement; why_new=review of R3 (requirements measured with a minimum volume of 0); seam=measureGap, sliverVolume;
+  // no_claim=OCCT's own slivers (stubbed here, as their size is the kernel's).
+  it("counts a sliver of shared volume as contact and more as an overlap", () => {
+    const box10 = { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 };
+    const reads = (volume: number): GapReads => ({
+      distanceBetween: () => ({ distance: 0, from: [10, 5, 5], to: [10, 5, 5], inner: false }),
+      overlapOf: () => ({ volume_mm3: volume, area_mm2: 0, bbox: box10, center: [10, 5, 5] }),
+      measure: () => ({ closed: true, volume_mm3: 1000, area_mm2: 600, center_of_mass: [5, 5, 5], bbox: box10, faces: 6, edges: 12 }),
+      facesNamedAt: () => [],
+      gapAlong: () => ({ unknown: "not used" }),
+      faceIndexOn: () => ({ error: "not used", candidates: [] }),
+      faceNormal: () => null,
+    });
+    const body = {} as Body;
+    const state = { bodies: new Map([["A", { body, step: "a", maker: "a" }], ["B", { body, step: "b", maker: "b" }]]) } as unknown as ReplayState;
+    // The threshold: 1e-9 × (the box diagonal, 17.3 mm)³ ≈ 5.2e-6 mm³.
+    expect(measureGap(state, reads(1e-10), { name: "A" }, { name: "B" })).toMatchObject({ overlap_mm3: null, nominal_mm: 0 });
+    expect(measureGap(state, reads(0.5), { name: "A" }, { name: "B" })).toMatchObject({ overlap_mm3: 0.5, nominal_mm: null });
+  });
+});
+
+/** The real kernel with its distance replaced: what a kernel that cannot measure, or measures nonsense, answers. */
+function kernelWithDistance(distance: (...args: Parameters<typeof kernel.distance>) => BodyDistance): typeof kernel {
+  return new Proxy(kernel, {
+    get(target, key) {
+      if (key === "distance") return distance;
+      const v = Reflect.get(target, key) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+/** Reads for measureGap around one distance answer (and a directional gap), two 10 mm cubes apart. */
+function stubReads(distance: () => BodyDistance, gapAlong: GapReads["gapAlong"] = () => ({ unknown: "not used" })): { reads: GapReads; state: ReplayState } {
+  const box10 = { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 };
+  const reads: GapReads = {
+    distanceBetween: distance,
+    overlapOf: () => null,
+    measure: () => ({ closed: true, volume_mm3: 1000, area_mm2: 600, center_of_mass: [5, 5, 5], bbox: box10, faces: 6, edges: 12 }),
+    facesNamedAt: () => [],
+    gapAlong,
+    faceIndexOn: () => ({ error: "not used", candidates: [] }),
+    faceNormal: () => null,
+  };
+  const body = {} as Body;
+  const state = { bodies: new Map([["A", { body, step: "a", maker: "a" }], ["B", { body, step: "b", maker: "b" }]]) } as unknown as ReplayState;
+  return { reads, state };
+}
+
+describe("clearance, after review", () => {
+  // Value: protects=a contact found a hair apart across faces met at a shallow angle is not a gap of the distance walked:
+  // a still travels the hair over the cosine, which is added, or the gap is unknown past GAP_TRAVEL_MM; fails_when=the
+  // walk stops at a separation below GAP_CONTACT_MM and reports the travel so far, short by up to d / cos (a max_mm would
+  // pass a gap that is over it); why_new=outside review of the branch (C7); seam=directionalGap; no_claim=curved faces,
+  // where d / cos is an estimate.
+  it("adds the travel a shallow contact still needs, or is unknown when it is too much", () => {
+    // b is the half-space n·x >= c ahead of a point a at the origin that moves along +x; n is nearly normal to x.
+    const plane = (cos: number, c: number) => (shift: Vec3): BodyDistance => {
+      const n: Vec3 = [cos, Math.sqrt(1 - cos * cos), 0];
+      const d = c - (n[0] * shift[0] + n[1] * shift[1] + n[2] * shift[2]);
+      return { distance: Math.max(d, 0), from: shift, to: [shift[0] + n[0] * d, shift[1] + n[1] * d, shift[2]], inner: false };
+    };
+    const boxes = { a: { min: [0, 0, 0] as Vec3, max: [1, 1, 1] as Vec3 }, b: { min: [0, 0, 0] as Vec3, max: [100, 100, 1] as Vec3 } };
+    // 5e-7 apart at a cosine of 1e-4: a travels 5e-3 mm to touch, 50 times the tolerance.
+    expect(directionalGap(plane(1e-4, 5e-7), boxes, [1, 0, 0])).toEqual({ unknown: expect.stringMatching(new RegExp(`not known to ${GAP_TRAVEL_MM} mm`)) });
+    // At a cosine of 0.5 the rest (1e-6) is within it, and added: the gap is the travel to the plane, c / cos.
+    const r = directionalGap(plane(0.5, 5e-7), boxes, [1, 0, 0]);
+    expect("gap" in r && r.gap).toBeCloseTo(1e-6, 12);
+  });
+
+  // Value: protects=a distance the kernel gives as NaN is no measurement: the gap is unknown, never a pass;
+  // fails_when=NaN slips through comparisons (every `<` is false) and reads as a gap that meets every limit;
+  // why_new=outside review of the branch (C8); seam=measurePair, measureGap; no_claim=which kernel inputs give NaN.
+  it("is unknown when the kernel gives a distance that is not a number", () => {
+    const { reads, state } = stubReads(() => ({ distance: NaN, from: [10, 5, 5], to: [12, 5, 5], inner: false }));
+    expect(measureGap(state, reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, unknown: "the kernel gave no finite distance" });
+    const ops = new PilotCadOps(kernelWithDistance(() => ({ distance: NaN, from: [0, 0, 0], to: [0, 0, 0], inner: false })), solver);
+    box(ops, { name: "A" });
+    box(ops, { p0: [35, 0], p1: [60, 30], name: "B" });
+    const req = must(ops.requirement.clearance({ prose: "A clears B", a: "A", b: "B", min_mm: 1 }, meta(ops, "a clearance requirement"))).requirement!;
+    expect(req.status).toBe("unknown");
+    // B overlaps A, so the pair is a candidate: not checked, rather than cleared on a NaN.
+    const crossed = must(ops.read("inspect.interference", {})) as { count: number; pairs_not_checked: number; unchecked: { reason: string }[] };
+    expect(crossed).toMatchObject({ count: 0, pairs_not_checked: 1 });
+    expect(crossed.unchecked[0]!.reason).toMatch(/no finite distance/);
+  });
+
+  // Value: protects=inspect.gap answers unknown, as a requirement does, when the kernel fails inside the directional walk;
+  // fails_when=the KernelFailure escapes measureGap and the read answers Internal; why_new=native review of the branch
+  // (N4); seam=measureGap around gapAlong; no_claim=the failure's wording.
+  it("is unknown when the directional walk fails in the kernel", () => {
+    const { reads, state } = stubReads(() => ({ distance: 2, from: [10, 5, 5], to: [12, 5, 5], inner: false }), () => {
+      throw new KernelFailure("distance", "no solution", "two bodies");
+    });
+    expect(measureGap(state, reads, { name: "A" }, { name: "B" }, "x")).toMatchObject({ nominal_mm: null, shortest_mm: 2, unknown: expect.stringMatching(/could not be measured: no solution/) });
+  });
+
+  // Value: protects=a pair measured only for the nearest list that the kernel cannot measure is listed as not checked,
+  // and the count says the check is incomplete; fails_when=the pair is dropped silently and unchecked_count reads 0;
+  // why_new=outside review of the branch (C12); seam=inspect.clearance's nearest pass; no_claim=the reason's wording.
+  it("lists a pair the nearest pass could not measure as not checked", () => {
+    const ops = new PilotCadOps(kernelWithDistance(() => {
+      throw new KernelFailure("distance", "no solution", "two bodies");
+    }), solver);
+    box(ops, { name: "A" });
+    box(ops, { p0: [200, 0], p1: [210, 10], name: "Far" });
+    const r = clearance(ops, { nearest: 1 });
+    expect(r.pairs_checked).toBe(0);
+    expect(r.unchecked).toEqual([{ a: "A", b: "Far", reason: "the distance could not be measured: no solution" }]);
+    expect(r.unchecked_count).toBe(1);
+  });
+
+  // Value: protects=a body may be named __proto__ and still gets its nearest list; fails_when=the list is assigned on an
+  // object literal, which takes it as the prototype and drops it from the answer; why_new=outside review of the branch
+  // (C13); seam=inspect.clearance's nearest; no_claim=other names.
+  it("keeps the nearest list of a body named __proto__", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "__proto__" });
+    box(ops, { p0: [42, 0], p1: [60, 30], name: "B" });
+    const r = clearance(ops, { nearest: 1 });
+    expect(Object.keys(r.nearest).sort()).toEqual(["B", "__proto__"]);
+    expectClose(r.nearest["__proto__"]![0]!.distance_mm, 2);
+  });
+});
+
+describe("clearance, after the second review", () => {
+  // Value: protects=a pair the kernel finds one inside the other but whose intersection comes out empty, or whose shared
+  // part has no volume, is not checked: neither answer is evidence of clearance; fails_when=an empty intersection or a
+  // missing volume reads as "shares nothing" and the gap as 0 (a pass); why_new=native review of the fixes; seam=
+  // measurePair, Replayer.overlapOf; no_claim=which booleans give such answers (stubbed here).
+  it("is unknown when containment and the intersection disagree, or the shared part has no volume", () => {
+    const inner = (): BodyDistance => ({ distance: 0, from: [5, 5, 5], to: [5, 5, 5], inner: true });
+    const empty = stubReads(inner);
+    expect(measureGap(empty.state, empty.reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, overlap_mm3: null, unknown: expect.stringMatching(/intersection came out empty/) });
+    const box10 = { min: [0, 0, 0] as Vec3, max: [10, 10, 10] as Vec3 };
+    const noVolume = stubReads(inner);
+    noVolume.reads.overlapOf = () => ({ volume_mm3: NaN, area_mm2: 0, bbox: box10, center: [5, 5, 5] });
+    expect(measureGap(noVolume.state, noVolume.reads, { name: "A" }, { name: "B" })).toMatchObject({ nominal_mm: null, unknown: "the kernel gave no finite volume for the overlap" });
+  });
+});

@@ -165,6 +165,8 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Regions", d.points.map((p) => `(${p[0]}, ${p[1]})`).join(" ") || "none"], ["Tolerance", d.tolerance]];
     case "redefine":
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
+    case "interference":
+      return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
     default:
       return [];
   }
@@ -174,7 +176,7 @@ export function dialogFields(d: Dialog): [string, string][] {
 /** A dialog's title: its kind's, and Insert DXF for Insert SVG's dialog holding a DXF. */
 export const dialogTitle = (d: Dialog): string => (d.kind === "insertSvg" && d.format === "dxf" ? "Insert DXF" : d.kind === "insertCanvas" && d.decal ? "Decal" : (DIALOG_TITLES[d.kind] ?? d.kind));
 
-export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", sketchMove: "Move/Copy", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh" };
+export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = { createSketch: "Create Sketch", extrude: "Extrude", fillet: "Fillet", combine: "Combine", emboss: "Emboss", engrave: "Engrave", measure: "Measure", sketchPattern: "Sketch Pattern", sketchMove: "Move/Copy", offset: "Offset", redefine: "Redefine Sketch Plane", intersect: "Intersect", insertSvg: "Insert SVG", insertCanvas: "Insert Canvas", editCanvas: "Edit Canvas", calibrateCanvas: "Calibrate Canvas", straightenCanvas: "Straighten Canvas", traceCanvas: "Trace Region", saveMesh: "Save As Mesh", interference: "Interference" };
 
 /** An event without its revision and time (what the recorder fills in). */
 type EventBody = TrackEvent extends infer E ? (E extends TrackEvent ? Omit<E, "rev" | "t"> : never) : never;
@@ -333,6 +335,10 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["anchorText"] === null || (list(d["anchorText"]) && (d["anchorText"] as unknown[]).length === 2 && (d["anchorText"] as unknown[]).every((t) => str(t) && (t as string).length <= 200)))
         && [0, 1, 2].includes(d["field"] as number);
     }
+    case "interference":
+      return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
+        && (d["pair"] === null || (str(d["pair"]) && (d["pair"] as string).length <= 500))
+        && ["clearance", "reason", "minimum", "prose"].every((k) => str(d[k]) && (d[k] as string).length <= 500);
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:

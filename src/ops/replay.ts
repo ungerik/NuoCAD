@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -52,6 +52,9 @@ import { canonical } from "../util/json.js";
 import { errorText } from "../util/error.js";
 import { toWorld } from "../geom/frame.js";
 import { dot } from "../geom/vec3.js";
+import { isContactCommand } from "./requirement-params.js";
+import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
+import { directionalGap, type DirectionalGap } from "./clearance.js";
 
 /** Who a step result is for. */
 type StepOf = Pick<StepResult, "stepId" | "command">;
@@ -115,6 +118,21 @@ export interface StepResult {
   readonly memoHit: boolean;
 }
 
+/** What two closed bodies share: the intersection's volume, surface area, bounding box and centre of mass. */
+export interface SharedVolume {
+  readonly volume_mm3: number;
+  readonly area_mm2: number;
+  readonly bbox: { readonly min: Vec3; readonly max: Vec3 };
+  readonly center: Vec3;
+}
+
+/** Triangles for a view to draw: xyz per vertex and three vertex indices per triangle (plain arrays, so they cross the
+ *  runtime protocol as JSON). */
+export interface EvidenceMesh {
+  readonly positions: number[];
+  readonly indices: number[];
+}
+
 export interface ReplayState {
   readonly steps: readonly StepResult[];
   /** Each body by name: its shape, the step that last built it, and its maker (the step that made it a body: its identity,
@@ -140,6 +158,11 @@ export interface ReplayState {
   /** The design properties the property steps on the path leave (metadata.ts): the design's `metadata` object, its keys
    *  sorted. They build no geometry. */
   readonly metadata: Metadata;
+  /** The pairs saved as touching or overlapping by design (requirements.ts, assembly.intended_contact.*), in the order
+   *  saved. They build no geometry. */
+  readonly contacts: readonly IntendedContact[];
+  /** Each requirement on the path as this pass found it (requirements.ts), evaluated against the end of the path. */
+  readonly requirements: readonly RequirementVerdict[];
 }
 
 export interface SketchState {
@@ -227,6 +250,8 @@ interface Ctx {
   canvases: Map<string, CanvasState>;
   /** ReplayState.metadata. */
   metadata: Record<string, unknown>;
+  /** ReplayState.contacts. */
+  contacts: IntendedContact[];
 }
 
 export class Replayer {
@@ -235,6 +260,11 @@ export class Replayer {
   private gen = 0;
   /** Bodies are immutable once built, so their measures are computed once. */
   private readonly measures = new WeakMap<Body, Measures>();
+  /** A body's faces as the kernel names them now, read once per body (a requirement's faces are looked up on every
+   *  replay). */
+  private readonly topologies = new WeakMap<Body, Topology>();
+  /** Reads of a pair of bodies (a distance, an overlap), by the two bodies and what was read. */
+  private readonly pairCache = new WeakMap<Body, WeakMap<Body, Map<string, unknown>>>();
   /** What the constraints determine, by sketch content (display only, so a small cache). */
   private readonly determinations = new Map<string, Determination | null>();
   /** Which coordinates are free, by sketch content (reads only, so a small cache). */
@@ -273,6 +303,7 @@ export class Replayer {
       section: cached("section", kernel.section.bind(kernel)),
       silhouette: cached("outline", kernel.silhouette.bind(kernel)),
       faceSurfaces: cached("surfaces", kernel.faceSurfaces.bind(kernel)),
+      facesAt: cached("at", kernel.facesAt.bind(kernel)),
     };
     // Every other member is the kernel's own, bound to it: a method added to GeometryKernel later is there too (a spread of
     // the class instance would miss its prototype's methods).
@@ -286,10 +317,12 @@ export class Replayer {
     return this.readsMade;
   }
 
-  replay(folded: Folded): ReplayState {
+  /** `keep`: the requirements' verdicts to carry instead of evaluating them (a preview or a trial keeps the committed
+   *  ones, so requirements settle when the change lands, never per frame of a drag). */
+  replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {} };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -350,7 +383,10 @@ export class Replayer {
     this.evictStale();
     const consumedBy = new Map<string, string>();
     for (const history of ctx.bodyHistory.values()) for (const h of history) if (h.body === null) consumedBy.set(h.maker, h.step);
-    return { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, makerOf: ctx.makerOf, consumedBy, conflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts };
+    // Requirements are evaluated against the end of the path, after every step (requirements.ts).
+    const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
+    return { ...state, requirements: keep ? [...keep] : hasRequirements ? evaluateRequirements(state, folded, this) : [] };
   }
 
   /** The steps a step consumes, with resolutions applied: the entity set it declares (design.md, Replay). */
@@ -512,6 +548,12 @@ export class Replayer {
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
     // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
     // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
+    // An intended contact changes the pairs saved: it builds no geometry, waits for nothing and never fails on replay, as
+    // it has no row in the timeline. (A requirement is an entry of its own, evaluated after the steps: requirements.ts.)
+    if (isContactCommand(step.command)) {
+      applyContactStep(step, ctx.contacts, (name) => ctx.bodies.get(name)?.maker);
+      return { result: { ...base, status: "ok", memoHit: false } };
+    }
     if (isMetadataCommand(step.command)) {
       const error = applyMetadataStep(step.command, p, ctx.metadata);
       return error === null ? { result: { ...base, status: "ok", memoHit: false } } : stepFailed(base, error);
@@ -2238,6 +2280,127 @@ export class Replayer {
     return this.kernel.tessellate(body, "print", tolerance);
   }
 
+  /** The shortest distance between two bodies, or chosen faces of each (by index), on their exact faces: cached per pair
+   *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
+  distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
+    return this.pairRead(a, b, `distance\u0000${JSON.stringify([aFaces ?? null, bFaces ?? null])}`, () => this.kernel.distance(a, b, aFaces, bFaces));
+  }
+
+  /** The volume two closed bodies share (their intersection, measured): its volume, surface area, bounding box and centre
+   *  of mass; null when they share none. Cached per pair of bodies. A KernelFailure when the intersection fails. */
+  overlapOf(a: Body, b: Body): SharedVolume | null {
+    return this.pairRead(a, b, "overlap", () => {
+      const r = this.kernel.boolean("intersect", { body: a, faceRoles: [] }, [{ body: b, faceRoles: [] }]);
+      if (!r.body) return null;
+      const m = this.kernel.measure(r.body);
+      // A shared part the kernel gives no volume for (open, not closed) is not "none": NaN, which no check reads as clear.
+      return { volume_mm3: m.volume_mm3 ?? NaN, area_mm2: m.area_mm2, bbox: m.bbox, center: m.center_of_mass ?? [(m.bbox.min[0] + m.bbox.max[0]) / 2, (m.bbox.min[1] + m.bbox.max[1]) / 2, (m.bbox.min[2] + m.bbox.max[2]) / 2] };
+    });
+  }
+
+  /** The volume `a` and `b` share as triangles for a view to draw (inspect.clearance's `evidence`), at a chord of 0.2 %
+   *  of its size and at least 0.001 mm, as upstream's Interference dialog meshes it; null when they share none. Cached
+   *  per pair of bodies. */
+  overlapMesh(a: Body, b: Body): EvidenceMesh | null {
+    return this.pairRead(a, b, "overlap_mesh", () => {
+      const r = this.kernel.boolean("intersect", { body: a, faceRoles: [] }, [{ body: b, faceRoles: [] }]);
+      if (!r.body) return null;
+      const { min, max } = this.kernel.measure(r.body).bbox;
+      const size = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+      const t = this.kernel.tessellate(r.body, "display", Math.max(size * 2e-3, 1e-3));
+      return { positions: Array.from(t.positions, (v) => Math.round(v * 1e4) / 1e4), indices: Array.from(t.indices) };
+    });
+  }
+
+  /** How far `a` (or its faces) moves along the unit vector `dir` before it touches `b` (or its faces): the directional
+   *  gap (clearance.ts directionalGap), cached per pair of bodies, direction and faces. */
+  gapAlong(a: Body, b: Body, dir: Vec3, aFaces?: readonly number[], bFaces?: readonly number[]): DirectionalGap {
+    const key = `along\u0000${JSON.stringify([dir, aFaces ?? null, bFaces ?? null])}`;
+    return this.pairRead(a, b, key, () => directionalGap((shift) => this.kernel.distance(a, b, aFaces, bFaces, shift), { a: this.measure(a).bbox, b: this.measure(b).bbox }, dir));
+  }
+
+  /**
+   * The face `ref` names (`{step, role}`: a role of that step's topology) as a face of body `name` now, by index in its
+   * face order: the face of the body at the role's place. An error, with the roles the step exposes, when the step did
+   * not build, its topology has no such role, or the body no longer has that face (a later step cut it away or changed
+   * it).
+   */
+  faceIndexOn(state: ReplayState, name: string, ref: { readonly step: string; readonly role: string }): { readonly index: number } | { readonly error: string; readonly candidates: readonly string[] } {
+    const b = state.bodies.get(name);
+    if (!b) return { error: `${name} is no body`, candidates: [] };
+    const s = state.steps.find((x) => x.stepId === ref.step);
+    if (!s || s.status !== "ok") return { error: `step ${ref.step} ${s ? "did not build" : "is not on the path"}`, candidates: [] };
+    // A step that changed one body names only that body's faces: the step's maker must be this body's.
+    const topology = s.bodies ? s.bodies.find((x) => x.maker === b.maker)?.topology : state.makerOf.get(ref.step) === b.maker ? s.topology : undefined;
+    if (!topology) return { error: `step ${ref.step} did not build ${name}`, candidates: [] };
+    const info = topology.faces.find((f) => f.role === ref.role);
+    const candidates = topology.faces.map((f) => f.role);
+    if (!info) return { error: `face ${ref.role} does not exist on step ${ref.step}`, candidates };
+    const faces = this.topologyOf(b.body).faces;
+    const same = faces.filter((f) => sameFace(f, info));
+    if (same.length === 1) return { index: same[0]!.index };
+    const at = this.reads.facesAt(b.body, info.center);
+    if (at.length === 1) return { index: at[0]! };
+    return { error: `face ${ref.role} of step ${ref.step} is no longer on ${name}: a later step changed it`, candidates };
+  }
+
+  /** The outward normal of flat face `index` of `body`; null for a curved face. */
+  faceNormal(body: Body, index: number): Vec3 | null {
+    const f = this.reads.faceSurfaces(body)[index];
+    return f?.kind === "plane" ? f.normal : null;
+  }
+
+  /** Whether `pairRead` would answer from its cache (inspect.clearance's pairs_reused). */
+  pairKnown(a: Body, b: Body, key: string): boolean {
+    return this.pairCache.get(a)?.get(b)?.has(key) ?? false;
+  }
+
+  /** One read of a pair of bodies, cached by the two bodies and `key`; a KernelFailure is cached too (the same bodies fail
+   *  the same way) and thrown again. */
+  pairRead<R>(a: Body, b: Body, key: string, f: () => R): R {
+    let inner = this.pairCache.get(a);
+    if (!inner) this.pairCache.set(a, (inner = new WeakMap()));
+    let m = inner.get(b);
+    if (!m) inner.set(b, (m = new Map()));
+    if (!m.has(key)) {
+      try {
+        m.set(key, { value: f() });
+      } catch (e) {
+        if (!(e instanceof KernelFailure)) throw e;
+        m.set(key, { failure: e });
+      }
+    }
+    const got = m.get(key) as { value?: R; failure?: KernelFailure };
+    if (got.failure) throw got.failure;
+    return structuredClone(got.value) as R;
+  }
+
+  /** The faces of body `name` that hold `at`, named as a reference names them: the step that last built the body and the
+   *  role its topology gives the face (as faceAtPoint names a pick). A face its step's topology does not name is left
+   *  out. */
+  facesNamedAt(state: ReplayState, name: string, at: Vec3): { step: string; role: string }[] {
+    const b = state.bodies.get(name);
+    if (!b) return [];
+    const s = state.steps.find((x) => x.stepId === b.step);
+    const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
+    const faces = this.topologyOf(b.body).faces;
+    return this.reads.facesAt(b.body, at).flatMap((index) => {
+      const face = faces[index];
+      const named = face && topology?.faces.find((f) => sameFace(f, face));
+      return named ? [{ step: b.step, role: named.role }] : [];
+    });
+  }
+
+  /** The kernel's topology of a body, cached: bodies are immutable once built. */
+  private topologyOf(body: Body): Topology {
+    let t = this.topologies.get(body);
+    if (!t) {
+      t = this.kernel.topology(body);
+      this.topologies.set(body, t);
+    }
+    return t;
+  }
+
   measure(body: Body): Measures {
     let m = this.measures.get(body);
     if (!m) {
@@ -2733,4 +2896,14 @@ function boundsOf(pieces: readonly PathPiece[]): { min: Vec2; max: Vec2 } {
   let min: [number, number] = [Infinity, Infinity], max: [number, number] = [-Infinity, -Infinity];
   for (const { at } of pathSamples(pieces)) min = [Math.min(min[0], at[0]), Math.min(min[1], at[1])], max = [Math.max(max[0], at[0]), Math.max(max[1], at[1])];
   return { min, max };
+}
+
+/** Whether two faces are the same face of a body as a step's topology names it: at the same centre, with the same normal
+ *  vector the kernel reads there. The centre alone is not enough: a tube's bore and its outer wall share theirs, on the
+ *  axis. Their normals there can point the same way, but the kernel's are not unit vectors on a curved face (a cylinder's
+ *  is as long as its radius), so the two still differ. */
+function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { readonly center: Vec3; readonly normal: Vec3 }): boolean {
+  const c = Math.hypot(f.center[0] - g.center[0], f.center[1] - g.center[1], f.center[2] - g.center[2]);
+  const n = Math.hypot(f.normal[0] - g.normal[0], f.normal[1] - g.normal[1], f.normal[2] - g.normal[2]);
+  return c <= 1e-6 && n <= 1e-6 * Math.max(1, Math.hypot(f.normal[0], f.normal[1], f.normal[2]));
 }

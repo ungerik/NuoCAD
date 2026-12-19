@@ -19,7 +19,11 @@
   "upstream": "https://github.com/bherbruck/solidcraft",
   "scope": {
     "note": "Scope is defined by category. A category is an upstream namespace: every id that starts with one of `prefixes` is in scope, including ids upstream adds later, except the ids in `exclude`. `ids` holds single ids from namespaces that are otherwise out (none at present). Every namespace upstream has is classified: in through `prefixes`, or out through `excludePrefixes`; check-port-docs fails on an id that is neither (E_UNCLASSIFIED). `reasons` says why each `exclude` id and `excludePrefixes` namespace is out. `featureKinds` names the FeatureKind variants whose semantics the guide covers (§9). Membership decides D4 row generation, D10 id checks and D12 token counts.",
-    "ids": [],
+    "ids": [
+      "assembly.intended_contact.add",
+      "assembly.intended_contact.list",
+      "assembly.intended_contact.remove"
+    ],
     "prefixes": [
       "sketch.",
       "solid.",
@@ -313,6 +317,36 @@
   "renames": {},
   "pending": [],
   "units": [
+    {
+      "id": "assembly.intended_contact.add",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/intended_contacts.rs:30",
+      "target": "src/ops/cadops.ts#assembly.intended_contact.add",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: 2026-12-18 (clearance requirements R4): a, b and reason as intended_contacts.rs add; a pair saved again takes the new reason (replaced: true); each side bound by the step that made its body, so a rename keeps it; occurrences as sides refused (no components yet); one log step, one undo"
+    },
+    {
+      "id": "assembly.intended_contact.list",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/intended_contacts.rs:44",
+      "target": "src/ops/commands/assembly.intended_contact.list.ts#assembly.intended_contact.list",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: 2026-12-18 (clearance requirements R4): a registry read: contacts in the order saved, each side {body, name, found}; a side whose body is gone is found: false"
+    },
+    {
+      "id": "assembly.intended_contact.remove",
+      "kind": "command",
+      "source": "crates/engine/src/cmd/intended_contacts.rs:39",
+      "target": "src/ops/cadops.ts#assembly.intended_contact.remove",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
+      "workflowTag": "unresolved",
+      "notes": "b01cd9515700: 2026-12-18 (clearance requirements R4): the pair in either order, a body by its name now or by the name saved when the body is gone, so a broken contact can be removed; one log step"
+    },
     {
       "id": "body.edge_lines",
       "kind": "command",
@@ -1747,11 +1781,11 @@
       "id": "inspect.clearance",
       "kind": "command",
       "source": "crates/engine/src/cmd/clearance.rs:31",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.clearance.ts#inspect.clearance",
+      "status": "ported",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0d753a903ace: 2026-12-18: a registry read as clearance.rs: upstream's params, defaults, refusals and result fields; every pair whose grown boxes meet is measured on the exact faces (no mesh pruning); skip_within, envelopes and ignore_thread_engagement are taken and change nothing (no components, envelopes or threads yet); a_side and b_side (NuoCAD's) name the maker step and the faces at the closest point. Tests: tests/clearance.test.ts, session tests/sessions/clearance"
     },
     {
       "id": "inspect.colored_components",
@@ -1897,11 +1931,11 @@
       "id": "inspect.interference",
       "kind": "command",
       "source": "crates/engine/src/cmd/joints.rs:239",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/inspect.interference.ts#inspect.interference",
+      "status": "ported",
+      "lastReconciled": "0d753a903ace19a2d8c0ddee6f98d845df70b223",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "0d753a903ace: registry read: boxes, then exact distance, then intersect; budget_s, call-only exclude_pairs; intent from a Combine (keep_tools) on the path; no components, envelopes or threads yet"
     },
     {
       "id": "inspect.isocurve",

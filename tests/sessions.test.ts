@@ -227,6 +227,12 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   "canvas.straighten",
   "canvas.delete",
   "canvas.to_sketch",
+  // Requirements and intended contacts (docs/plans/2026-12-16-clearance-requirements.md): a demo comes with their UI (R6).
+  "requirement.clearance",
+  "requirement.no_overlap",
+  "requirement.rationale",
+  "assembly.intended_contact.add",
+  "assembly.intended_contact.remove",
 ]);
 
 describe("demo coverage", () => {
@@ -241,6 +247,7 @@ describe("demo coverage", () => {
       for (const e of load(file).entries as Entry[]) {
         seen.add(`entry:${e.kind}`);
         if (e.kind === "op") seen.add(e.command);
+        if (e.kind === "requirement") seen.add(e.check ? `requirement.${e.check}` : "requirement.rationale");
       }
     }
     const wanted = [...[...COMMAND_IDS].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "head"].map((k) => `entry:${k}`)];
@@ -272,9 +279,11 @@ describe("recording coverage", () => {
       for (const e of load(file).entries as Entry[]) {
         seen.add(`entry:${e.kind}`);
         if (e.kind === "op") seen.add(e.command);
+        // A requirement entry is what requirement.clearance, .no_overlap or .rationale lands.
+        if (e.kind === "requirement") seen.add(e.check ? `requirement.${e.check}` : "requirement.rationale");
       }
     }
-    const wanted = [...[...COMMAND_IDS].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "retract", "resolution", "head"].map((k) => `entry:${k}`)];
+    const wanted = [...[...COMMAND_IDS].filter((c) => !NOT_LOGGED.has(c)), ...["op", "amend", "retract", "resolution", "head", "requirement"].map((k) => `entry:${k}`)];
     const missing = wanted.filter((c) => !seen.has(c) && !UNCOVERED.has(c));
     const closed = [...UNCOVERED].filter((c) => seen.has(c));
     expect(missing, "no recording uses these: add one (tests/sessions/README.md)").toEqual([]);

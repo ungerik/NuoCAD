@@ -1070,7 +1070,7 @@ file, provided append order and monotonic revision are preserved.
 | `retract(stepId)` | chat or UI | Remove a step from the effective design (see Deletion) |
 | `resolution(conflictKey, choice)` | a decision callback | A recorded conflict decision |
 | `branch(name, from)` | chat or UI | Opens a variant rooted at an entry (see Variants) |
-| `requirement(id, ...)` | chat, or a knowledge unit | Design intent, optionally evaluable (see Requirements) |
+| `requirement(id, ...)` | chat, or a knowledge unit | Design intent, optionally evaluable (see Requirements); it carries a `stepId`, so `amend` and `retract` work on it, and it is evaluated against the end of the path. Built 2026-12-18 as `{kind: "requirement", stepId, check?, params, decided?}` (`src/log/document.ts`) |
 | `analysis(id, ...)` | an external solver | A tier-2 result **attached** at a revision — shape specified in v1, unused until later |
 
 `edit` and `amend` are one entry: a widget drag on the spar station *is* an amendment to the
@@ -1314,6 +1314,11 @@ that never moved in its own frame, and nothing flags. **That is assertions' job,
 diff's**, and knowledge units are expected to carry the clearance assertions that catch it.
 Claiming otherwise would be exactly the silent-coverage failure this design exists to avoid.
 
+*(Decided 2026-12-16.)* Clearance requirements are those assertions (see **Requirements**). Their operands
+bind like any reference: a **body** operand by its maker step is orphan-only, because a body moving is what
+a clearance measures, not a binding fault; a **face** operand `{step, role}` follows the per-entity-kind
+table above, so a face that moved within its own step beyond tolerance is *suspect*.
+
 ### Replay
 
 Fold amendments and retractions over ops in log order along the ancestor path root→`head`
@@ -1502,12 +1507,31 @@ against" an immutable entry.
 | Further edits | Still allowed; the failure stays visible |
 | **A step throws, or the kernel aborts** | **The entry lands.** The step is marked unbuildable, downstream steps are skipped, `get_state` returns partial geometry plus the failing step, `revision` still advances |
 | **Export** (STL/DXF/STEP) | **Refused** while any assertion fails or any step is unbuildable, listing them |
+| **Export with a requirement not met** *(decided 2026-12-18)* | **Warned, then the user decides.** A `fail`, `conflict` or `unknown` requirement stops the export before it writes and lists them; the app asks in a confirm dialog, an agent repeats the call with `proceed: true` after asking its user. The export's evidence record names the requirements it went out with unmet. Unbuildable steps still refuse |
 
 The kernel-abort row is the likely one, not the exotic one: the core mechanism is replaying
 arbitrary user history through a kernel that can abort.
 
 Commit broken, do not ship broken. Over MCP a failing assertion is a *state* in the tool
 result; `export` returns an error.
+
+**Requirement statuses on replay** *(decided 2026-12-16; `docs/plans/2026-12-16-clearance-requirements.md`)*.
+A requirement with a check is evaluated after the steps, memoised on its operands' step hashes, and holds
+one status, never silently stale:
+
+| Status | When |
+|-----------|------------------------------------------------------------------------|
+| `pass` | Evaluated and holds; shows the margin and the closest faces as `{step, role}` |
+| `fail` | Evaluated and does not hold; an overlap always fails a clearance |
+| `conflict` | An operand's maker is gone, or a face role no longer resolves (orphan) |
+| `suspect` | A face operand resolved but moved beyond tolerance (binding diff). *Not built yet (2026-12-18): a face that moved is measured where it is* |
+| `unknown` | The step that builds an operand failed or was skipped, or the kernel cannot measure; never `pass` |
+| `inert` | No check; shown as inert, never as passing |
+
+**Limits are not weakened silently** *(decided 2026-12-16)*. An amend that loosens a requirement's check,
+or the retraction of a failing one, is refused unless it carries a reason; the history keeps each
+weakening and marks one made while the requirement was failing. Editing the checker until it passes is
+therefore always visible.
 
 ### The prose/assertion rule
 
@@ -1559,6 +1583,16 @@ A requirement with no `evaluates` clause is legal and useful — it is design ra
 model can still reason from it — but it is **inert**, and the UI must show it as such. An
 unchecked requirement that looks checked is the silent-coverage failure this design refuses
 everywhere else.
+
+**A typed check, before expressions exist** *(decided 2026-12-16)*. `evaluates` needs `expr.evaluate`
+(milestone 3). Until then a requirement may carry a typed `check` instead: `clearance` (a minimum gap,
+optionally a band, shortest 3D or along a direction, minus summed worst-case allowances) or `no_overlap`.
+An intended overlap is upstream's intended contact (`assembly.intended_contact.add`, saved in the design
+with its reason), not a requirement check (2026-12-18). Its operands are bodies by maker step, optionally
+narrowed to faces by `{step, role}`, so `satisfiedBy` is derived from them rather than written. `source`
+stays mandatory in spirit: a requirement authored in chat or by hand defaults it to who stated it. Both
+forms coexist once expressions land. The shape, the measurement and the units of work are in
+`docs/plans/2026-12-16-clearance-requirements.md`.
 
 **One new data type follows.** `material.allowable` is uncheckable without a material property
 table: E, yield, ultimate, density, and allowables per temper. Knowledge units already carry

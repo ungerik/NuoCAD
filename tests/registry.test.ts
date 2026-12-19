@@ -165,11 +165,14 @@ describe("read(id, params)", () => {
     bracket(ops);
     for (const d of DEFINITIONS.filter((x) => x.effects === "read-only")) {
       // A read with a required param (sketch.drawing_bounds' text) refuses {} as it refuses absent params.
-      const empty = ops.read(d.id, {});
-      expect(ops.read(d.id), d.id).toEqual(empty);
-      expect(ops.read(d.id, null), d.id).toEqual(empty);
+      // A read that times itself (inspect.clearance's ms) is compared without its timings.
+      const untimed = (r: ReturnType<typeof ops.read>) => (r.ok && r.value && typeof r.value === "object" && "ms" in r.value ? { ...r, value: { ...r.value, ms: 0, elapsed_ms: 0 } } : r);
+      const empty = untimed(ops.read(d.id, {}));
+      expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
+      expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
       // file.save_mesh needs a body, and the bracket is a sketch: it refuses {} as it refuses absent params.
-      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh") must(empty);
+      // inspect.gap needs its two bodies: it refuses {} as it refuses absent params.
+      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh" && d.id !== "inspect.gap") must(empty);
     }
   });
 });
@@ -213,7 +216,15 @@ describe("the catalogue overlay", () => {
   // file; no_claim=that --check fails on a hand edit (scripts/tests/run.sh asserts that).
   it("carries the generated fields of every definition", () => {
     const overlay = JSON.parse(fs.readFileSync(path.join(ROOT, "docs/cad-catalogue.overlay.json"), "utf8")) as { entries: Record<string, Record<string, unknown>> };
+    // NuoCAD's own reads (inspect.gap) have no upstream id, so the overlay, keyed by upstream's ids, holds none: the docs
+    // may name them because the port-docs allowlist does.
+    const upstream = new Set((JSON.parse(fs.readFileSync(path.join(ROOT, "docs/generated/solidcraft-commands.json"), "utf8")) as { commands: { id: string }[] }).commands.map((c) => c.id));
+    const allowlist = fs.readFileSync(path.join(ROOT, "scripts/port-docs-allowlist.txt"), "utf8");
     for (const d of DEFINITIONS) {
+      if (!upstream.has(d.id)) {
+        expect(allowlist, `${d.id} is NuoCAD's own: scripts/port-docs-allowlist.txt lists it`).toMatch(new RegExp(`^${d.id.replace(/\./g, "\\.")} #`, "m"));
+        continue;
+      }
       expect(overlay.entries[d.id], d.id).toMatchObject({
         effects: d.effects,
         registry: true,

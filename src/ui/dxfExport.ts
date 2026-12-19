@@ -7,7 +7,8 @@ import { exportGateError } from "../ops/dxfops";
 import { sketchDxf } from "../sketch/dxf";
 import { asModel } from "./sketch/geom";
 import { useStore } from "./store";
-import { recordExport, saveExport } from "./file";
+import { confirmUnmet, recordExport, saveExport } from "./file";
+import { isUnmet } from "../ops/requirements";
 import { evidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 
@@ -18,6 +19,10 @@ export async function exportSketchDxf(step: string, name: string): Promise<void>
   if (!view) return s.say("Export DXF: that sketch did not build", true);
   const gate = s.snapshot ? exportGateError(s.snapshot.state.steps) : null;
   if (gate) return s.say(`Export DXF: ${gate.what.replace(/^.*? is not available: /, "")}`, true);
+  // Requirements not met: the person decides (the plan's Q3); nothing is awaited before the picker.
+  const requirements = s.snapshot?.state.requirement_rows ?? [];
+  const unmet = requirements.filter((r) => isUnmet(r.status));
+  if (unmet.length && !confirmUnmet("Export DXF", unmet)) return s.say("Export DXF: not exported, requirements are not met (the Requirements list says which)", true);
   let text: string;
   try {
     text = sketchDxf(asModel(view)).dxf;
@@ -37,6 +42,6 @@ export async function exportSketchDxf(step: string, name: string): Promise<void>
   if (saved === null) return; // cancelled
   const written = saved.name;
   // Every export leaves an evidence record with the design (src/project/evidence.ts).
-  const rec = recordExport("sketch.export_dxf", { sketch: step }, rev, saved.design, [evidenceFile(written, bytes)]);
+  const rec = recordExport("sketch.export_dxf", { sketch: step, ...(unmet.length ? { proceed: true } : {}) }, rev, saved.design, [evidenceFile(written, bytes)], requirements);
   s.say("error" in rec ? `Exported ${name} to ${written}; ${rec.error}` : `Exported ${name} to ${written} (export record ${rec.id}, kept with the design when it is saved)`, "error" in rec);
 }
