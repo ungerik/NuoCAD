@@ -93,6 +93,7 @@ export function extensionError(ext: ExtensionDef): string | null {
     if (typeof def.summary !== "string" || !def.summary) return `${def.id}: no summary`;
     if (def.params?.kind !== "object" || !def.result) return `${def.id}: params is an object schema and result a schema (defineCommand with the schema builder)`;
     if (def.ownChecks) return `${def.id}: ownChecks is NuoCAD's own`;
+    if (def.own) return `${def.id}: own is NuoCAD's own`;
     switch (def.effects) {
       case "mutating":
         if (typeof def.build !== "function" || def.read) return `${def.id}: a step (mutating) has a build function and no read`;
