@@ -1,5 +1,5 @@
 // Component tree model, resolution and parameter validation (docs/plans/2026-11-18-extensions-mesh-assemblies.md,
-// "Components (C1)", adapted from solidcraft crates/doc/src/document.rs, crates/doc/src/component_removal.rs,
+// "Components (C1)", upstream solidcraft crates/doc/src/document.rs, crates/doc/src/component_removal.rs,
 // crates/engine/src/cmd/component.rs, component_move_features.rs and component_transfer.rs at
 // b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md).
 //
@@ -10,7 +10,7 @@
 import type { Frame } from "../kernel/types.js";
 import { IDENTITY_FRAME } from "../geom/frame.js";
 import { ROOT_COMPONENT } from "../log/document.js";
-import type { ErrorBase } from "./errors.js";
+import { clip, preview, type ErrorBase } from "./errors.js";
 
 export { ROOT_COMPONENT };
 
@@ -94,25 +94,28 @@ export function componentRefKey(value: unknown): string | null {
   return null;
 }
 
+/** Component commands that cannot be amended (undo or retract instead). */
+export const NON_AMENDABLE_COMPONENT_COMMANDS: ReadonlySet<string> = new Set(["component.delete", "component.move_features", "component.move_bodies"]);
+
 /** Resolve a component id or name (`0`, `"0"`, `"root"` case-insensitive, step id, or unique name; upstream `Document::resolve_component`). */
 export function resolveComponent(
-  components: ReadonlyMap<string, Readonly<ComponentState>>,
-  rootName: string,
+  tree: { readonly components: ReadonlyMap<string, Readonly<ComponentState>>; readonly rootName: string },
   value: unknown,
   keyName = "component",
 ): { readonly id: string } | { readonly error: string } {
-  const kk = componentRefKey(value);
-  if (kk === null || kk === "") return { error: `\`${keyName}\` must be a component id or name` };
-  if (kk === "0" || kk.toLowerCase() === ROOT_COMPONENT) return { id: ROOT_COMPONENT };
-  if (components.has(kk)) return { id: kk };
-  const matches = [...components.values()].filter((c) => c.name === kk);
+  const key = componentRefKey(value);
+  if (key === null || key === "") return { error: `\`${keyName}\` must be a component id or name` };
+  if (key === "0" || key.toLowerCase() === ROOT_COMPONENT) return { id: ROOT_COMPONENT };
+  if (tree.components.has(key)) return { id: key };
+  const matches = [...tree.components.values()].filter((c) => c.name === key);
+  const matchesRoot = key === tree.rootName;
   if (matches.length === 0) {
-    if (kk === rootName) return { id: ROOT_COMPONENT };
-    return { error: `no component \`${kk}\`` };
+    if (matchesRoot) return { id: ROOT_COMPONENT };
+    return { error: `no component \`${clip(key)}\`` };
   }
-  if (matches.length > 1) {
-    const ids = matches.map((c) => c.id).sort().join(", ");
-    return { error: `ambiguous component \`${kk}\`; matching IDs: ${ids}; use a component ID` };
+  if (matches.length > 1 || matchesRoot) {
+    const ids = [...(matchesRoot ? [ROOT_COMPONENT] : []), ...matches.map((c) => c.id)].sort().join(", ");
+    return { error: `ambiguous component \`${clip(key)}\`; matching IDs: ${ids}; use a component ID` };
   }
   return { id: matches[0]!.id };
 }
@@ -155,16 +158,24 @@ export function componentFrame(components: ReadonlyMap<string, Readonly<Componen
   return components.get(id)?.frame ?? IDENTITY_FRAME;
 }
 
-/** BadParams refusal for a component command, with upstream wording. */
+/** BadParams refusal for a component command, with upstream wording (inputs clipped per docs/cad-api.md §3). */
 export function componentRefused(id: string, pointer: string, reason: string, got?: unknown): ErrorBase {
+  const safeReason = clip(reason);
   return {
     code: "BadParams",
-    what: `${id}: ${reason}`,
+    what: `${id}: ${safeReason}`,
     fix: "change the arguments (component.list lists the design's components)",
     recovery: "fix the arguments and retry; nothing was changed",
     sideEffects: "none",
-    context: { id, pointer, reason, ...(got !== undefined ? { got: typeof got === "string" ? [...got].slice(0, 64).join("") : got } : {}) },
+    context: { id, pointer, reason: safeReason, ...(got !== undefined ? { got: preview(got) } : {}) },
   };
+}
+
+function componentKeyError(id: string, key: string, value: unknown, required: boolean): ErrorBase | null {
+  if (value === undefined) return required ? componentRefused(id, `/${key}`, `\`${key}\` must be a component id or name`, value) : null;
+  const k = componentRefKey(value);
+  if (k === null || k === "") return componentRefused(id, `/${key}`, `\`${key}\` must be a component id or name`, value);
+  return null;
 }
 
 /** Stateless parameter validation for component commands (shared by live calls and `loadedParamsError`). */
@@ -181,9 +192,8 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
           return componentRefused(id, "/name", "`name` must not contain line breaks or other control characters", p["name"]);
         }
       }
-      if (p["parent"] !== undefined && componentRefKey(p["parent"]) === null) {
-        return componentRefused(id, "/parent", "`parent` must be a component id or name", p["parent"]);
-      }
+      const parentErr = componentKeyError(id, "parent", p["parent"], false);
+      if (parentErr) return parentErr;
       if (p["activate"] !== undefined && typeof p["activate"] !== "boolean") {
         return componentRefused(id, "/activate", "`activate` must be true or false", p["activate"]);
       }
@@ -194,9 +204,8 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       return null;
     }
     case "component.activate": {
-      if (p["component"] === undefined || componentRefKey(p["component"]) === null || componentRefKey(p["component"]) === "") {
-        return componentRefused(id, "/component", "`component` must be a component id or name", p["component"]);
-      }
+      const compErr = componentKeyError(id, "component", p["component"], true);
+      if (compErr) return compErr;
       if (p["occurrence"] !== undefined) return componentRefused(id, "/occurrence", "`occurrence` is not ported yet: placements wait for occurrences (step A1)", p["occurrence"]);
       if (p["path"] !== undefined) return componentRefused(id, "/path", "`path` is not ported yet: placement paths wait for occurrences (step A1)", p["path"]);
       return null;
@@ -204,27 +213,21 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
     case "component.activate.parent":
       return null;
     case "component.rename": {
-      if (p["component"] === undefined || componentRefKey(p["component"]) === null || componentRefKey(p["component"]) === "") {
-        return componentRefused(id, "/component", "`component` must be a component id or name", p["component"]);
-      }
+      const compErr = componentKeyError(id, "component", p["component"], true);
+      if (compErr) return compErr;
       const checked = parseComponentName(p["name"]);
       if ("error" in checked) return componentRefused(id, "/name", checked.error, p["name"]);
       return null;
     }
-    case "component.delete": {
-      if (p["component"] === undefined || componentRefKey(p["component"]) === null || componentRefKey(p["component"]) === "") {
-        return componentRefused(id, "/component", "`component` must be a component id or name", p["component"]);
-      }
-      return null;
-    }
+    case "component.delete":
+      return componentKeyError(id, "component", p["component"], true);
     case "component.from_bodies":
       return bodyListError(id, p["bodies"]);
     case "component.move_bodies": {
       const bErr = bodyListError(id, p["bodies"]);
       if (bErr) return bErr;
-      if (p["component"] === undefined || componentRefKey(p["component"]) === null || componentRefKey(p["component"]) === "") {
-        return componentRefused(id, "/component", "`component` must be a component id or name", p["component"]);
-      }
+      const compErr = componentKeyError(id, "component", p["component"], true);
+      if (compErr) return compErr;
       if (p["component_path"] !== undefined) return componentRefused(id, "/component_path", "`component_path` is not ported yet: placements wait for occurrences (step A1)", p["component_path"]);
       if (p["from_path"] !== undefined) return componentRefused(id, "/from_path", "`from_path` is not ported yet: placements wait for occurrences (step A1)", p["from_path"]);
       return null;
@@ -237,10 +240,7 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       if (features.length === 0 || features.length > MAX_MOVE_ITEMS) {
         return componentRefused(id, "/features", `\`features\` must list 1…${MAX_MOVE_ITEMS} features`, features.length);
       }
-      if (p["component"] !== undefined && (componentRefKey(p["component"]) === null || componentRefKey(p["component"]) === "")) {
-        return componentRefused(id, "/component", "`component` must be a component id or name", p["component"]);
-      }
-      return null;
+      return componentKeyError(id, "component", p["component"], false);
     }
   }
 }

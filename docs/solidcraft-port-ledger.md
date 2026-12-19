@@ -86,7 +86,7 @@ _none_
 | `component.capture_position` | command | `crates/engine/src/cmd/component.rs:347` | – | not_started | – | unresolved |  |
 | `component.copies` | command | `crates/engine/src/cmd/component_link.rs:191` | – | not_started | – | unresolved |  |
 | `component.copy_bodies` | command | `crates/engine/src/cmd/component.rs:237` | – | not_started | – | unresolved |  |
-| `component.create` | command | `crates/engine/src/cmd/component.rs:109` | `src/ops/components.ts#create` | ported | `b01cd9515700` | unresolved | b01cd9515700: C1: component tree create (id minted by stepId, parent, activate); parent_path/grounded wait for A1, bom_quantity/virtual wait for L5 |
+| `component.create` | command | `crates/engine/src/cmd/component.rs:109` | `src/ops/cadops.ts#createComponent` | ported | `b01cd9515700` | unresolved | b01cd9515700: C1: component tree create (id minted by stepId, parent, activate); parent_path/grounded wait for A1, bom_quantity/virtual wait for L5 |
 | `component.cycle_color` | command | `crates/engine/src/cmd/component.rs:94` | – | not_started | – | unresolved |  |
 | `component.delete` | command | `crates/engine/src/cmd/component.rs:215` | `src/ops/cadops.ts#deleteComponent` | ported | `b01cd9515700` | unresolved | b01cd9515700: C1: delete non-root component subtree, bodies, sketches, canvases and features |
 | `component.edit_in_place` | command | `crates/engine/src/cmd/component.rs:144` | – | not_started | – | unresolved |  |

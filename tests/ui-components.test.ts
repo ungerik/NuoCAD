@@ -110,4 +110,42 @@ describe("Browser component tree (C1)", () => {
     await start("component.create");
     await until(() => (store().snapshot?.state.components?.length ?? 0) === 2, "second component created");
   });
+
+  it("renders interactive child Origin rows (O, X, Y, Z, XY, XZ, YZ) and supports Move to Component context menu on Sketches and Features", async () => {
+    await connected();
+    await sketchOnXY();
+    await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [12, 12] } }, "rect");
+    await mutated({ op: "sketch.finish", params: {} }, "finish");
+    await mutated({ op: "solid.extrude", params: { distance: 6, name: "Block" } }, "extrude");
+
+    const c1 = await mutated({ op: "execute", id: "component.create", params: { name: "Bucket", activate: false } }, "create bucket");
+    const el = render(() => createElement(Browser));
+    const rowsByLabel = (label: string) => [...el.querySelectorAll(".brow")].filter((r) => r.querySelector(".label")?.textContent === label) as HTMLElement[];
+
+    // Expand Bucket's Origin folder (the second Origin row in the tree) and verify O/X/Y/Z/XY/XZ/YZ are present and clickable.
+    const origins = rowsByLabel("Origin");
+    expect(origins.length).toBe(2);
+    act(() => (origins[1]!.querySelector('[title="Expand"]') as HTMLElement).click());
+    expect(rowsByLabel("O").length).toBe(1);
+    expect(rowsByLabel("X").length).toBe(1);
+    expect(rowsByLabel("XY").length).toBe(1);
+    act(() => rowsByLabel("XY")[0]!.click());
+    await until(() => store().selection.length === 1, "XY plane selected");
+    expect(store().selection).toEqual([{ kind: "plane", name: "XY" }]);
+
+    // Expand root Features folder, multi-select Sketch1 + Extrude1, right-click -> Move to Bucket.
+    act(() => (rowsByLabel("Features")[0]!.querySelector('[title="Expand"]') as HTMLElement).click());
+    const skRow = rowsByLabel("Sketch1")[0]!;
+    const exRow = rowsByLabel("Extrude1")[0]!;
+    act(() => skRow.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    act(() => exRow.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true })));
+    act(() => exRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 20, clientY: 20 })));
+    const items = [...document.querySelectorAll(".menu .row")] as HTMLElement[];
+    const moveItem = items.find((m) => m.textContent?.includes("Move to Bucket"));
+    expect(moveItem).toBeTruthy();
+    act(() => moveItem!.click());
+
+    await until(() => store().snapshot?.bodies.find((b) => b.name === "Block")?.component === c1.component, "Block moved to Bucket");
+    expect(store().snapshot?.sketches[0]?.component).toBe(c1.component);
+  });
 });

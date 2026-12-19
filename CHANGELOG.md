@@ -19,6 +19,8 @@ wait for L5.
     (never a log entry), resetting to `"root"` if the active component is deleted, undone or retracted.
   - Steps, sketches, bodies and canvases are scoped to their component, evaluated in its composed frame
     (`composeFrame`), and single-component scoped in C1 (cross-component references are refused naming step A2).
+    Body names remain globally unique across the design (matching upstream `ModelState::body` / `unique_body_name`
+    so bare body names work in `component.move_bodies`, `component.from_bodies`, `inspect.measure` and `file.save_mesh`).
 - **Ten ported component tree commands (`src/ops/components.ts`, `src/ops/cadops.ts`, `src/ops/commands/component.list.ts`, `src/ops/commands/component.properties.ts`):**
   - `component.create` (optional `name`, `parent`, `activate`; refuses A1/L5 keys `parent_path`, `grounded`,
     `bom_quantity`, `virtual`), `component.activate` and `component.activate.parent` (session state, no log entry),
@@ -39,7 +41,7 @@ wait for L5.
     scoped per component, inline rename, and context-menu actions (Activate, New Component, Rename, Properties, Delete,
     Create Component from Body, Move to Component).
 - **Catalogue, ledger, tests, session and demo:** authored `paramsSchema` for all 10 commands in
-  `docs/cad-catalogue.overlay.json`, regenerated `spec/cad-catalogue.generated.ts` and `docs/generated/cad-tools.md`,
+  `docs/cad-catalogue.overlay.json`, regenerated `docs/generated/cad-tools.md` and `docs/solidcraft-port-ledger.md`,
   ported all 10 ledger rows at `b01cd9515700`, added `tests/components.test.ts`, `tests/ui-components.test.ts`,
   recorded session `tests/sessions/components.calls.json`, and demo `demos/components.calls.json`.
 

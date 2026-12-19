@@ -5,7 +5,7 @@ import type { ProfilePick } from "../sketch/profiles";
 import type { SketchView } from "../ops/cadops";
 import { isDimension, ORIGIN } from "../sketch/model";
 import type { Snapshot } from "../runtime/protocol";
-import type { EntityRef } from "../log/document";
+import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import { BY_ID, IMPLEMENTED, label, NOT_PORTED } from "./commands";
 import { applyGridChoice } from "./sketch/grid";
 import { endTool, preselectionCall, resetToolPending, startTool, TOOLS, keepsLineChain, rejoinLineChain } from "./sketch/tools";
@@ -56,10 +56,19 @@ export function pendingToolAfterSketch(): string | null {
 
 /** The sketch an extrude takes by default: the last finished sketch in the active component no extrude uses yet (dialogs.rs:799-806). */
 export function defaultProfileSketch(snap: Snapshot): string | null {
-  const active = snap.state.activeComponent ?? "root";
+  const active = snap.state.activeComponent ?? ROOT_COMPONENT;
   const used = new Set(snap.steps.filter((s) => (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && !s.retracted).map((s) => String(s.params["sketch"])));
-  const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? "root") === active);
+  const free = snap.sketches.filter((k) => k.finished && !used.has(k.stepId) && snap.state.activeSketch !== k.stepId && (k.component ?? ROOT_COMPONENT) === active);
   return free.at(-1)?.stepId ?? null;
+}
+
+/** Reads component.properties and announces the summary in the status bar. */
+export async function showComponentProperties(id: string): Promise<void> {
+  const s = useStore.getState();
+  const r = await s.read("component.properties", { component: id });
+  if (!r.ok) return s.say(`Component Properties: ${r.error.what}`, true);
+  const v = r.value as { name: string; body_count: number; total: { volume_mm3: number; area_mm2: number } };
+  s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
 }
 
 /** The regions an extrude without profiles takes on the sketch, by their picks: every profile of the drawn curves,
@@ -266,10 +275,11 @@ export async function start(id: string): Promise<void> {
       return;
     }
     case "solid.engrave": {
-      // The last sketch no feature uses yet (else the last finished one), every drawn curve, a 90° V bit 0.5 mm deep.
+      // The last sketch in the active component no feature uses yet (else the last finished one there), every drawn curve, a 90° V bit 0.5 mm deep.
       if (sketching) noteCommandView(), await finishSketch();
       const snap = useStore.getState().snapshot!;
-      const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished).at(-1)?.stepId ?? null;
+      const active = snap.state.activeComponent ?? ROOT_COMPONENT;
+      const sketch = defaultProfileSketch(snap) ?? snap.sketches.filter((k) => k.finished && (k.component ?? ROOT_COMPONENT) === active).at(-1)?.stepId ?? null;
       s.openDialog({ kind: "engrave", sketch, curves: [], face: null, shape: "v", angle: "90 deg", tip: "", diameter: "2 mm", depth: "0.5 mm" });
       return;
     }
@@ -472,15 +482,15 @@ export async function start(id: string): Promise<void> {
       return;
     case "component.activate": {
       const selComp = s.selection.find((x) => x.kind === "component");
-      const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent ? "root" : state.components?.[0]?.id;
+      const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent ? ROOT_COMPONENT : state.components?.[0]?.id;
       if (!target) return s.say("Activate Component: select a component in the browser", true);
       await s.mutate({ op: "execute", id: "component.activate", params: { component: target } }, "activate component");
       return;
     }
     case "component.delete": {
-      const selComp = s.selection.find((x) => x.kind === "component" && x.id !== "root");
+      const selComp = s.selection.find((x) => x.kind === "component" && x.id !== ROOT_COMPONENT);
       const target = selComp && selComp.kind === "component" ? selComp.id : state.activeComponent;
-      if (!target || target === "root") return s.say("Delete Component: select a child component first", true);
+      if (!target || target === ROOT_COMPONENT) return s.say("Delete Component: select a child component first", true);
       await s.mutate({ op: "execute", id: "component.delete", params: { component: target } }, "delete component");
       return;
     }
@@ -500,17 +510,16 @@ export async function start(id: string): Promise<void> {
     }
     case "component.properties": {
       const selComp = s.selection.find((x) => x.kind === "component");
-      const target = selComp && selComp.kind === "component" ? selComp.id : (state.activeComponent ?? "root");
-      const r = await s.read("component.properties", { component: target });
-      if (!r.ok) return s.say(`Component Properties: ${r.error.what}`, true);
-      const v = r.value as { name: string; body_count: number; total: { volume_mm3: number; area_mm2: number } };
-      s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
+      const target = selComp && selComp.kind === "component" ? selComp.id : (state.activeComponent ?? ROOT_COMPONENT);
+      await showComponentProperties(target);
       return;
     }
     case "component.rename":
     case "component.move_bodies":
-    case "component.move_features":
       s.say(`${label(id)}: right-click a component or body in the browser`);
+      return;
+    case "component.move_features":
+      s.say(`${label(id)}: right-click a sketch or feature in the browser`);
       return;
   }
 }

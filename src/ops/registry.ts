@@ -5,7 +5,7 @@
 // The map of definitions is built in src/ops/commands/index.ts, not here: a definition file imports defineCommand
 // from this module, so this module imports no definition (an import cycle would leave the map half built).
 
-import type { Folded } from "../log/document.js";
+import { ROOT_COMPONENT, type Folded } from "../log/document.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import type { ObjectSchema, Schema } from "./schema.js";
@@ -151,7 +151,7 @@ export function sketchOf(doc: Pick<ReadContext, "state" | "folded"> & { readonly
   const named = sketchesOnPath(doc).filter((s) => s.name === key);
   if (named.length === 1) return named[0]!.id;
   if (named.length > 1 && doc.activeComponent !== undefined) {
-    const local = named.filter((s) => (doc.state.sketches.get(s.id)?.component ?? "root") === doc.activeComponent);
+    const local = named.filter((s) => (doc.state.sketches.get(s.id)?.component ?? ROOT_COMPONENT) === doc.activeComponent);
     if (local.length === 1) return local[0]!.id;
   }
   return null;

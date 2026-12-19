@@ -9,7 +9,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { canvasMenuItems, editCanvas, renameCanvas, setCanvasVisible, useCanvasRename, useMissingAssets } from "../canvasActions";
 import { Menu, type MenuItem } from "./Menu";
-import { createSketchOn, defaultRegions, finishSketch, start } from "../actions";
+import { createSketchOn, defaultRegions, finishSketch, showComponentProperties, start } from "../actions";
+import { ROOT_COMPONENT } from "../../log/document";
 import { referenceBrowserPick } from "../sketch/reference";
 import { axisBrowserPick } from "../sketch/tools";
 import { Icon } from "../icons/Icon";
@@ -147,7 +148,7 @@ export function Browser() {
   // A body row clicked while a dialog takes bodies (Combine, Extrude's Target Bodies) goes into it, as a click in the view.
   const click = (x: Sel) => (e: React.MouseEvent) => (x.kind === "body" && pickBody(x.body) ? undefined : s.select(x, e.ctrlKey || e.metaKey || e.shiftKey ? "toggle" : "replace"));
 
-  const activeComp = snap?.state.activeComponent ?? "root";
+  const activeComp = snap?.state.activeComponent ?? ROOT_COMPONENT;
   const allComponents = snap?.state.components ?? [];
   const rootLabel = snap?.state.rootName ?? docName;
   const allBodies = snap?.bodies ?? [];
@@ -162,17 +163,11 @@ export function Browser() {
     else childrenByParent.set(c.parent, [c]);
   }
 
-  const activateComp = (id: string) => void s.mutate({ op: "execute", id: "component.activate", params: { component: id } }, `activate ${id === "root" ? rootLabel : id}`);
+  const activateComp = (id: string) => void s.mutate({ op: "execute", id: "component.activate", params: { component: id } }, `activate ${id === ROOT_COMPONENT ? rootLabel : id}`);
   const renameComp = (id: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
     void s.mutate({ op: "execute", id: "component.rename", params: { component: id, name: trimmed } }, `rename component to ${trimmed}`);
-  };
-  const showCompProps = async (id: string) => {
-    const r = await s.read("component.properties", { component: id });
-    if (!r.ok) return s.say(`Component Properties: ${r.error.what}`, true);
-    const v = r.value as { name: string; body_count: number; total: { volume_mm3: number; area_mm2: number } };
-    s.say(`${v.name}: ${v.body_count} ${v.body_count === 1 ? "body" : "bodies"}, volume ${v.total.volume_mm3.toFixed(1)} mm³, area ${v.total.area_mm2.toFixed(1)} mm²`);
   };
 
   const componentMenu = (compId: string, compLabel: string): MenuItem[] => {
@@ -180,8 +175,8 @@ export function Browser() {
     if (activeComp !== compId) items.push({ label: "Activate", icon: "component", run: () => activateComp(compId) });
     items.push({ label: "New Component", icon: "component", run: () => void s.mutate({ op: "execute", id: "component.create", params: { parent: compId } }, "new component") });
     items.push({ label: "Rename", icon: "rename", run: () => setRenamingComp(compId) });
-    items.push({ label: "Properties", icon: "measure", run: () => void showCompProps(compId) });
-    if (compId !== "root") {
+    items.push({ label: "Properties", icon: "measure", run: () => void showComponentProperties(compId) });
+    if (compId !== ROOT_COMPONENT) {
       items.push({ label: "Delete", icon: "delete", run: () => void s.mutate({ op: "execute", id: "component.delete", params: { component: compId } }, `delete ${compLabel}`) });
     }
     return items;
@@ -191,18 +186,57 @@ export function Browser() {
     const items: MenuItem[] = [
       { label: "Create Component from Body", icon: "component", run: () => void s.mutate({ op: "execute", id: "component.from_bodies", params: { bodies: [bodyName] } }, `create component from ${bodyName}`) },
     ];
-    const dests: { id: string; name: string }[] = [{ id: "root", name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
+    const dests: { id: string; name: string }[] = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
     for (const d of dests) {
       items.push({ label: `Move to ${d.name}`, icon: "component", run: () => void s.mutate({ op: "execute", id: "component.move_bodies", params: { bodies: [bodyName], component: d.id } }, `move ${bodyName} to ${d.name}`) });
     }
     return items;
   };
 
+  const featureMenu = (stepId: string, ownerComp: string): MenuItem[] => {
+    const dests: { id: string; name: string }[] = [{ id: ROOT_COMPONENT, name: rootLabel }, ...allComponents.map((c) => ({ id: c.id, name: c.name }))].filter((d) => d.id !== ownerComp);
+    const picked = selection.flatMap((x) => (x.kind === "sketch" || x.kind === "feature" ? [x.step] : []));
+    const targets = picked.includes(stepId) ? [...new Set(picked)] : [stepId];
+    return dests.map((d) => ({
+      label: `Move to ${d.name}`,
+      icon: "component" as const,
+      run: () => void s.mutate({ op: "execute", id: "component.move_features", params: { features: targets, component: d.id } }, `move ${targets.length === 1 ? "feature" : `${targets.length} features`} to ${d.name}`),
+    }));
+  };
+
   const rows: ReactNode[] = [];
+  const renderOriginChildren = (keyBase: string, d: number, dim: boolean): void => {
+    // The origin and its axes select, and Project takes them while it is on (browser.rs, sketch_tools.rs ModelRef).
+    // A constraint tool picking takes an axis too (tools.ts axisBrowserPick).
+    const take = (x: Sel) => (e: React.MouseEvent) => void referenceBrowserPick(x).then((taken) => taken || (x.kind === "axis" && axisBrowserPick(x.name))).then((taken) => taken || click(x)(e));
+    rows.push(<Row key={`${keyBase}o`} depth={d} icon="point" label="O" dim={dim} selected={isSel({ kind: "origin" })} onClick={take({ kind: "origin" })} />);
+    for (const a of ["X", "Y", "Z"] as const) {
+      rows.push(<Row key={`${keyBase}${a}`} depth={d} icon="axis" label={a} dim={dim} selected={isSel({ kind: "axis", name: a })} onClick={take({ kind: "axis", name: a })} />);
+    }
+    for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {
+      rows.push(
+        <Row key={`${keyBase}${p}`}
+          depth={d}
+          icon="plane"
+          label={p}
+          dim={dim}
+          selected={isSel({ kind: "plane", name: p })}
+          onClick={(e) => {
+            // A plane click feeds an open Create Sketch dialog (browser.rs:1562-1576), else selects it.
+            const dlg = useStore.getState().dialog;
+            if (dlg?.kind === "createSketch") void createSketchOn(p);
+            else if (dlg?.kind === "redefine" || (dlg?.kind === "insertSvg" && !useStore.getState().snapshot?.state.activeSketch)) useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
+            else void referenceBrowserPick({ kind: "plane", name: p }).then((taken) => taken || click({ kind: "plane", name: p })(e));
+          }}
+        />,
+      );
+    }
+  };
+
   const renderComponent = (compId: string, compLabel: string, depth: number): void => {
-    const isRoot = compId === "root";
+    const isRoot = compId === ROOT_COMPONENT;
     const keyPrefix = isRoot ? "" : `c-${compId}-`;
-    const foldKey = isRoot ? "root" : `comp-${compId}`;
+    const foldKey = isRoot ? ROOT_COMPONENT : `comp-${compId}`;
     const expanded = isOpen(foldKey, true);
     const compSel: Sel = { kind: "component", id: compId };
 
@@ -259,42 +293,14 @@ export function Browser() {
       rows.push(
         <Row key="origin" depth={depth + 1} icon="origin" label="Origin" open={isOpen("origin")} onFold={() => fold("origin")} eye={{ on: showOrigin, toggle: () => s.setShowOrigin(!showOrigin) }} />,
       );
-      if (isOpen("origin")) {
-        // The origin and its axes select, and Project takes them while it is on (browser.rs, sketch_tools.rs ModelRef).
-        // A constraint tool picking takes an axis too (tools.ts axisBrowserPick).
-        const take = (x: Sel) => (e: React.MouseEvent) => void referenceBrowserPick(x).then((taken) => taken || (x.kind === "axis" && axisBrowserPick(x.name))).then((taken) => taken || click(x)(e));
-        rows.push(<Row key="o" depth={depth + 2} icon="point" label="O" dim={!showOrigin} selected={isSel({ kind: "origin" })} onClick={take({ kind: "origin" })} />);
-        for (const a of ["X", "Y", "Z"] as const) rows.push(<Row key={a} depth={depth + 2} icon="axis" label={a} dim={!showOrigin} selected={isSel({ kind: "axis", name: a })} onClick={take({ kind: "axis", name: a })} />);
-        for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {
-          rows.push(
-            <Row key={p}
-              depth={depth + 2}
-              icon="plane"
-              label={p}
-              dim={!showOrigin}
-              selected={isSel({ kind: "plane", name: p })}
-              onClick={(e) => {
-                // A plane click feeds an open Create Sketch dialog (browser.rs:1562-1576), else selects it.
-                const d = useStore.getState().dialog;
-                if (d?.kind === "createSketch") void createSketchOn(p);
-                else if (d?.kind === "redefine" || (d?.kind === "insertSvg" && !useStore.getState().snapshot?.state.activeSketch)) useStore.getState().patchDialog({ plane: p, planeLabel: `${p} plane` });
-                else void referenceBrowserPick({ kind: "plane", name: p }).then((taken) => taken || click({ kind: "plane", name: p })(e));
-              }}
-            />,
-          );
-        }
-      }
+      if (isOpen("origin")) renderOriginChildren("", depth + 2, !showOrigin);
     } else {
       const originKey = `${keyPrefix}origin`;
       rows.push(<Row key={originKey} depth={depth + 1} icon="origin" label="Origin" open={isOpen(originKey)} onFold={() => fold(originKey)} />);
-      if (isOpen(originKey)) {
-        for (const p of ["XY", "XZ", "YZ"] as PlaneName[]) {
-          rows.push(<Row key={`${originKey}-${p}`} depth={depth + 2} icon="plane" label={p} />);
-        }
-      }
+      if (isOpen(originKey)) renderOriginChildren(`${originKey}-`, depth + 2, false);
     }
 
-    const bodies = allBodies.filter((b) => (b.component ?? "root") === compId);
+    const bodies = allBodies.filter((b) => (b.component ?? ROOT_COMPONENT) === compId);
     const bodiesKey = `${keyPrefix}bodies`;
     if (bodies.length) {
       rows.push(<Row key={bodiesKey} depth={depth + 1} icon="folder" label="Bodies" open={isOpen(bodiesKey, true)} onFold={() => fold(bodiesKey, true)} />);
@@ -324,7 +330,7 @@ export function Browser() {
       }
     }
 
-    const sketches = allSketches.filter((k) => (k.component ?? "root") === compId);
+    const sketches = allSketches.filter((k) => (k.component ?? ROOT_COMPONENT) === compId);
     const sketchesKey = `${keyPrefix}sketches`;
     if (sketches.length) {
       rows.push(<Row key={sketchesKey} depth={depth + 1} icon="folder" label="Sketches" open={isOpen(sketchesKey, true)} onFold={() => fold(sketchesKey, true)} />);
@@ -341,13 +347,20 @@ export function Browser() {
               selected={editing || isSel(sel)}
               onClick={click(sel)}
               onDoubleClick={() => (editing ? undefined : void editFeature(k.stepId))}
+              onContextMenu={(e) => {
+                const items = featureMenu(k.stepId, compId);
+                if (!items.length) return;
+                e.preventDefault();
+                if (!isSel(sel)) s.select(sel);
+                setMenu({ x: e.clientX, y: e.clientY, items });
+              }}
             />,
           );
         });
       }
     }
 
-    const canvases = allCanvases.filter((c) => (c.component ?? "root") === compId);
+    const canvases = allCanvases.filter((c) => (c.component ?? ROOT_COMPONENT) === compId);
     const canvasesKey = `${keyPrefix}canvases`;
     if (canvases.length) {
       rows.push(<Row key={canvasesKey} depth={depth + 1} icon="folder" label="Canvases" open={isOpen(canvasesKey, true)} onFold={() => fold(canvasesKey, true)} />);
@@ -413,13 +426,29 @@ export function Browser() {
       }
     }
 
-    const features = allFeatures.filter((f) => (f.component ?? "root") === compId);
+    const features = allFeatures.filter((f) => (f.component ?? ROOT_COMPONENT) === compId);
     const featuresKey = `${keyPrefix}features`;
     if (features.length) rows.push(<Row key={featuresKey} depth={depth + 1} icon="folder" label="Features" open={isOpen(featuresKey)} onFold={() => fold(featuresKey)} />);
     if (features.length && isOpen(featuresKey)) {
       for (const f of features) {
         const sel: Sel = { kind: "feature", step: f.step };
-        rows.push(<Row key={`f-${f.step}`} depth={depth + 2} icon={f.icon} label={f.name} selected={isSel(sel)} onClick={click(sel)} onDoubleClick={() => void editFeature(f.step)} />);
+        rows.push(
+          <Row key={`f-${f.step}`}
+            depth={depth + 2}
+            icon={f.icon}
+            label={f.name}
+            selected={isSel(sel)}
+            onClick={click(sel)}
+            onDoubleClick={() => void editFeature(f.step)}
+            onContextMenu={(e) => {
+              const items = featureMenu(f.step, compId);
+              if (!items.length) return;
+              e.preventDefault();
+              if (!isSel(sel)) s.select(sel);
+              setMenu({ x: e.clientX, y: e.clientY, items });
+            }}
+          />,
+        );
       }
     }
 
@@ -428,7 +457,7 @@ export function Browser() {
     }
   };
 
-  renderComponent("root", rootLabel, 0);
+  renderComponent(ROOT_COMPONENT, rootLabel, 0);
   return (
     <div className="browser">
       <div className="head">BROWSER</div>

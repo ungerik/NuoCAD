@@ -721,7 +721,7 @@
       "id": "component.create",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:109",
-      "target": "src/ops/components.ts#create",
+      "target": "src/ops/cadops.ts#createComponent",
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",

@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import type { DisplayTessellation } from "../kernel/types";
-import type { EntityRef } from "../log/document";
+import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
@@ -530,7 +530,7 @@ export const useStore = create<AppState>()((set, get) => {
         : x.kind === "feature" || x.kind === "sketch" ? steps.has(x.step)
         : x.kind === "skpoint" || x.kind === "skcurve" || x.kind === "skcons" || x.kind === "skmid" ? skIds.has(x.id)
         : x.kind === "canvas" ? canvases.has(x.id)
-        : x.kind === "component" ? x.id === "root" || components.has(x.id)
+        : x.kind === "component" ? x.id === ROOT_COMPONENT || components.has(x.id)
         : true,
       ),
       ...also?.(s),

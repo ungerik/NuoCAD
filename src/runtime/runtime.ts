@@ -6,7 +6,7 @@ import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, 
 import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
-import type { Entry } from "../log/document.js";
+import { ROOT_COMPONENT, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
@@ -257,6 +257,10 @@ export class CadRuntime {
         const call = growCall(e, req.fraction);
         if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude or fillet entry", e.kind === "op" ? e.command : e.kind) };
         const before = rp.player.at(list!, req.upTo - 1);
+        const stepComp = e.kind === "op" ? (e.component ?? ROOT_COMPONENT) : ROOT_COMPONENT;
+        if (stepComp !== ROOT_COMPONENT) {
+          before.component.activate({ component: stepComp }, { intent: "grow", expected_revision: before.revision, operationId: "grow-activate" });
+        }
         const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false);

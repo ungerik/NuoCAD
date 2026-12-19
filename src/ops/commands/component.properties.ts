@@ -81,7 +81,7 @@ export const componentProperties = defineCommand({
     const { state } = doc;
     let id = doc.activeComponent;
     if (p.component !== undefined) {
-      const resolved = resolveComponent(state.components, state.rootName, p.component, "component");
+      const resolved = resolveComponent(state, p.component, "component");
       if ("error" in resolved) return { ok: false, error: componentRefused("component.properties", "/component", resolved.error, p.component) };
       id = resolved.id;
     }

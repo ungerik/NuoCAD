@@ -64,11 +64,12 @@ export const componentList = defineCommand({
 
     const sketchesOf = new Map<string, string[]>();
     const featuresOf = new Map<string, string[]>();
+    const retractedByRes = new Set(state.steps.filter((r) => r.status === "retracted").map((r) => r.stepId));
     for (const s of folded.steps) {
-      if (folded.retracted.has(s.stepId) || state.deletedSteps.has(s.stepId)) continue;
+      if (folded.retracted.has(s.stepId) || state.deletedSteps.has(s.stepId) || retractedByRes.has(s.stepId)) continue;
       if (!FEATURE_COMMANDS.has(s.command)) continue;
       const comp = state.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
-      const label = featureNameOf(folded, s.stepId, state.deletedSteps);
+      const label = featureNameOf(folded, s.stepId, state.deletedSteps, retractedByRes);
       if (s.command === "sketch.create") {
         if (!state.sketches.has(s.stepId)) continue;
         const list = sketchesOf.get(comp);
