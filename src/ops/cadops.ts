@@ -3907,17 +3907,43 @@ export class PilotCadOps implements CadOps {
       id,
       value,
       (point) => {
+        // On amend, evaluate against the model state prior to `before` so the hole's own cut (or later steps/renames)
+        // does not erase the entry face or return stepIds >= before.
+        let evalState = this.state;
+        let targets = Array.isArray(p["targets"]) ? p["targets"].filter((x): x is string => typeof x === "string") : undefined;
+        if (before !== undefined) {
+          const idx = this.folded.steps.findIndex((s) => s.stepId === before);
+          if (idx >= 0) {
+            evalState = this.replayer.replay({ ...this.folded, steps: this.folded.steps.slice(0, idx) }, []);
+            const step = this.folded.steps[idx]!;
+            const decidedTargets = step.decided?.["targets"];
+            if (Array.isArray(decidedTargets)) {
+              const nameByMaker = new Map<string, string>();
+              for (const [name, b] of evalState.bodies) nameByMaker.set(b.maker, name);
+              const resolved = decidedTargets.flatMap((m) => (typeof m === "string" && nameByMaker.has(m) ? [nameByMaker.get(m)!] : []));
+              if (resolved.length) targets = resolved;
+            }
+          }
+        }
         const useSketch = typeof p["sketch"] === "string";
         const single = p["single"] === true;
         const explicitDir = useSketch && !single ? undefined : parseVec3Param(p["direction"]);
-        const pos = parseVec3Param(p["position"], false);
-        const targets = Array.isArray(p["targets"]) ? p["targets"].filter((x): x is string => typeof x === "string") : undefined;
-        const axis =
-          explicitDir ??
-          (useSketch ? this.state.sketches.get(String(p["sketch"]))?.frame.normal : undefined) ??
-          (pos ? (this.replayer.holeDirectionAt(this.state, pos, targets) ?? undefined) : undefined);
+        const sk = useSketch ? evalState.sketches.get(String(p["sketch"])) : undefined;
+        let singlePos: readonly [number, number, number] | undefined;
+        if (useSketch && single && sk) {
+          const listed = Array.isArray(p["points"]) ? (p["points"] as string[]) : null;
+          const ptId = listed?.[0] ?? sketchHolePoints(sk.model)[0];
+          const resolvedId = ptId ? resolvePoint(sk.model, ptId) : null;
+          const pt = resolvedId ? sk.model.points.find((q) => q.id === resolvedId) : undefined;
+          if (pt) singlePos = toWorld(sk.frame, pt.pos);
+        }
+        const pos = singlePos ?? parseVec3Param(p["position"], false);
+        let axis: readonly [number, number, number] | undefined = explicitDir ?? undefined;
+        if (!axis && useSketch && !single && sk) axis = sk.frame.normal;
+        if (!axis && pos) axis = this.replayer.holeDirectionAt(evalState, pos, targets) ?? undefined;
+        if (!axis && useSketch && sk) axis = sk.frame.normal;
         if (!axis) return ok({ point: [...point] });
-        const found = this.replayer.toAtPoint(this.state, point, axis);
+        const found = this.replayer.toAtPoint(evalState, point, axis, 1e-4);
         if ("error" in found) return fail(sketchRefused(id, found.error));
         return ok(found.to as Record<string, unknown>);
       },

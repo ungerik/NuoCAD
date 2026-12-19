@@ -557,9 +557,30 @@ describe("the Hole dialog", () => {
       expect(planeCall.params["targets"]).toEqual(["Plate"]);
     }
 
-    // 5. dialogFields returns populated rows for kind: "hole" in track replay.
+    // 5. dialogFields returns populated rows for kind: "hole" in track replay, and single + object direction + series
+    //    round-trip cleanly through holeDialogFromParams -> holeCall.
     const fields = dialogFields(newHoleDialog({ position: [10, 10, 20], positionLabel: "Plate (10, 10, 20)", tapType: "tapped", thread: "M8", threadClass: "6H" }));
     expect(fields.length).toBeGreaterThanOrEqual(4);
     expect(fields.some(([k, v]) => k === "Thread" && v === "M8 6H")).toBe(true);
+
+    const singleDlg = holeDialogFromParams("s-single", {
+      sketch: sk,
+      points: [p1],
+      single: true,
+      direction: { x: 0, y: 0, z: -1 },
+      thread: "M8",
+      series: "iso_metric_coarse",
+      depth: 8,
+    });
+    expect(singleDlg.single).toBe(true);
+    expect(singleDlg.direction).toEqual([0, 0, -1]);
+    expect(singleDlg.series).toBe("iso_metric_coarse");
+    const singleCall = holeCall(singleDlg);
+    expect(typeof singleCall).toBe("object");
+    if (typeof singleCall === "object" && singleCall.op === "amend") {
+      expect(singleCall.params["single"]).toBe(true);
+      expect(singleCall.params["direction"]).toEqual([0, 0, -1]);
+      expect(singleCall.params["series"]).toBe("iso_metric_coarse");
+    }
   });
 });

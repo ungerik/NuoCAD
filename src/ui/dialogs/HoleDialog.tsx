@@ -24,18 +24,37 @@ const TAPPED_OPTIONS = [
 export function HoleDialog({ d }: { d: HoleDialogState }) {
   const s = useStore.getState();
   const bodies = useStore((x) => x.snapshot?.bodies);
+  const stateBodies = useStore((x) => x.snapshot?.state.bodies);
   const sketches = useStore((x) => x.snapshot?.sketches ?? []);
   const steps = useStore((x) => x.snapshot?.steps ?? []);
   const hidden = useStore((x) => x.hiddenBodies);
+  // Only closed solid bodies are eligible hole targets; filter out surface bodies so hiding an unrelated body in a
+  // mixed solid/surface design never passes a surface body into `targets`.
+  const solidNames = new Set((stateBodies ?? []).filter((b) => b.measures.closed !== false).map((b) => b.name));
+  const solidBodies = (bodies ?? []).filter((b) => solidNames.size === 0 || solidNames.has(b.name));
   const sketchFaceBody = (() => {
     if (d.placement !== "sketch" || !d.sketch) return null;
     const create = steps.find((x) => x.stepId === d.sketch && x.command === "sketch.create");
-    const plane = create?.params["plane"] as { face?: { step?: unknown } } | undefined;
+    const plane = create?.params["plane"] as { face?: { step?: unknown; role?: unknown } } | undefined;
     const faceStep = typeof plane?.face?.step === "string" ? plane.face.step : null;
     if (!faceStep) return null;
-    return (bodies ?? []).find((b) => b.step === faceStep)?.name ?? null;
+    const roleMaker = typeof plane?.face?.role === "string" && plane.face.role.includes(":") ? plane.face.role.split(":")[0]! : null;
+    // Match by current modifying step OR persistent maker/step prefix in face/edge refs so the host body is still
+    // identified after subsequent holes, fillets, or renames modify BodyView.step.
+    return (
+      solidBodies.find(
+        (b) =>
+          b.step === faceStep ||
+          b.faces.some(
+            (f) =>
+              f.ref?.step === faceStep ||
+              (f.ref?.role?.startsWith(`${faceStep}:`) ?? false) ||
+              (roleMaker !== null && (f.ref?.step === roleMaker || (f.ref?.role?.startsWith(`${roleMaker}:`) ?? false))),
+          ),
+      )?.name ?? null
+    );
   })();
-  const call = holeCall(d, d.editing ? null : shownScope(bodies ?? [], hidden), sketchFaceBody);
+  const call = holeCall(d, d.editing ? null : shownScope(solidBodies, hidden), sketchFaceBody);
   const revision = useStore((x) => x.snapshot?.state.revision);
 
   useEffect(() => {

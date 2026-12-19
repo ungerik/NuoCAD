@@ -900,4 +900,98 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
       refused(toOps.solid.hole({ position: [10, 10, 10], thread: "M0.0005x0.0004", depth: 5 }, meta(toOps, "tiny thread")), "BadParams");
     }
   });
+
+  // Value: protects=Pass-2 review fixes for cylindrical offset-sketch snapping, oblique exit gap clamping, tiny-gap tip
+  // suppression, diagonal #9088 tower exclusion, 1500 mm offset-sketch & To-Object precision, oblique thread span
+  // bounds, partial-depth coaxial thread pruning, single-sketch vertical-wall To inference, and amend pre-step To binding;
+  // fails_when=any of these Pass-2 edge cases regress; why_new=direct regression tests for Pass-2 findings;
+  // seam=none; no_claim=interactive WebGL raycasts.
+  it("handles cylindrical offset snapping, oblique gaps, tiny-gap tip suppression, diagonal #9088, oblique/partial threads and amend To binding", () => {
+    // 1. Offset sketch snaps cleanly onto a cylindrical wall (near root, not overwritten by far root).
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "cyl sk")));
+      must(ops.sketch.circleCenter({ sketch: sk.feature, center: [20, 0], radius: 10 }, meta(ops, "c")));
+      must(ops.sketch.finish({ sketch: sk.feature }, meta(ops, "fin")));
+      must(ops.solid.extrude({ sketch: sk.feature, distance: 20, name: "Cyl" }, meta(ops, "cyl")));
+      const vol0 = measureBody(ops, "Cyl").volume_mm3!;
+      const osk = must(ops.sketch.create({ plane: { origin: [0, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] } }, meta(ops, "yz")));
+      must(ops.sketch.point({ point: [0, 10] }, meta(ops, "pt")));
+      must(ops.sketch.finish({}, meta(ops, "ofin")));
+      must(ops.solid.hole({ sketch: osk.feature, diameter: 4, depth: 3 }, meta(ops, "cyl offset hole")));
+      expect(measureBody(ops, "Cyl").volume_mm3!).toBeLessThan(vol0 - 30);
+    }
+
+    // 2. Oblique exit across a 0.3 mm gap leaves the lower plate untouched; tiny 0.00015 mm gap suppresses drill tip;
+    //    diagonally separated tower (5, 5 -> dist 7.07 > r=6) cannot defeat #9088 counterbore check.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      box(ops, { plane: "XY", p0: [0, 0], p1: [60, 60], distance: 10, name: "Top" });
+      box(ops, { plane: { origin: [0, 0, -10.3], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, p0: [0, 0], p1: [60, 60], distance: 10, name: "Bottom" });
+      const bVol = measureBody(ops, "Bottom").volume_mm3!;
+      const ang = (10 * Math.PI) / 180;
+      must(ops.solid.hole({ position: [30, 30, 10], direction: [Math.sin(ang), 0, -Math.cos(ang)], diameter: 2, depth: 10 / Math.cos(ang) }, meta(ops, "oblique exit")));
+      expect(measureBody(ops, "Bottom").volume_mm3!).toBeCloseTo(bVol, 5);
+
+      const tinyGap = new PilotCadOps(kernel, solver);
+      box(tinyGap, { plane: "XY", p0: [0, 0], p1: [40, 40], distance: 10, name: "Top" });
+      box(tinyGap, { plane: { origin: [0, 0, -10.00015], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, p0: [0, 0], p1: [40, 40], distance: 10, name: "Next" });
+      const nextVol = measureBody(tinyGap, "Next").volume_mm3!;
+      must(tinyGap.solid.hole({ position: [20, 20, 10], diameter: 6, depth: 10, tip_angle: 118 }, meta(tinyGap, "tiny gap drilled")));
+      expect(measureBody(tinyGap, "Next").volume_mm3!).toBeCloseTo(nextVol, 5);
+
+      const diag = new PilotCadOps(kernel, solver);
+      plate(diag, 40, 40, 10, "Plate");
+      box(diag, { plane: "XY", p0: [45, 45], p1: [65, 65], distance: 50, name: "DiagTower" });
+      expect(diag.solid.hole({ position: [40 - 0.001, 40 - 0.001, 10], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 12 }, meta(diag, "diag tower #9088")).ok).toBe(false);
+    }
+
+    // 3. Large 1500 mm plate: offset sketch 0.1 mm above plate snaps to exact 5 mm depth; raw `to` 0.1 mm above bottom
+    //    stays `{ point }` and leaves a 0.1 mm floor instead of snapping to the bottom face.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, 1500, 100, 10, "Big");
+      const osk = must(ops.sketch.create({ plane: { origin: [0, 0, 10.1], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } }, meta(ops, "0.1 above")));
+      must(ops.sketch.point({ point: [200, 50] }, meta(ops, "p")));
+      must(ops.sketch.finish({}, meta(ops, "fin")));
+      const v0 = measureBody(ops, "Big").volume_mm3!;
+      must(ops.solid.hole({ sketch: osk.feature, diameter: 6, depth: 5 }, meta(ops, "5mm exact")));
+      expect(v0 - measureBody(ops, "Big").volume_mm3!).toBeCloseTo(Math.PI * 9 * 5, 2);
+
+      const v1 = measureBody(ops, "Big").volume_mm3!;
+      const hTo = must(ops.solid.hole({ position: [750, 50, 10], diameter: 6, to: [750, 50, 0.1] }, meta(ops, "to 0.1 above bottom")));
+      const entry = ops.entries().find((e) => e.entry.kind === "op" && e.entry.stepId === hTo.feature)!.entry;
+      expect(entry.kind === "op" && entry.params["to"]).toEqual({ point: [750, 50, 0.1] });
+      expect(v1 - measureBody(ops, "Big").volume_mm3!).toBeCloseTo(Math.PI * 9 * 9.9, 2);
+    }
+
+    // 4. Oblique M6 tapped through-hole clamps ThreadInfo.end to actual bore span (~11.55–13 mm, not 48.66 mm bbox);
+    //    partial 3 mm tapped zone overwritten by a 5 mm deep 10 mm bore prunes the stale thread even while the deeper M6 bore remains.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      plate(ops, 100, 40, 10, "Plate");
+      const ang = Math.PI / 6;
+      const obl = must(ops.solid.hole({ position: [50, 20, 10], direction: [Math.sin(ang), 0, -Math.cos(ang)], thread: "M6" }, meta(ops, "oblique M6")));
+      expect(obl.threads).toHaveLength(1);
+      expect(obl.threads![0]!.end).toBeLessThan(14);
+      expect(obl.threads![0]!.end).toBeGreaterThan(11);
+
+      const part = new PilotCadOps(kernel, solver);
+      plate(part, 40, 40, 10, "Plate");
+      must(part.solid.hole({ position: [20, 20, 10], thread: "M6", thread_depth: 3 }, meta(part, "partial M6")));
+      expect(part.getState().threads).toHaveLength(1);
+      must(part.solid.hole({ position: [20, 20, 10], from_position: true, direction: [0, 0, -1], diameter: 10, depth: 5 }, meta(part, "clear top 5mm")));
+      expect(part.getState().threads ?? []).toHaveLength(0);
+    }
+
+    // 5. Amending a point hole's raw `to` coordinate resolves against pre-step geometry associatively to `{face}`.
+    {
+      const ops = new PilotCadOps(kernel, solver);
+      const { extrude: plateStep } = plate(ops, 40, 40, 10, "Plate");
+      const h = must(ops.solid.hole({ position: [20, 20, 10], diameter: 6, depth: 5 }, meta(ops, "blind")));
+      must(ops.amend(h.feature, { depth: null, to: [20, 20, 0] }, meta(ops, "amend to bottom")));
+      const amended = ops.entries().find((e) => e.entry.kind === "amend" && e.entry.stepId === h.feature)!.entry;
+      expect(amended.kind === "amend" && amended.params["to"]).toEqual({ face: { step: plateStep.feature, role: "bottom" } });
+    }
+  });
 });

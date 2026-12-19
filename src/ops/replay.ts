@@ -2215,8 +2215,8 @@ export class Replayer {
           spotDepth = explicitDepth;
           isBlind = true;
         } else {
-          // Through All: reach past every target body along this hole's ray (ignoring laterally disjoint bodies so an
-          // unrelated tall body off to the side cannot defeat the #9088 recess-depth check).
+          // Through All: reach past every target body whose solid intersects this hole's cylinder along `dir`
+          // (ignoring laterally or diagonally disjoint bodies so an unrelated tall body cannot defeat #9088).
           let maxAhead = 0;
           for (const t of scope.targets) {
             const span = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, dir, maxRadius);
@@ -2236,9 +2236,9 @@ export class Replayer {
         }
 
         // Upstream #17873: a finite depth or To Object ending on a far exit face (with no other target body right behind
-        // it) is a through hole — extend the bore slightly past the exit face so OCCT never leaves a coplanar film or tip.
-        // Uses a fixed 1e-4 mm surface distance check (not facesAt's diagonal-scaled tolerance) and clamps extension to
-        // half the gap before any next target body so adjacent bodies across a small gap are never gouged.
+        // it) is a through hole — suppress the drill tip and extend the bore slightly past the exit face so OCCT never
+        // leaves a coplanar film. Uses a fixed 1e-4 mm surface distance check and measures clearance against both body
+        // slabs and individual target faces (handling concave single bodies like C-brackets and oblique gaps).
         const nominalDepth = spotDepth;
         const finiteDepth = isBlind;
         if (isBlind && !fromPosition) {
@@ -2252,9 +2252,8 @@ export class Replayer {
             if (span && span[0] > spotDepth + 1e-4 && span[0] - spotDepth < nextGap) {
               nextGap = span[0] - spotDepth;
             }
-            const hits = this.kernel.facesAt(t.body, endPt);
-            if (!hits.length) continue;
             const surfaces = this.reads.faceSurfaces(t.body);
+            const hits = this.reads.facesAt(t.body, endPt);
             for (const idx of hits) {
               const surf = surfaces[idx];
               if (!surf) continue;
@@ -2264,20 +2263,21 @@ export class Replayer {
               if (align > 0.5) exitsFace = true;
               else if (align < -0.5) entersNext = true;
             }
+            const faceGap = this.nearestFaceGapAlong(t.body, surfaces, endPt, dir, diameter / 2, 1.0);
+            if (faceGap < nextGap) nextGap = faceGap;
           }
           if (exitsFace && !entersNext) {
+            // Suppress drill tip independently of how much extension fits in the gap so a tiny gap never restores a tip.
+            isBlind = false;
             const wantExt = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1));
             const safeExt = Number.isFinite(nextGap) ? Math.min(wantExt, nextGap * 0.5) : wantExt;
-            if (safeExt >= 1e-4) {
-              spotDepth += safeExt;
-              isBlind = false;
-            }
+            if (safeExt >= 1e-4) spotDepth += safeExt;
           }
         }
 
         // Run-on above the entry face: 0 for from_position, outward/flipped holes, internal sketches, or backed
-        // interfaces; otherwise enough to pierce flat, slanted, or curved entries cleanly without gouging any body
-        // overhanging behind spot.at.
+        // interfaces; otherwise enough to pierce flat, slanted, or curved entries cleanly without gouging any
+        // overhanging face or body behind spot.at.
         let top = 0;
         if (!fromPosition) {
           let entering: { outwardNormal: Vec3 | null; isCurved: boolean } | null = null;
@@ -2287,15 +2287,13 @@ export class Replayer {
             if (this.isSurface(t.body)) continue;
             const backSpan = rayHitsBboxSpan(this.measure(t.body).bbox, spot.at, negDir, maxRadius);
             if (backSpan && backSpan[0] > 1e-4 && backSpan[0] < backGap) backGap = backSpan[0];
-            const hits = this.kernel.facesAt(t.body, spot.at);
-            if (!hits.length) continue;
             const surfaces = this.reads.faceSurfaces(t.body);
+            const hits = this.reads.facesAt(t.body, spot.at);
             for (const idx of hits) {
               const surf = surfaces[idx];
               if (!surf) continue;
               const info = surfaceNormalAndDist(surf, spot.at);
               if (!info) {
-                // Unknown curved surface: treat as entering only if nothing else contradicted it.
                 if (!entering) entering = { outwardNormal: null, isCurved: true };
                 continue;
               }
@@ -2314,11 +2312,17 @@ export class Replayer {
               rise = maxRadius * 1.1;
             } else if (entering.outwardNormal) {
               const cos = Math.min(1, Math.abs(dot(entering.outwardNormal, dir)));
-              if (cos < 1 - 1e-6 && cos > 1e-6) {
-                rise = Math.min((maxRadius * Math.sqrt(1 - cos * cos)) / cos, maxRadius * 10);
+              if (cos < 1e-3) throw new RangeError("hole direction is nearly tangent to the entry face");
+              if (cos < 1 - 1e-6) {
+                rise = Math.min((maxRadius * Math.sqrt(1 - cos * cos)) / cos, MODEL_RANGE_MM * 0.5);
               }
             }
             const wantTop = Math.min(0.5, Math.max(maxDiag * 0.01, 0.1)) + rise;
+            for (const t of scope.targets) {
+              if (this.isSurface(t.body)) continue;
+              const fg = this.nearestFaceGapAlong(t.body, this.reads.faceSurfaces(t.body), spot.at, negDir, maxRadius, wantTop + 0.5);
+              if (fg < backGap) backGap = fg;
+            }
             top = Number.isFinite(backGap) ? Math.min(wantTop, backGap * 0.5) : wantTop;
           }
         }
@@ -2351,12 +2355,15 @@ export class Replayer {
         if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
           const bbox = this.measure(t.body).bbox;
           for (const sd of hitting) {
-            const span = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
-            const bodyStart = span ? Math.max(0, span[0]) : 0;
-            const bodyEnd = span ? Math.max(0, span[1]) : Math.max(0, aheadOf(t, sd.spot.at));
+            // Prefer exact axial extent of the surviving cylindrical bore face (accurate for oblique and multi-body
+            // cuts); fall back to the ray-bbox interval only if no matching cylinder face survived.
+            const boreSpan = this.threadBoreSpan(made.body, sd.spot.at, dir, diameter / 2);
+            const fallbackSpan = rayHitsBboxSpan(bbox, sd.spot.at, dir, maxRadius);
+            const bodyStart = boreSpan ? Math.max(0, boreSpan[0]) : fallbackSpan ? Math.max(0, fallbackSpan[0]) : 0;
+            const bodyEnd = boreSpan ? Math.max(0, boreSpan[1]) : fallbackSpan ? Math.max(0, fallbackSpan[1]) : Math.max(0, aheadOf(t, sd.spot.at));
             const wallStart = Math.max(recess, bodyStart);
             const wallEnd = sd.finiteDepth ? Math.min(sd.depth, bodyEnd) : bodyEnd;
-            if (wallEnd <= wallStart + 1e-6) {
+            if (!boreSpan || wallEnd <= wallStart + 1e-6) {
               warnings.push("the hole recess leaves no cylindrical wall to thread");
               continue;
             }
@@ -2432,41 +2439,126 @@ export class Replayer {
     return [-entry.outwardNormal[0] || 0, -entry.outwardNormal[1] || 0, -entry.outwardNormal[2] || 0];
   }
 
-  /** Whether `body` still contains a concave cylindrical bore matching cosmetic thread `t`. */
+  /** Combined axial [lo, hi] interval of all concave cylindrical bore faces on `body` coaxial with `(axisPoint, axis)`
+   *  and matching `radius`, or null if none survives. */
+  private threadBoreSpan(body: Body, axisPoint: Vec3, axis: Vec3, radius: number): readonly [number, number] | null {
+    if (this.isSurface(body)) return null;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const surf of this.reads.faceSurfaces(body)) {
+      if (surf.kind !== "cylinder" || surf.convex) continue;
+      if (Math.abs(surf.radius - radius) > 1e-2) continue;
+      const align = dot(surf.axis, axis);
+      if (Math.abs(align) < 1 - 1e-4) continue;
+      const d = sub(axisPoint, surf.origin);
+      const along = dot(d, surf.axis);
+      const perp = Math.hypot(d[0] - along * surf.axis[0], d[1] - along * surf.axis[1], d[2] - along * surf.axis[2]);
+      if (perp > 1e-2) continue;
+      const s = align >= 0 ? 1 : -1;
+      const base = dot(sub(surf.origin, axisPoint), axis);
+      const a = base + s * surf.along[0];
+      const b = base + s * surf.along[1];
+      lo = Math.min(lo, a, b);
+      hi = Math.max(hi, a, b);
+    }
+    return lo <= hi ? [lo, hi] : null;
+  }
+
+  /** Whether `body` still contains a concave cylindrical bore matching cosmetic thread `t` overlapping `[t.start, t.end]`. */
   private hasThreadBore(body: Body, t: ThreadInfo): boolean {
     if (this.isSurface(body)) return false;
     const rWant = t.drill_diameter / 2;
-    const surfaces = this.reads.faceSurfaces(body);
-    for (const surf of surfaces) {
+    for (const surf of this.reads.faceSurfaces(body)) {
       if (surf.kind !== "cylinder" || surf.convex) continue;
       if (Math.abs(surf.radius - rWant) > 1e-2) continue;
-      if (Math.abs(dot(surf.axis, t.axis)) < 1 - 1e-4) continue;
+      const align = dot(surf.axis, t.axis);
+      if (Math.abs(align) < 1 - 1e-4) continue;
       const d = sub(t.axis_point, surf.origin);
       const along = dot(d, surf.axis);
       const perp = Math.hypot(d[0] - along * surf.axis[0], d[1] - along * surf.axis[1], d[2] - along * surf.axis[2]);
-      if (perp <= 1e-2) return true;
+      if (perp > 1e-2) continue;
+      const s = align >= 0 ? 1 : -1;
+      const base = dot(sub(surf.origin, t.axis_point), t.axis);
+      const cLo = Math.min(base + s * surf.along[0], base + s * surf.along[1]);
+      const cHi = Math.max(base + s * surf.along[0], base + s * surf.along[1]);
+      if (Math.min(cHi, t.end) - Math.max(cLo, t.start) > 1e-3) return true;
     }
     return false;
   }
 
-  /** Find a face of one of `bodies` that holds `at`, returning its exact outward normal at `at` (null for unsupported
-   *  non-planar/non-cylindrical surfaces where a single midpoint normal would be wrong) and whether it is curved. */
+  /** Nearest distance along `rayDir` (up to `maxDist`) from `origin` to any planar face of `body` hit by the cutting
+   *  cylinder of radius `radius`, accounting for oblique leading-edge reach on slanted faces. Handles concave single
+   *  bodies (e.g. C-brackets) and adjacent plates across small gaps. */
+  private nearestFaceGapAlong(
+    body: Body,
+    surfaces: readonly FaceSurface[],
+    origin: Vec3,
+    rayDir: Vec3,
+    radius: number,
+    maxDist: number,
+  ): number {
+    let best = Infinity;
+    for (let idx = 0; idx < surfaces.length; idx++) {
+      const surf = surfaces[idx]!;
+      if (surf.kind !== "plane") continue;
+      const n = normalize(surf.normal);
+      const denom = dot(rayDir, n);
+      if (Math.abs(denom) <= 1e-3) continue;
+      // Only an opposing face (facing back toward origin) can block advancement into air; same-side faces are exits.
+      if (denom >= 0) continue;
+      const tCenter = dot(sub(surf.origin, origin), n) / denom;
+      // Leading edge of an oblique cylinder of radius `radius` meets the plane earlier by radius * tan(theta).
+      const absCos = Math.min(1, Math.abs(denom));
+      const obliqueShift = (radius * Math.sqrt(Math.max(0, 1 - absCos * absCos))) / absCos;
+      const tEdge = tCenter - obliqueShift;
+      if (tCenter <= 1e-4 || tEdge >= maxDist || tEdge >= best) continue;
+      const ptCenter: Vec3 = [origin[0] + rayDir[0] * tCenter, origin[1] + rayDir[1] * tCenter, origin[2] + rayDir[2] * tCenter];
+      let hit = this.reads.facesAt(body, ptCenter).includes(idx);
+      if (!hit && obliqueShift > 1e-6) {
+        // Also check the leading edge point on the plane in case only the cylinder rim overlaps the face.
+        const perpX = n[0] - denom * rayDir[0], perpY = n[1] - denom * rayDir[1], perpZ = n[2] - denom * rayDir[2];
+        const pLen = Math.hypot(perpX, perpY, perpZ);
+        if (pLen > 1e-9) {
+          const ptEdge: Vec3 = [
+            origin[0] + rayDir[0] * tEdge + (perpX / pLen) * radius,
+            origin[1] + rayDir[1] * tEdge + (perpY / pLen) * radius,
+            origin[2] + rayDir[2] * tEdge + (perpZ / pLen) * radius,
+          ];
+          hit = this.reads.facesAt(body, ptEdge).includes(idx);
+        }
+      }
+      if (hit) best = Math.max(0, tEdge);
+    }
+    return best;
+  }
+
+  /** Find the closest face of `bodies` that truly holds `at` (within a fixed 1e-3 mm distance for planar/cylindrical
+   *  faces rather than facesAt's diagonal-scaled tolerance), returning its exact outward normal at `at` (null for
+   *  unsupported non-planar/non-cylindrical surfaces) and whether it is curved. */
   private findHoleEntryFace(
     bodies: readonly { readonly body: Body }[],
     at: Vec3,
   ): { faceIndex: number; outwardNormal: Vec3 | null; isCurved: boolean } | null {
+    let best: { faceIndex: number; outwardNormal: Vec3 | null; isCurved: boolean; dist: number } | null = null;
     for (const b of bodies) {
       if (this.isSurface(b.body)) continue;
-      const hits = this.kernel.facesAt(b.body, at);
+      const hits = this.reads.facesAt(b.body, at);
       if (!hits.length) continue;
       const surfaces = this.reads.faceSurfaces(b.body);
-      const idx = hits[0]!;
-      const surf = surfaces[idx];
-      const info = surf ? surfaceNormalAndDist(surf, at) : null;
-      if (info) return { faceIndex: idx, outwardNormal: info.normal, isCurved: info.isCurved };
-      return { faceIndex: idx, outwardNormal: null, isCurved: true };
+      for (const idx of hits) {
+        const surf = surfaces[idx];
+        const info = surf ? surfaceNormalAndDist(surf, at) : null;
+        if (info) {
+          if (info.dist > 1e-3) continue;
+          if (!best || info.dist < best.dist - 1e-9 || (Math.abs(info.dist - best.dist) <= 1e-9 && !best.outwardNormal)) {
+            best = { faceIndex: idx, outwardNormal: info.normal, isCurved: info.isCurved, dist: info.dist };
+          }
+        } else if (!best) {
+          best = { faceIndex: idx, outwardNormal: null, isCurved: true, dist: 1e-3 };
+        }
+      }
     }
-    return null;
+    return best ? { faceIndex: best.faceIndex, outwardNormal: best.outwardNormal, isCurved: best.isCurved } : null;
   }
 
   /** Snap an off-face sketch point in air forward along `dir` to the first entry face it reaches (matching upstream
@@ -2487,7 +2579,7 @@ export class Replayer {
           const denom = dot(dir, n);
           if (Math.abs(denom) > 1e-9) {
             const t = dot(sub(surf.origin, at), n) / denom;
-            if (t > 1e-6 && t < bestT) ts.push(t);
+            if (t > 1e-6 && t <= bestT + 1e-5) ts.push(t);
           }
         } else if (surf.kind === "cylinder") {
           const ax = surf.axis;
@@ -2504,21 +2596,28 @@ export class Replayer {
             if (disc >= 0) {
               const sq = Math.sqrt(disc);
               for (const t of [(-B - sq) / (2 * A), (-B + sq) / (2 * A)]) {
-                if (t > 1e-6 && t < bestT) ts.push(t);
+                if (t > 1e-6 && t <= bestT + 1e-5) ts.push(t);
               }
             }
           }
         }
+        ts.sort((a, b) => a - b);
         for (const t of ts) {
+          if (t > bestT + 1e-5) continue;
           const pt: Vec3 = [at[0] + dir[0] * t, at[1] + dir[1] * t, at[2] + dir[2] * t];
-          if (!this.kernel.facesAt(b.body, pt).includes(idx)) continue;
+          if (!this.reads.facesAt(b.body, pt).includes(idx)) continue;
           const info = surfaceNormalAndDist(surf, pt);
           if (!info) continue;
           const align = dot(info.normal, dir);
           if (Math.abs(align) <= 1e-6) continue;
-          bestT = t;
-          bestIsEntry = align < 0;
-          bestPt = pt;
+          if (Math.abs(t - bestT) <= 1e-5) {
+            // Flush multi-body interface: an exit face at the same distance proves `at` lies inside a solid.
+            if (align > 0) bestIsEntry = false;
+          } else if (t < bestT) {
+            bestT = t;
+            bestIsEntry = align < 0;
+            bestPt = pt;
+          }
         }
       }
     }
@@ -2827,7 +2926,7 @@ export class Replayer {
    * itself when it is on no body. A face there that is slanted or curved is upstream's refusal; two parallel faces of two
    * bodies are ambiguous.
    */
-  toAtPoint(state: ReplayState, at: Vec3, normal: Vec3): { readonly to: { face: EntityRef } | { vertex: EntityRef } | { point: Vec3 } } | { readonly error: string } {
+  toAtPoint(state: ReplayState, at: Vec3, normal: Vec3, exactTol?: number): { readonly to: { face: EntityRef } | { vertex: EntityRef } | { point: Vec3 } } | { readonly error: string } {
     const where = `[${at.join(", ")}]`;
     const steps = new Map(state.steps.map((s) => [s.stepId, s]));
     const near = (a: Vec3, b: Vec3, tol: number) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= tol;
@@ -2837,7 +2936,8 @@ export class Replayer {
     };
     for (const [name, b] of state.bodies) {
       const m = this.measure(b.body).bbox;
-      const tol = Math.max(Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) * 1e-4, 1e-5);
+      const diagTol = Math.max(Math.hypot(m.max[0] - m.min[0], m.max[1] - m.min[1], m.max[2] - m.min[2]) * 1e-4, 1e-5);
+      const tol = exactTol !== undefined ? Math.min(diagTol, exactTol) : diagTol;
       const corner = (this.kernel.topology(b.body).vertices ?? []).find((v) => near(v.point, at, tol));
       if (!corner) continue;
       const named = partTopology(b.step, name)?.vertices?.find((v) => near(v.point, corner.point, 1e-6));
@@ -2849,6 +2949,10 @@ export class Replayer {
     for (const [name, b] of state.bodies) {
       for (const index of this.reads.facesAt(b.body, at)) {
         const surface = this.reads.faceSurfaces(b.body)[index];
+        if (exactTol !== undefined && surface) {
+          const info = surfaceNormalAndDist(surface, at);
+          if (info && info.dist > exactTol) continue;
+        }
         const n = surface?.kind === "plane" ? surface.normal : null;
         if (n && Math.abs(n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2]) >= 1 - 1e-9) parallel.push({ name, step: b.step, index, body: b.body });
         else other = true;
@@ -3513,8 +3617,9 @@ function bboxAhead(bbox: { readonly min: Vec3; readonly max: Vec3 }, origin: Vec
   return best;
 }
 
-/** When the cylinder of radius `pad` around line `origin + t * dir` intersects `bbox`, return the body's un-inflated
- *  axial `[tMin, tMax]` extent along `dir`; otherwise null. */
+/** When the infinite cylinder of radius `pad` around line `origin + t * dir` actually intersects `bbox` (using exact
+ *  Euclidean distance to the box, not just box-in-box overlap), return its perpendicular-padded ray-AABB slab interval
+ *  `[tMin, tMax]` along `dir`; otherwise null. */
 function rayHitsBboxSpan(
   bbox: { readonly min: Vec3; readonly max: Vec3 },
   origin: Vec3,
@@ -3524,9 +3629,10 @@ function rayHitsBboxSpan(
   let tMin = -Infinity;
   let tMax = Infinity;
   for (let i = 0; i < 3; i++) {
-    const lo = bbox.min[i]! - pad;
-    const hi = bbox.max[i]! + pad;
     const d = dir[i]!;
+    const padAxis = pad * Math.sqrt(Math.max(0, 1 - d * d));
+    const lo = bbox.min[i]! - padAxis;
+    const hi = bbox.max[i]! + padAxis;
     const o = origin[i]!;
     if (Math.abs(d) <= 1e-12) {
       if (o < lo || o > hi) return null;
@@ -3539,16 +3645,54 @@ function rayHitsBboxSpan(
       if (tMin > tMax) return null;
     }
   }
-  const { min, max } = bbox;
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let k = 0; k < 8; k++) {
-    const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
-    const proj = dot(sub(c, origin), dir);
-    if (proj < lo) lo = proj;
-    if (proj > hi) hi = proj;
+  // Reject diagonal corners whose box-in-box test passes (dx <= pad && dy <= pad) while true Euclidean distance > pad.
+  const breaks: number[] = [tMin, tMax];
+  for (let i = 0; i < 3; i++) {
+    const d = dir[i]!;
+    if (Math.abs(d) <= 1e-12) continue;
+    for (const bound of [bbox.min[i]!, bbox.max[i]!]) {
+      const t = (bound - origin[i]!) / d;
+      if (t > tMin && t < tMax) breaks.push(t);
+    }
   }
-  return [lo, hi];
+  breaks.sort((a, b) => a - b);
+  let minSq = Infinity;
+  const distSqAt = (t: number) => {
+    let s = 0;
+    for (let i = 0; i < 3; i++) {
+      const p = origin[i]! + dir[i]! * t;
+      const clamped = p < bbox.min[i]! ? bbox.min[i]! : p > bbox.max[i]! ? bbox.max[i]! : p;
+      const diff = p - clamped;
+      s += diff * diff;
+    }
+    return s;
+  };
+  for (let k = 0; k < breaks.length; k++) {
+    const s = distSqAt(breaks[k]!);
+    if (s < minSq) minSq = s;
+    if (k + 1 < breaks.length) {
+      const a = breaks[k]!;
+      const b = breaks[k + 1]!;
+      const mid = (a + b) * 0.5;
+      let num = 0;
+      let den = 0;
+      for (let i = 0; i < 3; i++) {
+        const p = origin[i]! + dir[i]! * mid;
+        const bound = p < bbox.min[i]! ? bbox.min[i]! : p > bbox.max[i]! ? bbox.max[i]! : null;
+        if (bound !== null) {
+          num += (origin[i]! - bound) * dir[i]!;
+          den += dir[i]! * dir[i]!;
+        }
+      }
+      if (den > 1e-12) {
+        const tStar = Math.max(a, Math.min(b, -num / den));
+        const sStar = distSqAt(tStar);
+        if (sStar < minSq) minSq = sStar;
+      }
+    }
+  }
+  if (minSq > (pad + 1e-6) * (pad + 1e-6)) return null;
+  return [tMin, tMax];
 }
 
 /** Exact outward surface normal and signed distance magnitude at `at` for planar and cylindrical faces; null for other
