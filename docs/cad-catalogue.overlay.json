@@ -19744,7 +19744,7 @@
       "batchable": true,
       "supportedVariants": [
         "placement by 3D face point (`position`, or `from_position: true` with `direction`) or by finished sketch (`sketch`, optional `points`, `flip`, `single`; defaults to standalone sketch points and circle centres)",
-        "hole types: simple, drilled (`tip_angle`, 1..179 deg, 180 flat), counterbore (`cb_diameter`, `cb_depth`), countersink (`cs_diameter`, `cs_angle`, optional `head_clearance`)",
+        "hole types: simple, drilled (`tip_angle`, > 0.115 to 179 deg conical, 180 flat), counterbore (`cb_diameter`, `cb_depth`), countersink (`cs_diameter`, `cs_angle`, optional `head_clearance`)",
         "depth modes: through all (omit `depth` and `to`), blind (`depth` mm), or To Object (`to`: [x,y,z], {point}, {face}, {vertex})",
         "ISO 273 clearance hole (`clearance`: M1.6–M64, `fit`: close|normal|loose or fine|medium|coarse) with optional screw head recess (`head`: ISO 4762 / socket, ISO 7380-1 / button, ISO 10642 / countersunk; `head_gap`, default 0.5 mm)",
         "cosmetic tapped hole (`thread`: ISO metric coarse/fine, UNC/UNF, G/Rp; `series`, `hand`, `thread_class`, `thread_depth`; drills tabulated tap drill and records cosmetic thread metadata without modelling thread geometry)",
@@ -19753,6 +19753,7 @@
       ],
       "rejectedModes": [
         "modeled: true (modelled helical threads wait on solid.thread)",
+        "off-face `position` snapping along `direction` onto the first face hit (use a point on the face, or `from_position: true`)",
         "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
         "expressions and unit strings for numeric lengths and angles (plain numbers in mm/deg only)",
         "participants, body, name, body_name, body_names, old_surface_start, mirror_outward"
@@ -20036,9 +20037,9 @@
           },
           "tip_angle": {
             "type": "number",
-            "minimum": 1,
+            "exclusiveMinimum": 0.115,
             "maximum": 180,
-            "description": "included drill point angle in degrees (1–179 conical; 180 flat)"
+            "description": "included drill point angle in degrees (> 0.115 to 179 conical; 180 flat)"
           },
           "cb_diameter": {
             "type": "number",
@@ -20060,10 +20061,10 @@
           },
           "cs_angle": {
             "type": "number",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.115,
             "exclusiveMaximum": 180,
             "default": 90,
-            "description": "included countersink angle in degrees (default 90)"
+            "description": "included countersink angle in degrees (> 0.115 and < 180, default 90)"
           },
           "head_clearance": {
             "type": "number",

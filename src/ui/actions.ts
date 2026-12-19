@@ -261,11 +261,31 @@ export async function start(id: string): Promise<void> {
       if (faceSel && faceSel.kind === "face") {
         const body = snap.bodies.find((b) => b.name === faceSel.body);
         const mesh = body ? s.meshes.get(body.meshId) : undefined;
-        const center = mesh?.faces[faceSel.index]?.center;
-        if (center) {
-          const pos: [number, number, number] = [Number(center[0].toFixed(3)), Number(center[1].toFixed(3)), Number(center[2].toFixed(3))];
-          s.openDialog(newHoleDialog({ position: pos, positionLabel: `${faceSel.body} (${pos.join(", ")})` }), true);
-          return;
+        const face = mesh?.faces[faceSel.index];
+        // Pre-fill only on a planar face, using a point guaranteed to lie on the face (its center if inside a face
+        // triangle, else the first triangle's centroid so annular faces with central cutouts never pick the void).
+        if (mesh && face && face.count >= 3) {
+          const i0 = mesh.indices[face.start]!;
+          const nx = mesh.normals[i0 * 3]!, ny = mesh.normals[i0 * 3 + 1]!, nz = mesh.normals[i0 * 3 + 2]!;
+          let planar = true;
+          for (let k = face.start + 1; k < face.start + face.count; k++) {
+            const vi = mesh.indices[k]!;
+            if (nx * mesh.normals[vi * 3]! + ny * mesh.normals[vi * 3 + 1]! + nz * mesh.normals[vi * 3 + 2]! < 1 - 1e-4) {
+              planar = false;
+              break;
+            }
+          }
+          if (planar) {
+            const a = mesh.indices[face.start]!, b = mesh.indices[face.start + 1]!, c = mesh.indices[face.start + 2]!;
+            const pt: [number, number, number] = [
+              (mesh.positions[a * 3]! + mesh.positions[b * 3]! + mesh.positions[c * 3]!) / 3,
+              (mesh.positions[a * 3 + 1]! + mesh.positions[b * 3 + 1]! + mesh.positions[c * 3 + 1]!) / 3,
+              (mesh.positions[a * 3 + 2]! + mesh.positions[b * 3 + 2]! + mesh.positions[c * 3 + 2]!) / 3,
+            ];
+            const pos: [number, number, number] = [Number(pt[0].toFixed(3)), Number(pt[1].toFixed(3)), Number(pt[2].toFixed(3))];
+            s.openDialog(newHoleDialog({ position: pos, positionLabel: `${faceSel.body} (${pos.join(", ")})` }), true);
+            return;
+          }
         }
       }
       s.openDialog(newHoleDialog(), true);

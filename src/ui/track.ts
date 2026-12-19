@@ -288,6 +288,25 @@ function dialogShapeOk(d: unknown): boolean {
         && (d["editing"] === undefined || str(d["editing"]));
     case "fillet":
       return str(d["radius"]) && list(d["edges"]) && (d["edges"] as unknown[]).every((e) => obj(e) && str(e["label"]) && (e["label"] as string).length <= 200);
+    case "hole":
+      return (d["placement"] === "point" || d["placement"] === "sketch")
+        && (d["position"] === null || (Array.isArray(d["position"]) && d["position"].length === 3 && d["position"].every(num)))
+        && (d["positionLabel"] === null || (str(d["positionLabel"]) && (d["positionLabel"] as string).length <= 200))
+        && (d["sketch"] === null || str(d["sketch"]))
+        && list(d["points"]) && (d["points"] as unknown[]).every((p) => str(p) && (p as string).length <= 200)
+        && typeof d["flip"] === "boolean"
+        && (d["holeType"] === "simple" || d["holeType"] === "counterbore" || d["holeType"] === "countersink")
+        && (d["tapType"] === "simple" || d["tapType"] === "clearance" || d["tapType"] === "tapped")
+        && (d["extent"] === "distance" || d["extent"] === "to" || d["extent"] === "all")
+        && typeof d["angled"] === "boolean"
+        && ["diameter", "depth", "tipAngle", "cbDiameter", "cbDepth", "csDiameter", "csAngle", "headClearance", "clearanceSize", "headGap", "thread", "threadClass", "threadDepth"].every((k) => str(d[k]) && (d[k] as string).length <= 200)
+        && (d["clearanceFit"] === "close" || d["clearanceFit"] === "normal" || d["clearanceFit"] === "loose")
+        && (d["head"] === "" || d["head"] === "ISO 4762" || d["head"] === "ISO 7380-1" || d["head"] === "ISO 10642")
+        && typeof d["threadFullDepth"] === "boolean"
+        && (d["hand"] === "right" || d["hand"] === "left")
+        && (d["to"] === null || (obj(d["to"]) && str(d["to"]["label"]) && obj(d["to"]["ref"])))
+        && (d["pickTo"] === undefined || typeof d["pickTo"] === "boolean")
+        && (d["editing"] === undefined || str(d["editing"]));
     case "measure":
       return list(d["items"]);
     case "insertSvg": {

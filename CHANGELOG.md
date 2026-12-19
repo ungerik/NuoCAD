@@ -12,7 +12,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 `reconciled` in the ledger; `solid.thread` stays out of scope (`modeled: true` is refused).
 
 - **Typed command and replay (`src/ops/hole.ts`, `src/ops/threads.ts`, `src/ops/cadops.ts`, `src/ops/replay.ts`):**
-  - Simple, drilled (`tip_angle`, 1°–179° conical or 180° flat), counterbore (`cb_diameter`, `cb_depth`) and countersink
+  - Simple, drilled (`tip_angle`, > 0.115°–179° conical or 180° flat), counterbore (`cb_diameter`, `cb_depth`) and countersink
     (`cs_diameter`, `cs_angle`, optional `head_clearance`) holes; through-all, blind `depth`, and To Object (`to` face,
     vertex or point), with clean exit-face handling when a finite depth or `to` meets the far face (#17873) and the
     through-all recess check (#9088).

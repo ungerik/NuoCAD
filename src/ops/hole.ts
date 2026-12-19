@@ -287,9 +287,54 @@ export function resolveHoleSizing(
 ): { ok: true; value: ResolvedHoleSizing } | { ok: false; pointer: string; expected: string; value: unknown } {
   const err = (pointer: string, expected: string, value: unknown) => ({ ok: false as const, pointer, expected, value });
   const hasDepth = p["depth"] !== undefined || p["to"] !== undefined;
+  const optPosNum = (k: string): number | undefined | { bad: true } => {
+    const v = p[k];
+    if (v === undefined) return undefined;
+    return typeof v === "number" && Number.isFinite(v) && v >= MIN_LENGTH_MM && v <= 1_000_000 ? v : { bad: true };
+  };
+  const optNonNegNum = (k: string): number | undefined | { bad: true } => {
+    const v = p[k];
+    if (v === undefined) return undefined;
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1_000_000 ? v : { bad: true };
+  };
+  const optStr = (k: string): string | undefined | { bad: true } => {
+    const v = p[k];
+    if (v === undefined) return undefined;
+    return typeof v === "string" && v.trim().length > 0 ? v.trim() : { bad: true };
+  };
+
+  // Validate primitive types and basic ranges for every sizing key up front so wrong types never silently coerce.
+  for (const k of ["thread", "series", "thread_class", "clearance", "fit", "head"] as const) {
+    if (p[k] !== undefined && (typeof p[k] !== "string" || !(p[k] as string).trim())) {
+      return err(`/${k}`, `a non-empty string`, p[k]);
+    }
+  }
+  if (p["hand"] !== undefined && p["hand"] !== "right" && p["hand"] !== "left") {
+    return err("/hand", "right or left", p["hand"]);
+  }
+  if (p["modeled"] !== undefined && typeof p["modeled"] !== "boolean") {
+    return err("/modeled", "true or false", p["modeled"]);
+  }
+  if (p["type"] !== undefined && p["type"] !== "simple" && p["type"] !== "drilled" && p["type"] !== "counterbore" && p["type"] !== "countersink") {
+    return err("/type", "simple, drilled, counterbore or countersink", p["type"]);
+  }
+  for (const k of ["diameter", "cb_diameter", "cb_depth", "cs_diameter", "thread_depth"] as const) {
+    const v = optPosNum(k);
+    if (typeof v === "object") return err(`/${k}`, `a positive length in mm (${MIN_LENGTH_MM} to 1000000)`, p[k]);
+  }
+  for (const k of ["head_gap", "head_clearance"] as const) {
+    const v = optNonNegNum(k);
+    if (typeof v === "object") return err(`/${k}`, "a non-negative length in mm", p[k]);
+  }
+  if (p["tip_angle"] !== undefined && !(typeof p["tip_angle"] === "number" && Number.isFinite(p["tip_angle"]))) {
+    return err("/tip_angle", `an angle in degrees (> ${MIN_HOLE_ANGLE_DEG} to 180)`, p["tip_angle"]);
+  }
+  if (p["cs_angle"] !== undefined && !(typeof p["cs_angle"] === "number" && Number.isFinite(p["cs_angle"]))) {
+    return err("/cs_angle", `an angle in degrees (> ${MIN_HOLE_ANGLE_DEG} and < 180)`, p["cs_angle"]);
+  }
 
   // 1. Tapped thread (if given)
-  const rawThread = typeof p["thread"] === "string" ? p["thread"].trim() : "";
+  const rawThread = (optStr("thread") as string | undefined) ?? "";
   let parsedThread: ParsedThread | null = null;
   let threadClass: string | undefined;
   const hand: "right" | "left" = p["hand"] === "left" ? "left" : "right";
@@ -298,7 +343,7 @@ export function resolveHoleSizing(
   if (p["series"] !== undefined && !rawThread) {
     return err("/series", "`series` needs `thread` (the tapped hole's size)", p["series"]);
   }
-  if (p["hand"] !== undefined && hand === "left" && !rawThread) {
+  if (p["hand"] !== undefined && !rawThread) {
     return err("/hand", "`hand` needs `thread` (a tapped hole)", p["hand"]);
   }
   if (p["thread_class"] !== undefined && !rawThread) {

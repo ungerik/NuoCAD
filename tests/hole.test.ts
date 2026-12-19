@@ -436,6 +436,87 @@ describe("solid.hole: refusals, amend, undo/redo and cold replay", () => {
     expect(ops.revision).toBe(rev);
   });
 
+  // Value: protects=strict typed contract across every sizing key on a valid plate (upstream schema/hole.rs 057d00a805):
+  // wrong types, unknown enums, zero/negative lengths, and out-of-range angles return BadParams with zero side effects;
+  // fails_when=a hostile value crashes, silently coerces, or commits corrupt geometry/threads; why_new=code-review fix;
+  // seam=PilotCadOps.solid.hole -> paramsError -> resolveHoleSizing; no_claim=none.
+  it("refuses hostile types, invalid enums, and non-positive lengths on every sizing key without crashing or committing", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = plate(ops, 40, 40, 15, "Plate");
+    const rev = ops.revision;
+
+    const badCalls: Record<string, unknown>[] = [
+      { position: [20, 20, 15], diameter: 6, type: "bogus" },
+      { position: [20, 20, 15], diameter: 6, type: 123 },
+      { position: [20, 20, 15], thread: "M6", hand: "bogus", depth: 8 },
+      { position: [20, 20, 15], diameter: 6, hand: "right" },
+      { position: [20, 20, 15], thread: "M6", modeled: "yes", depth: 8 },
+      { position: [20, 20, 15], diameter: 0 },
+      { position: [20, 20, 15], diameter: -5 },
+      { position: [20, 20, 15], clearance: "M5", diameter: "bad" },
+      { position: [20, 20, 15], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: -2 },
+      { position: [20, 20, 15], diameter: 6, type: "counterbore", cb_diameter: 12, cb_depth: 0 },
+      { position: [20, 20, 15], diameter: 6, type: "countersink", cs_diameter: 12, head_clearance: -3 },
+      { position: [20, 20, 15], thread: "M6", depth: 10, thread_depth: -4 },
+      { position: [20, 20, 15], thread: "M6", depth: 10, thread_depth: 0 },
+      { position: [20, 20, 15], diameter: 6, depth: 8, tip_angle: 0.05 },
+      { position: [20, 20, 15], diameter: 6, type: "countersink", cs_diameter: 12, cs_angle: 0.05 },
+      { position: [20, 20, 15], diameter: 6, thread: "   " },
+      { position: [20, 20, 15], clearance: "M5", fit: 123 },
+      { position: [20, 20, 15], clearance: "M5", head: 123 },
+      { position: [20, 20, 15], thread: "M6", series: 123, depth: 8 },
+      { position: [20, 20, 15], thread: "M6", thread_class: 123, depth: 8 },
+    ];
+    for (const p of badCalls) {
+      const r = ops.execute("solid.hole", p, meta(ops, `hostile ${JSON.stringify(p)}`));
+      expect(r.ok, `expected refusal for ${JSON.stringify(p)}`).toBe(false);
+      if (!r.ok) {
+        expect(r.error.code).toBe("BadParams");
+        expect(r.error.sideEffects).toBe("none");
+      }
+    }
+    expect(ops.revision).toBe(rev);
+
+    // single: true without explicit points works on a 1-point sketch, and refuses a 2-point sketch.
+    const sk1 = must(ops.sketch.create({ plane: { face: { step: extrude.feature, role: "top" } } }, meta(ops, "1-pt sketch")));
+    must(ops.sketch.point({ point: [10, 10] }, meta(ops, "only pt")));
+    must(ops.sketch.finish({}, meta(ops, "finish 1-pt")));
+    const singleOk = must(ops.solid.hole({ sketch: sk1.feature, single: true, diameter: 4 }, meta(ops, "single on 1-pt sketch")));
+    expect(singleOk.evaluation.status).toBe("ok");
+
+    // Self-reference on amend `to` is refused.
+    const selfTo = ops.amend(singleOk.feature, { to: { face: { step: singleOk.feature, role: `${extrude.feature}:${singleOk.feature}:bore` } } }, meta(ops, "self to"));
+    expect(selfTo.ok).toBe(false);
+
+    // BSPT (R, Rp, Rc) catalogue name and ASME B1.1 1/4-20 UNC 2B exact drill range (4.9784..5.2578 mm).
+    const quarter = parseTappedThread("1/4-20 UNC");
+    if (!quarter.ok) throw new Error(quarter.error);
+    const uRange = tapDrillRange(quarter.thread, "2B");
+    expect(uRange[0]).toBeCloseTo(4.9784, 4);
+    expect(uRange[1]).toBeCloseTo(5.2578, 4);
+
+    // Deep tapped countersink (recess > depth) warns and never records an inverted start > end thread.
+    const deepCs = must(
+      ops.solid.hole(
+        { position: [30, 30, 15], thread: "M6", type: "countersink", cs_diameter: 16, depth: 3 },
+        meta(ops, "shallow tapped countersink"),
+      ),
+    );
+    expect(deepCs.threads ?? []).toHaveLength(0);
+    expect(deepCs.warnings.some((w) => /no cylindrical wall to thread/i.test(w))).toBe(true);
+
+    // BSPT (R, Rp, Rc) series name accepted.
+    const pipeHole = must(
+      ops.solid.hole(
+        { position: [10, 30, 15], thread: "Rp 1/8", series: "BSPT (R, Rp, Rc)", depth: 8, thread_depth: 12 },
+        meta(ops, "Rp 1/8 with series and excess thread_depth"),
+      ),
+    );
+    expect(pipeHole.threads).toHaveLength(1);
+    expect(pipeHole.threads![0]!.end).toBeCloseTo(8, 4);
+    expect(pipeHole.warnings.some((w) => /thread_depth exceeds/i.test(w))).toBe(true);
+  });
+
   // Value: protects=amend, undo/redo, body rename tracking on cosmetic threads, and cold replay via PilotCadOps.fromEntries;
   // fails_when=amend drops thread info, rename breaks thread body name, or cold replay produces different volume/threads;
   // why_new=log durability for solid.hole; seam=PilotCadOps.amend + fromEntries + Replayer.hole; no_claim=none.

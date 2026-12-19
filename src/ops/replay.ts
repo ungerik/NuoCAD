@@ -2175,18 +2175,10 @@ export class Replayer {
       );
 
       // Compute bbox extent of a body along `dir` from `spot`.
-      const aheadOf = (b: ResolvedBody, spot: Vec3): number => {
-        const { min, max } = this.measure(b.body).bbox;
-        let best = -Infinity;
-        for (let k = 0; k < 8; k++) {
-          const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
-          best = Math.max(best, dot(sub(c, spot), dir));
-        }
-        return best;
-      };
+      const aheadOf = (b: ResolvedBody, spot: Vec3): number => bboxAhead(this.measure(b.body).bbox, spot, dir);
 
       // Build cutting tool for each spot.
-      const spotData: { spot: { at: Vec3; point: string | null }; body: Body; faceRoles: string[]; depth: number; isBlind: boolean }[] = [];
+      const spotData: { spot: { at: Vec3; point: string | null }; body: Body; faceRoles: string[]; depth: number; finiteDepth: boolean; isBlind: boolean }[] = [];
       for (const spot of spots) {
         let spotDepth: number;
         let isBlind: boolean;
@@ -2229,6 +2221,7 @@ export class Replayer {
         // Upstream #17873: a finite depth or To Object ending on a far exit face (with no other target body right behind
         // it) is a through hole — extend the bore slightly past the exit face so OCCT never leaves a coplanar film or tip.
         const nominalDepth = spotDepth;
+        const finiteDepth = isBlind;
         if (isBlind && !fromPosition) {
           const endPt: Vec3 = [spot.at[0] + dir[0] * spotDepth, spot.at[1] + dir[1] * spotDepth, spot.at[2] + dir[2] * spotDepth];
           let exitsFace = false;
@@ -2276,7 +2269,7 @@ export class Replayer {
         const prefix = spot.point !== null ? `${holePointRole(spot.point)}:` : "";
         const faceRoles: string[] = [];
         for (const f of made.topology.faces) faceRoles[f.index] = `${prefix}${f.role.replace(/^side:/, "")}`;
-        spotData.push({ spot, body: made.body, faceRoles, depth: nominalDepth, isBlind });
+        spotData.push({ spot, body: made.body, faceRoles, depth: nominalDepth, finiteDepth, isBlind });
       }
 
       // Cut every target body the tools meet through GeometryKernel.boolean("cut").
@@ -2298,8 +2291,19 @@ export class Replayer {
         if (made.pieces > 1) warnings.push(piecesWarning(t.name, made.pieces));
         if (threadSpec && made.body && !this.sameVolume(t.body, made.body)) {
           for (const sd of hitting) {
-            const wallEnd = sd.isBlind ? sd.depth : Math.max(recess, aheadOf(t, sd.spot.at));
-            const end = threadSpec.threadDepth !== undefined ? Math.min(recess + threadSpec.threadDepth, wallEnd) : wallEnd;
+            const wallEnd = sd.finiteDepth ? sd.depth : aheadOf(t, sd.spot.at);
+            if (wallEnd <= recess + 1e-6) {
+              warnings.push("the hole recess leaves no cylindrical wall to thread");
+              continue;
+            }
+            let end = wallEnd;
+            if (threadSpec.threadDepth !== undefined) {
+              if (recess + threadSpec.threadDepth > wallEnd + 1e-6) {
+                warnings.push("thread_depth exceeds the cylindrical wall; threading the full wall");
+              } else {
+                end = recess + threadSpec.threadDepth;
+              }
+            }
             threads.push({
               step: step.stepId,
               body: t.name,
@@ -2393,14 +2397,10 @@ export class Replayer {
     const anyAhead = (d: Vec3) =>
       spots.some((spot) =>
         bodies.some((b) => {
-          const { min, max } = this.measure(b.body).bbox;
+          const bbox = this.measure(b.body).bbox;
+          const { min, max } = bbox;
           const pad = 1e-3;
-          let best = -Infinity;
-          for (let k = 0; k < 8; k++) {
-            const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
-            best = Math.max(best, dot(sub(c, spot), d));
-          }
-          if (best <= pad) return false;
+          if (bboxAhead(bbox, spot, d) <= pad) return false;
           // Ray intersects inflated bbox along +d
           let lo = 0, hi = Infinity;
           for (let i = 0; i < 3; i++) {
@@ -3356,6 +3356,17 @@ export function parseVec3Param(v: unknown, unit = true): Vec3 | null {
   const len = Math.hypot(x, y, z);
   if (!(len > 1e-12)) return null;
   return [x / len, y / len, z / len];
+}
+
+/** Furthest extent of an axis-aligned bounding box from `origin` along `dir`. */
+function bboxAhead(bbox: { readonly min: Vec3; readonly max: Vec3 }, origin: Vec3, dir: Vec3): number {
+  const { min, max } = bbox;
+  let best = -Infinity;
+  for (let k = 0; k < 8; k++) {
+    const c: Vec3 = [k & 1 ? max[0] : min[0], k & 2 ? max[1] : min[1], k & 4 ? max[2] : min[2]];
+    best = Math.max(best, dot(sub(c, origin), dir));
+  }
+  return best;
 }
 
 /** A vector of length 1 along `v`. */

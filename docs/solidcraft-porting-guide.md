@@ -572,7 +572,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `Combine` | `solid.combine` (`features.rs`) | `boolean` (`boolean`) | `op solid.combine {target, tools, operation, keep_tools}` |
 | `Pattern` | `solid.pattern.rectangular/circular/path` (`features.rs`) | `transform` per instance + `boolean`; replays the patterned features' kernel calls (upstream hashes the chain fingerprint for this reason, `eval.rs:993-1009`) | `op solid.pattern.* {features | bodies, …}`; instances expose `<role>@F<k>.<i>` names (later unit) |
 | `Mirror` | `solid.mirror` (`features.rs`) | `transform` (mirror matrix) + `boolean` | `op solid.mirror {features | bodies, plane, combine}` |
-| `Hole` | `solid.hole` (`features.rs`) | `cylinder`/`revolve` tool + `boolean cut` | `op solid.hole {position: ref, diameter, depth, hole: simple|counterbore|countersink|…}` |
+| `Hole` | `solid.hole` (`features.rs`, `schema/hole.rs`) | `revolve` tool + `boolean cut` | `op solid.hole {position \| sketch+points, diameter \| clearance+fit+head \| thread, depth \| to, type: simple\|drilled\|counterbore\|countersink, …}`; face roles `bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`, `csink:wall`, `point:<id>:…` |
 | `Thread` | `solid.thread` (`features.rs`) | cosmetic or modelled (`sweep` + `boolean`) | `op solid.thread` |
 | `Loft` | `solid.loft` (`features.rs`) | `loft` (`loft`) | `op solid.loft {sections: [sketch refs], ruled}` |
 | `Sweep` | `solid.sweep`, `solid.pipe`, `solid.coil` via `Pipe`/`Coil` (`features.rs`) | `sweep`, `sweep_with`, `sweep_path` (`sweep`) | `op solid.sweep {sketch, path, orientation, twist, scale, rails}` |

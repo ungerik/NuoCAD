@@ -176,7 +176,13 @@ export type Dialog =
       readonly angled: boolean;
       readonly diameter: string;
       readonly depth: string;
-      readonly to: { readonly ref: { readonly face: { readonly step: string; readonly role: string } } | { readonly vertex: { readonly step: string; readonly role: string } }; readonly label: string } | null;
+      readonly to: {
+        readonly ref:
+          | { readonly face: { readonly step: string; readonly role: string } }
+          | { readonly vertex: { readonly step: string; readonly role: string } }
+          | { readonly point: readonly [number, number, number] };
+        readonly label: string;
+      } | null;
       readonly pickTo?: boolean;
       readonly tipAngle: string;
       readonly cbDiameter: string;

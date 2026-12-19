@@ -20,7 +20,7 @@ export const THREAD_SERIES: readonly ThreadSeriesInfo[] = [
   { key: "unc", name: "UNC", family: "unified" },
   { key: "unf", name: "UNF", family: "unified" },
   { key: "bspp_g", name: "BSPP (G)", family: "pipe" },
-  { key: "bspt_r", name: "BSPT (R / Rp / Rc)", family: "pipe" },
+  { key: "bspt_r", name: "BSPT (R, Rp, Rc)", family: "pipe" },
 ];
 
 export interface ParsedThread {
@@ -386,15 +386,17 @@ export function tapDrillRange(thread: ParsedThread, cls?: string): readonly [num
     }
   }
   if (cls && thread.family === "unified") {
-    // ASME B1.1 minor diameter tolerance band (classes 1B/2B/3B): from basic minor to minor + TD1.
+    // ASME B1.1 §5.8.2 minor diameter limits (classes 1B/2B/3B): rounded to 0.001 in (0.0001 in for class 3B < 1/4 in).
     const dIn = thread.majorDiameter / INCH;
     const pIn = thread.pitch / INCH;
+    const minorIn = thread.minorInternal / INCH;
     const td1In = dIn < 0.25
       ? Math.max(0.05 * Math.cbrt(pIn * pIn) + 0.03 * pIn / dIn - 0.002, 0.25 * pIn - 0.4 * pIn * pIn)
       : (cls === "3B" ? Math.max(0.05 * Math.cbrt(pIn * pIn) + 0.03 * pIn / dIn - 0.002, 0.23 * pIn - 1.5 * pIn * pIn) : Math.max(0.25 * pIn - 0.4 * pIn * pIn, 0.15 * pIn));
-    const lo = round6(thread.minorInternal);
-    const hi = round6(Math.max(thread.tapDrill, thread.minorInternal + td1In * INCH));
-    return [lo, hi];
+    const roundIn = (x: number, places: number) => Math.round(x * 10 ** places) / 10 ** places;
+    const loIn = roundIn(minorIn, 3);
+    const hiIn = roundIn(minorIn + td1In, cls === "3B" && dIn < 0.25 ? 4 : 3);
+    return [round6(loIn * INCH), round6(Math.max(thread.tapDrill, hiIn * INCH))];
   }
   const lo = Math.min(thread.minorInternal, thread.tapDrill);
   const hi = Math.max(thread.minorInternal, thread.tapDrill);

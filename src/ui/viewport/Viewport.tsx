@@ -688,24 +688,19 @@ export function Viewport() {
         if (p?.sel.kind === "body") pickBody(p.sel.body);
         return;
       }
-      if (dlg?.kind === "extrude" && dlg.pickTo) {
+      if ((dlg?.kind === "extrude" || dlg?.kind === "hole") && dlg.pickTo) {
         // To Object is the active input: a click picks a face or a corner by its step and role (dialogs.rs EXTRUDE_TO).
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
         const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
-        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say("Extrude: this face or corner has no stable reference yet (its step does not name it by a role)", true);
+        const label = dlg.kind === "hole" ? "Hole" : "Extrude";
+        if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say(`${label}: this face or corner has no stable reference yet (its step does not name it by a role)`, true);
         if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
         return;
       }
       if (dlg?.kind === "hole") {
         const input = pickInput();
         const p = input ? pickAt(x, y, input) : null;
-        if (dlg.pickTo) {
-          const to = p?.sel.kind === "face" ? faceRef(p.sel.body, p.sel.index) : p?.sel.kind === "vertex" ? vertexRef(p.sel.body, p.sel.index) : null;
-          if (p && (p.sel.kind === "face" || p.sel.kind === "vertex") && !to) return s.say("Hole: this face or corner has no stable reference yet (its step does not name it by a role)", true);
-          if (to) s.patchDialog({ to: { ref: p!.sel.kind === "face" ? { face: to.ref } : { vertex: to.ref }, label: to.label }, pickTo: false });
-          return;
-        }
         if (dlg.placement === "point" && p?.sel.kind === "face") {
           const pos: [number, number, number] = [Number(p.point.x.toFixed(3)), Number(p.point.y.toFixed(3)), Number(p.point.z.toFixed(3))];
           s.patchDialog({ position: pos, positionLabel: `${p.sel.body} (${pos.join(", ")})` });

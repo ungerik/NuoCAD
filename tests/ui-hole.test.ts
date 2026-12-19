@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { disabledReason, start } from "../src/ui/actions.js";
-import { holeCall } from "../src/ui/dialogs/calls.js";
+import { holeCall, holeDialogFromParams, newHoleDialog } from "../src/ui/dialogs/calls.js";
+import { parseTrack } from "../src/ui/track.js";
 import { editFeature } from "../src/ui/shell/Browser.js";
 import { featureFolder, featureList } from "../src/ui/shell/features.js";
 import { useStore, type Dialog } from "../src/ui/store.js";
@@ -175,5 +176,58 @@ describe("the Hole dialog", () => {
     });
     await mutated(call as OpCall, "2 sketch holes");
     expect(volume("Plate")).toBeCloseTo(60 * 40 * 10 - 2 * Math.PI * 9 * 10, 3);
+  });
+
+  // Value: protects=Edit Hole preserves head_gap and to:{point}, clears series on switch to Simple, refuses missing screw
+  // head size, and session tracks accept Hole dialog records (dialogShapeOk); fails_when=Edit Hole corrupts head_gap or
+  // to:{point}, leaves stale series, or saved tracks reject Hole dialog events; why_new=code-review fixes;
+  // seam=holeDialogFromParams + holeCall + track.ts parseTrack; no_claim=none.
+  it("preserves head_gap and to:{point} on Edit Hole, clears series, refuses missing head size, and passes track validation", async () => {
+    await plate(60, 40, 20, "Plate");
+
+    // 1. Custom head_gap = 1.0 mm on M5 ISO 4762: Edit Hole recalls 10.5 x 6.0 and unchanged OK does not shrink it.
+    const hGap = await mutated(
+      { op: "execute", id: "solid.hole", params: { position: [15, 20, 20], clearance: "M5", head: "ISO 4762", head_gap: 1.0 } },
+      "M5 SHCS with 1 mm head gap",
+    );
+    await editFeature(hGap.feature);
+    expect(dialog("hole")).toMatchObject({ cbDiameter: "10.5 mm", cbDepth: "6 mm", headGap: "1 mm" });
+    const unchanged = holeCall(dialog("hole"));
+    expect(unchanged).toMatchObject({ op: "amend", stepId: hGap.feature });
+    expect((unchanged as { params: Record<string, unknown> }).params["cb_diameter"]).toBeNull();
+    expect((unchanged as { params: Record<string, unknown> }).params["head_gap"]).toBe(1);
+
+    // 2. Tapped hole with `series`: switching to Simple in Edit Hole clears `series` so amend succeeds.
+    const hSeries = await mutated(
+      { op: "execute", id: "solid.hole", params: { position: [35, 20, 20], thread: "M6", series: "iso_metric_coarse", depth: 10 } },
+      "M6 tapped with explicit series",
+    );
+    await editFeature(hSeries.feature);
+    useStore.getState().patchDialog({ tapType: "simple", diameter: "6 mm" });
+    const clearedCall = holeCall(dialog("hole"));
+    expect((clearedCall as { params: Record<string, unknown> }).params["series"]).toBeNull();
+    const amended = await mutated(clearedCall as OpCall, "switch to simple hole");
+    expect(amended.evaluation.status).toBe("ok");
+
+    // 3. `to: { point }` is preserved by holeDialogFromParams (not silently converted to Through All).
+    const fromPt = holeDialogFromParams("step-1", { position: [20, 20, 20], diameter: 6, to: { point: [20, 20, 5] } });
+    expect(fromPt.extent).toBe("to");
+    expect(fromPt.to).toEqual({ ref: { point: [20, 20, 5] }, label: "(20, 20, 5)" });
+
+    // 4. Missing head size (M1.6 has no ISO 4762 head): holeCall refuses cleanly before hitting the core.
+    const badHead = holeCall(newHoleDialog({ position: [20, 20, 20], holeType: "counterbore", tapType: "clearance", clearanceSize: "M1.6", head: "ISO 4762", extent: "all" }));
+    expect(typeof badHead).toBe("string");
+
+    // 5. Session track validation accepts a Hole dialog event.
+    const header = JSON.stringify({ kind: "track", schema: 1, id: "t1", started: "2026-12-19T00:00:00Z", log: { first: "op-1", from: 0, to: 1 } });
+    const trackLine = JSON.stringify({
+      rev: 1,
+      t: 100,
+      kind: "dialog",
+      dialog: newHoleDialog({ position: [20, 20, 20], positionLabel: "Plate (20, 20, 20)" }),
+    });
+    const parsed = parseTrack(`${header}\n${trackLine}\n`, { first: "op-1", revision: 1 });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.events).toHaveLength(1);
   });
 });

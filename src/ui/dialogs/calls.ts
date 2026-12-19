@@ -6,7 +6,7 @@ import { parseAngle, parseLength } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
-import { clearanceDiameter, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, normalizeFit } from "../../ops/hole";
+import { clearanceDiameter, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
 import { parseTappedThread } from "../../ops/threads";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
@@ -248,15 +248,23 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
       : rawType === "countersink" || rawHead === "ISO 10642"
         ? "countersink"
         : "simple";
-  const toRaw = p["to"] as { face?: { step?: unknown; role?: unknown }; vertex?: { step?: unknown; role?: unknown } } | undefined;
+  const toRaw = p["to"] as
+    | { face?: { step?: unknown; role?: unknown }; vertex?: { step?: unknown; role?: unknown }; point?: unknown }
+    | undefined;
+  const toPt = Array.isArray(toRaw?.point) && toRaw.point.length === 3 && toRaw.point.every((x) => typeof x === "number")
+    ? (toRaw.point as [number, number, number])
+    : null;
   const to: HoleDialogState["to"] =
     toRaw?.face && typeof toRaw.face.step === "string" && typeof toRaw.face.role === "string"
       ? { ref: { face: { step: toRaw.face.step, role: toRaw.face.role } }, label: toRaw.face.role }
       : toRaw?.vertex && typeof toRaw.vertex.step === "string" && typeof toRaw.vertex.role === "string"
         ? { ref: { vertex: { step: toRaw.vertex.step, role: toRaw.vertex.role } }, label: toRaw.vertex.role }
-        : null;
-  const extent: HoleDialogState["extent"] = to ? "to" : typeof p["depth"] === "number" ? "distance" : "all";
+        : toPt
+          ? { ref: { point: toPt }, label: `(${toPt.map((c) => Number(c.toFixed(2))).join(", ")})` }
+          : null;
+  const extent: HoleDialogState["extent"] = to || p["to"] !== undefined ? "to" : typeof p["depth"] === "number" ? "distance" : "all";
   const clearanceSize = rawClearance || "M5";
+  const gapVal = typeof p["head_gap"] === "number" && Number.isFinite(p["head_gap"]) && p["head_gap"] >= 0 ? p["head_gap"] : HEAD_GAP_MM;
   const parsedT = rawThread ? parseTappedThread(rawThread) : null;
   const defaultDia =
     tapType === "clearance"
@@ -264,8 +272,8 @@ export function holeDialogFromParams(stepId: string, p: Record<string, unknown>)
       : tapType === "tapped" && parsedT?.ok
         ? parsedT.thread.tapDrill
         : 10;
-  const cbAuto = rawHead === "ISO 4762" || rawHead === "ISO 7380-1" ? headCounterbore(rawHead, clearanceSize) : null;
-  const csAuto = rawHead === "ISO 10642" ? headCountersink(rawHead, clearanceSize) : null;
+  const cbAuto = rawHead === "ISO 4762" || rawHead === "ISO 7380-1" ? headCounterbore(rawHead, clearanceSize, gapVal) : null;
+  const csAuto = rawHead === "ISO 10642" ? headCountersink(rawHead, clearanceSize, gapVal) : null;
   const tipVal = typeof p["tip_angle"] === "number" ? p["tip_angle"] : undefined;
   const angled = tipVal !== undefined ? tipVal < 180 : rawType === "drilled";
   return newHoleDialog({
@@ -333,6 +341,8 @@ export function holeCall(d: HoleDialogState, shown: readonly string[] | null = n
     if (d.head) {
       const wantType = d.head === "ISO 10642" ? "countersink" : "counterbore";
       if (wantType === d.holeType) {
+        const dim = screwHeadDimensions(d.head, size);
+        if (!dim.ok) return dim.error;
         headMatches = true;
         params["head"] = d.head;
         const gap = d.headGap.trim() ? parseLength(d.headGap) : HEAD_GAP_MM;
@@ -377,7 +387,7 @@ export function holeCall(d: HoleDialogState, shown: readonly string[] | null = n
     const csDia = parseLength(d.csDiameter);
     const csAng = parseAngle(d.csAngle);
     if (csDia === null || csDia <= 0) return "Countersink diameter must be a positive length";
-    if (csAng === null || csAng <= 0 || csAng >= 180) return "Countersink angle must be between 0 and 180 deg";
+    if (csAng === null || csAng <= MIN_HOLE_ANGLE_DEG || csAng >= 180) return `Countersink angle must be more than ${MIN_HOLE_ANGLE_DEG} and less than 180 deg`;
     if (!headMatches || headCsAuto === null || Math.abs(csDia - headCsAuto) > 1e-6) params["cs_diameter"] = csDia;
     if (!headMatches || Math.abs(csAng - 90) > 1e-6) params["cs_angle"] = csAng;
     if (d.headClearance.trim()) {
@@ -400,16 +410,19 @@ export function holeCall(d: HoleDialogState, shown: readonly string[] | null = n
   }
   if (d.extent !== "all" && d.angled) {
     const ang = parseAngle(d.tipAngle);
-    if (ang === null || ang < 1 || ang > 180) return "Drill tip angle must be 1 to 180 deg";
+    if (ang === null || ang <= MIN_HOLE_ANGLE_DEG || ang > 180) return `Drill tip angle must be more than ${MIN_HOLE_ANGLE_DEG} and at most 180 deg`;
     params["tip_angle"] = ang;
   }
 
   if (d.editing) {
     const cleared: Record<string, unknown> = {
       position: null,
+      from_position: null,
       sketch: null,
       points: null,
       flip: null,
+      single: null,
+      direction: null,
       diameter: null,
       clearance: null,
       fit: null,
@@ -425,6 +438,7 @@ export function holeCall(d: HoleDialogState, shown: readonly string[] | null = n
       cs_angle: null,
       head_clearance: null,
       thread: null,
+      series: null,
       thread_class: null,
       thread_depth: null,
       hand: null,

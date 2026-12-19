@@ -4,7 +4,7 @@
 // To Object, All), and Drill Point (Flat or Angle), with live preview.
 
 import { useEffect } from "react";
-import { clearanceDiameter, clearanceSizes, HEAD_GAP_MM, headCounterbore, headCountersink } from "../../ops/hole";
+import { clearanceDiameter, clearanceSizes, HEAD_GAP_MM, headCounterbore, headCountersink, screwHeadDimensions } from "../../ops/hole";
 import { defaultTappedClass, parseTappedThread, tappedSizes } from "../../ops/threads";
 import { parseLength } from "../sketch/snap";
 import { useStore } from "../store";
@@ -129,6 +129,14 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
     });
   };
 
+  const headProblem = (() => {
+    if (d.tapType !== "clearance" || !d.head || d.holeType === "simple") return null;
+    const want = d.head === "ISO 10642" ? "countersink" : "counterbore";
+    if (want !== d.holeType) return null;
+    const dim = screwHeadDimensions(d.head, d.clearanceSize);
+    return dim.ok ? null : dim.error;
+  })();
+
   return (
     <Frame title={d.editing ? "EDIT HOLE" : "HOLE"} ok={ok}>
       <span className="lbl">Placement</span>
@@ -221,6 +229,11 @@ export function HoleDialog({ d }: { d: HoleDialogState }) {
                 {d.holeType === "counterbore" && <option value="ISO 7380-1">ISO 7380-1 Button Head</option>}
                 {d.holeType === "countersink" && <option value="ISO 10642">ISO 10642 Countersunk</option>}
               </select>
+              {headProblem && (
+                <span className="lbl full" style={{ color: "var(--warn, var(--error))", fontSize: 12 }}>
+                  {headProblem}
+                </span>
+              )}
             </>
           )}
         </>

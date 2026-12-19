@@ -40,8 +40,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
   the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
-  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); step 1 of the
-  workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
+  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
+  2026-12-18 with both face-point and sketch-point placement); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL
   and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
   units or Files change (keep the print meshes per body and chord while it is open, and stop a per-body run the dialog
@@ -72,9 +72,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   **Waiting for an owner decision:**
   - ~~Follow upstream's shell redesign (#2016) or not~~: decided 2026-12-07, follow it now ("Upstream's shell
     redesign" below).
-  - Whether `solid.hole` takes sketch points as positions from its first step (the slice plan's "Decide first"):
-    yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
-    later is additive.
+  - ~~Whether `solid.hole` takes sketch points as positions from its first step~~: done in K4 (2026-12-18), `solid.hole`
+    takes both face points (`position`) and sketch points (`sketch` + optional `points`, `flip`, `single`).
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
   - Two from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): finishing an open sketch implicitly
     (#19654), and whether to port Pierce (#24515). Point merging (#20489) was decided 2026-12-13, follow upstream,
