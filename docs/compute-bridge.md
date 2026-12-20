@@ -142,7 +142,7 @@ The browser cannot start programs, cannot reach a GPU, and cannot reliably call 
 CORS needs the far side's consent, and Chrome's Local Network Access asks the person before a public page may call
 `127.0.0.1` at all. `nuocad-bridge` is a small Node program on `127.0.0.1` that does those things for the app, after
 the app has paired with it. It is the helper design.md plans for local MCP ("Local MCP in browser and Electron"), in
-two roles on one port (8765) behind the same checks: compute jobs, and the MCP relay through which a local agent works
+two roles on one port (8765, or the next free one when that is taken: "The port" below) behind the same checks: compute jobs, and the MCP relay through which a local agent works
 in the NuoCAD tab that turned on Agent access (below, "MCP relay").
 
 The package is `nuocad`, private and installed from its packed tarball (docs/library.md), not from a registry:
@@ -158,6 +158,14 @@ npx --no-install nuocad-bridge [--config <file>] [--port <n>] [--unpair] [--exam
 
 It prints its adapters, the web origins it allows, its MCP endpoint, a link to the MCP debug window and a pairing code. Ctrl+C (or SIGTERM, SIGHUP) cancels the jobs
 running, stops the programs it started (only those), and exits.
+
+**The port** (2026-12-20, V9 of the agent-views plan, after upstream's `control/current.port`). Without `--port` the
+bridge takes the config's port (8765), or when that is taken the next free one of the ten from there, and says so. It
+writes the port it took to `bridge-current.port` beside its state file (the owner's alone, never a token) and removes
+it at exit while it still names its port. `--port N` takes exactly N or fails. `--mcp-setup` prints the running
+bridge's port from that file (its URL in a client's config holds until the bridge takes another). Preferences ›
+Compute, when the bridge's address does not answer, asks the same ten ports for `/v1/health` and offers the one that
+answers as `nuocad-bridge` (Use It).
 
 ### Security model
 
@@ -218,7 +226,8 @@ job when the person cancels or the app gives up. A reader that disconnects leave
 
 A local agent (Claude Code, Codex) works in the open NuoCAD tab through the bridge
 (`docs/plans/2026-12-18-agent-views.md`, step V0; `src/bridge/relay.ts`). The tab runs NuoCAD's MCP tools on a runtime
-session of its own; the bridge only forwards. Its transport is the one GATE-LOCAL-BRIDGE chose
+session of its own; the bridge only forwards while a tab is linked (without one it answers from a design of its own,
+"No tab" below). Its transport is the one GATE-LOCAL-BRIDGE chose
 (`scripts/gates/local-bridge/README.md`): the tab holds an event stream open and posts its answers.
 
 - **Turning it on.** Preferences › Compute › Agent access, with the tab paired (the same pairing as compute). The tab
@@ -230,18 +239,31 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
   prints the commands that add the endpoint to Claude Code (`claude mcp add --transport http … --header
   "Authorization: Bearer …"`) and Codex (`codex mcp add … --bearer-token-env-var NUOCAD_MCP_TOKEN`). A request with
   an `Origin` is refused: `/mcp` is for local programs, not web pages.
-- **No tab, no call, but always the tools.** Without a linked tab, `tools/list` answers the list the last tab sent
-  (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked, and every call answers
-  `Unavailable`. Codex does not follow `tools/list_changed`, and an error from `tools/list` loses the server for a
-  client's session, so the list never fails. A mutation is never queued for a tab that comes back.
-- **Timeouts.** A request the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
+- **No tab: the bridge's own design, and always the tools.** Without a linked tab, `tools/list` answers the list the
+  last tab sent (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked. Codex does not follow
+  `tools/list_changed`, and an error from `tools/list` loses the server for a client's session, so the list never
+  fails. A call (and a resource read) works on a headless runtime of the bridge's own, one design that every session
+  without a tab shares, loaded on the first such call:
+  the view tools draw in software, `ui` and `file` answer `Unavailable` (no window, no design folder), and the first
+  reply says the session works on the bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links,
+  a session that changed nothing there moves to it; one that did stays on the bridge's design for the rest of the
+  session, and says so once. A session that has reached the tab (a call or a resource read the tab answered) never
+  goes back to the bridge's design: when the tab goes (a reload), its calls answer `Unavailable` until the tab is
+  back. A client that sends `X-NuoCAD-Headless: no` with its `initialize` is the tab's from the start, so it never
+  works on the bridge's design (`nuocad-mcp`'s auto mode sends it: it has a headless design of its own). A mutation is never queued for a tab that comes back. `GET /mcp/status` (the client
+  credential, no `Origin`) answers `{name: "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
+- **Timeouts.** A tool call the tab does not answer in 60 s (an hour for `batch`) answers the refusal `Running` and
+  goes on: the relay keeps its reply for the session's `pending`, refuses the session's design changes `Busy` until it
+  lands, and passes `cancel` (and a client's `notifications/cancelled`) to the tab, which removes a change still
+  waiting its turn; `running` lists every outstanding call (2026-12-20, V7 of the agent-views plan). A resource read
+  the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
   `sideEffects: "unknown"`: the agent reads the state before calling again. A list (`tools/list`, `resources/list`,
   `resources/templates/list`) waits 5 s for the tab, then answers the kept list: a client's own timeout must not pass
   first.
 - **Unpairing** (`nuocad-bridge --unpair`) reaches a tab already linked at the next request: the relay ends its link
   instead of sending the request, the agent gets `Unavailable` with `sideEffects: "none"`, and the tab, connecting
   again, is told to pair. A call the tab was running at that moment cannot post its answer (the token is refused) and
-  answers `Unavailable` with its side effects unknown when its 60 s pass, or at the next request.
+  answers `Unavailable` with its side effects unknown at the next request, which ends the link (until then it answers `Running` past its wait).
 - **Sessions.** At most 64 agent sessions; the least recently used is closed past that (Claude Code never ends its
   own).
 - **The MCP SDK** is an optional peer: a bridge without it runs compute jobs and says at start that MCP is off.
@@ -318,7 +340,7 @@ bridge has one adapter, `unlimited-svg`, forwarding to `http://127.0.0.1:10000/v
 
 | Key | Default | Meaning |
 |---|---|---|
-| `port` | 8765 | the port on 127.0.0.1 |
+| `port` | 8765 | the port on 127.0.0.1; when it is taken, the next free one of the ten from there (without `--port`; "The port" above) |
 | `allowedOrigins` | `https://nuocad.com` and the dev and preview origins | web origins that may call it (scheme, host, port); a list given replaces the default one (`https://nuocad.example` above stands for another host of the app) |
 | `resultTtlMinutes` | 15 | how long a finished job stays fetchable |
 | `maxRequestBytes` | 50331648 | the largest job request |

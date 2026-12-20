@@ -48,6 +48,15 @@ with `expect` from the replies, step ids as `$<n>`. It leaves out what reads the
 (`get_state`, `get_history`, the selection, the user's view), file and external commands, and a batch whose steps name
 each other. Save it as `<name>.calls.json` here and record it as below.
 
+**With a person's input** (step V8 of `docs/plans/2026-12-18-agent-views.md`). An input step,
+`{"input": "ui.click", "params": {"at": {"sketch": [0, 0]}}, "intent": "..."}`, is a click, drag, key, typed text or
+toolbar start as the `ui` tool sends it (`src/mcp/ui.ts`; a point is `{x, y}` in the window, `{world: [x, y, z]}` or
+`{sketch: [x, y]}`). It needs the app, so a calls file with one goes in `browser/` here and replays in a headless
+Chrome (`tests/browser-input.test.ts`, skipped where no Chrome is installed): its calls through the app's store, its
+input as a person's events, its reads' `expect` checked. It has no `.nuocad` or golden; the headless recorder refuses
+it. A read's `tolerance` (a number) lets the result's numbers lie that far from `expect`'s, for solved positions. The
+debug window's Export writes the agent's `ui` calls as input steps.
+
 **By hand in the app.** `bun run dev`, build the design, File › Save into `tests/sessions/<name>.nuocad`, then
 
 ```sh
@@ -135,3 +144,4 @@ reads it without replaying.
 | `mesh-import` | calls | `file.insert_mesh` and `file.import_mesh` (M3), `mesh.convert`, the `file.stl_to_step` and `file.export_step` reads (M5): an STL cube (a mesh asset) in millimetres with gap 0 as a mesh body in its own component; an STL without units and an amend of a locked mesh step refused; the cube converted to a solid of six flat faces, a second convert refused; the import amended to centimetres, the conversion following; the solid exported as STEP; a 3MF of two named objects in its own unit, undone, redone, retracted and brought back; the STL converted to STEP with the design unchanged, an open STL refused; an open sheet as a mesh surface, exported beside the solids as a tessellated shell; a foil 0.02 mm thin 900 m out refused by STL export (32-bit floats flatten it) |
 | `agent-views` | calls | view reads (agent views V4, drawn in software): a plate alone from iso; a pin and a guide line added; the faces from iso (F1 to F5 with their roles), the edges (11, the plate's back corner unseen), the guide line from the top, rays down onto the plate's top and up into nothing, the pin framed and seen alone (the plate covered), both in perspective from a typed camera, the camera kept in `view.state`; the user's view (taking, moving, picking in it), an unknown label kind, a fit of a missing body and `view.highlight` refused |
 | `occurrences` | calls | `occurrence.copy` (translate, outright `transform`), `occurrence.move` (about a point, by a matrix, `to`, in the parent's frame and in world axes, `move_grounded`), `occurrence.ground`, `occurrence.reparent` into a turned and lifted frame, `occurrence.properties`, `component.activate` of a placement, `component.paste_new`, `component.mirror` as instance and as opposite hand (`component.mirror.body`) (A1); a grounded, a pending, a scaling and a self-containing move or copy refused, a mirror placement's move refused; an amend of the bracket that its placements and both mirrors follow; undo, redo |
+| `pictures` | calls | picture reads (agent views V5): a post on a front-plane canvas; `inspect.silhouette` from the front; `inspect.compare_picture` named by the canvas with `overlay: true`, and an unknown reference refused; `sketch.picture` of the front plane with the canvas, a sketched diagonal and their ids, and a scale too fine refused |

@@ -381,7 +381,7 @@ expect "check-port-docs: an exclusion without a reason → E_UNCLASSIFIED" 1 "ex
 # no_claim=draft fidelity beyond these rules (the drafts give a token floor, not the contract).
 cat > "$TMP/ctt.jq" <<'EOF'
 (.toolCount == (.tools | length)) and (.toolCount > 100)
-and ([.tools[] | select(.name == "inspect_silhouette") | .input_schema | (.properties.view.enum == ["front", "back", "left", "right", "top", "bottom", "iso"]) and (.properties | has("intent") | not)] == [true])
+and ([.tools[] | select(.name == "inspect_section") | .input_schema | (.properties.plane.enum == ["XY", "XZ", "YZ"]) and (.properties | has("intent") | not)] == [true])
 and ([.tools[] | select(.name == "sketch_constraint_horizontal_vertical") | .input_schema | (.properties | has("line") and has("points") and .mode.enum == ["horizontal", "vertical"]) and (.required | contains(["intent", "expected_revision", "operationId"]))] == [true])
 EOF
 expect "count-tool-tokens: --dry-run JSON survives a pipe, with enum, alternative-key and meta drafts" 0 "" -- sh -c "bun '$S/count-tool-tokens.ts' --dry-run | jq -e -f '$TMP/ctt.jq' >/dev/null"

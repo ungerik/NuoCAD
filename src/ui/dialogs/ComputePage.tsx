@@ -141,6 +141,7 @@ function AgentAccess() {
   const { settings: s } = useCompute();
   const link = useAgent((a) => a.link);
   const debugProblem = useAgent((a) => a.debugProblem);
+  const found = useAgent((a) => a.found);
   const said = agentLinkText(link);
   return (
     <section className="prefs-section">
@@ -166,6 +167,14 @@ function AgentAccess() {
           </label>
         </div>
       )}
+      {s.agentAccess && (
+        <div className="prow" title="For tests and debugging: the agent clicks, drags, presses keys and types in this tab as you would, to check what a person's input does. It moves your pointer focus and types into whatever has focus. Development builds allow it regardless.">
+          <label className="pcheck">
+            <input type="checkbox" checked={s.agentInput} onChange={(e) => setComputeSettings({ agentInput: e.target.checked })} />
+            <span>Let the agent use the mouse and keyboard</span>
+          </label>
+        </div>
+      )}
       {s.agentAccess && s.provider !== "bridge" && <BridgeRows />}
       {s.agentAccess && (
         <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
@@ -175,6 +184,16 @@ function AgentAccess() {
               Take Over
             </button>
           )}
+        </div>
+      )}
+      {s.agentAccess && found && link.state !== "linked" && (
+        <div className="prow pnote" role="status">
+          <span>
+            <code>nuocad-bridge</code> answers at {found}: it took another port because {s.bridgeUrl}'s was taken.
+          </span>
+          <button className="btn" onClick={() => (useAgent.setState({ found: null }), setComputeSettings({ bridgeUrl: found }))}>
+            Use It
+          </button>
         </div>
       )}
       {s.agentAccess && s.bridgeToken && (

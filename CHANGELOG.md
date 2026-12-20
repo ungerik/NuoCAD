@@ -4,6 +4,78 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: an agent starts without the app and moves into it (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V10 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's auto mode of `solidcraft-cli mcp`.
+
+- **`nuocad-bridge` answers an agent before any tab is open:** a call works on a design of the bridge's own, drawn in
+  software, instead of answering `Unavailable`. When a tab links, the agent's session moves into it as long as it
+  changed nothing on its own design; otherwise it stays, and says so once. A session that has been in the tab stays with
+  it: when the tab reloads, its calls answer `Unavailable` rather than reading a design the user does not see.
+- **`nuocad-mcp` with no design file finds the open app:** it relays to the tab linked to the running
+  `nuocad-bridge` (its port and credential from the bridge's state folder), or starts on a design of its own and moves
+  into the tab later under the same rule. Once in the tab it reconnects to the bridge after a restart rather than
+  falling back to a design of its own. `--headless` never moves.
+- **`GET /mcp/status`** tells a local program whether a tab is linked.
+
+## Unreleased: the bridge finds a free port, and the app finds the bridge (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V9 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's `control/current.port`.
+
+- **`nuocad-bridge` takes the next free port** when its own (8765) is taken, one of the ten from there, and writes
+  the port it took to `bridge-current.port` beside its state file, removed when it stops. `--port N` still takes
+  exactly N.
+- **`nuocad-bridge --mcp-setup` prints the running bridge's port.**
+- **Preferences › Compute finds a bridge that moved:** when the bridge's address does not answer, the app asks the
+  other ports of the range and offers the one where `nuocad-bridge` answers.
+
+## Unreleased: the agent clicks and types for tests and debugging (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V8 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and `ui.intent`.
+
+- **A new `ui` tool sends a person's input to the open tab:** clicks, drags, keys, typed text and toolbar starts, at a
+  point in the window, in the world or on the open sketch, so an agent can check what a person's clicks do. It is off
+  unless the app runs in development mode or Preferences › Compute › Agent access › "Let the agent use the mouse and
+  keyboard" is on.
+- **Recorded sessions take input steps**, replayed in the real app in a headless Chrome (`tests/sessions/browser/`),
+  so a bug a person's clicks show stays a test. A read's `tolerance` compares solved positions. The debug window's
+  Export writes the agent's input as such steps.
+
+## Unreleased: long calls go on past their wait (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V7 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's `control.pending`, `control.cancel` and `control.running`.
+
+- **A call the open tab has not answered in a minute keeps running** (an hour for `batch`): the agent gets the refusal
+  `Running` with an id instead of `Unavailable`, and `pending` gives the call's reply once it lands. Until then the
+  agent's further changes are refused `Busy`, so nothing lands unseen behind the long one; reads still answer.
+- **`cancel` takes back a change still waiting its turn** behind another (from another agent, say); one already
+  running finishes. An MCP client's own cancel does the same.
+- **`running` lists every call the tab has not answered**, from every agent, without their parameters. The debug
+  window shows such a call as running until it lands.
+
+## Unreleased: the agent sees a sketch plane and compares a picture (2026-12-20)
+
+Ports `inspect.silhouette` and `inspect.compare_picture` from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e`
+(the pin, unchanged; the ledger rows say how each differs). Step V5 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`sketch.picture`** (NuoCAD's own read): one sketch plane drawn square to it at a fixed mm per pixel, so an agent
+  reads sketch coordinates off the pixels: the reference images on the plane at full opacity, a mm grid, the curves
+  and points and their ids, a region in mm to zoom into. For an agent re-drawing a scanned plan.
+- **`inspect.compare_picture`** scores the model's outline against a reference picture (a canvas, or in `nuocad-mcp`
+  any PNG or JPEG file): the overlap and the gap in mm at nine stations along each edge, with the overlay as an image.
+  `inspect.silhouette` gives the outline itself as numbers.
+- **`read` answers pictures as images**, so an agent looks at the overlay and the sketch-plane picture as it does at
+  a screenshot.
+- **The tab's pictures and the software renderer's label the same entities alike**, checked by a new test that runs
+  the app in a headless Chrome when one is installed. Face and edge tags (F1, E1…) are now numbered by body and index,
+  so the same entity gets the same tag from either renderer; F1 is no longer the largest face.
+- **A screenshot or pick right after a change shows the change:** the tab waits until it has drawn the revision the
+  agent's last call made.
+
 ## Unreleased: nuocad.com's offer of source and its visitor wording (2026-12-20)
 
 Two follow-ups to nuocad.com going live (PR #70), both in nuocad.com's release alone (`VITE_LEGAL_LINKS=nuocad.com`,

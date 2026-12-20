@@ -144,6 +144,13 @@ describe("the entities an agent names", () => {
     expect(resolveRef({ step: "s4", role: "bottom" }, s)).toEqual([]);
   });
 
+  it("names a face of a body placed twice once, from its first place", () => {
+    const s = store() as { snapshot: { bodies: { name: string; placement?: number }[] } };
+    s.snapshot.bodies.push({ ...s.snapshot.bodies[0]!, meshId: "m2", placement: 1 } as never);
+    expect(resolveRef({ step: "s4", role: "top" }, s as never)).toEqual([{ kind: "face", body: "Plate", index: 0 }]);
+    expect(resolveRef("Plate", s as never)).toEqual([{ kind: "body", body: "Plate" }]);
+  });
+
   it("bounds what refs name from the meshes, and lists what it found nothing for", () => {
     const s = store();
     expect(refsBounds([{ step: "s4", role: "top" }], s)).toEqual({ box: { min: [10, 10, 12], max: [20, 20, 12] }, found: 1, missing: [] });
@@ -249,6 +256,22 @@ describe("pointing in the tab", () => {
     expect(rays.hits[0]!.depth).toBeCloseTo(88, 4);
   });
 
+  // Value: protects=a pick (or picture, or fit) right after the agent's change sees that change; fails_when=the tab
+  // answers from the store as it is, before the pushed revision lands, and misses the body just made; why_new=the V0-V4
+  // ship review's staleness item (V5); seam=the tab endpoint over the real store; no_claim=the picture's pixels (WebGL).
+  it("waits for the revision the agent's change made before it picks", async () => {
+    setUp();
+    const at = (revision: number, bodies: boolean) => ({ ...snapshot, state: { ...snapshot.state, revision, ...(bodies ? {} : { bodies: [] }) }, bodies: bodies ? snapshot.bodies : [] });
+    useStore.setState({ snapshot: at(3, false) as never });
+    const e = tabViewEndpoint();
+    const ray = { origin: [15, 15, 100] as const, dir: [0, 0, -1] as const };
+    // No revision asked: the store as it is, without the plate.
+    expect((await e.pick({ session: null, rays: [ray] })).hits[0]).toBeNull();
+    const asked = e.pick({ session: null, rays: [ray], revision: 4 });
+    setTimeout(() => useStore.setState({ snapshot: at(4, true) as never }), 20);
+    expect((await asked).hits[0]).toMatchObject({ body: "Plate", face: 0 });
+  });
+
   it("lights what the refs name and keeps the refs, refuses refs that name nothing, and clears", async () => {
     setUp();
     const e = tabViewEndpoint();
@@ -274,10 +297,12 @@ describe("a picture's labels", () => {
     },
   } as never;
 
-  it("are the largest first, faces F1, F2…, at most 60, with what had no room listed", () => {
+  // Numbered by body and index, not by size (V5): the tab and the software renderer count an entity's pixels a little
+  // apart, and two faces of about one size would swap numbers between them.
+  it("are written largest first, numbered F1, F2… by body and index, at most 60, with what had no room listed", () => {
     const c = (size: number, index: number): LabelCandidate => ({ entity: { kind: "face", body: "Plate", index, ref: null }, size, anchor: [index, 0] });
-    const t = labelTable([c(10, 0), c(50, 1), c(30, 2)], (_tag, at) => at[0] !== 2); // face 2 finds no room
-    expect(t.labelled.map((l) => [l.label, l.index])).toEqual([["F1", 1], ["F2", 0]]);
+    const t = labelTable([c(10, 0), c(50, 1), c(30, 2)], (_tag, at) => at[0] !== 2); // face 2 finds no room: F3 is skipped
+    expect(t.labelled.map((l) => [l.label, l.index])).toEqual([["F2", 1], ["F1", 0]]);
     expect(t.unlabelled).toEqual([{ kind: "face", body: "Plate", index: 2, ref: null }]);
     const many = labelTable(Array.from({ length: 65 }, (_, i) => c(100 - i, i)), () => true);
     expect([many.labelled.length, many.more, many.labelled.at(-1)!.label]).toEqual([60, 5, "F60"]);

@@ -488,11 +488,14 @@ code.
 ### Local MCP in browser and Electron
 
 *(Decided 2026-10-15; the browser's link amended 2026-12-19 after GATE-LOCAL-BRIDGE, from a WebSocket to a fetch
-stream down and POST up: `scripts/gates/local-bridge/README.md`, `docs/plans/2026-12-18-agent-views.md` decision 2.)*
+stream down and POST up: `scripts/gates/local-bridge/README.md`, `docs/plans/2026-12-18-agent-views.md` decision 2;
+no-tab behaviour in `nuocad-bridge` amended 2026-12-20 by `docs/plans/2026-12-18-agent-views.md` decision 7: when no
+tab is linked, the bridge runs a headless CAD runtime of its own on demand so an agent can start without the app and
+move into a tab once one links while it changed nothing.)*
 The shared UI runtime is the CAD executor when a local agent edits
 an open document. Both editions use the same op registry, document log, replay, readback,
-and sync protocol. The MCP front end knows protocol and connection routing, but no CAD
-operation semantics.
+and sync protocol. The MCP front end knows protocol and connection routing, not CAD
+operation semantics (save for `nuocad-bridge`'s on-demand headless runtime while no tab is linked, decision 7).
 
 **Normal browser edition:**
 
@@ -528,8 +531,9 @@ the server compare-and-append check protects against another browser changing th
 On reconnect, the UI fetches entries since its last acknowledged revision before it accepts
 more writes. A short server-issued lease names the active MCP executor for a document across
 browser tabs and Electron windows; another UI must explicitly take over, and an expired
-lease can be reclaimed after a crash. The MCP front end returns an unavailable error
-if no eligible UI is open, and never queues a mutation for blind replay when one reappears.
+lease can be reclaimed after a crash. Once a session has reached an open UI, the MCP front end returns an unavailable error
+if that UI goes away, and never falls back to a headless design or queues a mutation for blind replay when one reappears.
+(Before any tab links, `nuocad-bridge` may serve a session on its own headless runtime per decision 7.)
 MCP calls and render payloads stay local; committed document entries still travel to the
 NuoCAD server as normal application sync. If the browser bridge and Electron app are both
 running, only one may bind the configured MCP port; the setup UI must detect the occupied

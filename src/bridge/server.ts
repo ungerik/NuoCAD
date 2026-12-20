@@ -29,6 +29,7 @@ import { takesKind, type BridgeSettings } from "./config.js";
 import { mcpClientToken, mcpTokenFile, toolsFile } from "./mcpToken.js";
 import { createDebug } from "./debug.js";
 import { Pairing } from "./pairing.js";
+import type { McpSurface } from "../mcp/dispatch.js";
 import type { Relay } from "./relay.js";
 import { Tap } from "./tap.js";
 import { errorText } from "../util/error.js";
@@ -119,12 +120,17 @@ export interface BridgeOptions {
   readonly now?: () => number;
   /** The MCP client credential (tests); by default the one kept in the state directory (mcpToken.ts). */
   readonly mcpToken?: string;
-  /** How long the relay waits for the tab (tests); default 60 s. */
+  /** How long the relay waits for the tab before a call answers Running (tests); default 60 s. */
   readonly relayTimeoutMs?: number;
+  /** The same for a batch (tests); default an hour. */
+  readonly relayBatchTimeoutMs?: number;
   /** How long a list waits for the tab before the kept list answers (tests); default 5 s. */
   readonly relayListTimeoutMs?: number;
   /** MCP sessions kept at once (tests); default 64. */
   readonly maxMcpSessions?: number;
+  /** A headless runtime for agents while no tab is linked (V10); default on. Off: their calls answer Unavailable. A
+   *  function makes the runtime itself (tests). */
+  readonly headlessRuntime?: boolean | (() => Promise<McpSurface>);
 }
 
 export interface Bridge {
@@ -395,6 +401,13 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
         if (!paired) return refuse(res, 401, "auth", "The bridge needs the token pairing gave.");
         return json(res, 200, { url: debug.link(`http://${req.headers.host}`, true) });
       }
+      // Whether a tab is linked, for nuocad-mcp deciding whether to relay here (V10): behind the client credential.
+      if (route === "GET /mcp/status") {
+        if (origin !== undefined) return refuse(res, 403, "auth", "the MCP endpoint is for local agents, not web pages");
+        if (!isMcpToken(auth)) return refuse(res, 401, "auth", "the MCP endpoint needs the bridge's client credential");
+        if (!relay) return refuse(res, 501, "unsupported", relayProblem ?? "the MCP relay is not running");
+        return json(res, 200, { name: BRIDGE_NAME, ...relay.status() });
+      }
       if (url.pathname === "/mcp") {
         if (origin !== undefined) return refuse(res, 403, "auth", "the MCP endpoint is for local agents, not web pages");
         if (!isMcpToken(auth)) return refuse(res, 401, "auth", "the MCP endpoint needs the bridge's client credential: run nuocad-bridge --mcp-setup for the commands that add it to Claude Code and Codex");
@@ -418,10 +431,11 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       return relayProblem;
     },
     async listen(p = settings.port) {
-      // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs.
-      try {
+      // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs. Made once:
+      // a listen tried again on the next port (cli.ts) keeps it.
+      if (!relay && !relayProblem) try {
         const { createRelay } = await import("./relay.js");
-        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
+        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayBatchTimeoutMs !== undefined ? { batchTimeoutMs: options.relayBatchTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}), ...(options.headlessRuntime !== false ? { headless: typeof options.headlessRuntime === "function" ? options.headlessRuntime : async () => (await import("./headless.js")).headlessSurface() } : {}) });
       } catch (e) {
         relayProblem = `the MCP relay needs @modelcontextprotocol/sdk installed beside NuoCAD (npm install @modelcontextprotocol/sdk): ${errorText(e)}`;
       }

@@ -19,6 +19,10 @@
 // read (`view.render`, `view.pick`, `view.apply`… src/view/headless.ts VIEW_READS) is answered as the `view` tool
 // answers an agent without the app: a picture drawn in software from the recording's own camera, its label table
 // what `expect` checks.
+//
+// An input step (`{"input": "ui.click", "params", "intent"}`, step V8 of docs/plans/2026-12-18-agent-views.md) is a
+// person's click, drag, key or typed text, as the `ui` tool sends it (src/mcp/ui.ts): it needs the app, so a calls file
+// with one replays in the browser lane (tests/browser-input.test.ts, its files in tests/sessions/browser/), not here.
 
 import type { DisplayTessellation, GeometryKernel } from "../kernel/types.js";
 import type { OpResult, OpsOptions } from "../ops/cadops.js";
@@ -39,7 +43,7 @@ export interface CallsFile {
   /** A demo's feature group ("Sketch drawing"), and its place among the demos. */
   readonly group?: string;
   readonly order?: number;
-  readonly calls: readonly (RecordedCall | RecordedRead)[];
+  readonly calls: readonly (RecordedCall | RecordedRead | RecordedInput)[];
   /** Images (PNG or JPEG bytes), STEP files and mesh files, base64, put into the design's asset store before the first
    *  call. */
   readonly assets?: readonly string[];
@@ -62,14 +66,26 @@ export interface RecordedRead {
   readonly refused?: string;
   /** Values the result must hold. */
   readonly expect?: Readonly<Record<string, unknown>>;
+  /** How far a number of the result may lie from `expect`'s (default 0: the same number). */
+  readonly tolerance?: number;
 }
 
+/** A person's input in the app (V8): a `ui` tool input and its params, replayed only in the app. */
+export interface RecordedInput {
+  readonly input: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+  readonly intent: string;
+}
+
+/** Whether a calls file holds input steps, which replay only in the app. */
+export const hasInput = (file: CallsFile): boolean => file.calls.some((c) => "input" in c);
+
 /** Where `got` departs from `want` (every key of `want`, recursively; lists item by item and of one length), or null. */
-export function departure(want: unknown, got: unknown, at = ""): string | null {
+export function departure(want: unknown, got: unknown, at = "", tolerance = 0): string | null {
   if (Array.isArray(want)) {
     if (!Array.isArray(got) || got.length !== want.length) return `${at || "/"}: expected a list of ${want.length}, got ${JSON.stringify(got)?.slice(0, 80)}`;
     for (let i = 0; i < want.length; i++) {
-      const d = departure(want[i], got[i], `${at}/${i}`);
+      const d = departure(want[i], got[i], `${at}/${i}`, tolerance);
       if (d) return d;
     }
     return null;
@@ -77,11 +93,13 @@ export function departure(want: unknown, got: unknown, at = ""): string | null {
   if (want !== null && typeof want === "object") {
     if (got === null || typeof got !== "object" || Array.isArray(got)) return `${at || "/"}: expected an object, got ${JSON.stringify(got)?.slice(0, 80)}`;
     for (const [k, w] of Object.entries(want)) {
-      const d = departure(w, (got as Record<string, unknown>)[k], `${at}/${k}`);
+      const d = departure(w, (got as Record<string, unknown>)[k], `${at}/${k}`, tolerance);
       if (d) return d;
     }
     return null;
   }
+  // A number within the read's tolerance is the one expected (a solved position, say).
+  if (tolerance > 0 && typeof want === "number" && typeof got === "number" && Math.abs(want - got) <= tolerance) return null;
   return Object.is(want, got) ? null : `${at || "/"}: expected ${JSON.stringify(want)}, got ${JSON.stringify(got)?.slice(0, 80)}`;
 }
 
@@ -100,6 +118,7 @@ export function demoProblem(file: CallsFile): string | null {
   if (!text(file.description)) return "a demo has a description";
   for (const [i, c] of file.calls.entries()) {
     if ("read" in c) return `call ${i} ("${c.intent}") is a read: a demo plays steps; reads belong to tests/sessions/`;
+    if ("input" in c) return `call ${i} ("${c.intent}") is an input step: a demo plays commands`;
     if (c.refused !== undefined) return `call ${i} ("${c.intent}") is refused: a demo shows only what works`;
     if (!text(c.say)) return `call ${i} ("${c.intent}") has no say: a demo captions every step`;
   }
@@ -131,6 +150,8 @@ export type Recorded =
 export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: CallsFile): Recorded {
   const unfit = isDemo(file) ? demoProblem(file) : null;
   if (unfit) return { ok: false, what: unfit };
+  const input = file.calls.findIndex((c) => "input" in c);
+  if (input >= 0) return { ok: false, what: `call ${input} is an input step (${(file.calls[input] as RecordedInput).input}): a calls file with input replays in the app, in the browser lane (tests/browser-input.test.ts)` };
   const rt = new CadRuntime(kernel, solver, recordingOptions());
   const results: (OpResult | null)[] = [];
   for (const [i, b64] of (file.assets ?? []).entries()) {
@@ -177,7 +198,7 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
           continue;
         }
         if (!v.ok) return { ok: false, what: `read ${i} ("${c.intent}") was refused: ${v.code}: ${v.what}` };
-        const off = want === undefined ? null : departure(want, v.value);
+        const off = want === undefined ? null : departure(want, v.value, "", c.tolerance ?? 0);
         if (off) return { ok: false, what: `read ${i} ("${c.intent}") answered otherwise than the file expects at ${off}` };
         continue;
       }
@@ -190,10 +211,11 @@ export function recordCalls(kernel: GeometryKernel, solver: SketchSolver, file: 
         continue;
       }
       if (!r.ok) return { ok: false, what: `read ${i} ("${c.intent}") was refused: ${r.error.code}: ${r.error.what}` };
-      const off = want === undefined ? null : departure(want, r.value);
+      const off = want === undefined ? null : departure(want, r.value, "", c.tolerance ?? 0);
       if (off) return { ok: false, what: `read ${i} ("${c.intent}") answered otherwise than the file expects at ${off}` };
       continue;
     }
+    if ("input" in c) return { ok: false, what: `call ${i} is an input step: it replays in the app` }; // refused above
     let call: OpCall;
     try {
       call = substituteRefs(c.call, results as unknown as (Record<string, unknown> | null)[]) as OpCall;

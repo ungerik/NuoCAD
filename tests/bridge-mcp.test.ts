@@ -15,17 +15,19 @@ import { createBridge } from "../src/bridge/server.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { wrapTools } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
+import { LONG_CALL_TOOLS } from "../src/mcp/longCalls.js";
+import { uiTools } from "../src/mcp/ui.js";
 import { viewTools } from "../src/mcp/view.js";
 import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, description, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
 
 describe("the MCP relay", () => {
-  it("lists NuoCAD's tools before any tab linked, and answers a call Unavailable", async () => {
-    const { url } = await bridge();
+  it("lists NuoCAD's tools before any tab linked, and answers a call Unavailable without a headless runtime", async () => {
+    const { url } = await bridge({ headlessRuntime: false });
     const c = await agent(url);
     const names = (await c.listTools()).tools.map((t) => t.name);
-    expect(names).toEqual([...nuocadTools(), ...viewTools(null)].map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
     const r = await c.callTool({ name: "get_state", arguments: {} });
     expect(r.isError).toBe(true);
     expect(structured(r)["error"]).toMatchObject({ code: "Unavailable", sideEffects: "none" });
@@ -50,7 +52,7 @@ describe("the MCP relay", () => {
   });
 
   it("keeps the list the last tab sent, and refuses calls once the tab is gone", async () => {
-    const { url, token } = await bridge();
+    const { url, token } = await bridge({ headlessRuntime: false });
     const t = tab(url, token, toolContext(await cad()));
     await t.reach("linked");
     const c = await agent(url);
@@ -68,7 +70,7 @@ describe("the MCP relay", () => {
     const failing: ToolContext = { ...ctx, commands: () => Promise.reject(new Error("the runtime is busy")), onPush: (l) => ctx.onPush(l) };
     await tab(url, token, failing).reach("linked");
     const names = (await (await agent(url)).listTools()).tools.map((t) => t.name);
-    expect(names).toEqual([...nuocadTools(), ...viewTools(null)].map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
   });
 
   it("tells a connected agent the tool list changed when a tab links", async () => {
@@ -94,13 +96,13 @@ describe("the MCP relay", () => {
     expect(await updated).toBe("nuocad://design/state");
   });
 
-  it("answers Unavailable, side effects unknown, when the tab does not answer in time", async () => {
+  it("answers Running, nothing changed, when a read outlasts its wait", async () => {
     const { url, token } = await bridge({ relayTimeoutMs: 200 });
     const hang = wrapTools(nuocadTools(), (call, next) => (call.tool.name === "get_state" ? new Promise(() => undefined) : next(call)));
     await tab(url, token, toolContext(await cad()), { tools: hang }).reach("linked");
     const r = await (await agent(url)).callTool({ name: "get_state", arguments: {} });
-    expect(structured(r)["error"]).toMatchObject({ code: "Unavailable", sideEffects: "unknown" });
-    expect(text(r)).toMatch(/did not answer within 200 ms/);
+    expect(structured(r)["error"]).toMatchObject({ code: "Running", sideEffects: "none", context: { tool: "get_state", pending: expect.any(String) } });
+    expect(text(r)).toMatch(/still running in the NuoCAD tab after 200 ms: it only reads/);
   });
 
   it("lets one tab hold the link: a second is refused until it takes over", async () => {
@@ -192,7 +194,7 @@ describe("the MCP relay", () => {
     await tab(url, token, slow).reach("linked");
     const started = Date.now();
     const names = (await (await agent(url)).listTools()).tools.map((t) => t.name);
-    expect(names).toEqual([...nuocadTools(), ...viewTools(null)].map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
     expect(Date.now() - started).toBeLessThan(3000); // gstack-timing-ok: the bound under test is the list timeout
   });
 
