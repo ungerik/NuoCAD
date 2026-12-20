@@ -117,9 +117,10 @@ desktop app. There, set `NUOCAD_WORKSPACE`.
 - **Exports to disk.** `file.save_mesh` (STL, 3MF) returns the file's contents in the reply instead of writing a file.
 - **STEP** import and export (`file.insert_step`, `file.export_step`) are in NuoCAD since #66, after `v0.1.0`; the
   plugin gets them with the next release, or now through `NUOCAD_MCP` from a checkout.
-- **Working in the open app.** An agent can already work in the NuoCAD tab you have open, through `nuocad-bridge`
-  (`docs/plans/2026-12-18-agent-views.md`). The plugin's server does not switch to the tab on its own yet; that comes
-  with step V10 of that plan.
+- **Working in the open app.** Step V10 of `docs/plans/2026-12-18-agent-views.md` (in NuoCAD since #69, after
+  `v0.1.0`) lets the server start on a design of its own and move into the NuoCAD tab you have open once one links
+  to `nuocad-bridge` on this machine, as long as the agent has made no change yet. The plugin gets it with the next
+  release, or now through `NUOCAD_MCP` from a checkout.
 
 The plan for the plugin is `docs/plans/2026-12-20-agent-plugin.md`.
 

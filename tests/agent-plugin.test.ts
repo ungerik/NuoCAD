@@ -97,7 +97,8 @@ describe("the plugin's manifests", () => {
     // (PWD is how it finds the project under Codex), and the proxy variables npm needs for the first start.
     const passed = (json("plugins/nuocad/codex.mcp.json") as { mcpServers: { nuocad: { env_vars: string[] } } }).mcpServers.nuocad.env_vars;
     const read = new Set([...fs.readFileSync(LAUNCHER, "utf8").matchAll(/env\.([A-Z_]+)/g)].map((m) => m[1]!));
-    for (const name of [...read, "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"]) expect(passed, name).toContain(name);
+    // XDG_CONFIG_HOME is read by the server (auto mode looks there for the bridge's port), not by the launcher.
+    for (const name of [...read, "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "XDG_CONFIG_HOME"]) expect(passed, name).toContain(name);
     expect(json("plugins/nuocad/mcp_config.json")).toEqual({ mcpServers: { nuocad: { command: "node", args: ["bin/nuocad-mcp.mjs"] } } });
     expect(codex["skills"]).toBe("./skills/");
     expect(fs.readFileSync(path.join(PLUGIN, "LICENSE"), "utf8")).toBe(fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8"));
@@ -504,7 +505,8 @@ describe("the skills' worked examples", () => {
    */
   async function connect(): Promise<Client> {
     const client = new Client({ name: "agent-plugin-test", version: "0" });
-    const env = { ...(process.env as Record<string, string>), NUOCAD_MCP: path.join(ROOT, "src/lib/nuocad-mcp.ts"), NUOCAD_WORKSPACE: workspace };
+    // XDG_CONFIG_HOME names an empty folder, so the server finds no bridge of this machine and never moves into a tab it links.
+    const env = { ...(process.env as Record<string, string>), NUOCAD_MCP: path.join(ROOT, "src/lib/nuocad-mcp.ts"), NUOCAD_WORKSPACE: workspace, XDG_CONFIG_HOME: path.join(workspace, ".config") };
     await client.connect(new StdioClientTransport({ command: "node", args: [LAUNCHER], cwd: PLUGIN, env, stderr: "ignore" }));
     clients.push(client);
     return client;
