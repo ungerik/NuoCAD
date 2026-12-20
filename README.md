@@ -18,7 +18,7 @@ NuoCAD is built around three pillars:
    references as explicit conflicts instead of guessing silently.
 3. **A thin, embeddable CAD runtime and browser app** (`src/runtime`, `src/ui`, and the `nuocad`
    package) that exposes a single command registry to direct manipulation, extensions, and MCP agents
-   alike, free for any internal use ([licence](#licence--attribution)).
+   alike, free for personal and internal use ([licence](#licence--attribution)).
 
 ## Core Design Principles
 
@@ -196,7 +196,7 @@ reference captures of upstream's app, generators, test and packaging checks), `t
 ## Licence & Attribution
 
 NuoCAD is licensed under the [Business Source License 1.1](LICENSE) (SPDX: `BUSL-1.1`). Individuals and
-companies of any size can use it internally for free (including internal tools, evaluation, testing and
+companies of any size can use it for personal and internal purposes for free (including internal tools, evaluation, testing and
 development). Any product, software, hardware or service made available to third parties outside your
 organization — free or paid — requires a commercial licence.
 
@@ -209,7 +209,7 @@ organization — free or paid — requires a commercial licence.
 | Modify it, extend it with your own commands, and use that version internally | Yes |
 | Connect your own AI agents to it through MCP for internal work | Yes |
 | Evaluate, test, develop against it, or share a fork with the BSL attached | Yes |
-| Use it for personal projects, teaching or research | Yes |
+| Use it for personal projects, or for internal teaching and research | Yes |
 | Use it at a consultancy to deliver designs to your clients | Yes |
 | Offer it to third parties as a hosted service, SaaS feature or web configurator (free or paid) | No: needs a commercial licence |
 | Build it into software, a product or a companion app distributed to third parties (free or paid) | No: needs a commercial licence |

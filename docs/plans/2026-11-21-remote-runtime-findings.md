@@ -165,6 +165,8 @@ What the numbers say:
 
 ## Licences of the packages
 
+*(Update 2026-12-20: NuoCAD itself moved from MIT to the Business Source License 1.1 (`LICENSE`). Running or hosting NuoCAD for personal or internal use stays free, but offering it as a hosted service to third parties outside an organization requires a commercial licence.)*
+
 `bun install --frozen-lockfile` installs 89 packages: 71 MIT, 6 Apache-2.0, 3 ISC, 3 BSD-3-Clause,
 1 Unlicense, 2 MPL-2.0 and 2 LGPL. None is AGPL.
 
@@ -180,8 +182,10 @@ When a WASM file of an LGPL library is distributed:
 
 - the licence text and a notice that the library is used ship with the app;
 - the library's source is offered, for the exact build shipped;
-- the library stays a separately loaded file a user can replace (it is one today:
-  `vite.config.ts` keeps both out of the bundle);
+- the library's `.wasm` file stays separately loaded and replaceable (the browser app bundles
+  their JavaScript bindings in the worker and loads separate `.wasm` files; replacing either
+  library means installing compatible peer builds and running `bun run build` to regenerate the
+  worker and WASM assets together, see `NOTICE`);
 - the app's own terms allow a user to modify the library and to debug such modifications
   (LGPL section 6);
 - NuoCAD's own code is not covered.
