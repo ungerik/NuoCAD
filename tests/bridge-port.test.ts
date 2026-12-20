@@ -121,8 +121,11 @@ describe("the port the bridge takes", () => {
     child.stderr!.on("data", (b: Buffer) => (said += b.toString()));
     const file = portFile(state)!;
     for (let i = 0; i < 200 && readPortFile(file) === null; i++) await new Promise((r) => setTimeout(r, 50));
-    expect(readPortFile(file)).toBe(first + 1);
-    expect(said).toContain(`port ${first} is taken, so this bridge took ${first + 1}`);
+    // The next free one: first + 1, unless another process (a parallel test file) took that one meanwhile.
+    const took = readPortFile(file)!;
+    expect(took).toBeGreaterThan(first);
+    expect(took).toBeLessThan(first + 10);
+    expect(said).toContain(`port ${first} is taken, so this bridge took ${took}`);
     const exited = new Promise((r) => child.once("exit", r));
     child.kill("SIGTERM");
     await exited;

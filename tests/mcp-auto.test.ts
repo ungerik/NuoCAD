@@ -11,7 +11,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ResourceUpdatedNotificationSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { bridgeAddress, createAutoServer, headlessUpstream, tabLinked, tabUpstream, type BridgeAddress } from "../src/mcp/auto.js";
+import { bridgeAddress, createAutoServer, goneStatus, headlessUpstream, tabLinked, tabUpstream, type BridgeAddress } from "../src/mcp/auto.js";
 import { bridgeStateFile } from "../src/mcp/cli.js";
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { localLongCallTools } from "../src/mcp/longCalls.js";
@@ -174,6 +174,19 @@ describe("nuocad-mcp's auto mode", () => {
     expect(all(await f.client.callTool({ name: "get_state", arguments: {} }))).not.toContain("stays on");
     expect(t.calls).toEqual([]);
     expect(t.ctx.revision).toBe(0);
+    // Its looks for the tab leave no bridge session behind, and it stops looking once told it stays.
+    for (let i = 0; i < 3; i++) await f.client.callTool({ name: "get_state", arguments: {} });
+    const status = await (await fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${CREDENTIAL}` } })).json();
+    expect(status).toMatchObject({ sessions: 0 });
+  });
+
+  // Value: protects=which HTTP answers of the bridge's address count as a lost bridge session (reconnect) and which
+  // are answers to the request (passed on); fails_when=a foreign program or a restarted bridge on the old port (401,
+  // 405, an HTML page) leaves nuocad-mcp stuck, or a body too large (413) tears a healthy session down; why_new=found by
+  // the ship review's third pass; seam=the exported classifier; no_claim=the reconnect itself (tested above).
+  it("counts a gone session, a credential refused, another program or a failing server as lost; other answers not", () => {
+    for (const code of [undefined, -1, 401, 403, 404, 405, 500, 502, 503]) expect(goneStatus(code)).toBe(true);
+    for (const code of [400, 409, 413, 415, 429]) expect(goneStatus(code)).toBe(false);
   });
 
   it("moves after reads and refused changes, which are no design work", async () => {

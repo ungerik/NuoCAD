@@ -43,7 +43,12 @@ describe("a session before any tab links", () => {
   it("stays headless once it changed the design there, and says so when a tab links", async () => {
     const { url, token } = await bridge();
     const c = await agent(url);
-    expect((await c.callTool(sketch("headless work"))).isError).toBeFalsy();
+    const first = await c.callTool(sketch("headless work"));
+    expect(first.isError).toBeFalsy();
+    // A first call that changed the design hears where it works, and that it stays there.
+    const said = (first.content as { text?: string }[]).map((x) => x.text).join("\n");
+    expect(said).toContain("No NuoCAD tab is linked: this session works on the bridge's own design");
+    expect(said).toContain("so it stays there");
     const t = tab(url, token, toolContext(await cad()));
     await t.reach("linked");
     const after = await c.callTool({ name: "get_state", arguments: {} });
@@ -117,7 +122,9 @@ describe("a session before any tab links", () => {
     await t.reach("linked");
     expect((await c.callTool(sketch("in the tab"))).isError).toBeFalsy();
     release();
-    expect(text(await late)).not.toContain("No NuoCAD tab is linked");
+    const lateText = (await late).content as { text?: string }[];
+    expect(lateText.map((x) => x.text).join("\n")).not.toContain("No NuoCAD tab is linked");
+    expect(lateText.map((x) => x.text).join("\n")).toContain("the session moved to the NuoCAD tab while it ran");
     await t.link.stop();
     await unlinked(url);
     const after = await c.callTool({ name: "execute", arguments: { id: "sketch.create", params: { plane: "XY" }, intent: "after the tab went", expected_revision: 1 } });

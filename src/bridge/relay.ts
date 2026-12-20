@@ -585,9 +585,17 @@ export function createRelay(options: RelayOptions): Relay {
     if (s.where === "pinned" && tab && !s.toldPinned) {
       s.toldPinned = true;
       reply = noted(reply, "A NuoCAD tab is linked now, but this session stays on the bridge's own design: it changed that design, which the tab does not have (and which ends when the bridge stops). Start a new session to work in the tab.");
-    } else if (first && s.where === "headless" && !s.toldHeadless) {
+    } else if (s.where === "tab") {
+      // It reached the tab while this call ran: the answer is from a design it no longer works on.
+      reply = noted(reply, "This answer comes from the bridge's own design: the session moved to the NuoCAD tab while it ran. Read again for the tab's design.");
+    } else if (first && !s.toldHeadless) {
       s.toldHeadless = true;
-      reply = noted(reply, "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.");
+      reply = noted(
+        reply,
+        s.where === "pinned"
+          ? "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees and which ends when the bridge stops. It changed that design, so it stays there; start a new session to work in a tab."
+          : "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.",
+      );
     }
     return { result: reply, revision: null };
   };

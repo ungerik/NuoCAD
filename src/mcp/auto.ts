@@ -101,8 +101,14 @@ export async function tabUpstream(a: BridgeAddress): Promise<Upstream> {
   const client = new Client(CLIENT_INFO);
   // X-NuoCAD-Headless: no — this session's work is in the tab, so the bridge never answers it from its own design.
   const headers = { Authorization: `Bearer ${a.token}`, [HEADLESS_HEADER]: "no" };
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${a.url}/mcp`), { requestInit: { headers } }));
-  return { kind: "tab", client, where: `the NuoCAD tab linked to nuocad-bridge at ${a.url}`, close: () => client.close() };
+  const transport = new StreamableHTTPClientTransport(new URL(`${a.url}/mcp`), { requestInit: { headers } });
+  await client.connect(transport);
+  // Closing ends the bridge session too (DELETE), so one let go does not hold a place among the bridge's sessions.
+  const close = async () => {
+    await transport.terminateSession().catch(() => undefined);
+    await client.close();
+  };
+  return { kind: "tab", client, where: `the NuoCAD tab linked to nuocad-bridge at ${a.url}`, close };
 }
 
 export interface AutoOptions {
@@ -118,6 +124,12 @@ export interface AutoOptions {
   readonly lookEveryMs?: number;
   readonly log?: (line: string) => void;
 }
+
+/** An HTTP status from the bridge's address that means this bridge session is gone: no such session (404), a credential
+ *  it no longer takes or another program on the port (401, 403, 405, or no MCP answer at all: the bridge restarted,
+ *  maybe on another port), or a server failing. Every other status is an answer to this request (a body too large,
+ *  say), passed on as it is. */
+export const goneStatus = (code: number | undefined): boolean => code === undefined || code === -1 || code === 401 || code === 403 || code === 404 || code === 405 || code >= 500;
 
 /** The longest a relayed call may take: the relay answers Running past its own wait (an hour for a batch) first. */
 const LONGEST_MS = BATCH_WAIT_MS + 60_000;
@@ -159,7 +171,8 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
   /** Before a request: a headless session that did no design work moves to a tab that linked since. A design change
    *  still running here holds the move: it may land. */
   const maybeMove = async () => {
-    if (!o.tab || up.kind === "tab" || running > 0 || Date.now() - lastLook < lookEveryMs) return;
+    // Told it stays: it never moves now, so it stops looking (each look opens a bridge session).
+    if (!o.tab || up.kind === "tab" || toldStays || running > 0 || Date.now() - lastLook < lookEveryMs) return;
     lastLook = Date.now();
     const next = await o.tab().catch(() => null);
     if (!next) return;
@@ -180,7 +193,7 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
    *  the session), not an answer. */
   const lost = (at: Upstream, e: unknown): boolean =>
     at.kind === "tab" &&
-    ((e instanceof McpError && e.code === ErrorCode.ConnectionClosed) || (e instanceof StreamableHTTPError && e.code === 404) || e instanceof TypeError);
+    ((e instanceof McpError && e.code === ErrorCode.ConnectionClosed) || (e instanceof StreamableHTTPError && goneStatus(e.code)) || e instanceof TypeError);
   /** After the tab's upstream was lost: a new session with the bridge when it has a tab linked again, else none yet
    *  (the next request tries again). Never the headless design: this session's work is in the tab. Requests that
    *  lost the same upstream share one attempt, so one new bridge session replaces it. */
@@ -246,7 +259,12 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
     const change = at.kind === "headless" && changesDesign({ name: req.params.name, ...(annotations ? { annotations } : {}) });
     let r;
     try {
-      r = await on(at, (u) => u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS }));
+      r = await on(at, async (u) => {
+        const answer = await u.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS });
+        // Marked while the call still counts as running, so a move never sees it finished and not yet design work.
+        if (change && answer.isError !== true) designWork = true;
+        return answer;
+      });
     } catch (e) {
       // Whether a change landed is unknown (cancelled, or the connection went): the session keeps the design it may
       // have changed.
@@ -259,7 +277,6 @@ export async function createAutoServer(o: AutoOptions): Promise<{ server: Server
         isError: true,
       };
     }
-    if (change && r.isError !== true) designWork = true;
     return withNote(r);
   });
   server.setRequestHandler(ListResourcesRequestSchema, async (req) => read((u) => u.client.listResources(req.params)));
