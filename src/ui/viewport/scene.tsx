@@ -28,6 +28,22 @@ function trackShaded(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
   m.uniforms["viewDir"]!.value = new THREE.Vector3(...back(camera.get()));
   return m;
 }
+/** Runs `draw` with the body lighting aimed from `dir` (the agent's camera), then aims it back at the view's camera. */
+export function withViewDir<T>(dir: readonly [number, number, number], draw: () => T): T {
+  for (const m of shaded) (m.uniforms["viewDir"]!.value as THREE.Vector3).set(dir[0], dir[1], dir[2]);
+  try {
+    return draw();
+  } finally {
+    const b = new THREE.Vector3(...back(camera.get()));
+    for (const m of shaded) (m.uniforms["viewDir"]!.value as THREE.Vector3).copy(b);
+  }
+}
+
+/** What the agent's canvas finds in the scene (agentCanvas.ts): the grid and the origin, to leave out on request, and
+ *  each body's group, its name and face geometry for the labels' pass. */
+export const AGENT_VIEW_GRID = "grid";
+export const AGENT_VIEW_AXES = "axes";
+
 function untrack(m: THREE.Material): void {
   shaded.delete(m as THREE.ShaderMaterial);
   m.dispose();
@@ -125,7 +141,7 @@ export function Grid({ frame }: { frame: Frame | null }) {
     };
   }, []);
   useCameraTick(rebuild);
-  return <group ref={group} />;
+  return <group ref={group} userData={{ agentView: AGENT_VIEW_GRID }} />;
 }
 
 // ---- origin (viewport.rs:960-2014, selection.rs:117-129) ---------------------------------------------------------------
@@ -209,12 +225,12 @@ export function Origin({ xray, hover }: { xray: boolean; hover: Sel | null }) {
     return new THREE.CanvasTexture(cv);
   }, []);
   return (
-    <>
+    <group userData={{ agentView: AGENT_VIEW_AXES }}>
       <primitive ref={group} object={built.g} />
       <sprite ref={dot} renderOrder={7}>
         <spriteMaterial map={dotTexture} depthTest={false} />
       </sprite>
-    </>
+    </group>
   );
 }
 
@@ -293,7 +309,7 @@ export function Body({ view, mesh, tint, added, hover, selection, style = 0 }: {
   const edgeSel = selection.filter((s) => s.kind === "edge" && s.body === view.name).map((s) => (s as { index: number }).index);
   const edgeHover = hover?.kind === "edge" && hover.body === view.name ? hover.index : -1;
   return (
-    <group>
+    <group userData={{ body: view.name, geometry }}>
       {(draws.faces || bodySelected || bodyHover) && <mesh geometry={geometry} material={material} />}
       {/* With hidden edges: after every body's faces (opaque objects draw in render order), whose depth the hidden pass
           tests against, and the visible edges after it, covering what roundoff lets through at their joints. */}

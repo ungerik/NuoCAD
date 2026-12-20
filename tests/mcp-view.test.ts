@@ -1,0 +1,174 @@
+// The view tools (docs/plans/2026-12-18-agent-views.md, step V2): `screenshot` and `view` (src/mcp/view.ts) over a view
+// endpoint, here a stand-in for the tab's: their arguments, their replies (the picture as an image block before the
+// text), the MCP session each call names, and, through a real bridge with a linked tab, the session reaching the tab
+// and the debug window's own look.
+
+import { afterEach, describe, expect, it } from "vitest";
+import { toolContext } from "../src/mcp/context.js";
+import { answerMcp, callToolResult } from "../src/mcp/dispatch.js";
+import { nuocadResources } from "../src/mcp/resources.js";
+import { callTool } from "../src/mcp/tool.js";
+import { nuocadTools } from "../src/mcp/tools.js";
+import { renderRequest, viewTools, type RenderAnswer, type RenderRequest, type ViewEndpoint } from "../src/mcp/view.js";
+import { DEBUG_SESSION } from "../src/bridge/relay.js";
+import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
+
+afterEach(cleanUp);
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** An endpoint that answers every render with PNG and keeps the requests it got. */
+function fakeEndpoint(): ViewEndpoint & { requests: RenderRequest[]; states: (string | null)[] } {
+  const requests: RenderRequest[] = [], states: (string | null)[] = [];
+  return {
+    requests,
+    states,
+    async render(r) {
+      requests.push(r);
+      const a: RenderAnswer = {
+        png: PNG,
+        width: r.width,
+        height: r.height,
+        source: r.source,
+        camera: { target: [0, 0, 0], yaw: -45, pitch: 35.3, distance: 200 },
+        renderer: "webgl",
+        labelled: r.labels === "bodies" ? [{ label: "Plate", kind: "body", body: "Plate", pixel: [480, 300] }] : [],
+        unlabelled: [],
+        hidden: r.labels === "bodies" ? [{ body: "Pin", why: "covered" }] : [],
+      };
+      return a;
+    },
+    async state(session) {
+      states.push(session);
+      return { agent: { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 100 } }, session };
+    },
+  };
+}
+
+const isRefusal = (r: unknown): r is { structured: { error: { code: string; what: string } } } => typeof r === "object" && r !== null && "structured" in r;
+
+describe("screenshot's arguments", () => {
+  it("defaults to the agent's own canvas, 960 × 600, grid and axes on, no labels", () => {
+    expect(renderRequest({}, "s1")).toEqual({ session: "s1", source: "model", width: 960, height: 600, labels: "none", grid: true, axes: true });
+  });
+
+  it("takes a standard view or a camera, not both", () => {
+    expect(renderRequest({ view: "top" }, null)).toMatchObject({ view: "top" });
+    expect(renderRequest({ camera: { target: [1, 2, 3], yaw: 30, pitch: 20, distance: 150, fov: 35 } }, null)).toMatchObject({ camera: { target: [1, 2, 3], yaw: 30, pitch: 20, distance: 150, fov: 35 } });
+    const both = renderRequest({ view: "top", camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 10 } }, null);
+    expect(isRefusal(both) && both.structured.error.code).toBe("BadParams");
+  });
+
+  it("refuses what it cannot draw, saying what is wrong", () => {
+    for (const args of [{ source: "window" }, { view: "diagonal" }, { width: 8 }, { height: 4096 }, { width: 100.5 }, { labels: "faces" }, { grid: "yes" }, { camera: { target: [0, 0], yaw: 0, pitch: 0, distance: 1 } }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 0 } }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1, fov: 180 } }]) {
+      const r = renderRequest(args, null);
+      expect(isRefusal(r) && r.structured.error.code, JSON.stringify(args)).toBe("BadParams");
+    }
+  });
+
+  it("takes nothing but its size for the user's viewport: it is what the user sees", () => {
+    expect(renderRequest({ source: "viewport", width: 400, height: 300 }, null)).toMatchObject({ source: "viewport", width: 400, height: 300 });
+    for (const extra of [{ view: "iso" }, { labels: "bodies" }, { grid: false }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 10 } }]) {
+      const r = renderRequest({ source: "viewport", ...extra }, null);
+      expect(isRefusal(r) && r.structured.error.code, JSON.stringify(extra)).toBe("BadParams");
+    }
+  });
+});
+
+describe("the view tools", () => {
+  const tools = (e: ViewEndpoint | null) => viewTools(e);
+  const ctx = (session?: string) => ({ ...toolContext({ request: async () => ({}) } as never), ...(session ? { session } : {}) });
+
+  it("answer Unavailable where no tab draws, and are listed all the same", async () => {
+    const t = tools(null);
+    expect(t.map((x) => x.name)).toEqual(["screenshot", "view"]);
+    const r = callToolResult(await callTool(t, "screenshot", {}, ctx()));
+    expect(r.isError).toBe(true);
+    expect((r.structuredContent["error"] as { code: string }).code).toBe("Unavailable");
+  });
+
+  it("reply with the picture as an image block before the text, and the camera and labels as JSON", async () => {
+    const e = fakeEndpoint();
+    const r = callToolResult(await callTool(tools(e), "screenshot", { view: "iso", labels: "bodies" }, ctx("s1")));
+    expect(r.isError).toBeUndefined();
+    expect(r.content[0]).toEqual({ type: "image", mimeType: "image/png", data: Buffer.from(PNG).toString("base64") });
+    expect(r.content[1]!.type).toBe("text");
+    expect(text(r)).toContain("The agent's canvas: 960 × 600 px PNG");
+    expect(text(r)).toContain("Plate");
+    expect(text(r)).toContain("not seen: Pin (covered)");
+    expect(r.structuredContent).toMatchObject({ source: "model", width: 960, height: 600, bytes: 8, labelled: [{ body: "Plate", pixel: [480, 300] }], hidden: [{ body: "Pin", why: "covered" }] });
+    expect(e.requests[0]).toMatchObject({ session: "s1", view: "iso", labels: "bodies" });
+  });
+
+  it("view takes view.render as screenshot and view.state, each for the caller's session", async () => {
+    const e = fakeEndpoint();
+    await callTool(tools(e), "view", { id: "view.render", params: { view: "top", width: 320, height: 200 } }, ctx("s2"));
+    expect(e.requests[0]).toMatchObject({ session: "s2", view: "top", width: 320, height: 200 });
+    const s = callToolResult(await callTool(tools(e), "view", { id: "view.state" }, ctx()));
+    expect(e.states).toEqual([null]);
+    expect(s.structuredContent).toMatchObject({ session: null });
+    const bad = callToolResult(await callTool(tools(e), "view", { id: "view.spin" }, ctx()));
+    expect((bad.structuredContent["error"] as { code: string }).code).toBe("BadParams");
+  });
+
+  it("turn an endpoint's failure into a refusal that says what to do", async () => {
+    const failing: ViewEndpoint = { render: async () => Promise.reject(new Error("the viewport is not mounted")), state: async () => ({}) };
+    const r = callToolResult(await callTool(tools(failing), "screenshot", {}, ctx()));
+    expect(r.isError).toBe(true);
+    expect((r.structuredContent["error"] as { code: string; what: string }).what).toContain("the viewport is not mounted");
+  });
+
+  it("answerMcp hands the MCP session to the tools", async () => {
+    const e = fakeEndpoint();
+    const surface = { tools: [...nuocadTools(), ...viewTools(e)], resources: nuocadResources(), context: toolContext({ request: async () => ({}) } as never) };
+    await answerMcp(surface, "tools/call", { name: "screenshot", arguments: {} }, "abc");
+    await answerMcp(surface, "tools/call", { name: "screenshot", arguments: {} });
+    expect(e.requests.map((r) => r.session)).toEqual(["abc", null]);
+  });
+});
+
+describe("pictures through the bridge", () => {
+  it("lists the view tools before a tab links, and answers Unavailable", async () => {
+    const { url } = await bridge();
+    const a = await agent(url);
+    const names = (await a.listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["screenshot", "view"]));
+    const r = await a.callTool({ name: "screenshot", arguments: {} });
+    expect(r.isError).toBe(true);
+    expect(text(r)).toContain("Unavailable");
+  });
+
+  it("gives the tab each agent's MCP session, so each has a camera of its own, and the image reaches the agent", async () => {
+    const { url, token } = await bridge();
+    const e = fakeEndpoint();
+    await tab(url, token, toolContext(await cad()), { tools: [...nuocadTools(), ...viewTools(e)] }).reach("linked");
+    const one = await agent(url), two = await agent(url);
+    const r = await one.callTool({ name: "screenshot", arguments: { view: "front" } });
+    await two.callTool({ name: "screenshot", arguments: {} });
+    expect(r.content).toEqual(expect.arrayContaining([{ type: "image", mimeType: "image/png", data: Buffer.from(PNG).toString("base64") }]));
+    expect(structured(r)).toMatchObject({ source: "model", bytes: 8 });
+    const [s1, s2] = e.requests.map((x) => x.session);
+    expect(typeof s1).toBe("string");
+    expect(typeof s2).toBe("string");
+    expect(s1).not.toBe(s2);
+  });
+
+  it("takes the debug window's look from a camera of its own, untapped", async () => {
+    const { bridge: b, url, token } = await bridge();
+    const e = fakeEndpoint();
+    await tab(url, token, toolContext(await cad()), { tools: [...nuocadTools(), ...viewTools(e)] }).reach("linked");
+    await agent(url);
+    const link = new URL(b.debugLink());
+    const code = /code=([\w-]+)/.exec(link.hash)![1]!;
+    const dt = ((await (await fetch(`${url}/debug/session`, { method: "POST", body: JSON.stringify({ code }) })).json()) as { token: string }).token;
+    const look = (body: unknown, auth = dt) => fetch(`${url}/debug/look`, { method: "POST", headers: { Authorization: `Bearer ${auth}` }, body: JSON.stringify(body) });
+    const r = await look({ view: "top", labels: "bodies", path: "/etc/passwd" });
+    expect(r.status).toBe(200);
+    const v = (await r.json()) as { result: { content: { type: string }[] } };
+    expect(v.result.content[0]!.type).toBe("image");
+    expect(e.requests[0]).toMatchObject({ session: DEBUG_SESSION, view: "top", labels: "bodies" });
+    expect((await look({}, token)).status).toBe(401);
+    const calls = (await (await fetch(`${url}/debug/transcript`, { headers: { Authorization: `Bearer ${dt}` } })).json()) as { calls: unknown[] };
+    expect(calls.calls).toEqual([]);
+  });
+});

@@ -4,6 +4,21 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent looks at the design (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V2 of `docs/plans/2026-12-18-agent-views.md`.
+
+- **`screenshot`**, upstream's tool: a PNG of the design as an MCP image block, with a text and a JSON summary. With
+  no arguments it draws the agent's own canvas from the agent's own camera, which starts where the user's is and never
+  moves the user's view; `view` turns it to a standard view fitted to the design (iso, front, top…) or fits it,
+  `camera` sets it (degrees and mm), `labels: "bodies"` writes each visible body's name on the picture and lists the
+  bodies not seen. `source: "viewport"` is what the user sees, sketch overlays and the compass included.
+- **`view`** takes `view.state` (both cameras, the canvas size, the selection, the open sketch and dialog, the hidden
+  bodies) and `view.render` (a picture, as `screenshot`).
+- Each MCP session keeps a camera of its own: the bridge now tells the tab which session a call comes from.
+- **The MCP debug window's third pane** shows each session's latest picture with its camera, and takes a look of its
+  own (Look) without moving anyone's view.
+
 ## Unreleased: the MCP debug window (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V1 of `docs/plans/2026-12-18-agent-views.md`.

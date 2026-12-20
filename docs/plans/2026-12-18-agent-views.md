@@ -1,7 +1,8 @@
 # Plan: agent views in the open app, the MCP debug window, and views as test oracles
 
-Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day, V1 (the debug window) on
-2026-12-20. V2 (pictures: the view endpoint, the agent canvas, `screenshot`) is next.
+Written 2026-12-18 from the code at `41425aec`, line references checked again at `9dbc231c`, solidcraft pin `b01cd951`. Status: **decided 2026-12-19**; GATE-LOCAL-BRIDGE and V0 (the relay) done the same day, V1 (the debug window) and
+V2 (pictures: the view endpoint, the agent canvas, `screenshot`) on 2026-12-20. V3 (pointing: `view.*`, the selection,
+labels for faces, edges and sketches) is next.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -455,6 +456,25 @@ panes 1 and 2 and Export as a JSON transcript; tested in `tests/bridge-debug.tes
 window listed each call with its command, intent and revisions. Choices of the build: the tab reports the revision
 before and after each tool call beside its answer (the agent does not get it); the window's own reads are not
 tapped; the page's script is a type-checked function served as its own source, under a policy with no inline script.
+
+**V2 built 2026-12-20:** `screenshot` and `view` (`view.state`, `view.render`) in `src/mcp/view.ts`, listed by the
+bridge before a tab links (they answer Unavailable then); `ToolResult.images`, written as MCP image blocks before the
+text; the MCP session id carried from the relay to the tab, so each session keeps a camera of its own
+(`src/ui/agent/view.ts`, at first where the user's is, at most 32 kept); the agent canvas (`src/ui/viewport/
+agentCanvas.ts`) with body labels from an id pass (a body under 12 visible pixels is "covered"); the viewport source
+with the SVG overlays and the compass composed; pane 3 of the debug window (each session's latest picture and its
+camera, and Look, from a camera of the window's own through `POST /debug/look`, not tapped). Tested in
+`tests/mcp-view.test.ts`, `tests/agent-view.test.ts` and the page test, and checked by hand in Chrome: iso with
+labels, top, a perspective camera, the viewport with an open sketch, and Look, the user's camera unmoved throughout.
+Choices of the build, departing from the text above: the agent's frame is drawn into the viewport's own canvas, its
+drawing buffer resized to the picture, copied onto a 2D canvas, and the user's size and frame put back in the same
+task, instead of a render target, because three.js leaves its output colour conversion out of render targets, which
+the line materials apply and the body shader does not, so a render target would shift the line colours; a viewport
+picture draws the user's frame again and copies it at once instead of hooking `addAfterEffect`. Known limits, for V3
+and V4: the grid and the wireframe silhouettes are built for the user's camera, and the grid and the origin show as
+the user's switches show them; the origin's size follows the user's zoom; sketch glyphs (dimensions, constraints) are
+HTML and so only in viewport pictures, which say so in a warning on model pictures while a sketch is open; HTML
+overlays (value boxes, dialogs, chips) are not in viewport pictures.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

@@ -252,6 +252,9 @@ not what the tab meant to send, and keeps working while the tab reloads or is cl
   agent does not get it), the reply's size and time, refusals marked. A call opens to its arguments, the reply's text
   block, its `structuredContent` as a folded tree, its pictures, and the reply as the agent got it. Filters by
   session, tool, and command id or intent.
+- **Agent canvases** (step V2): each agent session's latest picture with the camera it was taken from, and Look,
+  which takes a picture from a camera of the window's own (a standard view or the user's viewport, labels optional),
+  moving neither the user's view nor an agent's camera. Looks are not in the call list or the transcript.
 - **What an agent sees now**: the server instructions, the tool list with each tool's size in bytes and where the
   list comes from (the linked tab, the kept list, the package's own), and `get_state`, `get_history` and
   `list_commands` as an agent would get them. It refreshes when the design or the link changes.
@@ -260,7 +263,7 @@ not what the tab meant to send, and keeps working while the tab reloads or is cl
 The tap keeps the last 500 calls in memory, their pictures within 64 MB (the oldest go first), and nothing on disk.
 
 **Access.** A debug link carries a one-time code in its fragment (never sent in a request or a Referer); the page
-trades it for a debug token, which reads the tap and the agent view and does nothing else. The bridge prints a link
+trades it for a debug token, which reads the tap and the agent view and takes looks, and does nothing else. The bridge prints a link
 at start and a fresh one each time the printed one is used; Preferences › Compute › Agent access › Open MCP Debug
 Window asks the bridge for one (good for a minute) and opens it. Debug tokens live as long as the bridge: after a
 restart the page says to open it again. Only the bridge's own origin may call `/debug/*` (403 otherwise); the page
@@ -274,6 +277,7 @@ runs under `Content-Security-Policy: default-src 'none'; script-src 'self'; …`
 | `GET /debug/events` (the debug token, as every row below) | server-sent events: `hello` `{relay, sessions, calls}` (the calls kept, as summaries), then `call` (a summary, when a call starts and when it ends), `session` (opened, named by its client, closed), `status` `{linked, sessions}`, `changed` `{what}` |
 | `GET /debug/calls/<seq>` | the call: arguments, reply (pictures by index), error, revision, time |
 | `GET /debug/calls/<seq>/pictures/<i>` | a picture's bytes |
+| `POST /debug/look` `{view?, camera?, source?, width?, height?, labels?, grid?, axes?}` | `{at, result}`: `screenshot`'s reply from the window's own camera; other keys are dropped; 503 without the relay |
 | `GET /debug/agent-view` | `{linked, instructions, tools: {from, list}, reads: {get_state, get_history, list_commands}}`, each read `{result}` or `{unavailable}` |
 | `GET /debug/transcript[?session=<id>]` | the JSON transcript, as a download |
 

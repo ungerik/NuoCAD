@@ -31,11 +31,13 @@ export interface McpSurface {
   readonly context: ToolContext;
 }
 
-/** A tool's result as MCP's CallToolResult: one text block, and the value as structuredContent (an object: a value that
- *  is none, a list or a number, is carried under `value`). */
-export function callToolResult(r: ToolResult): { content: { type: "text"; text: string }[]; structuredContent: Record<string, unknown>; isError?: true } {
+type Content = { type: "text"; text: string } | { type: "image"; mimeType: string; data: string };
+
+/** A tool's result as MCP's CallToolResult: its pictures as image content, one text block, and the value as
+ *  structuredContent (an object: a value that is none, a list or a number, is carried under `value`). */
+export function callToolResult(r: ToolResult): { content: Content[]; structuredContent: Record<string, unknown>; isError?: true } {
   return {
-    content: [{ type: "text", text: r.text }],
+    content: [...(r.images ?? []).map((i): Content => ({ type: "image", mimeType: i.mimeType, data: base64(i.data) })), { type: "text", text: r.text }],
     structuredContent: isRecord(r.structured) ? r.structured : { value: r.structured },
     ...(r.isError ? { isError: true as const } : {}),
   };
@@ -90,8 +92,14 @@ export async function readResource(resources: readonly Resource[], uri: string, 
   return { contents: [resourceContent(uri, resource.mimeType, await resource.read(uri, vars, ctx))] };
 }
 
-/** Answers one MCP request over the surface: the result MCP's response carries, or a McpRequestError. */
-export async function answerMcp(surface: McpSurface, method: string, params: unknown): Promise<unknown> {
+/** The context a call from `session` runs in: the surface's own, naming the session (its getters stay live). */
+function contextFor(ctx: ToolContext, session: string | undefined): ToolContext {
+  return session === undefined ? ctx : (Object.create(ctx, { session: { value: session, enumerable: true } }) as ToolContext);
+}
+
+/** Answers one MCP request over the surface: the result MCP's response carries, or a McpRequestError. `session` names
+ *  the MCP session the request came from, when the host knows it. */
+export async function answerMcp(surface: McpSurface, method: string, params: unknown, session?: string): Promise<unknown> {
   const p = isRecord(params) ? params : {};
   const resources = surface.resources ?? [];
   switch (method) {
@@ -99,7 +107,7 @@ export async function answerMcp(surface: McpSurface, method: string, params: unk
       return { tools: await listTools(surface.tools, surface.context) };
     case "tools/call": {
       if (typeof p["name"] !== "string") throw new McpRequestError(INVALID_PARAMS, "tools/call needs the tool's name");
-      return callToolResult(await callTool(surface.tools, p["name"], p["arguments"] ?? {}, surface.context));
+      return callToolResult(await callTool(surface.tools, p["name"], p["arguments"] ?? {}, contextFor(surface.context, session)));
     }
     case "resources/list":
       return resourceList(resources);

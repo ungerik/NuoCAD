@@ -28,6 +28,9 @@ const MAX_CODES = 32;
 
 export const DEBUG_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+/** The screenshot arguments a look passes on. */
+const LOOK_ARGS = ["view", "camera", "source", "width", "height", "labels", "grid", "axes"] as const;
+
 const random = (n: number) => randomBytes(n).toString("base64url");
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
@@ -163,7 +166,8 @@ export function createDebug(o: DebugOptions): Debug {
     res.end(body);
   };
 
-  const readCode = (req: http.IncomingMessage): Promise<string | null> =>
+  /** A small JSON object body (at most 1 KB), or null. */
+  const readSmall = (req: http.IncomingMessage): Promise<Record<string, unknown> | null> =>
     new Promise((resolve) => {
       const parts: Buffer[] = [];
       let n = 0;
@@ -174,7 +178,7 @@ export function createDebug(o: DebugOptions): Debug {
       req.on("end", () => {
         try {
           const v: unknown = JSON.parse(Buffer.concat(parts).toString("utf8"));
-          resolve(n <= 1024 && isRecord(v) && typeof v["code"] === "string" ? v["code"] : null);
+          resolve(n <= 1024 && isRecord(v) ? v : null);
         } catch {
           resolve(null);
         }
@@ -221,7 +225,8 @@ export function createDebug(o: DebugOptions): Debug {
       if (route === "GET /debug/page.js") return page(res, "text/javascript", debugPageScript());
       if (route === "GET /debug/page.css") return page(res, "text/css", DEBUG_PAGE_CSS);
       if (route === "POST /debug/session") {
-        const code = await readCode(req);
+        const body = await readSmall(req);
+        const code = typeof body?.["code"] === "string" ? body["code"] : null;
         const token = code === null ? null : access.trade(code);
         if (!token) return refuse(res, 401, "This debug link was used already or expired: open the debug window again from NuoCAD (Preferences › Compute › Agent access) or from the link the bridge printed last.");
         o.log("MCP debug window opened");
@@ -236,6 +241,20 @@ export function createDebug(o: DebugOptions): Debug {
           return json(res, 200, { available: true, at: now(), ...(await relay.agentView()) });
         } catch (e) {
           return json(res, 200, { available: false, problem: errorText(e) });
+        }
+      }
+      if (route === "POST /debug/look") {
+        // The debug window's own look (pane 3): a screenshot from a camera of its own (relay.ts DEBUG_SESSION), which
+        // moves neither the user's view nor an agent's camera, and is not tapped.
+        const relay = o.relay();
+        if (!relay) return refuse(res, 503, o.relayProblem() ?? "the MCP relay is not running");
+        const body = await readSmall(req);
+        if (!body) return refuse(res, 400, "a look is a JSON object of screenshot's arguments");
+        const args = Object.fromEntries(LOOK_ARGS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
+        try {
+          return json(res, 200, { at: now(), result: await relay.look(args) });
+        } catch (e) {
+          return refuse(res, 502, errorText(e));
         }
       }
       const call = /^\/debug\/calls\/(\d+)$/.exec(url.pathname);

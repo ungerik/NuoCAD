@@ -13,6 +13,7 @@ import { mcpClientToken, mcpSetupText, mcpTokenFile } from "../src/bridge/mcpTok
 import { toolContext, type ToolContext } from "../src/mcp/context.js";
 import { wrapTools } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
+import { viewTools } from "../src/mcp/view.js";
 import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, description, structured, tab, text } from "./bridge-support.js";
 
 afterEach(cleanUp);
@@ -22,7 +23,7 @@ describe("the MCP relay", () => {
     const { url } = await bridge();
     const c = await agent(url);
     const names = (await c.listTools()).tools.map((t) => t.name);
-    expect(names).toEqual(nuocadTools().map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null)].map((t) => t.name));
     const r = await c.callTool({ name: "get_state", arguments: {} });
     expect(r.isError).toBe(true);
     expect(structured(r)["error"]).toMatchObject({ code: "Unavailable", sideEffects: "none" });
@@ -65,7 +66,7 @@ describe("the MCP relay", () => {
     const failing: ToolContext = { ...ctx, commands: () => Promise.reject(new Error("the runtime is busy")), onPush: (l) => ctx.onPush(l) };
     await tab(url, token, failing).reach("linked");
     const names = (await (await agent(url)).listTools()).tools.map((t) => t.name);
-    expect(names).toEqual(nuocadTools().map((t) => t.name));
+    expect(names).toEqual([...nuocadTools(), ...viewTools(null)].map((t) => t.name));
   });
 
   it("tells a connected agent the tool list changed when a tab links", async () => {

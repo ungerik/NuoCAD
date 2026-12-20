@@ -24,6 +24,13 @@ export interface ToolResult {
   readonly structured: unknown;
   readonly text: string;
   readonly isError?: boolean;
+  /** Pictures for the model to look at (the screenshot tool's), sent as image content before the text block. */
+  readonly images?: readonly ToolImage[];
+}
+
+export interface ToolImage {
+  readonly mimeType: string;
+  readonly data: Uint8Array;
 }
 
 /** A description fixed when the tool is built, or made from the commands the runtime lists when a client lists the

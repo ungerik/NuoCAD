@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // The MCP debug window's page (src/bridge/debugPage.ts) run as the bridge serves it, against a stand-in bridge: it
 // trades the link's code for a token, follows the event stream, lists the calls newest first, opens a call's detail,
-// filters, and shows what an agent sees now. Agent data reaches the page as text only.
+// filters, shows the agents' canvases and the window's own look, and shows what an agent sees now. Agent data reaches
+// the page as text only.
 
 import { ReadableStream } from "node:stream/web";
 import { TextDecoderStream } from "node:stream/web";
@@ -30,6 +31,9 @@ interface Stub {
   readonly requests: string[];
   push(event: string, data: unknown): void;
 }
+
+const CAMERA = { target: [0, 0, 2.5], yaw: -45, pitch: 35.3, distance: 120 };
+const PNG64 = Buffer.from("89504e470d0a1a0a", "hex").toString("base64");
 
 function stubBridge(): Stub {
   const requests: string[] = [];
@@ -60,6 +64,11 @@ function stubBridge(): Stub {
       });
     if (path === "/debug/calls/1")
       return reply(200, { session: "s-1", method: "tools/call", target: "execute", params: { id: "sketch.create", intent: "<img src=x onerror=alert(1)>" }, result: { content: [{ type: "text", text: "made Sketch1" }], structuredContent: { revision: 1 } }, error: null, revision: { before: 0, after: 1 }, ms: 12, status: "done", pictures: [] });
+    if (path === "/debug/calls/5")
+      return reply(200, { at: Date.now(), session: "s-1", method: "tools/call", target: "screenshot", params: {}, result: { content: [{ type: "text", text: "The agent's canvas" }], structuredContent: { source: "model", width: 960, height: 600, camera: CAMERA } }, error: null, revision: null, ms: 40, status: "done", pictures: [{ mimeType: "image/png", bytes: 8, dropped: false }] });
+    if (path === "/debug/calls/5/pictures/0") return reply(200, {});
+    if (path === "/debug/look")
+      return reply(200, { at: Date.now(), result: { content: [{ type: "image", mimeType: "image/png", data: PNG64 }, { type: "text", text: "The agent's canvas" }], structuredContent: { source: "model", width: 960, height: 600, camera: { ...CAMERA, yaw: 0, pitch: 89.99 } } } });
     return reply(404, { error: { message: `nothing at ${path}` } });
   });
   return { requests, push: (event, data) => send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) };
@@ -120,6 +129,39 @@ describe("the MCP debug window's page", () => {
     expect(sees).toContain("A NuoCAD tab is linked");
     expect(sees).toContain("Tools: 1");
     expect(sees).toContain("get_history: unavailable");
+  });
+
+  it("shows each session's latest picture with its camera, and looks from its own camera", async () => {
+    if (!URL.createObjectURL) URL.createObjectURL = () => "blob:picture";
+    const bridge = stubBridge();
+    load();
+    history.replaceState(null, "", "/debug#code=one-time-code");
+    new Function(debugPageScript())();
+    await settle();
+    await settle();
+    expect(document.getElementById("canvases-empty")!.hidden).toBe(false);
+
+    bridge.push("call", call(5, { target: "screenshot", command: null, intent: null, revision: null, pictures: 1 }));
+    await settle();
+    await settle();
+    const canvases = document.getElementById("canvases")!;
+    expect(canvases.querySelectorAll("figure")).toHaveLength(1);
+    expect(canvases.textContent).toContain("claude-code");
+    expect(canvases.textContent).toContain("yaw -45° · pitch 35.3° · distance 120 · parallel");
+    expect(canvases.querySelector("img")).not.toBeNull();
+    expect(document.getElementById("canvases-empty")!.hidden).toBe(true);
+
+    (document.getElementById("look-view") as HTMLSelectElement).value = "top";
+    (document.getElementById("look-labels") as HTMLInputElement).checked = true;
+    document.getElementById("look")!.click();
+    await settle();
+    expect(bridge.requests).toContain("POST /debug/look Bearer debug-token");
+    const out = document.getElementById("look-out")!;
+    expect(out.hidden).toBe(false);
+    expect(out.textContent).toContain("This window's look");
+    expect(out.textContent).toContain("pitch 90°");
+    expect(out.querySelector("img")).not.toBeNull();    // The pane of what an agent sees loads late: let it, before fetch is unstubbed.
+    await new Promise((r) => setTimeout(r, 300));
   });
 
   it("says how to open it when it has no link", async () => {

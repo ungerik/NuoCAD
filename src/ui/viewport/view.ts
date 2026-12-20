@@ -72,12 +72,25 @@ export function minZoomDistance(b: Bounds | null = view.bounds): number {
 /** Puts the orbit camera onto a three.js camera: basis right/up/back, Z up; orthographic half-height 0.4·d, or a
  *  perspective of the setting's field of view. */
 export function syncCamera(c: OrbitCamera): void {
-  const hh = halfHeight(c);
-  const aspect = view.width / Math.max(1, view.height);
   view.sceneRadius = sceneRadius(c, view.bounds);
   view.pickRadius = boundsRadius(view.bounds);
-  const { near, far } = clipPlanes(c, view.bounds);
   const cam = c.perspective ? persp : ortho;
+  frame(cam, c, view.width / Math.max(1, view.height), view.bounds);
+  view.camera = cam;
+}
+
+/** A three.js camera of its own for `c` drawn `width` × `height`, apart from the view's (the agent's canvas,
+ *  docs/plans/2026-12-18-agent-views.md V2): the view's camera and sizes stay as they are. */
+export function cameraFor(c: OrbitCamera, width: number, height: number, bounds: Bounds | null = view.bounds): THREE.OrthographicCamera | THREE.PerspectiveCamera {
+  const cam = c.perspective ? new THREE.PerspectiveCamera() : new THREE.OrthographicCamera();
+  frame(cam, c, width / Math.max(1, height), bounds);
+  return cam;
+}
+
+/** Puts `c` onto `cam`: frustum, clip planes, position and orientation. */
+function frame(cam: THREE.OrthographicCamera | THREE.PerspectiveCamera, c: OrbitCamera, aspect: number, bounds: Bounds | null): void {
+  const hh = halfHeight(c);
+  const { near, far } = clipPlanes(c, bounds);
   if (cam instanceof THREE.PerspectiveCamera) {
     cam.fov = (fovOf(c) * 180) / Math.PI;
     cam.aspect = aspect;
@@ -89,7 +102,6 @@ export function syncCamera(c: OrbitCamera): void {
   }
   cam.near = near;
   cam.far = far;
-  view.camera = cam;
   const e = eye(c);
   cam.position.set(e[0], e[1], e[2]);
   const { right, up, back } = axes(c);

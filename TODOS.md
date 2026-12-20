@@ -281,7 +281,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   hosted HTTPS page can reach the loopback bridge in Chrome) passed on 2026-12-19 with both transports
   (`scripts/gates/local-bridge/README.md`); the owner took its fetch stream down
   and POST up over the WebSocket (design.md amended). V0 (the relay, Agent access) built the same day, V1 (the MCP
-  debug window) on 2026-12-20; V2 (pictures: the agent canvas and `screenshot`) is next.
+  debug window) and V2 (pictures: the agent canvas and `screenshot`) on 2026-12-20; V3 (pointing: `view.*`, the
+  selection, labels for faces, edges and sketches) is next.
 - **Added 2026-12-20** (the owner, after comparing upstream's `--control PORT` channel): V7 `pending` and `cancel`
   for long calls, V8 UI input for tests and debugging, V9 a port discovery file, V10 the move from a headless
   `nuocad-mcp` session to the live tab while no design work happened; MCP stays the whole way down, Electron too.

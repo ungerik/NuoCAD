@@ -1,6 +1,7 @@
 // The MCP debug window's page (docs/plans/2026-12-18-agent-views.md, step V1; its routes are debug.ts): served by
-// nuocad-bridge at /debug, with two panes, the calls agents made (newest first, filtered by session, tool and command)
-// and what an agent sees now, and Export as a JSON transcript.
+// nuocad-bridge at /debug, with three panes, the calls agents made (newest first, filtered by session, tool and
+// command), the agents' canvases (each session's latest picture, and a look of the window's own: V2), and what an agent
+// sees now, and Export as a JSON transcript.
 //
 // The page's script is `debugPage` below, type-checked with the rest of the code and served as its own source
 // (Function.prototype.toString): the bridge ships as one module with no files beside it, and the page's policy runs no
@@ -41,6 +42,19 @@ export const DEBUG_PAGE_HTML = `<!doctype html>
   </section>
   <section class="pane">
     <div class="pane-head">
+      <h2>Agent canvases</h2>
+      <span class="grow"></span>
+      <select id="look-view" aria-label="View"><option value="">Same camera</option><option>iso</option><option>front</option><option>back</option><option>left</option><option>right</option><option>top</option><option>bottom</option><option>fit</option></select>
+      <select id="look-source" aria-label="Source"><option value="model">Own camera</option><option value="viewport">User's viewport</option></select>
+      <label><input id="look-labels" type="checkbox"> Labels</label>
+      <button id="look" type="button">Look</button>
+    </div>
+    <div id="look-out" class="canvases" hidden></div>
+    <p id="canvases-empty" class="empty">No pictures yet. Each agent session's latest screenshot shows here; Look takes one from this window's own camera, which moves neither the user's view nor an agent's.</p>
+    <div id="canvases" class="canvases"></div>
+  </section>
+  <section class="pane">
+    <div class="pane-head">
       <h2>What an agent sees now</h2>
       <span id="sees-at" class="dim"></span>
       <span class="grow"></span>
@@ -77,7 +91,8 @@ button:hover { border-color: var(--accent); }
 .dim { color: var(--dim); }
 .notice { margin: 10px 14px 0; padding: 8px 12px; border: 1px solid var(--bad); background: var(--bad-soft);
   border-radius: 4px; }
-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0; }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr); gap: 0; }
+@media (max-width: 1200px) { main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
 .pane { min-height: 0; overflow: auto; border-right: 1px solid var(--border); }
 .pane-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -118,6 +133,11 @@ pre.block { margin: 0; padding: 8px; background: var(--surface); border: 1px sol
 .sees > details > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .sees .line { color: var(--dim); }
 table.tools { width: 100%; border-collapse: collapse; }
+.canvases { padding: 8px 14px; display: grid; gap: 12px; }
+.canvases figure { margin: 0; display: grid; gap: 4px; }
+.canvases img { max-width: 100%; border: 1px solid var(--border); border-radius: 4px; }
+.canvases figcaption { color: var(--dim); }
+.canvases figcaption b { color: var(--text); font-weight: 600; }
 table.tools td { padding: 2px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
 table.tools td.num { text-align: right; white-space: nowrap; color: var(--dim); }
 table.tools details summary { cursor: pointer; }
@@ -175,6 +195,9 @@ export function debugPage(): void {
   const open = new Set<number>();
   const sessions = new Map<string, Session>();
   let relay: Status = { linked: false, sessions: 0 };
+  /** Each session's latest call with a picture (key "" for none), and what was fetched for a call's picture. */
+  const latest = new Map<string, number>();
+  const shown = new Map<number, Promise<HTMLElement>>();
   let streaming = false;
 
   const notice = (text: string | null) => {
@@ -199,6 +222,10 @@ export function debugPage(): void {
     notice(await refusalText(r));
     showStatus();
   };
+
+  /** Runs a request of the page's own in the background: a bridge that went away shows in the status, not as an
+   *  unhandled rejection. */
+  const background = (p: Promise<unknown>) => void p.catch((e: unknown) => console.warn("MCP debug window:", e));
 
   // ── JSON as a folded tree ──────────────────────────────────────────────────────────────────────────────────────
   const MAX_ITEMS = 200;
@@ -339,7 +366,7 @@ export function debugPage(): void {
         } else {
           open.add(seq);
           li!.classList.add("open");
-          void showDetail(seq);
+          background(showDetail(seq));
         }
       });
     }
@@ -347,7 +374,7 @@ export function debugPage(): void {
     li.prepend(rowOf(c));
     li.hidden = !passes(c);
     byId("calls-empty").hidden = true;
-    if (open.has(c.seq) && c.status !== "running") void showDetail(c.seq);
+    if (open.has(c.seq) && c.status !== "running") background(showDetail(c.seq));
   };
   const section = (title: string, body: Node) => {
     const s = make("div");
@@ -398,7 +425,7 @@ export function debugPage(): void {
   let seesTimer: ReturnType<typeof setTimeout> | null = null;
   const refreshSees = () => {
     if (seesTimer) clearTimeout(seesTimer);
-    seesTimer = setTimeout(() => void showSees(), 250);
+    seesTimer = setTimeout(() => background(showSees()), 250);
   };
   const fold = (title: string, body: Node, opened = false) => {
     const d = make("details");
@@ -450,6 +477,85 @@ export function debugPage(): void {
     }
     box.replaceChildren(out);
     byId("sees-at").textContent = `as of ${clock(v.at ?? Date.now())}`;
+  };
+
+  // ── Agent canvases (V2) ───────────────────────────────────────────────────────────────────────────────────────
+  const notePicture = (c: Summary): boolean => {
+    if (!c.pictures || c.status !== "done") return false;
+    const k = c.session ?? "";
+    if ((latest.get(k) ?? -1) >= c.seq) return false;
+    latest.set(k, c.seq);
+    return true;
+  };
+  const cameraLine = (cam: unknown): string => {
+    if (!isObj(cam) || !Array.isArray(cam["target"])) return "";
+    const n = (v: unknown) => (typeof v === "number" ? Math.round(v * 10) / 10 : "?");
+    return `target [${(cam["target"] as unknown[]).map(n).join(", ")}] · yaw ${n(cam["yaw"])}° · pitch ${n(cam["pitch"])}°${cam["roll"] ? ` · roll ${n(cam["roll"])}°` : ""} · distance ${n(cam["distance"])} · ${cam["fov"] ? `perspective ${n(cam["fov"])}°` : "parallel"}`;
+  };
+  const figure = (title: string, when: number, structured: unknown, src: string | null, problem?: string): HTMLElement => {
+    const f = make("figure");
+    if (src) {
+      const img = make("img");
+      img.src = src;
+      img.alt = title;
+      f.append(img);
+    }
+    const cap = make("figcaption");
+    const s = isObj(structured) ? structured : {};
+    cap.append(make("b", undefined, title), ` · ${clock(when)}${typeof s["source"] === "string" ? ` · ${s["source"]}` : ""}${typeof s["width"] === "number" ? ` · ${s["width"]} × ${s["height"]}` : ""}`);
+    const line = problem ?? cameraLine(s["camera"]);
+    if (line) cap.append(make("div", "mono", line));
+    f.append(cap);
+    return f;
+  };
+  const canvasOf = (seq: number, session: string | null): Promise<HTMLElement> => {
+    let p = shown.get(seq);
+    if (!p) {
+      p = (async () => {
+        const r = await api(`/debug/calls/${seq}`);
+        if (!r.ok) return figure(sessionName(session), Date.now(), null, null, await refusalText(r));
+        const c = (await r.json()) as { at: number; result: unknown; pictures: { dropped: boolean }[] };
+        const structured = isObj(c.result) ? c.result["structuredContent"] : null;
+        const pr = c.pictures[0]?.dropped ? null : await api(`/debug/calls/${seq}/pictures/0`);
+        return figure(sessionName(session), c.at, structured, pr?.ok ? URL.createObjectURL(await pr.blob()) : null, pr?.ok ? undefined : "the picture is no longer kept");
+      })();
+      shown.set(seq, p);
+    }
+    return p;
+  };
+  const showCanvases = async () => {
+    const list = [...latest].sort((a, b) => b[1] - a[1]);
+    const figures = await Promise.all(list.map(([k, seq]) => canvasOf(seq, k === "" ? null : k)));
+    for (const seq of [...shown.keys()]) if (!list.some(([, s]) => s === seq)) shown.delete(seq);
+    byId("canvases").replaceChildren(...figures);
+    byId("canvases-empty").hidden = figures.length > 0 || !byId("look-out").hidden;
+  };
+  const look = async () => {
+    const out = byId<HTMLDivElement>("look-out");
+    const view = byId<HTMLSelectElement>("look-view").value, source = byId<HTMLSelectElement>("look-source").value;
+    const args: Record<string, unknown> = { source };
+    if (source === "model" && view) args["view"] = view;
+    if (source === "model" && byId<HTMLInputElement>("look-labels").checked) args["labels"] = "bodies";
+    const r = await fetch("/debug/look", { method: "POST", headers: { Authorization: `Bearer ${token ?? ""}`, "Content-Type": "application/json" }, body: JSON.stringify(args), cache: "no-store" });
+    if (r.status === 401) return lost(r);
+    out.hidden = false;
+    byId("canvases-empty").hidden = true;
+    if (!r.ok) return out.replaceChildren(figure("This window's look", Date.now(), null, null, await refusalText(r)));
+    const v = (await r.json()) as { at: number; result: unknown };
+    const result = isObj(v.result) ? v.result : {};
+    const blocks = Array.isArray(result["content"]) ? (result["content"] as unknown[]) : [];
+    const image = blocks.find((b) => isObj(b) && b["type"] === "image" && typeof b["data"] === "string") as { data: string; mimeType: string } | undefined;
+    const text = blocks.map((b) => (isObj(b) && typeof b["text"] === "string" ? b["text"] : "")).join("\n");
+    let src: string | null = null;
+    if (image) {
+      const raw = atob(image.data);
+      const buf = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+      src = URL.createObjectURL(new Blob([buf], { type: image.mimeType }));
+    }
+    const old = out.querySelector("img")?.src;
+    out.replaceChildren(figure("This window's look", v.at, result["structuredContent"], src, image ? undefined : text || "no picture"));
+    if (old) URL.revokeObjectURL(old);
   };
 
   // ── The event stream ───────────────────────────────────────────────────────────────────────────────────────────
@@ -520,6 +626,9 @@ export function debugPage(): void {
       rows.clear();
       byId("calls").replaceChildren();
       for (const c of h.calls) showCall(c);
+      latest.clear();
+      for (const c of h.calls) notePicture(c);
+      background(showCanvases());
       filter();
       showSessions();
       showTools();
@@ -528,6 +637,7 @@ export function debugPage(): void {
     } else if (event === "call") {
       showCall(data as Summary);
       showTools();
+      if (notePicture(data as Summary)) background(showCanvases());
     } else if (event === "session") {
       const s = data as Session;
       sessions.set(s.id, s);
@@ -564,8 +674,9 @@ export function debugPage(): void {
     byId("f-session").addEventListener("change", filter);
     byId("f-tool").addEventListener("change", filter);
     byId("f-text").addEventListener("input", filter);
-    byId("refresh").addEventListener("click", () => void showSees());
-    byId("export").addEventListener("click", () => void exportTranscript());
+    byId("refresh").addEventListener("click", () => background(showSees()));
+    byId("look").addEventListener("click", () => background(look()));
+    byId("export").addEventListener("click", () => background(exportTranscript()));
     const code = /[#&]code=([\w-]+)/.exec(location.hash)?.[1];
     if (code) {
       // The code works once: out of the address bar, so a reload does not try it again.

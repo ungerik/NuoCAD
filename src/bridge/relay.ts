@@ -44,6 +44,7 @@ import { callToolResult, resourceList, resourceTemplateList } from "../mcp/dispa
 import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.js";
 import { listTools, refusal } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
+import { VIEW_INSTRUCTIONS, viewTools } from "../mcp/view.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
 import type { Tap, TapCall } from "./tap.js";
@@ -96,6 +97,8 @@ export interface Relay {
   mcp(req: http.IncomingMessage, res: http.ServerResponse): Promise<void>;
   status(): RelayStatus;
   agentView(): Promise<AgentView>;
+  /** A screenshot for the debug window, from its own camera (DEBUG_SESSION): not tapped. */
+  look(args: Record<string, unknown>): Promise<unknown>;
   subscribe(listen: (e: RelayEvent) => void): () => void;
   close(): Promise<void>;
 }
@@ -152,11 +155,15 @@ class TabRefused extends Error {
 
 const NO_TAB = "no NuoCAD tab is linked to the bridge: ask the user to open NuoCAD and turn on Agent access (Preferences › Compute)";
 
-/** The list an agent gets before any tab linked: NuoCAD's tools as the tab serves them, their command lists empty. */
+/** The list an agent gets before any tab linked: NuoCAD's tools as the tab serves them (the view tools too), their
+ *  command lists empty. */
 async function packageTools(): Promise<unknown[]> {
   const noCommands = { commands: async () => [] } as unknown as ToolContext;
-  return listTools(nuocadTools(), noCommands);
+  return listTools([...nuocadTools(), ...viewTools(null)], noCommands);
 }
+
+/** The session the debug window's own looks are answered for: its camera is its own, apart from every agent's. */
+export const DEBUG_SESSION = "debug-window";
 
 function readToolsFile(file: string | null): unknown[] | null {
   if (!file) return null;
@@ -186,7 +193,7 @@ export function createRelay(options: RelayOptions): Relay {
   const maxSessions = options.maxSessions ?? 64;
   // The resources' URIs and what changes them are the package's own, the same in every tab: subscriptions are kept here.
   const resources: readonly Resource[] = nuocadResources();
-  const instructions = defaultInstructions();
+  const instructions = `${defaultInstructions()}\n${VIEW_INSTRUCTIONS}`;
   let lastTools: unknown[] | null = readToolsFile(options.toolsFile);
   let tab: Tab | null = null;
   const waiting = new Map<string, Waiting>();
@@ -226,8 +233,8 @@ export function createRelay(options: RelayOptions): Relay {
     statusChanged();
   };
 
-  /** Sends a request down the linked tab's stream; answers what the tab answered. */
-  const forwardAnswer = (method: string, params: unknown): Promise<Answer> => {
+  /** Sends a request down the linked tab's stream, naming the MCP session it came from; answers what the tab answered. */
+  const forwardAnswer = (method: string, params: unknown, session?: string): Promise<Answer> => {
     const t = tab;
     if (!t) return Promise.reject(new TabUnavailable(NO_TAB, "none"));
     const id = randomUUID();
@@ -237,7 +244,7 @@ export function createRelay(options: RelayOptions): Relay {
         reject(new TabUnavailable(`the NuoCAD tab did not answer within ${timeoutMs >= 1000 ? `${Math.round(timeoutMs / 1000)} s` : `${timeoutMs} ms`}`, "unknown"));
       }, timeoutMs);
       waiting.set(id, { tabId: t.id, method, resolve, reject, timer });
-      t.send("request", { id, method, params });
+      t.send("request", { id, method, params, ...(session !== undefined ? { session } : {}) });
     });
   };
   const forward = async (method: string, params: unknown): Promise<unknown> => (await forwardAnswer(method, params)).result;
@@ -278,9 +285,9 @@ export function createRelay(options: RelayOptions): Relay {
   };
 
   /** A tool call's answer, the Unavailable refusal when the tab cannot answer it. */
-  const callAnswer = async (name: string, args: unknown): Promise<Answer> => {
+  const callAnswer = async (name: string, args: unknown, session?: string): Promise<Answer> => {
     try {
-      return await forwardAnswer("tools/call", { name, arguments: args });
+      return await forwardAnswer("tools/call", { name, arguments: args }, session);
     } catch (e) {
       if (!(e instanceof TabUnavailable)) throw e;
       const result = callToolResult(
@@ -312,7 +319,7 @@ export function createRelay(options: RelayOptions): Relay {
     server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
       const args = req.params.arguments ?? {};
       try {
-        return (await tapped(extra.sessionId, "tools/call", req.params.name, args, () => callAnswer(req.params.name, args))) as { content: [] };
+        return (await tapped(extra.sessionId, "tools/call", req.params.name, args, () => callAnswer(req.params.name, args, extra.sessionId))) as { content: [] };
       } catch (e) {
         throw asMcpError(e);
       }
@@ -503,6 +510,10 @@ export function createRelay(options: RelayOptions): Relay {
       };
       const [state, history, commands] = await Promise.all([read("get_state", {}), read("get_history", {}), read("list_commands", {})]);
       return { linked: tab !== null, instructions, tools, reads: { get_state: state, get_history: history, list_commands: commands } };
+    },
+
+    async look(args) {
+      return (await callAnswer("screenshot", args, DEBUG_SESSION)).result;
     },
 
     subscribe(listen) {

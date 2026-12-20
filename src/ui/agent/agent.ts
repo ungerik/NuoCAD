@@ -11,10 +11,12 @@ import { errorText } from "../../util/error.js";
 import { toolContext, type ToolContext } from "../../mcp/context.js";
 import { nuocadResources } from "../../mcp/resources.js";
 import { nuocadTools } from "../../mcp/tools.js";
+import { viewTools } from "../../mcp/view.js";
 import { RuntimeClient, type Transport } from "../../runtime/client.js";
 import { PROTOCOL, type Connect } from "../../runtime/protocol.js";
 import { useCompute, type ComputeSettings } from "../compute.js";
 import { startAgentLink, type AgentCall, type AgentLink, type LinkState } from "./link.js";
+import { tabViewEndpoint } from "./view.js";
 
 interface AgentState {
   readonly link: LinkState;
@@ -66,7 +68,8 @@ function start(s: ComputeSettings, takeover: boolean): void {
   const link = startAgentLink({
     bridgeUrl: s.bridgeUrl,
     token: s.bridgeToken,
-    surface: { tools: nuocadTools(), resources: nuocadResources(), context: session.ctx },
+    // The view tools look through this tab's viewport, a camera per MCP session (V2).
+    surface: { tools: [...nuocadTools(), ...viewTools(tabViewEndpoint())], resources: nuocadResources(), context: session.ctx },
     fetch: globalThis.fetch.bind(globalThis),
     takeover,
     onState: (state) => useAgent.setState({ link: state }),

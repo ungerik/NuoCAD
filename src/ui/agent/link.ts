@@ -71,7 +71,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
     void post("/v1/tab/events", { tabId, changed: p.kind === "revision" ? "revision" : "commands" }).catch(() => undefined);
   });
 
-  const answer = async (id: string, method: string, params: unknown, linkedAs: string) => {
+  const answer = async (id: string, method: string, params: unknown, linkedAs: string, session: string | undefined) => {
     const args = isRecord(params) && isRecord(params["arguments"]) ? params["arguments"] : {};
     const call = method === "tools/call" && isRecord(params) ? { tool: String(params["name"]), intent: typeof args["intent"] === "string" ? args["intent"] : null } : null;
     if (call) calls++, o.onCall?.(call);
@@ -79,7 +79,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
     // The revision around a tool call, for the bridge's debug window (it is not passed on to the agent).
     const before = o.surface.context.revision;
     try {
-      const result = await answerMcp(o.surface, method, params);
+      const result = await answerMcp(o.surface, method, params, session);
       body = call ? { result, revision: { before, after: o.surface.context.revision } } : { result };
     } catch (e) {
       body = { error: e instanceof McpRequestError ? { code: e.code, message: e.message } : { message: errorText(e) } };
@@ -137,7 +137,7 @@ export function startAgentLink(o: AgentLinkOptions): AgentLink {
           retry = firstRetry;
           set({ state: "linked" });
         } else if (ev.event === "request" && isRecord(data) && typeof data["id"] === "string" && typeof data["method"] === "string" && tabId) {
-          void answer(data["id"], data["method"], data["params"], tabId);
+          void answer(data["id"], data["method"], data["params"], tabId, typeof data["session"] === "string" ? data["session"] : undefined);
         } else if (ev.event === "refused" || ev.event === "unlinked") {
           refused = isRecord(data) && typeof data["reason"] === "string" ? data["reason"] : "another NuoCAD tab holds the agent link";
         }

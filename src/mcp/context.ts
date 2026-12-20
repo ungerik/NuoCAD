@@ -59,6 +59,9 @@ export interface ToolContext {
   meta(intent: string, expectedRevision?: number): ToolMeta;
   /** The revision this context saw last (a read, a mutation, a push), or 0 before any. */
   readonly revision: number;
+  /** The MCP session a call came from, when the host knows it (the bridge's relay names it, so the agent canvas keeps a
+   *  camera per agent); absent otherwise. */
+  readonly session?: string;
   /** Calls `listen` when the runtime says another client changed the document or a command was registered. */
   onPush(listen: (p: Pushed) => void): () => void;
   /** Done with the context: it stops listening for pushes, and over a CadRuntime in process it ends the session it
