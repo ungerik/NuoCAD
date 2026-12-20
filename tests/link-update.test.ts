@@ -155,6 +155,57 @@ describe("component.apply_link_update", () => {
   });
 });
 
+describe("component.apply_link_update of an assembly", () => {
+  /** A box `name` of `size` on XY. */
+  const block = (ops: PilotCadOps, name: string, size: [number, number, number]) => {
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [size[0], size[1]] }, meta(ops, "the outline")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: size[2], name }, meta(ops, "the box")));
+  };
+  /** Base (the design's own) and a part Bracket (Block) placed twice; `pin` adds a part Pin placed once, before the
+   *  bracket, so the file numbers every entity after it anew. */
+  const assembly = (pin: boolean) => (ops: PilotCadOps) => {
+    block(ops, "Base", [40, 40, 2]);
+    if (pin) {
+      must(ops.component.create({ name: "Pin", transform: [1, 0, 0, 30, 0, 1, 0, 30, 0, 0, 1, 2] }, meta(ops, "the pin part")));
+      block(ops, "Peg", [2, 2, 8]);
+      must(ops.component.activateParent({}, meta(ops, "back")));
+    }
+    must(ops.component.create({ name: "Bracket", transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 2] }, meta(ops, "the bracket part")));
+    block(ops, "Block", [20, 10, 5]);
+    must(ops.component.activateParent({}, meta(ops, "back")));
+    must(ops.occurrence.copy({ component: "Bracket", transform: [0, -1, 0, 100, 1, 0, 0, 0, 0, 0, 1, 2] }, meta(ops, "a second bracket, turned")));
+  };
+
+  // Value: protects=decision 55 for assemblies: a revision written again (its entities renumbered) with a part added
+  // keeps the matched part's component, its body's step and its placements, a placement the user moved stays where it
+  // was moved and the report says so, and the new part comes in; fails_when=every part, placement and body is a new
+  // step (renumbered entities), or the moved placement jumps back to where the file puts it.
+  it("keeps parts, placements and bodies across a renumbered file, and a placement the user moved", () => {
+    const { ops, other, r } = linked(stepOf(assembly(false)), stepOf(assembly(true)));
+    const st = ops.getState();
+    const bracket = st.components!.find((c) => c.name === "Bracket")!.id;
+    const blockStep = st.bodies.find((b) => b.name === "Block")!.step;
+    const second = st.occurrences!.find((o) => o.component === bracket && o.name.endsWith(":2"))!;
+    must(ops.occurrence.move({ occurrence: second.name, translate: [0, 30, 0] }, meta(ops, "move the turned bracket")));
+    const moved = ops.getState().occurrences!.find((o) => o.id === second.id)!.transform;
+    const u = must(ops.execute("component.apply_link_update", { updates: [{ step: r.feature, path: other }] }, meta(ops, "the revision with a pin")));
+    const after = ops.getState();
+    expect(after.components!.find((c) => c.name === "Bracket")!.id).toBe(bracket);
+    expect(after.bodies.find((b) => b.name === "Block")!.step).toBe(blockStep);
+    expect(after.bodies.map((b) => b.name).sort()).toEqual(["Base", "Block", "Peg"]);
+    expect(after.occurrences!.find((o) => o.id === second.id)!.transform).toEqual(moved);
+    const report = u.link_update!.report[0]!;
+    expect(report.parts).toEqual({ kept: ["Bracket"], new: ["Pin"], gone: [] });
+    expect(report.placements.kept).toHaveLength(1);
+    expect(report.placements.user_moved).toEqual(report.placements.kept);
+    expect(report.bodies).toMatchObject({ new: ["Peg"], gone: [] });
+    expect([...report.bodies.kept].sort()).toEqual(["Base", "Block"]);
+    expect(after.steps.every((s) => s.status === "ok")).toBe(true);
+  });
+});
+
 describe("component.break_link", () => {
   // Value: protects=Break Link removes the record and nothing else: the bodies and references stay, upstream's notice
   // says a STEP file has no history, and the link is gone from component.links; fails_when=the bodies are rebuilt or

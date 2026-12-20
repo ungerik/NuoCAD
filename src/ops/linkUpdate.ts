@@ -204,8 +204,10 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
     return all.map((b, k) => (frameOf(plan, partOf, k) === "part" ? inPart[k] ?? b : b));
   };
   const oldBodies = geometry(values.path, up, oldPlan, oldPartOf, oldAll);
-  // The old bodies the import generated: one with body_index, else all.
-  const generated = values.body_index !== undefined && !oldPlan ? oldBodies.filter((b) => b.solid === values.body_index! + 1) : oldBodies;
+  // The old bodies the import generated: one with body_index; in an assembly, each part's own (a part placed again is
+  // read again by the kernel, a body the builder makes no step of); else all.
+  const madeOf = (plan: StepPlan | null, all: BodyDesc[]): BodyDesc[] => (plan ? all.filter((b) => partsOfBodies(plan).has(b.solid - 1)) : all);
+  const generated = values.body_index !== undefined && !oldPlan ? oldBodies.filter((b) => b.solid === values.body_index! + 1) : madeOf(oldPlan, oldBodies);
   let next = values.next ?? 1;
   for (const l of [...(maps?.bodies.values() ?? [])].map((b) => b.local).concat([...(maps?.parts.values() ?? []), ...(maps?.uses.values() ?? [])])) {
     const m = LOCAL_NUMBER.exec(l);
@@ -237,19 +239,20 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
 
   const newPlan = importPlan(newValues, newFile.plan);
   const newPartOf = partsOfBodies(newPlan);
-  const newBodies = geometry(path, newUp, newPlan, newPartOf, matcher.bodiesOf(newFile, newPartOf));
+  const newAllBodies = geometry(path, newUp, newPlan, newPartOf, matcher.bodiesOf(newFile, newPartOf));
+  const newBodies = madeOf(newPlan, newAllBodies);
   const bodyMap = new Map<number, number>();
   const partMap = new Map<number, number>();
   const useMap = new Map<number, number>();
   if (oldPlan && newPlan) {
     // Parts by name, part number, then the bodies they hold (a match across the whole import votes).
     const describe = (plan: StepPlan): PartDesc[] => [...plan.parts].filter(([pd]) => pd !== plan.top).map(([pd, p]) => ({ product: pd, name: p.name, number: p.number ?? "", bodies: p.bodies.map((k) => k + 1) }));
-    const votes = matchBodies(oldBodies, newBodies);
+    const votes = matchBodies(generated, newBodies);
     for (const [o, n] of matchParts(describe(oldPlan), describe(newPlan), votes)) partMap.set(o, n);
     partMap.set(oldPlan.top, newPlan.top);
     // Bodies within each matched part, in the part's own frame.
     for (const [o, n] of partMap) {
-      const ob = oldPlan.parts.get(o)!.bodies.map((k) => oldBodies[k]!), nb = newPlan.parts.get(n)!.bodies.map((k) => newBodies[k]!);
+      const ob = oldPlan.parts.get(o)!.bodies.map((k) => oldBodies[k]!), nb = newPlan.parts.get(n)!.bodies.map((k) => newAllBodies[k]!);
       for (const [a, b] of matchBodies(ob, nb)) bodyMap.set(a, b);
     }
     // Placements of a matched part in a matched parent, by name, then by where they stand (a share of the file's size).
