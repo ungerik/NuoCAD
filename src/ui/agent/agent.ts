@@ -19,6 +19,8 @@ import { PROTOCOL, type Connect } from "../../runtime/protocol.js";
 import { useCompute, type ComputeSettings } from "../compute.js";
 import { startAgentLink, type AgentCall, type AgentLink, type LinkState } from "./link.js";
 import { tabViewEndpoint } from "./view.js";
+import { uiTools } from "../../mcp/ui.js";
+import { tabUiEndpoint } from "./input.js";
 
 interface AgentState {
   readonly link: LinkState;
@@ -84,7 +86,8 @@ function start(s: ComputeSettings, takeover: boolean): void {
     token: s.bridgeToken,
     // The view tools look through this tab's viewport, a camera per MCP session (V2); every reply carries the user's
     // selection while something is selected, and every change's reply whether the user can see what it made (V3).
-    surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint)], withSelection(endpoint), withUserView(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
+    // The ui tool sends a person's input, when the user allows it (V8).
+    surface: { tools: wrapTools([...nuocadTools(), ...viewTools(endpoint), ...uiTools(tabUiEndpoint())], withSelection(endpoint), withUserView(endpoint)), resources: [...nuocadResources(), ...viewResources(endpoint)], context: session.ctx },
     fetch: globalThis.fetch.bind(globalThis),
     takeover,
     onState: (state) => useAgent.setState({ link: state }),

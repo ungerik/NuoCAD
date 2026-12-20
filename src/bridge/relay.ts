@@ -51,6 +51,7 @@ import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.
 import { BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, changesDesign, isLongCallTool, LONG_CALL_INSTRUCTIONS, LONG_CALL_TOOLS, pendingAnswer, relayAnswer, relayRefusal, relayResult, runningRefusal, type CancelOutcome, type PendingCall } from "../mcp/longCalls.js";
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
 import { defaultInstructions, nuocadTools } from "../mcp/tools.js";
+import { uiTools } from "../mcp/ui.js";
 import { VIEW_INSTRUCTIONS, viewResources, viewTools } from "../mcp/view.js";
 import { errorText } from "../util/error.js";
 import { isRecord } from "../util/json.js";
@@ -195,7 +196,7 @@ const NO_TAB = "no NuoCAD tab is linked to the bridge: ask the user to open NuoC
  *  command lists empty. */
 async function packageTools(): Promise<unknown[]> {
   const noCommands = { commands: async () => [] } as unknown as ToolContext;
-  return listTools([...nuocadTools(), ...viewTools(null)], noCommands);
+  return listTools([...nuocadTools(), ...viewTools(null), ...uiTools(null)], noCommands);
 }
 
 /** The session the debug window's own looks are answered for: its camera is its own, apart from every agent's. */
@@ -239,7 +240,7 @@ export function createRelay(options: RelayOptions): Relay {
   let sessionsOpened = 0;
   const outstanding = new Map<string, Outstanding>();
   // The package's own tools, by name: whether a call changes the design, when the tab's kept list does not say.
-  const packageAnnotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null)].map((t) => [t.name, t.annotations]));
+  const packageAnnotations = new Map<string, ToolAnnotations>([...nuocadTools(), ...viewTools(null), ...uiTools(null)].map((t) => [t.name, t.annotations]));
   const changes = (name: string): boolean => {
     const kept = lastTools?.find((t): t is { name: string; annotations?: ToolAnnotations } => isRecord(t) && t["name"] === name);
     const annotations = kept ? kept.annotations : packageAnnotations.get(name);

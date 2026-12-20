@@ -328,6 +328,12 @@ upstream at `b01cd951`):
   to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
   picture through `read` as above.
 - `agent_cursor`: not built (a later round of the plan).
+- `ui` (built 2026-12-20, V8; NuoCAD's own tool after upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and
+  `ui.intent` in `docs/control-protocol.md` "UI"): a person's input in the open tab as DOM events, one pointer event a
+  frame, at `{x, y}`, `{world}` or `{sketch}` points; `ui.intent {command}` starts a command as its toolbar button does.
+  Off unless development mode or the user's "Let the agent use the mouse and keyboard" (`Disabled` otherwise);
+  `Unavailable` without a tab. Differs: no `ui.move`, `ui.scroll`, hold or chord yet; `ui.intent` takes a command, not
+  a described-UI node.
 - `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
   `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
   s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never

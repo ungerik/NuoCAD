@@ -36,6 +36,9 @@ export interface ComputeSettings {
   /** The agent may move the user's view to show its work (view.apply, view.fit, view.home with target "user"; V3). On
    *  by default; off, those calls answer Disabled. */
   readonly agentMovesView: boolean;
+  /** The agent may use the mouse and keyboard in this tab (the `ui` tool; V8): clicks, drags, keys and typed text, as
+   *  a person's. Off by default; development mode allows it regardless. */
+  readonly agentInput: boolean;
 }
 
 export const DEFAULT_COMPUTE: ComputeSettings = {
@@ -49,6 +52,7 @@ export const DEFAULT_COMPUTE: ComputeSettings = {
   temperature: 0,
   agentAccess: false,
   agentMovesView: true,
+  agentInput: false,
 };
 
 export const COMPUTE_KEY = "nuocad.compute";
@@ -76,6 +80,7 @@ export function parseComputeSettings(text: string | null): ComputeSettings {
     temperature: typeof t === "number" && t >= 0 && t <= 2 ? t : DEFAULT_COMPUTE.temperature,
     agentAccess: o["agentAccess"] === true,
     agentMovesView: o["agentMovesView"] !== false,
+    agentInput: o["agentInput"] === true,
   };
 }
 

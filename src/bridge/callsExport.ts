@@ -10,8 +10,11 @@
 // Left out: what reads the app rather than the design (get_state, get_history, the command list, the selection, the
 // user's view), file and external commands, a batch whose steps name each other ("$0" in a calls file is its own call
 // 0), and calls the agent got a JSON-RPC error for; the description lists them.
+//
+// The `ui` tool's input (V8) becomes input steps, which replay only in the app: a file with them belongs in
+// tests/sessions/browser/, and its description says so.
 
-import type { CallsFile, RecordedCall, RecordedRead } from "../runtime/record.js";
+import type { CallsFile, RecordedCall, RecordedInput, RecordedRead } from "../runtime/record.js";
 import { isRecord } from "../util/json.js";
 import type { TapCall } from "./tap.js";
 
@@ -88,7 +91,7 @@ function readExpect(v: unknown): Record<string, unknown> | undefined {
 
 /** The calls of `session` (null: every session, in the order the tab took them) as a calls file. */
 export function callsFileOf(calls: readonly TapCall[], session: string | null, exportedAt: string): CallsFile {
-  const out: (RecordedCall | RecordedRead)[] = [];
+  const out: (RecordedCall | RecordedRead | RecordedInput)[] = [];
   const refs = new Map<string, string>();
   const left = new Map<string, number>();
   const leave = (what: string) => left.set(what, (left.get(what) ?? 0) + 1);
@@ -106,6 +109,15 @@ export function callsFileOf(calls: readonly TapCall[], session: string | null, e
     const s = structuredOf(c.result);
     const intent = typeof args["intent"] === "string" ? args["intent"] : null;
     const tool = c.target;
+    if (tool === "ui") {
+      // A person's input the app took: refused input did nothing, so it is left out.
+      if (refused || typeof args["id"] !== "string") {
+        leave(`ui ${String(args["id"])}${refused ? ` (refused ${refused})` : ""}`);
+        continue;
+      }
+      out.push({ intent: args["id"], input: args["id"], params: named(isRecord(args["params"]) ? args["params"] : {}, refs) as Record<string, unknown> });
+      continue;
+    }
     if (MUTATING_TOOLS.has(tool)) {
       // A batch's steps name each other as "$0", which a calls file reads as its own calls: such a batch is left out.
       if (tool === "batch" && JSON.stringify(args["steps"] ?? []).match(/"\$\d+/)) {
@@ -155,8 +167,9 @@ export function callsFileOf(calls: readonly TapCall[], session: string | null, e
     out.push({ intent: intent ?? `${id}${tool === "screenshot" ? " (screenshot)" : ""}`, read: id, params: named(params, refs) as Record<string, unknown>, ...(refused ? { refused } : expect ? { expect: named(expect, refs) as Record<string, unknown> } : {}) });
   }
   const leftOut = [...left].map(([what, n]) => (n > 1 ? `${what} ×${n}` : what)).join(", ");
+  const input = out.some((x) => "input" in x) ? " It has input steps, which replay in the app: save it in tests/sessions/browser/ (tests/browser-input.test.ts)." : "";
   return {
-    description: `Exported from the MCP debug window ${exportedAt}${session ? `, session ${session}` : ", every session"}: ${out.length} calls.${leftOut ? ` Left out: ${leftOut}.` : ""} Say here what it builds and which behaviour it covers.`,
+    description: `Exported from the MCP debug window ${exportedAt}${session ? `, session ${session}` : ", every session"}: ${out.length} calls.${leftOut ? ` Left out: ${leftOut}.` : ""}${input} Say here what it builds and which behaviour it covers.`,
     calls: out,
   };
 }
