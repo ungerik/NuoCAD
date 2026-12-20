@@ -5,8 +5,9 @@ V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointin
 `view.pick`, `view.highlight`, labels for faces, edges and sketches, the `userView` counts) on 2026-12-20, V3 without
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
 renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
-sketch-plane picture, `compare_picture`, the renderer parity test) too. V7 (long calls) is next, once the owner says so;
-V6 (Electron) waits for an Electron edition.
+sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
+`running`, `Busy`) the same day; V8 to V10 follow, as the owner asked on 2026-12-20 (all planned steps not waiting for
+other work). V6 (Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -599,6 +600,34 @@ Choices of the build, departing from the text above:
 - **Left:** the sketch form of the compare (how far drawn curves lie from the image's edges, `TODOS.md`), upstream's
   two JPEG-only compare tests (no JPEG encoder to draw them), and the label write order, which may still differ
   between renderers for entities of about one size (the tags do not).
+
+**V7 built 2026-12-20:**
+- **The waits and `Running`:** a tool call the tab has not answered in 60 s (an hour for `batch`) answers the refusal
+  `Running`, naming the request id and what the call still does when it finishes (a read changes nothing, a change
+  still applies), and the relay keeps waiting for the tab: the call's reply is kept for its session. Other requests
+  (lists, resource reads) still answer as before: the kept list, or `Unavailable` past the wait.
+- **`pending`, `cancel` and `running`**, answered by the relay itself and listed after the tab's tools
+  (`src/mcp/longCalls.ts`): `pending {id?}` gives the session's oldest call (or the one named) as `done: false` with
+  `running_s`, then once with its reply (the reply's content follows, pictures too), then `{pending: null}`;
+  `cancel {id?}` asks the tab, and answers `removed`, a `Running` refusal with `cancellable: false`, or the reply of a
+  call that finished first, with `cancelled: null`; `running` lists every outstanding call of every session, oldest
+  first, with a session number (not its id), the command or step count, `running_s`, `waited_out`, `self`, never the
+  parameters. The relay's instructions say what `Running` means.
+- **`Busy`:** while a session has a call that answered `Running` and has not landed, its design changes (any tool
+  not read-only and not a view tool) are refused `Busy` and not sent; reads, view moves and other sessions go on.
+- **The tab's turn** (`src/ui/agent/link.ts`): the agent's design changes run one at a time in the tab, each waiting
+  for the one before (the worker ran them in order anyway), so one still waiting can be removed. A client's
+  `notifications/cancelled` takes the same path.
+- **The debug window** shows a call that answered `Running` as running until its own reply lands, and then that reply.
+- Tested end to end in `tests/bridge-long-calls.test.ts`: the reply through `pending`, `Busy` and a read meanwhile,
+  another session's change removed, a running one not cancellable, the batch's longer wait, a client's cancel.
+
+Choices of the build, departing from the text above:
+- **`stopped` is never answered:** no runtime takes a cancel yet (the worker computes a change to its end), so a
+  change already running answers `cancellable: false`. `stopped` waits for a cancel in the worker.
+- **No `queued` in `running`:** the relay does not see the tab's line; a call waiting its turn shows as running.
+- **No recorded session:** the three tools are the relay's, not registry commands, and calls files run without a
+  relay; the end-to-end test stands in for one.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

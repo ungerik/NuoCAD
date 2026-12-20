@@ -4,6 +4,19 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: long calls go on past their wait (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V7 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's `control.pending`, `control.cancel` and `control.running`.
+
+- **A call the open tab has not answered in a minute keeps running** (an hour for `batch`): the agent gets the refusal
+  `Running` with an id instead of `Unavailable`, and `pending` gives the call's reply once it lands. Until then the
+  agent's further changes are refused `Busy`, so nothing lands unseen behind the long one; reads still answer.
+- **`cancel` takes back a change still waiting its turn** behind another (from another agent, say); one already
+  running finishes. An MCP client's own cancel does the same.
+- **`running` lists every call the tab has not answered**, from every agent, without their parameters. The debug
+  window shows such a call as running until it lands.
+
 ## Unreleased: the agent sees a sketch plane and compares a picture (2026-12-20)
 
 Ports `inspect.silhouette` and `inspect.compare_picture` from solidcraft `b01cd9515700fedc2f2bc2051b472dc93859d65e`

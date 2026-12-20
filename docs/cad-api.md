@@ -144,7 +144,8 @@ never thrown across the interface or the MCP boundary:
 | `KernelFailed` | the kernel refused before anything was committed (a batch's dry run, a read) | none | `operation`, `inputSummary`, `detail`, `traceId` |
 | `EvaluationFailed` | the entry landed and the step is unbuildable on replay | committed | `stepId`, `command`, `detail`; recovery `amend | retract` |
 | `Internal` | anything else | unknown | `correlationId`; reconcile by `operationId` |
-| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it (2026-12-20) | none | recovery: call again in a moment |
+| `Busy` | not now, because of something under way that ends soon: the user is moving the view while an agent's `view.apply`, `view.fit` or `view.home` targets it, or the session's own earlier call answered `Running` and has not landed (a design change is not sent behind it) (2026-12-20) | none | recovery: call again in a moment; `pending` for the call still running |
+| `Running` | the call outlasted its wait (60 s, an hour for `batch`) in `nuocad-bridge`'s relay and still runs in the tab: not a failure (2026-12-20); also `cancel`'s answer for a call that cannot be cancelled | none for a read, else unknown | `pending` (the call's id), `tool`; `cancellable: false` from `cancel` |
 | `Unavailable` | a command is registered but this server runs nothing for it (an external or file-io command its host passed no handler for; NuoCAD's own, not upstream's) | none | `id`, `effects` |
 
 The four failure outcomes and their next safe actions are in the guide, §7.
@@ -301,6 +302,11 @@ upstream at `b01cd951`):
   to it at a known mm per pixel, with the canvases on the plane, a mm grid, the curves and points and their ids; the
   picture through `read` as above.
 - `agent_cursor`: not built (a later round of the plan).
+- `pending`, `cancel`, `running` (built 2026-12-20, V7; upstream's tools in `docs/mcp.md`, its `control.pending`,
+  `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
+  s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
+  `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
+  and `src/bridge/relay.ts`; `nuocad-mcp` has no waits, so it lists none of them.
 
 ## 7. Seams
 

@@ -28,8 +28,11 @@ export type ErrorCode =
   | "Internal"
   /** A command registered but run by nothing here (an external or file-io command its host passed no handler for). */
   | "Unavailable"
-  /** Not now, because of something under way that ends soon (the user's own gesture in the viewport): call again. */
-  | "Busy";
+  /** Not now, because of something under way that ends soon (the user's own gesture in the viewport, or the session's
+   *  own call still running): call again once it ends. */
+  | "Busy"
+  /** The call outlasted its wait and still runs: not a failure. `pending` gives its reply when it lands. */
+  | "Running";
 
 export type Result<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: ErrorBase };
 
