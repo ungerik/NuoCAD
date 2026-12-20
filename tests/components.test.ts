@@ -1125,5 +1125,27 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     must(ops7.component.activate({ component: c7 }, actMeta2));
     // Re-activating with the same opId while no sketch is open succeeds:
     must(ops7.component.activate({ component: c7 }, actMeta2));
+
+    // 8. solid.hole is component-scoped: refuses drilling another component's body, refuses splitting via move_features,
+    // moves together cleanly, and component.delete clears its cosmetic thread.
+    const ops8 = new PilotCadOps(kernel, solver);
+    const rootPlate = box(ops8, 30, 30, 10, "RootPlate");
+    const sub = must(ops8.component.create({ name: "SubPlateComp" }, meta(ops8, "sub"))).component!;
+    // Active component has no body yet -> solid.hole is refused Disabled even though root has RootPlate.
+    refused(ops8.solid.hole({ position: [15, 15, 10], diameter: 6, depth: 5 }, meta(ops8, "hole empty comp")), "Disabled");
+    // Explicit cross-component target is refused BadParams.
+    const subPlate = box(ops8, 30, 30, 10, "SubPlate");
+    refused(ops8.solid.hole({ position: [15, 15, 10], diameter: 6, depth: 5, targets: [rootPlate.body] }, meta(ops8, "cross hole")), "BadParams");
+    // Tapped hole in SubPlate succeeds and records a cosmetic thread; root plate stays untouched.
+    const hole = must(ops8.solid.hole({ position: [15, 15, 10], thread: "M6", depth: 8 }, meta(ops8, "sub hole"))).feature;
+    expect(ops8.getState().threads?.length).toBe(1);
+    expectClose(ops8.getState().bodies.find((b) => b.name === "RootPlate")!.measures.volume_mm3!, 9000, 1e-3);
+    expect(ops8.getState().bodies.find((b) => b.name === "SubPlate")!.measures.volume_mm3!).toBeLessThan(9000);
+    // Moving only the hole without SubPlate is refused.
+    refused(ops8.component.moveFeatures({ features: [hole], component: "root" }, meta(ops8, "split hole")), "BadParams");
+    // Deleting SubPlateComp removes SubPlate and clears its cosmetic thread.
+    must(ops8.component.delete({ component: sub }, meta(ops8, "del sub")));
+    expect(ops8.getState().threads ?? []).toHaveLength(0);
+    expect(subPlate.body).toBe("SubPlate");
   });
 });

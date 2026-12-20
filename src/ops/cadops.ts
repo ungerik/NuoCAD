@@ -1245,7 +1245,7 @@ export class PilotCadOps implements CadOps {
         const bad = paramsError(id, params);
         if (bad) return fail(bad);
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
-        if (!this.state.bodies.size) return fail(disabled(id, "no body to drill", "solid.extrude"));
+        if (!this.hasBodyInComponent()) return fail(disabled(id, "no body to drill", "solid.extrude"));
         const p: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(params)) {
           if (v === undefined) continue;
@@ -1950,7 +1950,7 @@ export class PilotCadOps implements CadOps {
       }
       // Implicit-target modifying ops (cut/join/intersect/emboss/engrave/thicken without explicit `targets`):
       // check every existing body this step modified.
-      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || ((s.command === "solid.extrude" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
+      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
       if (modifies) {
         const sr = this.state.steps.find((x) => x.stepId === s.stepId);
         if (sr?.bodies?.length) {
@@ -2036,7 +2036,7 @@ export class PilotCadOps implements CadOps {
           }
         }
       }
-      if (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "surface.extrude") {
+      if (s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "surface.extrude") {
         const sk = s.params["sketch"];
         if (typeof sk === "string" && (sMoves || moving.has(sk)) && proposedStep(sk) !== sComp) return clash(s.stepId, sk, "sketch");
         const targetClash = checkTargets(s, sComp);
@@ -2049,7 +2049,7 @@ export class PilotCadOps implements CadOps {
             if ((sMoves || pr.moves) && pr.comp !== sComp) return clash(s.stepId, eff.step, "face of");
           }
         }
-        if (s.command === "solid.extrude") {
+        if (s.command === "solid.extrude" || s.command === "solid.hole") {
           const to = parseToObject(s.params["to"]);
           if (to && "face" in to) {
             const eff = resolveRef(s.stepId, to.face);
@@ -4224,10 +4224,10 @@ export class PilotCadOps implements CadOps {
     if (command === "solid.hole") {
       const step = this.folded.steps.find((s) => s.stepId === stepId)!;
       if (typeof merged["sketch"] === "string") {
-        const sketch = this.sketchByKey(merged["sketch"]) ?? merged["sketch"];
+        const sketch = this.sketchByKey(merged["sketch"], stepComp) ?? merged["sketch"];
         const sketchChanged = "sketch" in params && sketch !== current["sketch"];
         if (sketchChanged) {
-          const unusable = this.sketchError(sketch, "solid.hole");
+          const unusable = this.sketchError(sketch, "solid.hole", stepComp);
           if (unusable) return unusable;
         }
         const pointsChanged = "points" in params && canonical(params["points"] ?? null) !== canonical(current["points"] ?? null);
@@ -4239,7 +4239,7 @@ export class PilotCadOps implements CadOps {
       }
       const keptTargets = keptMakers(current["targets"], step.decided?.["targets"]);
       if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
-        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], keptTargets, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], keptTargets);
         if (refused) return refused;
       }
     }
@@ -4715,7 +4715,7 @@ export class PilotCadOps implements CadOps {
         const pos = singlePos ?? parseVec3Param(p["position"], false);
         let axis: readonly [number, number, number] | undefined = explicitDir ?? undefined;
         if (!axis && useSketch && !single && sk) axis = sk.frame.normal;
-        if (!axis && pos) axis = this.replayer.holeDirectionAt(evalState, pos, targets) ?? undefined;
+        if (!axis && pos) axis = this.replayer.holeDirectionAt(evalState, pos, targets, comp) ?? undefined;
         if (!axis && useSketch && sk) axis = sk.frame.normal;
         if (!axis) return ok({ point: [...point] });
         const found = this.replayer.toAtPoint(evalState, point, axis, comp, 1e-4);

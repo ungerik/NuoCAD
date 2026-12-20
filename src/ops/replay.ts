@@ -585,7 +585,7 @@ export class Replayer {
           const res = folded.resolutions.get(conflictKey(step.stepId, ref));
           own.push(res && "rebind" in res ? res.rebind.step : ref.step);
         }
-        return [...own, ...bodyStepsBefore(step, folded)];
+        return withComp([...own, ...bodyStepsBefore(step, folded)]);
       }
       case "canvas.insert": {
         // A canvas on a face waits for the face's step (after its resolution: a rebind may name a later one).
@@ -2487,6 +2487,8 @@ export class Replayer {
     if (useSketch) {
       const target = ctx.sketches.get(String(p["sketch"]));
       if (!target) return noSketch();
+      const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
+      if (target.component !== ownComp) return failed("sketch belongs to another component; cross-component references wait for step A2");
       if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
       sketchHash = ctx.stepHash.get(target.stepId) ?? "";
       const listed = Array.isArray(p["points"]) ? (p["points"] as string[]) : null;
@@ -2819,15 +2821,17 @@ export class Replayer {
   }
 
   /** Infer the drilling axis at a 3D point on a body face (used by `holeTo` when `direction` is omitted). */
-  holeDirectionAt(state: ReplayState, at: Vec3, targets?: readonly string[]): Vec3 | null {
+  holeDirectionAt(state: ReplayState, at: Vec3, targets?: readonly string[], component?: string): Vec3 | null {
     const scope: { readonly body: Body }[] = [];
     if (targets?.length) {
       for (const name of targets) {
         const b = state.bodies.get(name);
-        if (b) scope.push(b);
+        if (b && (component === undefined || b.component === component)) scope.push(b);
       }
     } else {
-      for (const b of state.bodies.values()) scope.push(b);
+      for (const b of state.bodies.values()) {
+        if (component === undefined || b.component === component) scope.push(b);
+      }
     }
     const entry = this.findHoleEntryFace(scope, at);
     if (!entry?.outwardNormal) return null;
@@ -3671,7 +3675,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
-  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave") return true;
+  if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") return true;
   if (s.command === "solid.extrude" || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
@@ -3726,7 +3730,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave") && Array.isArray(s.decided?.["targets"])) {
+    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") && Array.isArray(s.decided?.["targets"])) {
       for (const t of s.decided["targets"] as unknown[]) if (typeof t === "string") queue.push(t);
     }
   }
@@ -3879,6 +3883,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.combine": "Combine",
   "solid.emboss": "Emboss",
   "solid.engrave": "Engrave",
+  "solid.hole": "Hole",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
 };
