@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 import type { Frame, ProfileLoop, SpacePiece, SweepSection, Vec3 } from "../src/kernel/types.js";
 import { KernelFailure } from "../src/kernel/types.js";
+import { pieceEnd, pieceStart } from "../src/kernel/spacePath.js";
+import { chainPath, type PathCurve } from "../src/ops/spacePath.js";
 import { kernel } from "./support.js";
 
 const XY: Frame = { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
@@ -130,5 +132,40 @@ describe("sweepPath", () => {
     const made = kernel.sweepPath(pipe, { pieces: [line([0, 0, 0], [0, 0, 50])] }, "perpendicular");
     expect(rel(volume(made), Math.PI * 16 * 50)).toBeLessThan(1e-9);
     expect(made.topology.faces.map((f) => f.role).sort()).toEqual(["end", "inner", "side", "start"]);
+  });
+});
+
+describe("chainPath", () => {
+  const arc = (center: Vec3, start: number, end: number, curveId: string): SpacePiece => ({ kind: "arc", center, x: [1, 0, 0], y: [0, 1, 0], radius: 10, start, end, curveId });
+  /** Every joint of the chained pieces exact, the closing one too when `closed`. */
+  const exactJoints = (pieces: SpacePiece[] | string, closed: boolean) => {
+    if (typeof pieces === "string") throw new Error(pieces);
+    for (let i = 1; i < pieces.length; i++) expect(pieceStart(pieces[i]!)).toEqual(pieceEnd(pieces[i - 1]!));
+    if (closed) expect(pieceStart(pieces[0]!)).toEqual(pieceEnd(pieces.at(-1)!));
+  };
+
+  // Protects the bridge between two arcs that meet within WIRE_JOINT (1e-3 mm, a path with a 3D wire): neither arc can
+  // leave its circle, so a short line closes the gap. Without it the arcs reach the kernel still 5e-4 apart, the joint
+  // left inexact.
+  it("joins two arcs 5e-4 apart with a line across the gap, so every joint is exact", () => {
+    const curves: PathCurve[] = [
+      { id: "w1", pieces: [arc([0, 0, 0], 0, Math.PI / 2, "w1")], wire: true },
+      { id: "c2", pieces: [arc([-10, 10.0005, 0], 0, Math.PI / 2, "c2")], wire: false },
+    ];
+    const out = chainPath(curves, null);
+    exactJoints(out, false);
+    expect((out as SpacePiece[]).map((p) => p.kind)).toEqual(["arc", "line", "arc"]);
+  });
+
+  // Protects the same bridge at the joint that closes a path: two half circles 5e-4 apart at both ends. Without it the
+  // closing gap stays open, and the path is neither closed exactly nor open.
+  it("closes a path of two arcs 5e-4 apart at both ends with a line across each gap", () => {
+    const curves: PathCurve[] = [
+      { id: "w1", pieces: [arc([0, 0, 0], 0, Math.PI, "w1")], wire: true },
+      { id: "w2", pieces: [arc([0, 0, 5e-4], Math.PI, 2 * Math.PI, "w2")], wire: true },
+    ];
+    const out = chainPath(curves, null);
+    exactJoints(out, true);
+    expect((out as SpacePiece[]).map((p) => p.kind)).toEqual(["arc", "line", "arc", "line"]);
   });
 });

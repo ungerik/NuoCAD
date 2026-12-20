@@ -98,6 +98,22 @@ describe("sketch.move spatial", () => {
     expectClose(v.points.find((p) => p.id === l.start)!.pos, [20, 30], 1e-6);
   });
 
+  // Protects the planar form's ±MODEL_RANGE_MM bound on a world motion that stays in the sketch plane (the planar
+  // shortcut). Each of `spatial`'s values is in range, but a half turn about a far centre and a shift take the sketch
+  // origin 3e6 mm along X, which the planar form's own translate refuses; without the bound the line goes there.
+  it("refuses an in-plane world move beyond the model range, and leaves the line where it was", () => {
+    const ops = flat();
+    const l = newCurves(run(ops, "sketch.line", { points: [[10, 0], [20, 0]] }))[0]!;
+    const rev = ops.getState().revision;
+    const before = view(ops).points;
+    expect(refused(ops.execute("sketch.move", { entities: [l], spatial: { rotation: [0, 0, 180], center: [1e6, 0, 0], translate: [1e6, 0, 0] } }, meta(ops, "too far")), "BadParams").what).toMatch(/in its plane: a move within ±1000000 mm/);
+    expect(ops.getState().revision).toBe(rev);
+    expect(view(ops).points).toEqual(before);
+    move(ops, { entities: [l], spatial: { translate: [5, 0, 0] } });
+    const c = view(ops).curves.find((x) => x.id === l)! as { start: string };
+    expectClose(view(ops).points.find((p) => p.id === c.start)!.pos, [15, 0], 1e-9);
+  });
+
   // Value: protects=upstream sketch_modify_tests.rs:2933-2968 (a promoted line moved again keeps its id; its drawn points
   // move with the planar form's z and the world form); fails_when=a second move re-promotes or renames it, or a drawn
   // point lands elsewhere; why_new=step W2; seam=sketch.move.

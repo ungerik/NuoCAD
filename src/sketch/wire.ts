@@ -9,7 +9,7 @@
 // never reads wires; the 3D solver (wire_solve.rs) is step W4 of the plan, so until then a wire stays where it was drawn.
 
 import type { Vec3 } from "../geom/types.js";
-import { arcFrom3Points, arcPolyline, controlPolyline, dist3, exactPolyline, exactValid, fitPolyline, inRange3, mapExact, MAX_FIT_POINTS, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type Motion, type WireArc, type WireExact } from "./wireGeom.js";
+import { arcFrom3Points, arcPolyline, controlPolyline, dist3, exactPointCount, exactPolyline, exactValid, fitPolyline, inRange3, mapExact, MAX_FIT_POINTS, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type Motion, type WireArc, type WireExact } from "./wireGeom.js";
 import type { SketchModel } from "./model.js";
 
 /** The coordinates a wire's points are in (upstream WireSpace): every drawn wire is the component's. */
@@ -257,6 +257,8 @@ export function placeWire(m: SketchModel, w: SketchWire, taken: (id: string) => 
   if (exact !== undefined) {
     if (!Array.isArray(exact) || exact.length === 0 || exact.length > MAX_FIT_POINTS || !exact.every((e) => exactValid(e as WireExact))) throw bad();
     if (w.space !== "component" || !Array.isArray(w.fit) || w.fit.length !== 0 || w.arc !== undefined || w.control !== undefined) throw bad();
+    // Counted before it is sampled: 500 full circles of the largest radius would be some 31 million points.
+    if (exactPointCount(exact as WireExact[]) > MAX_WIRE_POINTS) throw bad();
     const pts = exactPolyline(exact as WireExact[]);
     if (pts.length > MAX_WIRE_POINTS || !pts.every(inRange3)) throw bad();
     checkBudget(m, pts.length);

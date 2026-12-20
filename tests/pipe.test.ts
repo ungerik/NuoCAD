@@ -5,6 +5,9 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { pathCurves } from "../src/ops/spacePath.js";
+import { placeWire, type SketchWire } from "../src/sketch/wire.js";
+import type { SketchModel } from "../src/sketch/model.js";
 import { controlBeziers, fitBeziers } from "../src/sketch/wireGeom.js";
 import type { Vec3 } from "../src/geom/types.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
@@ -175,6 +178,27 @@ describe("solid.pipe along 3D wires", () => {
     expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 50)).toBeLessThan(1e-6);
   });
 
+  // Protects the refusal of a drawn 3D point (sketch.point3d's `q<n>`) named in a pipe's or a sweep's path, by the op
+  // (cadops) and by replay (pathCurves, for a step recorded before the check). Without it the point has no pieces,
+  // chainPath leaves it out, and the pipe lands along the line alone as if the point were not listed.
+  it("refuses a 3D point in a pipe's or a sweep's path, naming it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sketch3d(ops, () => {
+      must(ops.sketch.line3d({ points: [[0, 0, 0], [0, 0, 30]] }, meta(ops, "a rail")));
+      expect(must(ops.sketch.point3d({ point: [0, 0, 30] }, meta(ops, "a point at its end"))).created!.wires).toEqual(["q1"]);
+    });
+    must(ops.sketch.create({ plane: "XY", name: "Section" }, meta(ops, "the section")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 1 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const count = ops.entries().length;
+    expect(refused(ops.solid.pipe({ path_sketch: "Route", path: ["w1", "q1"], diameter: 2 }, meta(ops, "a rod")), "BadParams").what).toMatch(/\/path\/1 must be a curve: `q1` is a 3D point/);
+    expect(refused(ops.solid.sweep({ sketch: "Section", path_sketch: "Route", path: ["w1", "q1"] }, meta(ops, "a sweep")), "BadParams").what).toMatch(/\/path\/1 must be a curve: `q1` is a 3D point/);
+    expect(ops.entries().length).toBe(count);
+    const m: SketchModel = { points: [], curves: [], constraints: [], counters: {} };
+    placeWire(m, { id: "q1", space: "component", fit: [[0, 0, 30]], pts: [] } as unknown as SketchWire, () => false);
+    expect(pathCurves(m, { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, null, ["q1"])).toMatch(/`q1` is a 3D point/);
+  });
+
   // Value: protects=a circle stood off its plane by sketch.move spatial is piped along its exact circle (a torus 20π² about
   // its new centre); fails_when=wirePieces skips a promoted curve's exact pieces and pipes its sampled polyline (or
   // nothing); why_new=W2 promotion and W9 paths were tested apart, no pipe or sweep followed a promoted curve; seam=none;
@@ -210,6 +234,38 @@ describe("solid.pipe amends refused", () => {
     refused(ops.amend(r.feature!, { path_sketch: "no-such-step" }, meta(ops, "a sketch that is not there")), "UnresolvedReference");
     expect(ops.getState().revision).toBe(rev);
     expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 30)).toBeLessThan(1e-6);
+  });
+
+  // Protects the amend's check of Target Bodies, as Edit Extrude's: a body no one holds and a body made after the pipe
+  // are refused with nothing changed. Without it the amend lands and the pipe step fails on replay, its body gone.
+  it("refuses an amend of its targets to a body no one holds or one made after it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
+    const l = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "along X"))).created!.curves![0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.solid.pipe({ path_sketch: "Path", path: [l], diameter: 2, name: "Rod" }, meta(ops, "a rod")));
+    box(ops, { p0: [100, 0], p1: [110, 10], name: "Later" });
+    const rev = ops.getState().revision;
+    expect(refused(ops.amend(r.feature!, { operation: "join", targets: ["Nope"] }, meta(ops, "a typo")), "BadParams").what).toMatch(/\/targets\/0 must be a body of the design/);
+    expect(refused(ops.amend(r.feature!, { operation: "join", targets: ["Later"] }, meta(ops, "a later body")), "BadParams").what).toMatch(/a body made before step/);
+    expect(ops.getState().revision).toBe(rev);
+    expect(rel(measured(ops, "Rod").volume_mm3!, Math.PI * 30)).toBeLessThan(1e-6);
+  });
+
+  // Protects the amend's check of the pipe's body name: a name another body holds, and no name for a new body, are
+  // refused. Without it the amend lands and the pipe step fails on replay over the clash, its body gone.
+  it("refuses an amend of its name to another body's name, or to no name for a new body", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p0: [100, 0], p1: [110, 10], name: "Plate" });
+    must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
+    const l = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "along X"))).created!.curves![0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.solid.pipe({ path_sketch: "Path", path: [l], diameter: 2, name: "Rod" }, meta(ops, "a rod")));
+    const rev = ops.getState().revision;
+    expect(refused(ops.amend(r.feature!, { name: "Plate" }, meta(ops, "the plate's name")), "BadParams").what).toMatch(/a name no other body uses/);
+    refused(ops.amend(r.feature!, { name: null }, meta(ops, "no name")), "BadParams");
+    expect(ops.getState().revision).toBe(rev);
+    expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Plate", "Rod"]);
   });
 });
 

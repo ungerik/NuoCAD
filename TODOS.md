@@ -278,6 +278,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
   integrate face by face, each by its own rule. No test sweeps or pipes in a placed (non-root) component yet: a
   component's frame is the identity until step A1, so such a test could not tell it from the root.
+- **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
+  the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
+  way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is
+  converted into the component's coordinates on every replay (`sketchops.ts` `inComponent`), so moving the component
+  afterwards changes where the move lands: record the motion in component coordinates, or confirm upstream's
+  `inverse_owner_frame` reads it the same way. The closed-path split (`fromProfileOnClosedPath`) is skipped when every
+  path entry is `{sketch, curve}` of one other sketch, because `path_sketch` still counts as a used sketch. A Move/Copy
+  dialog event recorded by v0.1.0 lacks the 3D fields and `parseTrack` skips it (a fix with its test is drafted:
+  default the 3D fields when they are absent).
 - **Agent parity, pictures:** the view tools' sketch labels (`sketchCandidates` in `src/view/labels.ts`) tag planar
   curves and points only, so a picture puts no `w`/`q` tag on a 3D wire or point; an agent reads their ids through
   `sketch.inspect` (`wires`) and reaches every 3D command through `execute`. Labels for wires need `SketchView` to

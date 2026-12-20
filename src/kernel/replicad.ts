@@ -1426,11 +1426,20 @@ export class ReplicadKernel implements GeometryKernel {
   /** One loop of a section swept along the path into a solid (sweepPath), its faces' roles in face order. */
   private sweepLoop(loop: ProfileLoop, world: (p: Vec2) => [number, number, number], normal: Vec3, pieces: readonly SpacePiece[], closed: boolean, orientation: SweepOrientation, frame: Frame, wallRole: (curveId: string) => string, summary: string): RoledBody {
     const o = getOC() as unknown as OcSweep;
-    const spine = assembleWire(pieces.map(spaceEdge));
-    const profile = loopWire(loop, world, normal);
-    const builder = new o.BRepOffsetAPI_MakePipeShell(spine.wrapped);
+    // Made inside the try, so a spine or section that will not build frees what was made before it.
+    let spine: ReturnType<typeof assembleWire> | undefined, profile: ReturnType<typeof loopWire> | undefined, builder: InstanceType<OcSweep["BRepOffsetAPI_MakePipeShell"]> | undefined;
     const temp: { delete?: () => void }[] = [];
     try {
+      const edges: ReturnType<typeof spaceEdge>[] = [];
+      try {
+        for (const p of pieces) edges.push(spaceEdge(p));
+        spine = assembleWire(edges);
+      } catch (e) {
+        free(...edges);
+        throw e;
+      }
+      profile = loopWire(loop, world, normal);
+      builder = new o.BRepOffsetAPI_MakePipeShell(spine.wrapped);
       if (orientation === "perpendicular") builder.SetMode(false);
       else if (orientation === "parallel") {
         const pnt = new o.gp_Pnt(...frame.origin), dir = new o.gp_Dir(...normal), x = new o.gp_Dir(...frame.xDir);
@@ -1498,9 +1507,7 @@ export class ReplicadKernel implements GeometryKernel {
         free(...faces);
       }
     } finally {
-      free(...temp);
-      builder.delete();
-      free(spine, profile);
+      free(...temp, builder, spine, profile);
     }
   }
 

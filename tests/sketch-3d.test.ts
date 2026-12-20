@@ -2,9 +2,11 @@
 // step W1 of docs/plans/2026-12-18-3d-sketches.md: a 3D sketch, its option, and 3D points, lines, arcs and splines,
 // called through PilotCadOps as an agent would. Oracle values are upstream's tests' (sketch_3d_frame_tests.rs, wire.rs).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { arcFrom3Points, arcPolyline, arcSweep, controlKnots, controlPolyline, fitPolyline } from "../src/sketch/wireGeom.js";
+import * as wireGeom from "../src/sketch/wireGeom.js";
+import { arcFrom3Points, arcPolyline, arcSweep, controlKnots, controlPolyline, exactPointCount, exactPolyline, fitPolyline, MAX_WIRE_POINTS, type WireExact } from "../src/sketch/wireGeom.js";
+import { placeWire, type SketchWire } from "../src/sketch/wire.js";
 import type { Vec3 } from "../src/geom/types.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -62,6 +64,32 @@ describe("wire geometry", () => {
     const bent = fitPolyline([[0, 0, 0], [5, 2, 1], [10, 0, 3]]);
     expectClose(bent[12]!, [2.50727043843, 1.24411352242, 0.44115275092], 1e-9);
     expectClose(bent[36]!, [7.50762530016, 1.25602842227, 1.93828048448], 1e-9);
+  });
+
+  // Protects exactPointCount, which placeWire trusts to refuse a recorded curve before sampling it: it must count what
+  // exactPolyline makes. Fails when the two drift apart (a join counted twice, a circle's steps computed differently).
+  it("counts the points of a promoted curve's exact pieces as exactPolyline makes them", () => {
+    const arc = (radius: number, a1: number): WireExact => ({ type: "circle", origin: [1, 2, 3], x: [1, 0, 0], y: [0, 0, 1], radius, interval: [0, a1] });
+    const bezier: WireExact = { type: "bezier", points: [[0, 0, 0], [5, 5, 0], [10, 0, 2]], weights: [1, 0.5, 1] };
+    for (const exact of [[arc(4, 2 * Math.PI)], [bezier], [arc(10, 1), bezier, arc(0.01, 0.2)], [bezier, bezier, arc(500, 3)]]) {
+      expect(exactPointCount(exact)).toBe(exactPolyline(exact).length);
+    }
+  });
+
+  // Protects placeWire's refusal of a recorded curve too fine to keep before its samples are built: 500 full circles of
+  // radius 1e6 would be some 31 million points. Two are enough to pass MAX_WIRE_POINTS; the spy fails if exactPolyline
+  // is reached (the refusal coming only after the sampling, as for 500 circles it would after seconds and gigabytes).
+  it("refuses a recorded wire of more than MAX_WIRE_POINTS samples before sampling it", () => {
+    const sampled = vi.spyOn(wireGeom, "exactPolyline");
+    try {
+      const ring: WireExact = { type: "circle", origin: [0, 0, 0], x: [1, 0, 0], y: [0, 1, 0], radius: 1e6, interval: [0, 2 * Math.PI] };
+      expect(exactPointCount([ring, ring])).toBeGreaterThan(MAX_WIRE_POINTS);
+      const w = { id: "w1", space: "component", fit: [], pts: [], exact: [ring, ring] } as unknown as SketchWire;
+      expect(() => placeWire({ points: [], curves: [], constraints: [], counters: {} }, w, () => false)).toThrow(/3D curve arrays/);
+      expect(sampled).not.toHaveBeenCalled();
+    } finally {
+      sampled.mockRestore();
+    }
   });
 });
 

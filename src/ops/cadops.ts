@@ -92,7 +92,7 @@ import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceSt
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 import { MAX_FIT_POINTS, MIN_CONTROL_POINTS, type WireExact } from "../sketch/wireGeom.js";
-import { NEEDS_3D, wireById, type WireConstraint } from "../sketch/wire.js";
+import { NEEDS_3D, wireById, type SketchWire, type WireConstraint } from "../sketch/wire.js";
 
 /** The commands that draw 3D curves: available only in a sketch with 3D on (upstream in_sketch_3d). */
 const DRAWS_3D: ReadonlySet<string> = new Set(["sketch.point3d", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.spline3d.control_point"]);
@@ -909,7 +909,6 @@ export interface EmbossParams {
   offset_y?: number;
   angle?: number;
 }
-/** solid.hole's params (upstream HoleParams, crates/engine/src/schema/hole.rs at b01cd95157). */
 /** solid.pipe's params (upstream PipeParams, crates/engine/src/schema/features.rs at b01cd951). */
 export interface PipeParams {
   path_sketch: string;
@@ -937,6 +936,7 @@ export interface SweepParams {
   name?: string;
 }
 
+/** solid.hole's params (upstream HoleParams, crates/engine/src/schema/hole.rs at b01cd95157). */
 export interface HoleParams {
   position?: readonly [number, number, number] | { x: number; y: number; z: number };
   from_position?: boolean;
@@ -3901,6 +3901,8 @@ export class PilotCadOps implements CadOps {
         const next: Record<string, unknown> = { ...params };
         for (const k of ["sketch", "path_sketch"]) if (typeof next[k] === "string") next[k] = this.sketchByKey(next[k] as string) ?? next[k];
         const home = String(next["path_sketch"] ?? cur["path_sketch"]);
+        // A bare curve id is a path of one, as solid.sweep records it.
+        if (target.value.command === "solid.sweep" && typeof next["path"] === "string") next["path"] = [next["path"]];
         if (target.value.command === "solid.sweep" && Array.isArray(next["path"])) {
           next["path"] = next["path"].map((e: unknown) => {
             if (typeof e !== "object" || e === null || Array.isArray(e) || typeof (e as Record<string, unknown>)["sketch"] !== "string") return e;
@@ -5171,6 +5173,8 @@ export class PilotCadOps implements CadOps {
   private pathCurvesError(id: string, sketch: string, path: readonly string[]): ErrorBase | null {
     const sk = this.state.sketches.get(sketch);
     if (!sk) return null;
+    const point = path.findIndex((c) => isWirePoint(wireById(sk.model, c)));
+    if (point >= 0) return badParams(id, `/path/${point}`, `a curve: \`${path[point]}\` is a 3D point, which a path cannot follow`, path[point]);
     const i = path.findIndex((c) => !sk.model.curves.some((x) => x.id === c) && !wireById(sk.model, c));
     if (i < 0) return null;
     const have = [...sk.model.curves.map((x) => x.id), ...(sk.model.wires ?? []).map((w) => w.id)];
@@ -5191,9 +5195,11 @@ export class PilotCadOps implements CadOps {
       if (listed.has(key)) return badParams(id, `/path/${i}`, "each curve once", typeof e === "string" ? e : brief(e));
       listed.add(key);
       const sk = this.state.sketches.get(sketch);
+      const at = typeof e === "string" ? `/path/${i}` : `/path/${i}/curve`;
+      if (sk && isWirePoint(wireById(sk.model, curve))) return badParams(id, at, `a curve: \`${curve}\` is a 3D point, which a path cannot follow`, curve);
       if (!sk || sk.model.curves.some((x) => x.id === curve) || wireById(sk.model, curve)) continue;
       const have = [...sk.model.curves.map((x) => x.id), ...(sk.model.wires ?? []).map((w) => w.id)];
-      return badParams(id, typeof e === "string" ? `/path/${i}` : `/path/${i}/curve`, `unknown path curve \`${curve}\`: a curve or 3D wire of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"})`, curve);
+      return badParams(id, at, `unknown path curve \`${curve}\`: a curve or 3D wire of sketch ${sketch} (${have.slice(0, 20).join(", ") || "none"})`, curve);
     }
     return null;
   }
@@ -5672,6 +5678,20 @@ export class PilotCadOps implements CadOps {
         }
         const unknown = this.sweepPathError("amend", String(merged["path_sketch"]), path);
         if (unknown) return unknown;
+      }
+    }
+    // A pipe's or a sweep's Target Bodies and name are checked as an extrude's are: a target no body holds, or one made
+    // after the step, and a name another body holds would land and then fail the step on replay, its body gone.
+    if (command === "solid.pipe" || command === "solid.sweep") {
+      const step = this.folded.steps.find((s) => s.stepId === stepId)!;
+      if (params["name"] === null && (merged["operation"] ?? "new") === "new") return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+      if ("targets" in params && canonical(params["targets"] ?? null) !== canonical(current["targets"] ?? null)) {
+        const kept = keptMakers(current["targets"], step.decided?.["targets"]);
+        const refused = this.targetsError("amend", "/targets", merged["targets"], kept, stepComp) ?? this.madeAfterError(stepId, "/targets", merged["targets"], kept);
+        if (refused) return refused;
+      }
+      if ("name" in params && params["name"] !== current["name"] && this.namesHeld(stepId).has(String(params["name"]))) {
+        return badParams("amend", "/name", "a name no other body uses", params["name"]);
       }
     }
     if (command === "solid.extrude" || command === "surface.extrude") {
@@ -6558,6 +6578,9 @@ function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): 
   const raw = typeof values["name"] === "string" ? values["name"].trim() : "";
   return raw || (def.componentName ?? def.id.split("/").at(-1) ?? def.id);
 }
+
+/** Whether a sketch's 3D entry is a drawn point (one fit point, no curve through it), which no path follows. */
+const isWirePoint = (w: SketchWire | undefined): boolean => w !== undefined && w.fit.length === 1 && !w.arc && !w.control && !w.exact?.length;
 
 const NAMED_STEPS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "solid.pipe", "solid.sweep", "file.import_body", "file.import_mesh", "mesh.convert"]);
 

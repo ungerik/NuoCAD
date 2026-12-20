@@ -313,6 +313,22 @@ describe("the Pipe's and the Sweep's Target Bodies and defaults", () => {
     await mutated({ op: "execute", id: "solid.sweep", params: { sketch: circle, path_sketch: route, path: [wire] } }, "a rod");
     expect(defaultProfileSketch(useStore.getState().snapshot!)).toBe(route);
   });
+
+  // Protects Edit Pipe's and Edit Sweep's Target Bodies after the target is renamed: the dialog lists the name the body
+  // holds now (the step's bodyNames), as Edit Extrude does. Without it the dialog shows the recorded old name, which no
+  // body holds, so the target is not lit and OK sends a name the amend refuses.
+  it("lists a renamed target by its new name in Edit Pipe and Edit Sweep", async () => {
+    const { route, wire, circle } = await rodParts();
+    const post = await mutated({ op: "execute", id: "solid.pipe", params: { path_sketch: route, path: [wire], diameter: 40, name: "Post" } }, "a thick post");
+    const pipe = await mutated({ op: "execute", id: "solid.pipe", params: { path_sketch: route, path: [wire], diameter: 4, operation: "cut", targets: ["Post"] } }, "a bore");
+    const sweep = await mutated({ op: "execute", id: "solid.sweep", params: { sketch: circle, path_sketch: route, path: [wire], operation: "intersect", targets: ["Post"] } }, "the post's core");
+    await mutated({ op: "amend", stepId: post.feature, params: { name: "Pillar" } }, "rename the post");
+    await editFeature(pipe.feature);
+    expect(dialog("pipe")).toMatchObject({ editing: pipe.feature, operation: "cut", targets: ["Pillar"] });
+    useStore.getState().openDialog(null);
+    await editFeature(sweep.feature);
+    expect(dialog("sweep")).toMatchObject({ editing: sweep.feature, operation: "intersect", targets: ["Pillar"] });
+  });
 });
 
 describe("a pipe's faces by their roles", () => {

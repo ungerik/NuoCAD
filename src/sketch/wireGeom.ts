@@ -250,11 +250,16 @@ export type WireExact =
 /** Samples per Bézier piece of a promoted curve's polyline. */
 const BEZIER_SAMPLES = 24;
 
-function circleSamples(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL): Vec3[] {
-  const [a0, a1] = e.interval;
-  const sweep = a1 - a0;
+/** How many steps a circle piece's polyline takes (its sagitta `tol`). */
+function circleSteps(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL): number {
   const maxStep = Math.max(2 * Math.acos(1 - Math.min(Math.max(tol / e.radius, 0), 1)), 1e-4);
-  const n = Math.min(Math.max(Math.ceil(Math.abs(sweep) / maxStep), 2), MAX_WIRE_POINTS);
+  return Math.min(Math.max(Math.ceil(Math.abs(e.interval[1] - e.interval[0]) / maxStep), 2), MAX_WIRE_POINTS);
+}
+
+function circleSamples(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL): Vec3[] {
+  const [a0] = e.interval;
+  const sweep = e.interval[1] - a0;
+  const n = circleSteps(e, tol);
   const out: Vec3[] = [];
   for (let k = 0; k <= n; k++) {
     const t = a0 + (sweep * k) / n;
@@ -283,6 +288,12 @@ export function exactPolyline(exact: readonly WireExact[]): Vec3[] {
     out.push(...(out.length ? piece.slice(1) : piece));
   }
   return out;
+}
+
+/** How many points exactPolyline makes of these pieces, counted without making them, so a recorded curve too fine to
+ *  keep is refused before its samples are built. */
+export function exactPointCount(exact: readonly WireExact[]): number {
+  return exact.reduce((n, e, i) => n + (e.type === "circle" ? circleSteps(e) : BEZIER_SAMPLES) + (i === 0 ? 1 : 0), 0);
 }
 
 /** Whether an exact record is well formed: finite, in range, a positive radius and unit, perpendicular axes, a

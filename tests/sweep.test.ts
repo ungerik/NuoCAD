@@ -246,6 +246,20 @@ describe("solid.sweep under later edits (pre-landing review findings)", () => {
     expect(rel(measured(ops, "Rod").volume_mm3!, 4000 * Math.PI)).toBeLessThan(1e-6);
   });
 
+  // Protects the amend's reading of a bare string `path` as a path of one, as solid.sweep reads it. Without it an unknown
+  // curve sent as a string skips the path check, the amend lands, and the sweep step fails on replay, its body gone.
+  it("reads an amend's bare string path as a path of one: an unknown curve refused, a known one recorded as a list", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { up } = setup(ops);
+    const r = must(ops.solid.sweep({ sketch: "C", path_sketch: "P", path: [up], name: "Rod" }, meta(ops, "a rod")));
+    const rev = ops.getState().revision;
+    no(ops.amend(r.feature!, { path: "nope" }, meta(ops, "a typo")), "unknown path curve `nope`");
+    expect(ops.getState().revision).toBe(rev);
+    must(ops.amend(r.feature!, { path: up }, meta(ops, "the same line, bare")));
+    expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["path"]).toEqual([up]);
+    expect(rel(measured(ops, "Rod").volume_mm3!, 4000 * Math.PI)).toBeLessThan(1e-6);
+  });
+
   // Value: protects=a sweep whose section is far off a closed path is refused rather than landing a body of no volume;
   // fails_when=the kernel's check is the absolute 1e-18 mm³ and a shell of real area round nothing passes it.
   it("refuses a section far off a ring path, which would close round no volume", () => {

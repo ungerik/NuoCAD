@@ -681,7 +681,8 @@ export async function editFeature(step: string): Promise<void> {
     });
     const op = p["operation"];
     const operation: { operation?: "join" | "cut" | "intersect" } = op === "join" || op === "cut" || op === "intersect" ? { operation: op } : {};
-    const targets = Array.isArray(p["targets"]) ? { targets: p["targets"].map(String) } : {};
+    // Target bodies by the names they hold now, as Edit Extrude lists them, so a renamed target is still lit and listed.
+    const targets = Array.isArray(p["targets"]) ? { targets: [...(params.bodyNames?.targets ?? p["targets"].map(String))] } : {};
     if (params.command === "solid.pipe") {
       const num = (v: unknown) => (typeof v === "number" ? `${v} mm` : "");
       s.openDialog({ kind: "pipe", path, diameter: num(p["diameter"]), hollow: typeof p["wall"] === "number", wall: num(p["wall"]), ...operation, ...targets, editing: step });

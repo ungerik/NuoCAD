@@ -12,7 +12,7 @@
 import type { Frame, Vec2, Vec3 } from "../geom/types.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
 import { ellipseQuarters } from "./ellipse.js";
-import { curvePoints, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
+import { curvePoints, MODEL_RANGE_MM, ORIGIN, pointById, resolvePoint, type ConstraintKind, type SketchCurve, type SketchModel } from "./model.js";
 import { splinePieces } from "./spline.js";
 import { addDrawnArc, addDrawnWire, addMovedWire, joinDrawnEnds, mapWire, moveDrawnPoints, wireById, wiresOf, type SketchWire } from "./wire.js";
 import type { Motion, WireExact } from "./wireGeom.js";
@@ -261,6 +261,8 @@ export function spatialMove(m: SketchModel, p: Record<string, unknown>, hooks: S
     if (!planar.length && !rest.length) throw new RangeError("no sketch curves or points to move");
     const before = m.constraints.map((c) => [c.id, c.kind] as const);
     if (planar.length) {
+      // The planar form's own bound (cadops sketch.move /translate): a world motion that stays in the plane moves no further.
+      if (!shortcut.offset.every((c) => Math.abs(c) <= MODEL_RANGE_MM)) throw new RangeError(`\`spatial\` moves the sketch's curves ${shortcut.offset.map((c) => Math.round(c)).join(", ")} mm in its plane: a move within ±${MODEL_RANGE_MM} mm`);
       hooks.planar({ entities: planar, translate: shortcut.offset, angle: shortcut.turn, ...(copy ? { copy: true } : {}), ...(p["rotate_constraints"] !== undefined ? { rotate_constraints: p["rotate_constraints"] } : {}) });
     }
     const released = copy ? [] : releasedSince(m, before);

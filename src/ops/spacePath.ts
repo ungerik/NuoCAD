@@ -198,8 +198,13 @@ function chainPlanar(curves: readonly PathCurve[], start: Vec3 | null): PathCurv
   return out;
 }
 
+/** Two arcs that meet within a joint's tolerance, neither of which can leave its circle, joined by a line across the gap
+ *  (of the curve before it), so the kernel gets pieces that meet exactly. */
+const bridge = (from: Vec3, to: Vec3, curveId: string): SpacePiece => ({ kind: "line", from, to, curveId });
+
 /** The curves' pieces end to end, each joint within `tol` made exact (the piece after a joint moved onto the one before
- *  it, or the one before onto it when the piece after is an arc), and a path that closes within `tol` closed exactly. */
+ *  it, or the one before onto it when the piece after is an arc, or a line across the gap between two arcs), and a path
+ *  that closes within `tol` closed exactly. */
 function joined(curves: readonly PathCurve[], tol: number): SpacePiece[] {
   const out: SpacePiece[] = [];
   for (const p of curves.flatMap((c) => c.pieces)) {
@@ -211,16 +216,17 @@ function joined(curves: readonly PathCurve[], tol: number): SpacePiece[] {
     const a = pieceEnd(prev), b = pieceStart(p);
     if (dist3(a, b) === 0) out.push(p);
     else if (p.kind !== "arc") out.push(pieceFrom(p, a));
-    else {
+    else if (prev.kind !== "arc") {
       out[out.length - 1] = pieceTo(prev, b);
       out.push(p);
-    }
+    } else out.push(bridge(a, b, prev.curveId), p);
   }
   const first = out[0]!, last = out[out.length - 1]!;
   const gap = dist3(pieceEnd(last), pieceStart(first));
   if (out.length > 1 && gap > 0 && gap <= tol) {
     if (last.kind !== "arc") out[out.length - 1] = pieceTo(last, pieceStart(first));
     else if (first.kind !== "arc") out[0] = pieceFrom(first, pieceEnd(last));
+    else out.push(bridge(pieceEnd(last), pieceStart(first), last.curveId));
   }
   return out;
 }
@@ -241,6 +247,8 @@ export function pathCurves(m: SketchModel, frame: Frame, place: Frame | null, id
     if (!w) return `unknown path curve \`${id}\``;
     const pieces = wirePieces(w, place);
     if (typeof pieces === "string") return pieces;
+    // A drawn 3D point has no length: named in a path it is refused, not left out of it.
+    if (!pieces.length) return `\`${id}\` is a 3D point, not a curve a path can follow`;
     out.push({ id, pieces, wire: true });
   }
   return out;
