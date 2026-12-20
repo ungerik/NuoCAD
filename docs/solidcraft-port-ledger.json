@@ -2881,11 +2881,11 @@
       "id": "sketch.arc3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:77",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: exact arc (wireGeom.ts arcFrom3Points), sampled to 1e-3 mm"
     },
     {
       "id": "sketch.auto_constrain",
@@ -3401,11 +3401,11 @@
       "id": "sketch.create3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:47",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#create3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: a sketch.create and a sketch.options {sketch_3d: true} in one unit; view refused"
     },
     {
       "id": "sketch.crosshairs",
@@ -3821,11 +3821,11 @@
       "id": "sketch.line3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:53",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: one two-point wire a segment, joints as Coincident 3D constraints; the reply's created.wires, not curves"
     },
     {
       "id": "sketch.link_visibility",
@@ -3941,11 +3941,11 @@
       "id": "sketch.options",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch.rs:480",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#sketch.options",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: sketch_3d and grid; the display options and the read form refused"
     },
     {
       "id": "sketch.paste",
@@ -4001,11 +4001,11 @@
       "id": "sketch.point3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:95",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: wire q<n>, joined to drawn ends; expressions and {x,y,z} refused"
     },
     {
       "id": "sketch.polygon.circumscribed",
@@ -4371,21 +4371,21 @@
       "id": "sketch.spline3d",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:62",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: centripetal Catmull-Rom, 24 samples a span (wireGeom.ts fitPolyline)"
     },
     {
       "id": "sketch.spline3d.control_point",
       "kind": "command",
       "source": "crates/engine/src/cmd/sketch_3d.rs:68",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/sketchops.ts#draw3d",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: W1 of docs/plans/2026-12-18-3d-sketches.md: clamped uniform cubic, 24 samples a knot span"
     },
     {
       "id": "sketch.spun_profile",

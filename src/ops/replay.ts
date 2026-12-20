@@ -1855,7 +1855,9 @@ export class Replayer {
       if (d) return command === "sketch.drag" ? applyDrag(params, target.model, solve, d, redundant) : applyDecision(command, params, target.model, d, read);
       for (const [prefix, n] of Object.entries(floor ?? {})) target.model.counters[prefix] = Math.max(target.model.counters[prefix] ?? 0, n);
       const counters = { ...target.model.counters };
-      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : params, target.model, solve, read, redundant);
+      // The 3D drawing commands take world points and keep them in the sketch's component's coordinates.
+      const owner = target.component === ROOT_COMPONENT ? undefined : componentFrame(ctx.components, target.component);
+      const e = applySketchEdit(command, traced !== undefined ? { ...params, traced } : params, target.model, solve, read, redundant, owner);
       const kept = prior ? adoptIds(target.model, e, prior, counters) : e;
       made = decisionOf(command, params, before, target.model, kept);
       return kept;
@@ -4782,7 +4784,8 @@ function serialiseSketch(m: SketchModel): unknown {
   // The pattern records too: a step can change a pattern's settings alone, and a cache keyed without them would restore
   // the old ones (absent for a sketch with none, so its key is as it always was). The splits likewise: a finish's memo
   // restores the model, and the surface extrudes after it read which cuts came after them from it.
-  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.splits?.length ? { splits: m.splits } : {}) };
+  // The 3D curves, their constraints and the sketch's options likewise (absent while a sketch has none).
+  return { points: m.points, curves: m.curves, constraints: m.constraints, ...(m.links?.length ? { links: m.links } : {}), ...(m.patterns?.length ? { patterns: m.patterns } : {}), ...(m.splits?.length ? { splits: m.splits } : {}), ...(m.wires?.length ? { wires: m.wires } : {}), ...(m.wireConstraints?.length ? { wireConstraints: m.wireConstraints } : {}), ...(m.view ? { view: m.view } : {}) };
 }
 
 /** An exception's text as a step's error, cut short: it is repeated in every later result's warnings and in get_state,

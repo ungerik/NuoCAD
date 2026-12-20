@@ -4,6 +4,29 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: 3D sketch curves (step W1 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, whose owner questions were answered as upstream on 2026-12-20.
+
+- **3D curves on the ordinary sketch** (upstream's wires, `src/sketch/wire.ts`, `src/sketch/wireGeom.ts`): a 3D point
+  (`q<n>`), lines, exact arcs through three points, fit point splines (centripetal Catmull–Rom, 24 samples a span) and
+  cubic control point splines, kept in the sketch's component's coordinates (world at the root). They stay where they
+  are when the sketch's plane moves. Ends that meet are joined by Coincident 3D constraints (`k<n>`); a deleted joint
+  is not made again. The planar solver never reads them; the 3D solver is step W4.
+- **Commands:** `sketch.create3d` (a sketch on XY with 3D on, logged as a `sketch.create` and a `sketch.options` that
+  one undo takes back), `sketch.options` (`sketch_3d`, `grid`), `sketch.point3d`, `sketch.line3d` (one wire a segment),
+  `sketch.arc3d`, `sketch.spline3d`, `sketch.spline3d.control_point`. The drawing commands are refused (`Disabled`,
+  upstream's wording) in a sketch with 3D off. `sketch.delete` takes wires and 3D constraints; the reply's
+  `created.wires` names new wires; `sketch.inspect` lists `wires`, `wire_constraints`, `world_plane` and `options`.
+- **Replay:** a step records the wires it drew and its joints in its decision, and a replay or amend places them as
+  recorded under their ids. The sketch's hash covers wires, 3D constraints and options. The golden fingerprint lists a
+  sketch's wires and 3D constraints when it has any.
+- **Refused for now:** points as `{x, y, z}` and coordinates as expressions; the display options of `sketch.options`
+  and its read form (`sketch.inspect` reads the options); `planar_dof`, `wires_solve` and `profiles_3d`.
+- **Tests:** `tests/sketch-3d.test.ts` (upstream's oracles for arcs, control splines, joints, refusals, delete, inspect,
+  amend and cold replay), the recording `tests/sessions/sketch-3d`, hostile-params seeds for every new command.
+
 ## Unreleased: appearances (steps AP1 to AP3), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **AP1

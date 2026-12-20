@@ -73,6 +73,8 @@ function richer(): { ops: PilotCadOps; dimension: string } {
   // A canvas, Pic, on the open sketch's plane, away from its outlines (plan scans P3).
   must(ops.addAsset(PNG));
   must(ops.canvas.insert({ path: PIC, plane: "XY", center: [100, 100], width: 20, name: "Pic" }, meta(ops, "a reference image, Pic")));
+  // 3D Sketch on, so the 3D drawing commands' seeds land (it changes nothing the planar commands read).
+  must(ops.sketch.options({ sketch_3d: true }, meta(ops, "3D Sketch on")));
   return { ops, dimension: d.created!.dimensions[0]! };
 }
 
@@ -98,6 +100,12 @@ const SEEDS: Readonly<Record<string, (dimension: string) => Record<string, unkno
   "sketch.slot.overall": () => ({ p0: [0, 100], p1: [10, 100], width: 2 }),
   "sketch.slot.center_point": () => ({ center: [30, 100], end: [35, 100], width: 2 }),
   "sketch.point": () => ({ point: [7, 7] }),
+  "sketch.point3d": () => ({ point: [7, 7, 7] }),
+  "sketch.line3d": () => ({ points: [[0, 0, 5], [10, 0, 5], [10, 10, 15]] }),
+  "sketch.arc3d": () => ({ start: [10, 0, 5], through: [7, 7, 5], end: [0, 10, 5] }),
+  "sketch.spline3d": () => ({ points: [[0, 20, 5], [10, 25, 10], [20, 20, 15]] }),
+  "sketch.spline3d.control_point": () => ({ points: [[0, 30, 5], [10, 35, 10], [20, 30, 15], [30, 35, 20]] }),
+  "sketch.options": () => ({ grid: false }),
   "sketch.constraint.horizontal_vertical": () => ({ line: "l5", mode: "horizontal" }),
   "sketch.constraint.coincident": () => ({ a: "l5.end", b: "c1" }),
   "sketch.constraint.tangent": () => ({ a: "l5", b: "c1" }),

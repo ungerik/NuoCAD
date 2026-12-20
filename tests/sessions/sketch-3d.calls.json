@@ -1,0 +1,26 @@
+{
+  "description": "3D sketch curves (step W1 of docs/plans/2026-12-18-3d-sketches.md, upstream b01cd951 sketch_3d.rs): a 3D sketch with a point, a bent rail of three 3D lines joined at its corners, a quarter arc, a fit point spline and a control point spline; a collinear arc refused; the first leg deleted with its joint and drawn again; the point amended; the grid hidden; a flat rectangle in the same sketch extruded; a flat sketch refusing a 3D line until 3D Sketch is turned on; undo and redo.",
+  "calls": [
+    { "intent": "a 3D sketch for a rail", "call": { "op": "execute", "id": "sketch.create3d", "params": { "name": "Rail" } } },
+    { "intent": "a point above the plane", "call": { "op": "sketch.edit", "command": "sketch.point3d", "params": { "point": [5, 6, 7] } } },
+    { "intent": "a bent rail", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[0, 0, 0], [40, 0, 0], [40, 30, 0], [80, 30, 40]] } } },
+    { "intent": "a quarter arc on its end", "call": { "op": "sketch.edit", "command": "sketch.arc3d", "params": { "start": [80, 30, 40], "through": [87.0710678118655, 30, 47.0710678118655], "end": [90, 30, 57.0710678118655] } } },
+    { "intent": "three points in a line make no arc", "call": { "op": "sketch.edit", "command": "sketch.arc3d", "params": { "start": [0, 0, 0], "through": [1, 0, 0], "end": [2, 0, 0] } }, "refused": "BadParams" },
+    { "intent": "a smooth guide curve", "call": { "op": "sketch.edit", "command": "sketch.spline3d", "params": { "points": [[0, 50, 0], [20, 60, 10], [40, 50, 20], [60, 60, 30]] } } },
+    { "intent": "a control point spline", "call": { "op": "sketch.edit", "command": "sketch.spline3d.control_point", "params": { "points": [[0, 80, 0], [0, 80, 20], [20, 80, 40], [40, 100, 40], [60, 110, 60]] } } },
+    { "intent": "the first leg goes, its joint with it", "call": { "op": "sketch.edit", "command": "sketch.delete", "params": { "entities": ["$2.created.wires.0"] } } },
+    { "intent": "the first leg again", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[0, 0, 0], [40, 0, 0]] } } },
+    { "intent": "the point lower", "call": { "op": "amend", "stepId": "$1", "params": { "point": [5, 6, 2] } } },
+    { "intent": "no grid", "call": { "op": "sketch.edit", "command": "sketch.options", "params": { "grid": false } } },
+    { "intent": "a flat base plate in the same sketch", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [-10, -10], "p1": [100, 120] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the base plate", "call": { "op": "solid.extrude", "params": { "distance": 3, "direction": "negative", "name": "Base" } } },
+    { "intent": "a flat sketch", "call": { "op": "sketch.create", "params": { "plane": "XZ" } } },
+    { "intent": "3D lines need 3D Sketch", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[0, 0, 0], [10, 10, 10]] } }, "refused": "Disabled" },
+    { "intent": "3D Sketch on", "call": { "op": "sketch.edit", "command": "sketch.options", "params": { "sketch_3d": true } } },
+    { "intent": "now the 3D line lands", "call": { "op": "sketch.edit", "command": "sketch.line3d", "params": { "points": [[0, 0, 0], [10, 10, 10]] } } },
+    { "intent": "not that line", "call": { "op": "undo" } },
+    { "intent": "the line again", "call": { "op": "redo" } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

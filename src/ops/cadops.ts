@@ -31,7 +31,7 @@ import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
-import { isAngle, isDimension, MODEL_RANGE_MM, resolvePoint, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
+import { isAngle, isDimension, isThreeD, MODEL_RANGE_MM, resolvePoint, type SketchOptions, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
 import type { SketchPattern } from "../sketch/pattern.js";
 import { findProfiles, hasProjectedRim, namingPicks, outerCurves, type Profile, type ProfilePick } from "../sketch/profiles.js";
@@ -90,6 +90,11 @@ import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
+import { MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
+import { NEEDS_3D, type WireConstraint } from "../sketch/wire.js";
+
+/** The commands that draw 3D curves: available only in a sketch with 3D on (upstream in_sketch_3d). */
+const DRAWS_3D: ReadonlySet<string> = new Set(["sketch.point3d", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.spline3d.control_point"]);
 
 /** sketch.export_dxf's result: the DXF, and with `proceed` the requirements it went out with unmet. */
 export type DxfExportResult = DxfExport & { readonly requirements_unmet?: readonly UnmetRequirement[] };
@@ -108,7 +113,7 @@ export interface OpResult {
   readonly created_bodies: readonly string[];
   readonly changed_bodies: readonly string[];
   readonly removed_bodies: readonly string[];
-  readonly created?: { points: string[]; curves: string[]; constraints: string[]; dimensions: string[] };
+  readonly created?: { points: string[]; curves: string[]; constraints: string[]; dimensions: string[]; wires?: string[] };
   readonly faces?: readonly { index: number; role: string }[];
   readonly edges?: readonly { index: number; role: string }[];
   /** sketch.drag: the part of the way to `to` the grab followed (0..1), where it ended up, and its snap constraint. */
@@ -299,6 +304,16 @@ export interface BodyLookView {
   readonly faces: readonly (readonly [number, Look])[];
 }
 
+/** A 3D sketch curve as the UI draws and picks it: its polyline and its fit points (world coordinates); an exact arc, or
+ *  a control point spline of `control` degree (its fit points its control polygon). */
+export interface WireView {
+  readonly id: string;
+  readonly pts: readonly Vec3[];
+  readonly fit: readonly Vec3[];
+  readonly arc?: true;
+  readonly control?: number;
+}
+
 /** A closed region of a sketch as the UI draws and picks it: polylines in sketch coordinates. */
 export interface ProfileView {
   readonly outer: readonly Vec2[];
@@ -336,6 +351,12 @@ export interface SketchView {
   readonly profileError?: string;
   /** Owning component id; absent for root. */
   readonly component?: string;
+  /** The 3D curves (sketch/wire.ts), in world coordinates; absent when the sketch has none. */
+  readonly wires?: readonly WireView[];
+  /** The 3D constraints on them (their joints); absent when there are none. */
+  readonly wireConstraints?: readonly WireConstraint[];
+  /** The sketch's options (sketch.options): `three_d` while it has 3D on, `hide_grid`; absent at their defaults. */
+  readonly options?: SketchOptions;
 }
 
 /** Params of the sketch editing commands (sketchops.ts has their rules). A point is [x, y], a point id or
@@ -394,6 +415,14 @@ export interface SketchEditParams {
   "sketch.arc.tangent": { start: string; end: PointRef; curve?: string; construction?: boolean; sketch?: string };
   /** `point`: [x, y], or a snap that holds the point there: "mid:<line>", "on:<curve>:x,y" or "x:<a>+<b>:x,y". */
   "sketch.point": { point: [number, number] | string; connect?: boolean; sketch?: string };
+  /** The 3D drawing commands (upstream sketch_3d.rs): world points [x, y, z] in mm, in a sketch with 3D on. */
+  "sketch.point3d": { point: [number, number, number]; sketch?: string };
+  "sketch.line3d": { points: [number, number, number][]; sketch?: string };
+  "sketch.arc3d": { start: [number, number, number]; through: [number, number, number]; end: [number, number, number]; sketch?: string };
+  "sketch.spline3d": { points: [number, number, number][]; sketch?: string };
+  "sketch.spline3d.control_point": { points: [number, number, number][]; sketch?: string };
+  /** Upstream sketch.options: `sketch_3d` lets drawing leave the plane; `grid` shows the sketch's grid while it is open. */
+  "sketch.options": { sketch_3d?: boolean; grid?: boolean; sketch?: string };
   "sketch.constraint.horizontal_vertical": { line?: string; points?: [AlignPoint, AlignPoint]; mode?: "horizontal" | "vertical"; sketch?: string };
   /** `a`, `b`: points, curves, or a line's middle as {midpoint: <line>} (a point tied there stands for it). */
   "sketch.constraint.coincident": { a: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; b: AlignPoint | ModelOperandRef | { midpoint: { edge: EntityRef } }; sketch?: string };
@@ -584,6 +613,13 @@ export interface CadOps {
     lineMidpoint: Edit<"sketch.line.midpoint">;
     arcTangent: Edit<"sketch.arc.tangent">;
     point: Edit<"sketch.point">;
+    point3d: Edit<"sketch.point3d">;
+    line3d: Edit<"sketch.line3d">;
+    arc3d: Edit<"sketch.arc3d">;
+    spline3d: Edit<"sketch.spline3d">;
+    spline3dControlPoint: Edit<"sketch.spline3d.control_point">;
+    options: Edit<"sketch.options">;
+    create3d(params: { name?: string }, meta: Meta): Result<OpResult>;
     constraintHorizontalVertical: Edit<"sketch.constraint.horizontal_vertical">;
     constraintCoincident: Edit<"sketch.constraint.coincident">;
     constraintTangent: Edit<"sketch.constraint.tangent">;
@@ -777,6 +813,7 @@ export interface CadOps {
  *  would change the design silently). */
 const KEYS = {
   "sketch.create": ["plane", "name", "flip"],
+  "sketch.create3d": ["name"],
   ...SKETCH_EDIT_KEYS,
   "sketch.redefine": ["sketch", "plane", "flip"],
   "sketch.finish": ["sketch"],
@@ -1104,6 +1141,30 @@ export class PilotCadOps implements CadOps {
     lineMidpoint: this.editOp("sketch.line.midpoint"),
     arcTangent: this.editOp("sketch.arc.tangent"),
     point: this.editOp("sketch.point"),
+    point3d: this.editOp("sketch.point3d"),
+    line3d: this.editOp("sketch.line3d"),
+    arc3d: this.editOp("sketch.arc3d"),
+    spline3d: this.editOp("sketch.spline3d"),
+    spline3dControlPoint: this.editOp("sketch.spline3d.control_point"),
+    options: this.editOp("sketch.options"),
+    /**
+     * Upstream sketch.create3d: a sketch on the active component's XY plane with 3D on. NuoCAD logs it as the two steps it
+     * is, a sketch.create and a sketch.options {sketch_3d: true}, in one unit: one undo takes both back, as upstream's one
+     * undo step. The reply is the sketch.create's (its `feature` the new sketch).
+     */
+    create3d: (params: { name?: string }, meta: Meta): Result<OpResult> =>
+      this.mutate("sketch.create3d", params, meta, () => {
+        const bad = paramsError("sketch.create3d", params);
+        if (bad) return fail(bad);
+        if (this.draft) return fail(disabled("sketch.create3d", "a preview shows one step, and a 3D sketch is two (the sketch and its 3D option)", "sketch.create, then sketch.options"));
+        return this.inUnit(meta, (next) => {
+          const made = this.sketch.create({ plane: "XY", ...(params.name !== undefined ? { name: params.name } : {}) }, next());
+          if (!made.ok) return made;
+          const on = this.sketch.options({ sketch_3d: true, sketch: made.value.feature }, next());
+          if (!on.ok) return on;
+          return ok({ ...made.value, revision: on.value.revision, head: on.value.head, operationId: meta.operationId });
+        });
+      }),
     constraintHorizontalVertical: this.editOp("sketch.constraint.horizontal_vertical"),
     constraintCoincident: this.editOp("sketch.constraint.coincident"),
     constraintTangent: this.editOp("sketch.constraint.tangent"),
@@ -3595,6 +3656,7 @@ export class PilotCadOps implements CadOps {
     if (typeof id !== "string" || !id) return fail(badParams("execute", "/id", "a command id from list_commands", id));
     switch (id) {
       case "sketch.create": return this.sketch.create(params as { plane: unknown; name?: string }, meta);
+      case "sketch.create3d": return this.sketch.create3d(params as { name?: string }, meta);
       case "sketch.redefine": return this.sketch.redefine(params as { sketch: string; plane: unknown }, meta);
       case "sketch.finish": return this.sketch.finish(params as { sketch?: string }, meta);
       case "sketch.cancel": return this.sketch.cancel(params as Record<string, never>, meta);
@@ -4135,6 +4197,8 @@ export class PilotCadOps implements CadOps {
         const sk = this.state.sketches.get(sketch.value);
         const skComp = sk?.component ?? this._activeComponent;
         const model = sk?.model;
+        // Upstream in_sketch_3d: the 3D drawing commands are not available in a sketch with 3D off.
+        if (DRAWS_3D.has(command) && model && !isThreeD(model)) return fail(disabled(command, NEEDS_3D, "sketch.options {sketch_3d: true}"));
         const given = { ...(params as Record<string, unknown>), sketch: sketch.value };
         const toggled = model ? frozenToggle(command, given, model) : given;
         const named = isLinkCommand(command) ? this.namedRefs(command, toggled, skComp) : this.namedOperands(command, toggled, skComp);
@@ -6133,7 +6197,7 @@ export class PilotCadOps implements CadOps {
       created_bodies,
       changed_bodies,
       removed_bodies,
-      ...(created ? { created: { points: [...created.points], curves: [...created.curves], constraints: [...created.constraints], dimensions: [...created.dimensions] } } : {}),
+      ...(created ? { created: { points: [...created.points], curves: [...created.curves], constraints: [...created.constraints], dimensions: [...created.dimensions], ...(created.wires?.length ? { wires: [...created.wires] } : {}) } } : {}),
       ...(step?.topology
         ? { faces: step.topology.faces.map((f) => ({ index: f.index, role: f.role })), edges: step.topology.edges.map((e) => ({ index: e.index, role: e.role })) }
         : step?.command.startsWith("solid.") || step?.command.startsWith("surface.") ? { faces: [], edges: [] } : {}),
@@ -6399,6 +6463,7 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
       if (isFacePlane(plane) && p["flip"] !== undefined && p["flip"] !== false) return badParams(id, "/flip", "absent: flip is for origin and explicit planes; a face already faces outward", p["flip"]);
       return id === "sketch.create" ? optionalString(id, p, "name") : null;
     }
+    case "sketch.create3d": return optionalString(id, p, "name");
     case "sketch.rectangle.two_point": {
       const bad = optionalString(id, p, "sketch") ?? boundedValues(id, p) ?? editParamsError(id, p);
       if (bad) return bad;
@@ -6427,6 +6492,12 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "sketch.line.midpoint":
     case "sketch.arc.tangent":
     case "sketch.point":
+    case "sketch.point3d":
+    case "sketch.line3d":
+    case "sketch.arc3d":
+    case "sketch.spline3d":
+    case "sketch.spline3d.control_point":
+    case "sketch.options":
     case "sketch.constraint.horizontal_vertical":
     case "sketch.constraint.coincident":
     case "sketch.constraint.tangent":
@@ -6809,6 +6880,7 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
   const flag = (k: string) => (p[k] === undefined || typeof p[k] === "boolean" ? null : badParams(id, `/${k}`, "true or false", p[k]));
   const flags = (...ks: string[]) => ks.map(flag).find(Boolean) ?? null;
   const vec = (k: string) => (inRangeVec(p[k], 2) ? null : badParams(id, `/${k}`, `[x, y] in mm within ±${MODEL_RANGE_MM}`, p[k]));
+  const vec3 = (k: string) => (inRangeVec(p[k], 3) ? null : badParams(id, `/${k}`, `a point [x, y, z] in mm within ±${MODEL_RANGE_MM}`, p[k]));
   const sides = () => (p["sides"] === undefined || (typeof p["sides"] === "number" && Number.isInteger(p["sides"]) && p["sides"] >= 3 && p["sides"] <= MAX_POLYGON_SIDES) ? null : badParams(id, "/sides", `an integer from 3 to ${MAX_POLYGON_SIDES}`, p["sides"]));
   const length = (k: string) => (typeof p[k] === "number" && p[k] >= MIN_LENGTH_MM && p[k] <= MODEL_RANGE_MM ? null : badParams(id, `/${k}`, `a length from ${MIN_LENGTH_MM} to ${MODEL_RANGE_MM} mm (expressions are not ported yet)`, p[k]));
   /** A corner: `point`, `a` and `b`, or `points`, one of the three. */
@@ -6870,6 +6942,20 @@ function editParamsError(id: SketchEditCommand, p: Record<string, unknown>): Err
     case "sketch.slot.center_point": return vec("center") ?? vec("end") ?? length("width") ?? flags("construction", "connect");
     case "sketch.line.midpoint": return point("mid") ?? vec("end") ?? flags("construction");
     case "sketch.arc.tangent": return ref("start") ?? point("end") ?? (p["curve"] !== undefined ? ref("curve") : null) ?? flags("construction");
+    case "sketch.point3d": return vec3("point");
+    case "sketch.arc3d": return vec3("start") ?? vec3("through") ?? vec3("end");
+    case "sketch.line3d":
+    case "sketch.spline3d":
+    case "sketch.spline3d.control_point": {
+      const pts = p["points"], min = id === "sketch.spline3d.control_point" ? MIN_CONTROL_POINTS : 2;
+      if (!Array.isArray(pts) || pts.length < min || pts.length > MAX_FIT_POINTS) return badParams(id, "/points", `${min} to ${MAX_FIT_POINTS} points [x, y, z]`, pts);
+      const badPoint = pts.findIndex((x) => !inRangeVec(x, 3));
+      return badPoint >= 0 ? badParams(id, `/points/${badPoint}`, `[x, y, z] in mm within ±${MODEL_RANGE_MM}`, pts[badPoint]) : null;
+    }
+    case "sketch.options":
+      // Upstream answers a call that sets nothing with the options as they are; NuoCAD's read is sketch.inspect's.
+      if (p["sketch_3d"] === undefined && p["grid"] === undefined) return badParams(id, "/sketch_3d", "an option to set, sketch_3d or grid (sketch.inspect reads them)", undefined);
+      return flags("sketch_3d", "grid");
     case "sketch.point": {
       const v = p["point"];
       const snap = typeof v === "string" && (v.startsWith("mid:") || v.startsWith("on:") || v.startsWith("x:"));

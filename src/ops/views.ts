@@ -5,8 +5,13 @@ import type { Vec2 } from "../kernel/types.js";
 import { ROOT_COMPONENT } from "../log/document.js";
 import { defaultMaterial, loopPolyline, namingPicks, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchModel } from "../sketch/model.js";
-import type { SketchView } from "./cadops.js";
+import type { SketchView, WireView } from "./cadops.js";
+import type { Frame } from "../geom/types.js";
+import type { SketchWire } from "../sketch/wire.js";
 import type { Replayer, ReplayState } from "./replay.js";
+import { framePoint } from "../geom/frame.js";
+import type { Vec3 } from "../geom/types.js";
+import { componentFrame } from "./components.js";
 
 /** The sketches as the UI draws them; a preview (or a tool's dry run) leaves out what the open sketch determines. */
 /** What a sketch view shows of its profiles beside their curves (polylines, the picks naming each, the default rule's
@@ -38,6 +43,10 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
       constraints: structuredClone(s.model.constraints),
       ...(s.model.patterns?.length ? { patterns: structuredClone(s.model.patterns) } : {}),
       ...(s.model.offsets?.length ? { offsets: structuredClone(s.model.offsets) } : {}),
+      // The 3D curves in world coordinates: their own are the sketch's component's.
+      ...(s.model.wires?.length ? { wires: s.model.wires.map((w) => worldWire(w, s.component === ROOT_COMPONENT ? null : componentFrame(state.components, s.component))) } : {}),
+      ...(s.model.wireConstraints?.length ? { wireConstraints: structuredClone(s.model.wireConstraints) } : {}),
+      ...(s.model.view ? { options: { ...s.model.view } } : {}),
       closed: s.closed,
       finished: s.finished,
       report: structuredClone(s.report),
@@ -46,4 +55,10 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
       ...(found.error ? { profileError: found.error } : {}),
     };
   });
+}
+
+/** A wire as a view draws it: its polyline and fit points in world coordinates (`frame` its component's placement). */
+function worldWire(w: SketchWire, frame: Frame | null): WireView {
+  const at = (q: Vec3): Vec3 => (frame ? framePoint(frame, q) : [q[0], q[1], q[2]]);
+  return { id: w.id, pts: w.pts.map(at), fit: w.fit.map(at), ...(w.arc ? { arc: true } : {}), ...(w.control ? { control: w.control.degree } : {}) };
 }

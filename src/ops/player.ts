@@ -74,7 +74,9 @@ export interface Fingerprint {
     readonly faces: number;
     readonly edges: number;
   }[];
-  readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number; readonly component?: string }[];
+  /** Each sketch's point and curve ids and its degrees of freedom; with 3D curves, each wire's id and fit points and the
+   *  ids of the 3D constraints (absent without them, so a golden file of a design without them reads as before). */
+  readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number; readonly component?: string; readonly wires?: readonly { readonly id: string; readonly fit: readonly (readonly number[])[] }[]; readonly wire_constraints?: readonly string[] }[];
   readonly conflicts: readonly string[];
   /** Where the components are placed (step A1), when the design has any component: each placement's component, parent,
    *  name, grounding and its row-major 3×4 transform in the parent. */
@@ -112,7 +114,15 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
       faces: b.measures.faces,
       edges: b.measures.edges,
     })),
-    sketches: ops.sketches().map((k) => ({ step: k.stepId, points: k.points.map((p) => p.id), curves: k.curves.map((c) => c.id), dof: k.report.dof, ...(k.component ? { component: k.component } : {}) })),
+    sketches: ops.sketches().map((k) => ({
+      step: k.stepId,
+      points: k.points.map((p) => p.id),
+      curves: k.curves.map((c) => c.id),
+      dof: k.report.dof,
+      ...(k.component ? { component: k.component } : {}),
+      ...(k.wires?.length ? { wires: k.wires.map((w) => ({ id: w.id, fit: w.fit.map((q) => [...q]) })) } : {}),
+      ...(k.wireConstraints?.length ? { wire_constraints: k.wireConstraints.map((c) => c.id) } : {}),
+    })),
     conflicts: s.conflicts.map((c) => c.conflictKey).sort(),
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),

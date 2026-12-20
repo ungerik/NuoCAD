@@ -222,6 +222,14 @@ describe("demos", () => {
 // The plan-scans commands (docs/plans/2026-12-13-plan-scans.md) landed on main while the demos were built: their demo
 // waits (TODOS.md, "Feature demos").
 const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
+  // 3D sketch curves (docs/plans/2026-12-18-3d-sketches.md): their demo comes with the 3D moves (step W2), which make
+  // them something to show.
+  "sketch.options",
+  "sketch.point3d",
+  "sketch.line3d",
+  "sketch.arc3d",
+  "sketch.spline3d",
+  "sketch.spline3d.control_point",
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "solid.emboss",
@@ -277,6 +285,7 @@ describe("demo coverage", () => {
 
 /** Commands a log never names: the queries, undo and redo (head entries) and Cancel Sketch (a retract of its opener). */
 // sketch.redefine lands as an amend of its sketch's sketch.create (owner decision 2026-11-19), never as an op of its own.
+// sketch.create3d lands as a sketch.create and a sketch.options {sketch_3d: true} in one unit (cadops.ts create3d).
 // selection.delete lands as the canvas.delete steps of one unit (src/ops/selectionops.ts); the canvases recording calls it.
 // canvas.decal lands as a canvas.insert step on the face (cadops.ts insertDecal); the decals recording calls it.
 // component.activate and component.activate.parent update session state with no log entry; component.from_bodies lands
@@ -285,7 +294,7 @@ describe("demo coverage", () => {
 // 2026-12-20: a move is no step); component.paste_new lands a copy of the component's steps in one unit;
 // component.mirror lands occurrence.copy (as instance) or component.create and component.mirror.body steps (as
 // opposite_hand). occurrences.calls.json calls all five.
-const NOT_LOGGED: ReadonlySet<string> = new Set(["inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror"]);
+const NOT_LOGGED: ReadonlySet<string> = new Set(["sketch.create3d", "inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror"]);
 /** Commands and entry kinds no recording covers yet. The list may only shrink: a recording that covers one fails this
  *  test until its name goes, and a new command fails it until a recording covers it (tests/sessions/README.md). */
 const UNCOVERED: ReadonlySet<string> = new Set(["entry:resolution"]);
