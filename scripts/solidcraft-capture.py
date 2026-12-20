@@ -353,6 +353,12 @@ class Recorder:
         self.stop_flag.set()
         self.t.join()
         self.conn.close()
+        try:
+            return self.encode(out, gif_width)
+        finally:
+            shutil.rmtree(self.frames, ignore_errors=True)
+
+    def encode(self, out, gif_width):
         if self.error:
             raise self.error
         if len(self.times) < 2:
@@ -372,7 +378,6 @@ class Recorder:
             gif = out.with_suffix(".gif")
             ffmpeg(["-i", str(out), "-vf", f"fps=10,scale={gif_width}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4", str(gif)])
             written.append(gif)
-        shutil.rmtree(self.frames, ignore_errors=True)
         return written
 
 
@@ -385,10 +390,16 @@ def ffmpeg(args):
 
 
 def crop_png(path, crop, scale):
+    if not shutil.which("ffmpeg"):
+        raise EnvError("ffmpeg is missing (a crop needs it): brew install ffmpeg")
     x, y, w, h = (round(v * scale) for v in crop)
     tmp = path.with_suffix(".full.png")
     path.rename(tmp)
-    ffmpeg(["-i", str(tmp), "-vf", f"crop={w}:{h}:{x}:{y}", str(path)])
+    try:
+        ffmpeg(["-i", str(tmp), "-vf", f"crop={w}:{h}:{x}:{y}", str(path)])
+    except BaseException:
+        tmp.replace(path)  # the uncropped still keeps its name
+        raise
     tmp.unlink()
 
 
@@ -457,8 +468,8 @@ def run_step(c, app, step, out, state):
         raise_window(app.pid)
         r = c.ok("ui.screenshot", {"path": str(path)})
         if step.get("crop"):
-            win = c.ok("ui.inspect").get("window_size") or state["size"]
-            crop_png(path, step["crop"], png_width(path) / win[0] if step.get("crop_scale") is None else step["crop_scale"])
+            scale = step.get("crop_scale") or png_width(path) / state["size"][0]
+            crop_png(path, step["crop"], scale)
         return [path], r
     if kind == "render":
         path = inside(out, v)
@@ -512,14 +523,16 @@ def replay(c, app, o):
         spin = threading.Thread(target=orbit_for, args=(app, 1e9, float(o["orbit"]), stop), daemon=True)
         spin.start()
     t0 = time.time()
-    for i in range(1, steps + 1):
-        pos = round(n * i / steps)
-        c.ok("engine.execute", {"command": "timeline.roll_to", "params": {"position": pos} if pos < n else {}})
-        time.sleep(max(0.0, t0 + seconds * i / steps - time.time()))
-    time.sleep(float(o.get("hold", 2)))
-    stop.set()
-    if spin:
-        spin.join()
+    try:
+        for i in range(1, steps + 1):
+            pos = round(n * i / steps)
+            c.ok("engine.execute", {"command": "timeline.roll_to", "params": {"position": pos} if pos < n else {}})
+            time.sleep(max(0.0, t0 + seconds * i / steps - time.time()))
+        time.sleep(float(o.get("hold", 2)))
+    finally:
+        stop.set()
+        if spin:
+            spin.join()
     return {"features": n, "steps": steps}
 
 
@@ -545,7 +558,7 @@ def load_shot(path):
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
         raise UsageError(f"the shot's name {name!r} must be letters, digits, '.', '_' or '-'")
     size = shot.get("size", DEFAULT_SIZE)
-    if not (isinstance(size, list | tuple) and len(size) == 2 and all(isinstance(v, int) and v > 0 for v in size)):
+    if not (isinstance(size, (list, tuple)) and len(size) == 2 and all(isinstance(v, int) and v > 0 for v in size)):
         raise UsageError(f'the shot\'s "size" must be [width, height] in points, not {size!r}')
     return shot, name
 
@@ -588,7 +601,7 @@ def run_shot(args):
         start = str((shot_path.parent / start).resolve())
     work = Path(tempfile.mkdtemp(prefix="solidcraft-app-"))
     app = launch(exe, work, start, args.renderer)
-    written, state, failed = [], {"size": size}, None
+    written, state, failed, lost_app = [], {"size": size}, None, False
     try:
         c = app.conn
         version = (c.call("control.capabilities").get("result") or {}).get("version")
@@ -602,20 +615,25 @@ def run_shot(args):
                 files, _ = run_step(c, app, step, out, state)
                 if args.live:
                     time.sleep(args.live)
-            except StepError as e:
-                failed = {"index": i, "step": step, "error": str(e)}
+            except (StepError, EnvError, OSError, ValueError, TypeError, KeyError) as e:
+                # EnvError and OSError: ffmpeg missing, the app gone (exit 3); the rest: a malformed step (exit 1).
+                lost_app = isinstance(e, (EnvError, OSError, json.JSONDecodeError))
+                malformed = not lost_app and not isinstance(e, StepError)
+                failed = {"index": i, "step": step, "error": f"malformed step ({type(e).__name__}: {e})" if malformed else str(e)}
                 path = out / f"failed-step-{i + 1}.png"
-                if c.call("ui.screenshot", {"path": str(path)}).get("ok"):
-                    written.append(path)
-                    failed["screenshot"] = str(path)
+                try:
+                    if c.call("ui.screenshot", {"path": str(path)}).get("ok"):
+                        written.append(path)
+                        failed["screenshot"] = str(path)
+                except (EnvError, OSError):
+                    pass
                 break
             written += files
         if "rec" in state:  # a clip the shot left recording, or one a failed step cut short
             rec = state.pop("rec")
             try:
                 written += rec.stop(state.pop("rec_file"), state.pop("rec_gif"))
-            except (StepError, EnvError) as e:
-                shutil.rmtree(rec.frames, ignore_errors=True)
+            except (StepError, EnvError, OSError) as e:
                 if failed:
                     failed["clip"] = str(e)
                 else:
@@ -644,7 +662,7 @@ def run_shot(args):
         print(p)
     if failed:
         log(f"step {failed['index'] + 1} failed: {failed['error']}")
-        return 1
+        return 3 if lost_app else 1
     log(f"{len(written)} file(s) in {out} (solidcraft {version} at {sha[:12]})")
     return 0
 

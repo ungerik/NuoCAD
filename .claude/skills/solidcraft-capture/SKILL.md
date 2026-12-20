@@ -62,7 +62,7 @@ printed as it runs.
 | `key` | egui key name (`Enter`, `Escape`, `Tab`); `cmd`, `ctrl`, `shift`, `alt` | `ui.key`, pressed and released over two frames |
 | `camera` | `ui.camera` params (`yaw`, `pitch` in radians, `distance`, `target`, `fit`) | moves the view |
 | `wait` / `settle` | seconds / `true` or a limit | sleep / wait until camera, tool, dialog and preview stop changing |
-| `still` | file name; `crop: [x, y, w, h]` in points | `ui.screenshot`: the whole window |
+| `still` | file name; `crop: [x, y, w, h]` in points (needs ffmpeg) | `ui.screenshot`: the whole window |
 | `render` | file name; `width`, `height`, `grid`, `axes`, `labels: "bodies"` | `ui.render`: the model alone, no window chrome, with the window's camera. A `fit` frames for the window's panels and leaves the part off-centre in a render: set `camera` `target` to the part's centre first |
 | `record` | `"start"` (`file`, `fps`, default 10) / `"stop"` (`gif_width`, `hold`) | a real-time MP4 (and GIF) of the window, from `ui.screenshot` frames: about 5 a second on macOS, so a clip shows steps, not smooth motion |
 | `replay` | `true` or `{seconds, steps, orbit, hold}` | plays the open design's timeline from empty to finished (`timeline.roll_to`) in `steps` even steps (default: one per feature) over `seconds` (default 15), turning the camera at `orbit` radians a second |

@@ -6,6 +6,7 @@ JSON line per request to $FAKE_APP_LOG. No window, no geometry, no cargo.
 
 Knobs: FAKE_APP_EXIT=1 exits before listening (a crashing launch); the method `fake.restless` makes
 the camera move on every later ui.inspect, so the window never settles.
+The method `fake.roll_fails` makes every later timeline.roll_to to a position above 0 fail.
 Engine commands: `fail` fails, `timeline.roll_to` has 3 features, anything else succeeds.
 Handles: `toolbar:solid.fillet` and `tab:MODEL`.
 """
@@ -26,7 +27,7 @@ port = int(sys.argv[sys.argv.index("--control") + 1])
 token = os.environ["SOLIDCRAFT_CONTROL_TOKEN"]
 log_path = os.environ.get("FAKE_APP_LOG")
 lock = threading.Lock()
-state = {"size": [800, 500], "yaw": 0.0, "home": True, "tool": None, "restless": False}
+state = {"size": [800, 500], "yaw": 0.0, "home": True, "tool": None, "restless": False, "roll_fails": False}
 
 
 def log(entry):
@@ -81,6 +82,8 @@ def answer(method, p):
         if cmd == "fail":
             raise ValueError("fail: the fake app refuses this command")
         if cmd == "timeline.roll_to":
+            if state["roll_fails"] and "position" in p.get("params", {}) and p["params"]["position"] > 0:
+                raise ValueError("timeline.roll_to: the fake app refuses to roll forward")
             return {"features": 3, "marker": p.get("params", {}).get("position", 3)}
         return {"command": cmd}
     if method == "engine.batch":
@@ -90,6 +93,9 @@ def answer(method, p):
         return {"completed": len(p.get("commands", [])), "results": []}
     if method == "fake.restless":
         state["restless"] = True
+        return {}
+    if method == "fake.roll_fails":
+        state["roll_fails"] = True
         return {}
     if method in ("ui.click", "ui.drag", "ui.key", "ui.text", "ui.agent_cursor", "ui.set", "ui.prefs"):
         return {}

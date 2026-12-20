@@ -969,7 +969,7 @@ cat > "$C/all.json" <<'EOF'
   {"text": "3"}, {"key": "Enter"},
   {"camera": {"yaw": 0.5}},
   {"wait": 0.05}, {"settle": 5},
-  {"still": "s.png"}, {"still": "c.png", "crop": [0, 0, 32, 20]},
+  {"still": "s.png"},
   {"render": "r.png", "width": 50, "height": 30},
   {"replay": {"seconds": 0.3, "orbit": 0.5, "hold": 0}},
   {"orbit": {"angle": 0.1, "seconds": 0.2}},
@@ -981,7 +981,7 @@ import json, sys
 what, path = sys.argv[1], sys.argv[2]
 if what == "manifest":
     m = json.load(open(path))
-    assert m["files"] == ["s.png", "c.png", "r.png"] and m["failed"] is None and m["version"] == "0.0.0-fake", m
+    assert m["files"] == ["s.png", "r.png"] and m["failed"] is None and m["version"] == "0.0.0-fake", m
 elif what == "crop":
     head = open(path, "rb").read(24)
     assert int.from_bytes(head[16:20], "big") == 64, head
@@ -1010,7 +1010,6 @@ expect "capture: --help exits 0" 0 "usage:" -- python3 "$CAP" --help
 expect "capture: an unknown subcommand is usage" 2 "invalid choice" -- python3 "$CAP" bogus
 expect "capture: a shot runs every action against the fake app" 0 "file(s) in" -- python3 "$CAP" shot "$C/all.json" --app "$FAKE_APP" --out "$C/all"
 expect "capture: ... capture.json lists the stills and the render, no failure" 0 "" -- python3 -I "$C/check.py" manifest "$C/all/capture.json"
-expect "capture: ... a crop is in points: half of the 128-pixel still is 64 pixels" 0 "" -- python3 -I "$C/check.py" crop "$C/all/c.png"
 expect "capture: ... each action sent its method" 0 "" -- python3 -I "$C/check.py" methods "$FAKE_APP_LOG"
 expect "capture: ... replay rolled the timeline to 0, then to the end" 0 "" -- python3 -I "$C/check.py" replay "$FAKE_APP_LOG"
 expect "capture: ... the app got its own settings folder, update checks off, and --sample" 0 "" -- python3 -I "$C/check.py" env "$FAKE_APP_LOG"
@@ -1067,6 +1066,35 @@ expect "capture: ... and leaves that process running" 0 "" -- kill -0 "$SLEEPER"
 expect "capture: ... and a work folder it did not make" 0 "" -- test -d "$C/not-an-app-folder"
 kill "$SLEEPER" 2>/dev/null || true
 wait "$SLEEPER" 2>/dev/null || true
+# Review fixes (pass 2): a step that fails in any way still settles capture.json; the crop needs ffmpeg
+# and says so without losing the still; a malformed step is a failed step, not a traceback; a clip
+# that cannot be made leaves no frames; a replay whose roll fails stops its orbit.
+cat >> "$C/check.py" <<'PYEOF'
+if what == "noff":
+    m = json.load(open(path))
+    assert m["failed"]["index"] == 0 and "ffmpeg is missing" in m["failed"]["error"], m
+if what == "rollfail":
+    m = json.load(open(path))
+    assert m["failed"]["index"] == 1 and "roll forward" in m["failed"]["error"], m
+PYEOF
+mkdir -p "$C/noffbin"
+ln -sf "$(command -v python3)" "$C/noffbin/python3"
+if PATH="$C/noffbin:/usr/bin:/bin" command -v ffmpeg >/dev/null; then
+  printf '  skip capture: no-ffmpeg fixtures (ffmpeg in /usr/bin)\n' >&2
+else
+  printf '{"size": [64, 40], "steps": [{"still": "c.png", "crop": [0, 0, 32, 20]}]}\n' > "$C/noff.json"
+  expect "capture: a crop without ffmpeg is an environment error" 3 "ffmpeg is missing" -- env PATH="$C/noffbin:/usr/bin:/bin" python3 "$CAP" shot "$C/noff.json" --app "$FAKE_APP" --out "$C/noff"
+  expect "capture: ... the uncropped still keeps its name" 0 "" -- test -f "$C/noff/c.png"
+  expect "capture: ... and capture.json names the step" 0 "" -- python3 -I "$C/check.py" noff "$C/noff/capture.json"
+fi
+printf '{"size": [64, 40], "steps": [{"wait": "abc"}]}\n' > "$C/malformed.json"
+expect "capture: a malformed step fails its step, not with a traceback" 1 "malformed step" -- python3 "$CAP" shot "$C/malformed.json" --app "$FAKE_APP" --out "$C/malformed"
+printf '{"size": [64, 40], "steps": [{"record": "start", "file": "c.mp4", "fps": 1}, {"record": "stop", "hold": 0}]}\n' > "$C/short.json"
+expect "capture: a clip too short to make fails its step" 1 "fewer than two frames" -- python3 "$CAP" shot "$C/short.json" --app "$FAKE_APP" --out "$C/short"
+expect "capture: ... and leaves no frames" 0 "" -- test ! -e "$C/short/.frames"
+printf '{"size": [64, 40], "steps": [{"control": "fake.roll_fails"}, {"replay": {"seconds": 0.2, "orbit": 0.5, "hold": 0}}]}\n' > "$C/rollfail.json"
+expect "capture: a replay whose roll fails fails its step" 1 "roll forward" -- python3 "$CAP" shot "$C/rollfail.json" --app "$FAKE_APP" --out "$C/rollfail"
+expect "capture: ... and capture.json names the step" 0 "" -- python3 -I "$C/check.py" rollfail "$C/rollfail/capture.json"
 expect "capture: an app that exits at launch is an environment error" 3 "the app exited (7)" -- env FAKE_APP_EXIT=1 python3 "$CAP" shot "$C/exec.json" --app "$FAKE_APP" --out "$C/crash"
 expect "capture: ... no app folder is left behind by the shots so far" 0 "" -- sh -c "test -z \"\$(ls '$TMPDIR')\""
 expect "capture: a revision the upstream checkout lacks is an environment error" 3 "is not a commit in" -- python3 "$CAP" build --repo "$FAKE" --rev deadbeef
@@ -1087,11 +1115,14 @@ OPENED=$(ls -d "$TMPDIR"/solidcraft-app-*)
 expect "capture: ... that close quits and removes" 0 "" -- sh -c "python3 '$CAP' close '$OPENED' && test ! -e '$OPENED'"
 expect "capture: ctl without a session is an environment error" 3 "no session.json" -- python3 "$CAP" ctl "$C/live" ui.inspect
 if command -v ffmpeg >/dev/null; then
+  printf '{"size": [64, 40], "steps": [{"still": "c.png", "crop": [0, 0, 32, 20]}]}\n' > "$C/crop.json"
+  expect "capture: a cropped still" 0 "file(s) in" -- python3 "$CAP" shot "$C/crop.json" --app "$FAKE_APP" --out "$C/crop"
+  expect "capture: ... a crop is in points: half of the 128-pixel still is 64 pixels" 0 "" -- python3 -I "$C/check.py" crop "$C/crop/c.png"
   printf '{"size": [64, 40], "steps": [{"record": "start", "file": "c.mp4", "fps": 20}, {"wait": 0.4}, {"record": "stop", "gif_width": 32}]}\n' > "$C/rec.json"
   expect "capture: a clip is an MP4 and a GIF" 0 "c.gif" -- python3 "$CAP" shot "$C/rec.json" --app "$FAKE_APP" --out "$C/rec"
   expect "capture: ... the frames folder is gone afterwards" 0 "" -- test ! -e "$C/rec/.frames"
 else
-  printf '  skip capture: clip fixtures (no ffmpeg)\n' >&2
+  printf '  skip capture: crop and clip fixtures (no ffmpeg)\n' >&2
 fi
 unset FAKE_APP_LOG
 if [ -n "$OLD_TMPDIR" ]; then export TMPDIR="$OLD_TMPDIR"; else unset TMPDIR; fi
