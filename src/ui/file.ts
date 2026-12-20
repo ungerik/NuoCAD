@@ -365,9 +365,9 @@ function browserIO(): FileIO {
 }
 
 /** Sends `message` to a project worker (src/project/worker.ts) and answers what it posts back, read by `answer`; the
- *  worker ends once it has answered. Where the page may not start one (a CSP without worker-src throws here), it does
- *  not load, or its answer cannot be deserialized, `onPage` does the work on the page instead (and what it throws, the
- *  answer throws). */
+ *  worker ends once it has answered. Where the page may not start one (a CSP without worker-src throws here), the
+ *  message cannot be sent (a project too large to copy throws a DataCloneError), the worker does not load, or its
+ *  answer cannot be deserialized, `onPage` does the work on the page instead (and what it throws, the answer throws). */
 function inWorker<T>(message: unknown, answer: (data: unknown) => T, onPage: () => T): Promise<T> {
   return new Promise((resolve, reject) => {
     const here = () => {
@@ -390,6 +390,10 @@ function inWorker<T>(message: unknown, answer: (data: unknown) => T, onPage: () 
     worker.onmessage = (e: MessageEvent) => done(() => resolve(answer(e.data)));
     // An answer that cannot be deserialized would otherwise leave Open or Save waiting for good.
     worker.onerror = worker.onmessageerror = () => done(here);
-    worker.postMessage(message);
+    try {
+      worker.postMessage(message);
+    } catch {
+      done(here);
+    }
   });
 }

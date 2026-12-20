@@ -141,10 +141,10 @@ export function partZipBytes(name: string, bytes: Uint8Array): number {
   return partLevel(name) === 0 ? bytes.length : deflateSync(bytes, { level: 6 }).length;
 }
 
-/** The most bytes a part's data can take in the project file: a deflate that finds nothing to shorten stores its input
- *  in blocks of at most 65,535 bytes with 5 bytes of framing each. */
+/** The most bytes a part's data can take in the project file: fflate's own bound, the buffer its deflate writes into
+ *  (it ends a block after about 7,000 literals, and a block that does not shorten its input costs 5 bytes more). */
 export function partZipBytesAtMost(bytes: number): number {
-  return bytes + 5 * Math.max(1, Math.ceil(bytes / 65_535));
+  return bytes + 5 * (1 + Math.ceil(bytes / 7000));
 }
 
 /** The bytes a project file of parts with these names takes besides the parts' data: each part's local header (30 bytes)

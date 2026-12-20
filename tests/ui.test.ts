@@ -5577,10 +5577,10 @@ describe("replay review fixes, round 4", () => {
 
   // Value: protects=the browser's Open reads the file in src/project/worker.ts, and Save writes it there (a STEP
   // asset deflates for seconds, which froze the page), the same bytes as on the page and a bounds refusal the same; on
-  // the page when the worker cannot load, cannot start or answers what cannot be read; the worker ended either way;
-  // fails_when=a worker error or a garbled answer leaves Open or Save waiting forever, a blocked worker fails them, a
-  // worker outlives its answer, its URL names no file, the worker's file differs from the page's, or its refusal is
-  // lost; why_new=the read tests replace the whole FileIO, so the browser's read never ran; the final read-only review
+  // the page when the worker cannot load, cannot start, cannot be sent the project or answers what cannot be read; the
+  // worker ended either way; fails_when=a worker error, a garbled answer or a message that cannot be sent leaves Open
+  // or Save waiting forever or failed, a blocked worker fails them, a worker outlives its answer, its URL names no file,
+  // the worker's file differs from the page's, or its refusal is lost; why_new=the read tests replace the whole FileIO, so the browser's read never ran; the final read-only review
   // of PR #66 found Save deflating on the page; seam=none; no_claim=a browser's module-worker loading, the bundler's
   // worker chunk, structured cloning and transfer.
   it("reads and writes a design file in a worker, and on the page when the worker cannot load", async () => {
@@ -5602,7 +5602,8 @@ describe("replay review fixes, round 4", () => {
     const scope: { onmessage: Handler; postMessage(m: unknown): void } = { onmessage: null, postMessage: (m) => void setTimeout(() => current?.onmessage?.({ data: m }), 0) };
     // loads: the real worker answers · fails: it does not load · garbles: its answer cannot be deserialized ·
     // blocked: the page may not start a worker at all (a CSP without worker-src).
-    let mode: "loads" | "fails" | "garbles" | "blocked" = "loads";
+    // copies: the message cannot be sent (a project too large to copy).
+    let mode: "loads" | "fails" | "garbles" | "blocked" | "copies" = "loads";
     let ended = 0;
     const urls: URL[] = [];
     const posted: unknown[] = [];
@@ -5616,6 +5617,7 @@ describe("replay review fixes, round 4", () => {
         current = this;
       }
       postMessage(bytes: unknown) {
+        if (mode === "copies") throw new DOMException("Data cannot be cloned, out of memory.", "DataCloneError");
         posted.push(bytes);
         setTimeout(() => {
           if (mode === "loads") scope.onmessage?.({ data: bytes });
@@ -5668,7 +5670,11 @@ describe("replay review fixes, round 4", () => {
       mode = "garbles";
       expect(await saveCopyWithoutSessions()).toBe(true);
       expect(ended).toBe(6);
-      expect(written).toHaveLength(4);
+      // ... or the project cannot be sent to it, the worker ended all the same.
+      mode = "copies";
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      expect(ended).toBe(7);
+      expect(written).toHaveLength(5);
       for (const b of written) expect(readDesignFile(b)).toMatchObject({ ok: true, zip: true });
       // A project past the bounds (more parts than a project may hold): the worker's refusal is Save's, nothing written.
       mode = "loads";
@@ -5677,7 +5683,18 @@ describe("replay review fixes, round 4", () => {
       useStore.setState({ doc: { ...useStore.getState().doc, project: { ...newProject(""), files: many } } });
       expect(await saveCopyWithoutSessions()).toBe(false);
       expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("more than the 10000 a project may hold") });
-      expect([written.length, ended]).toEqual([4, 7]);
+      expect([written.length, ended]).toEqual([5, 8]);
+      // Value: protects=a save the page writes itself (no worker, or one whose answer is lost) past the bounds is refused
+      // in words too, Save returning; fails_when=the page's writeProject throws out of the worker's error handler, so the
+      // refusal is lost and Save waits for good; why_new=the refusal above came from a worker that answered; seam=none;
+      // no_claim=a worker that throws something other than the bounds' refusal (a browser's onerror).
+      for (const m of ["garbles", "blocked"] as const) {
+        mode = m;
+        useStore.getState().say("", false);
+        expect(await saveCopyWithoutSessions(), m).toBe(false);
+        expect(useStore.getState().status, m).toMatchObject({ error: true, text: expect.stringContaining("more than the 10000 a project may hold") });
+      }
+      expect([written.length, ended]).toEqual([5, 9]);
     } finally {
       vi.unstubAllGlobals();
       setFileIO(null);

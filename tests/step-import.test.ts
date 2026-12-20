@@ -597,6 +597,54 @@ describe("file.insert_step", () => {
     expect(checks).toBe(count);
   });
 
+  // Value: protects=a solid an assembly places by a transform keeps its own name: the reader's placed solid and the
+  // entity's bare one hash alike; fails_when=partnerHash hashes the shape with its location, so each placed solid finds
+  // no entity and takes the fallback name; why_new=the grid test's solids sit unplaced in one part; seam=none (XCAF
+  // writes the assembly, file.insert_step reads it); no_claim=a reversed instance (orientation) and one part placed twice.
+  it("names each solid an assembly places after its own entity", () => {
+    // OCCT's own XCAF calls, which the kernel does not wrap: the test writes the assembly as another CAD system would.
+    const o = getOC() as unknown as Record<string, any>;
+    const sketch = emptySketch();
+    const corners = [[0, 0], [8, 0], [8, 8], [0, 8]].map((p) => addPoint(sketch, p as [number, number]).id);
+    corners.forEach((p, k) => addLine(sketch, p, corners[(k + 1) % 4]!));
+    const profiles = findProfiles(sketch).profiles;
+    const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
+    // Two parts, Short (8 × 8 × 5, 320 mm³) and Tall (8 × 8 × 9, 576 mm³), each placed in the assembly by a translation.
+    const parts = [["Short", 5], ["Tall", 9]] as const;
+    const text = (t: string) => new o.TCollection_ExtendedString(t, true);
+    const doc = new o.TDocStd_Document(text("XmlOcaf"));
+    const tool = o.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
+    const assembly = tool.NewShape();
+    o.TDataStd_Name.Set(assembly, text("Rig"));
+    parts.forEach(([name, distance], k) => {
+      const solid = (kernel.extrude(profiles, frame, { type: "distance", distance, direction: "positive" }).body as unknown as { shape: { wrapped: unknown } }).shape.wrapped;
+      const builder = new o.TopoDS_Builder();
+      const part = new o.TopoDS_Compound();
+      builder.MakeCompound(part);
+      builder.Add(part, solid);
+      const label = tool.AddShape(part, false, false);
+      o.TDataStd_Name.Set(label, text(`${name} part`));
+      o.TDataStd_Name.Set(tool.AddSubShape(label, solid), text(name));
+      const move = new o.gp_Trsf();
+      move.SetTranslation(new o.gp_Vec(30 * (k + 1), 15 * k, 0));
+      tool.AddComponent(assembly, label, new o.TopLoc_Location(move));
+    });
+    tool.UpdateAssemblies();
+    const file = "/nuocad-test-assembly.step";
+    const writer = new o.STEPCAFControl_Writer(new o.XSControl_WorkSession(), false);
+    writer.SetNameMode(true);
+    o.Interface_Static.SetIVal("write.step.schema", 5);
+    o.Interface_Static.SetIVal("write.stepcaf.subshapes.name", 1);
+    expect(writer.Perform(doc, file, new o.Message_ProgressRange())).toBe(true);
+    const step = new TextDecoder().decode(o.FS.readFile(file) as Uint8Array);
+    o.FS.unlink(file);
+    // The file places its parts: each solid comes back where the assembly put it, not where its part holds it.
+    expect(step).toContain("NEXT_ASSEMBLY_USAGE_OCCURRENCE");
+    const { ops, asset } = withAsset(step);
+    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
+    expect(bodies(ops).sort()).toEqual([["Short", 320], ["Tall", 576]]);
+  });
+
   // Value: protects=an import while a sketch is being edited is refused, file.import_body as Disabled and file.insert_step
   // as a whole unit, landing nothing and leaving the sketch open (the app disables Insert STEP then; an agent may still
   // call it); fails_when=the import lands its component or a body in the middle of the sketch session, or closes the
@@ -851,6 +899,29 @@ describe("an agent and the app sharing one runtime", () => {
     const landed = await callTool(tools, "execute", { id: "file.insert_step", params: { path: asset, name: "Shared" }, intent: "the app's import", expected_revision: await revision() }, ctx);
     expect(landed.structured).toMatchObject({ created_bodies: ["Box", "Peg"] });
   });
+
+  // Value: protects=a refused batch that put one file in twice (two steps naming it) lets go of both adds, so the file
+  // leaves the runtime; fails_when=the batch lets go of each name once (its list deduplicated) and the counted second add
+  // keeps a refused file of up to 256 MiB until the design closes; why_new=the other tests add a file once per call;
+  // seam=none (the batch tool over the runtime's asset.add and asset.drop); no_claim=a batch whose steps land.
+  it("lets go of every add a refused batch made of one file", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-batch-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const step = twoBoxesStep("Twice");
+    fs.writeFileSync(path.join(dir, "Twice.step"), step);
+    const asset = `assets/${createHash("sha256").update(step).digest("hex")}.step`;
+    const ctx = toolContext(await loadCadRuntime());
+    const tools = nuocadTools({ stepFiles: nodeStepReader({ root: dir }) });
+    const revision = ((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision;
+    const steps = [
+      { id: "file.insert_step", params: { path: "Twice.step", name: "First" } },
+      { id: "file.insert_step", params: { path: "Twice.step", body_index: 9, name: "Second" } },
+    ];
+    const r = await callTool(tools, "batch", { steps, intent: "the file twice, the second past its bodies", expected_revision: revision }, ctx);
+    expect(r.structured).toMatchObject({ error: { code: "BadParams" } });
+    expect(((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision).toBe(revision);
+    expect(await ctx.request({ kind: "asset", name: asset })).toMatchObject({ kind: "asset", ok: false });
+  });
 });
 
 describe("the MCP server's confined reads", () => {
@@ -938,6 +1009,28 @@ describe("asset.drop", () => {
     expect(ops.dropAsset(spare)).toBe(false);
     expect(ops.dropAsset(spare)).toBe(true);
     expect(ops.assets.has(spare)).toBe(false);
+    // The app's import lands first, then the agent's call is refused: the file its step names stays.
+    const third = new TextEncoder().encode(twoBoxesStep("Third"));
+    const named = must(ops.addAsset(third)).asset;
+    must(ops.addAsset(third));
+    must(ops.execute("file.insert_step", { path: named }, meta(ops, "the app's second import")));
+    expect(ops.dropAsset(named)).toBe(false);
+    expect(ops.assets.has(named)).toBe(true);
+  });
+
+  // Value: protects=files added for steps not yet landed (a batch's earlier steps, another client's call) count toward
+  // what a save will write, so two adds that each fit but together do not are not both taken; fails_when=add counts only
+  // the files the log names, a batch of two large imports lands, and every later save refuses the design; why_new=the
+  // ship review of this branch (Red Team); seam=AssetStore.saveRefusal with the add counts; no_claim=an add whose
+  // caller neither names the asset nor lets it go, which counts until the design closes.
+  it("counts the files other adds hold for steps not yet landed", () => {
+    const [a, b] = ["A", "B"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
+    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: Math.round(a!.length * 1.5), file: MAX_PART_BYTES }) });
+    const first = must(ops.addAsset(a!)).asset;
+    expect(ops.addAsset(b!)).toMatchObject({ ok: false, error: { what: expect.stringContaining("with this file") } });
+    // Once the first add is let go, the second file fits.
+    expect(ops.dropAsset(first)).toBe(true);
+    must(ops.addAsset(b!));
   });
 
   // Value: protects=asset.add and Save check one bound: a file is refused exactly when a save of the design with it
@@ -990,6 +1083,30 @@ describe("asset.drop", () => {
     const fits = noisyPng(room - head, 101);
     expect(save([`assets/${createHash("sha256").update(fits).digest("hex")}.png`, fits])).toBe(bounds.file);
     expect(ops.addAsset(fits).ok).toBe(true);
+  });
+
+  // Value: protects=a STEP file that does not compress is refused exactly when a save would refuse it, the quick
+  // estimate that skips the deflate never under the bytes fflate writes; fails_when=the estimate assumes 65,535-byte
+  // stored blocks (fflate ends a block after about 7,000 literals, 5 bytes each) and a file one save refuses is taken;
+  // why_new=the ship coverage audit of this branch found it; the test above adds images, which are stored;
+  // seam=AssetStore bounds; no_claim=session tracks and notes, which the runtime does not hold.
+  it("refuses a STEP file that does not compress exactly when a save would", () => {
+    const head = new TextEncoder().encode("ISO-10303-21;\n");
+    const step = new Uint8Array(head.length + 1_000_000);
+    step.set(head);
+    let x = 12345;
+    for (let i = head.length; i < step.length; i++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      step[i] = x >>> 24;
+    }
+    const name = `assets/${createHash("sha256").update(step).digest("hex")}.step`;
+    const log = serializeLog([], new Date(0).toISOString());
+    // What a save of an empty design holding the file writes.
+    const saved = writeProject({ ...newProject(log), files: new Map([[name, step]]) }).length;
+    for (const file of [saved - 1, saved]) {
+      const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: MAX_PART_BYTES, file }) });
+      expect(ops.addAsset(step).ok, `the file's bound is ${file}, a save writes ${saved}`).toBe(file >= saved);
+    }
   });
 
   // Value: protects=a design never takes on more files than its project file can hold: the files its log names (an

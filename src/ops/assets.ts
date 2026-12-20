@@ -77,8 +77,9 @@ export class AssetStore {
 
   /** An image's or a STEP file's bytes in (asset.add): a STEP file (ISO 10303-21 text, isStepFile) as a STEP asset,
    *  anything else checked as a canvas image (addImage). `kept` names the assets a save keeps now (the ones the log
-   *  names) and `log` is the log a save writes: a file a save of them would refuse (saveRefusal) is refused and not
-   *  kept. Each add is counted until the caller lets it go (release). */
+   *  names) and `log` is the log a save writes: a file a save of them, of the files other adds hold for a step not yet
+   *  landed, and of it would refuse (saveRefusal) is refused and not kept. Each add is counted until the caller lets it
+   *  go (release). */
   add(bytes: unknown, kept: Iterable<string> = [], log = ""): Result<Asset> {
     const before = this.held.size;
     const r = bytes instanceof Uint8Array && isStepFile(bytes) ? this.addStep(bytes) : this.addImage(bytes);
@@ -93,7 +94,9 @@ export class AssetStore {
   }
 
   /**
-   * Why a save would refuse the design with `asset` beside the assets `kept` names and the log `log`, or null: the bounds
+   * Why a save would refuse the design with `asset` beside the assets `kept` names, the ones other adds hold (a batch's
+   * earlier steps, another client's call: a save keeps them once their steps land, and the log never lets a named
+   * asset go) and the log `log`, or null: the bounds
    * writeProject checks (container.ts partsRefusal and fileRefusal), one bound for both, with the parts writeProject
    * writes that the store knows (the least manifest, the log, the assets) and the zip's framing of them. The parts a
    * save adds that the store does not know (session tracks, export evidence, voice notes, a fuller manifest) only add
@@ -103,7 +106,7 @@ export class AssetStore {
    */
   private saveRefusal(asset: string, kept: Iterable<string>, log: string): string | null {
     const base = baseParts(log);
-    const names = [...new Set([...kept, asset])].filter((n) => this.held.has(n)).sort();
+    const names = [...new Set([...kept, ...this.adds.keys(), asset])].filter((n) => this.held.has(n)).sort();
     const parts: (readonly [string, number])[] = [...base.map(([n, b]) => [n, b.length] as const), ...names.map((n) => [n, this.held.get(n)!.length] as const)];
     const refused = partsRefusal(parts, this.bounds);
     if (refused) return refused;
