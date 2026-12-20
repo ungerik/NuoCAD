@@ -943,10 +943,13 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 - **The link is a value of the import step:** `link: { file, relative? }`. `file` is the outside file's absolute path
   as the host read it (upstream stores the same). `relative` is the same file relative to the project file's folder,
   written when the design has a project file and the linked file lies in that folder or below it. A host looks at both
-  places: `relative` against the project file's folder, and `file`. Where only one holds a file, that is the link's
-  file, so a project folder moved as a whole keeps its links and a Save As into another folder still finds each file at
-  its absolute path. Where both hold files and their bytes differ, the link is `ambiguous`: `component.links` names both,
-  the badge shows Changed, and Update Links leaves it alone until a Relink picks one. Nothing in the log is
+  places: `relative` against the project file's folder, and `file`. Where only one holds a file and its bytes are the
+  copy's, that is the link's file. Where only `relative` holds a file, `file` is gone and the bytes differ, the file at
+  `relative` may be an unrelated one beside a project saved elsewhere, so the link is `ambiguous`. Otherwise the one
+  file found is the link's file, so a project folder moved as a whole keeps its links and a Save As into another
+  folder still finds each file at its absolute path. Where both hold files and their bytes differ, the link is
+  `ambiguous` too. An ambiguous link's `component.links` entry names the paths, its badge shows Changed, and Update
+  Links leaves it alone until a Relink picks the file. Nothing in the log is
   written again on Save As: the log is append-only, and an amend there would let undo bring back a path meant for the
   old folder. The app in a browser knows no path: it writes the file's name as `file` and a new random `handle` id,
   and keeps the file's handle in the browser under that id ("In the browser").
@@ -1026,8 +1029,8 @@ and answers most of those conflicts itself:
     and a corner with a sibling of the same faces do not follow; references to them stay conflicts. An `edge:<k>` (an
     edge with one face) cannot be picked (`numberedRole` refuses it) but may stand in a log written by hand; it does
     not follow either.
-- **Rebinds, recorded in the same unit.** The references a step holds now are read from its params (the references
-  its command names, as `stepRefs` in `src/ops/links.ts` reads them). For each, the phase takes the effective binding:
+- **Rebinds, recorded in the same unit.** The references a step holds now are read from its params (every face, edge
+  and corner reference at any depth, as `entityRefsIn` in `src/ops/sources.ts` reads them for `decided.sources`). For each, the phase takes the effective binding:
   the role an earlier resolution rebound it to, with that resolution's sources, if one did; else its own, with the
   step's `decided.sources`. A reference first made to a modelled body and rebound to an imported one is found this way,
   its sources only in the resolution. Where the new file makes the binding stale, the phase matches its role in the
