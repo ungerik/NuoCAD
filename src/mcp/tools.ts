@@ -203,7 +203,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  its bytes put in the design's assets, and the params naming the asset. A new STEP or mesh import (`nameFromFile`;
    *  an amend keeps the name it has) is named after the file when the params give no name. Other params come back as
    *  they are; `added` names the asset put in (dropped again when the call is refused). */
-  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true): Promise<Result<{ params: Record<string, unknown>; added: string | null }>> => {
+  const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true, linked = false): Promise<Result<{ params: Record<string, unknown>; added: string | null }>> => {
     const stl = typeof id === "string" && STL_INPUT_COMMANDS.has(id);
     const step = typeof id === "string" && STEP_PATH_COMMANDS.has(id);
     const mesh = typeof id === "string" && (MESH_PATH_COMMANDS.has(id) || stl);
@@ -217,8 +217,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     // characters a name holds.
     const stem = file.split(/[\\/]/u).at(-1)!.replace(/\.[^.]*$/u, "").slice(0, 200).trim();
     // A STEP file read by its path stays linked (step A3a): the import records where it was read, so Update Links reads it
-    // again. Default for a new import; an amend links only when asked (`link: true`). `link: false` keeps a copy only.
-    const linkIt = step && read.file !== undefined && (params["link"] === true || (nameFromFile && params["link"] === undefined));
+    // again. Default for a new import; an amend links when asked (`link: true`) or when its import is linked already
+    // (`linked`): the record follows the file the import reads now, or the next Update Links would read the old file
+    // back over it. `link: false` keeps a copy only.
+    const linkIt = step && read.file !== undefined && (params["link"] === true || ((nameFromFile || linked) && params["link"] === undefined));
     const record = linkIt ? { link: { file: read.file!, ...(read.relative ? { relative: read.relative } : {}) } } : {};
     const named = (asset: string): Record<string, unknown> => ({ ...params, [key]: asset, ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}), ...record });
     // A read leaves the design as it found it: an STL the design holds already is used as it is, not put in and let go.
@@ -509,7 +511,13 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
           const state = await ctx.state();
           command = state.ok ? state.value.steps.find((s) => s.stepId === args["step_id"])?.command : undefined;
         }
-        const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false);
+        // An import linked already stays linked, to the file read now (step A3a).
+        let linked = false;
+        if (command === "file.insert_step" && params.value["link"] === undefined) {
+          const links = await ctx.read("component.links", {});
+          linked = links.ok && ((links.value.value as { links?: { step?: unknown }[] }).links ?? []).some((l) => l.step === args["step_id"]);
+        }
+        const withAsset = await withImageAsset(ctx, command, params.value, "/params/path", false, linked);
         if (!withAsset.ok) return refusal(withAsset.error);
         return mutation(ctx, { op: "amend", stepId: args["step_id"] as string, params: withAsset.value.params }, meta, withAsset.value.added ? [withAsset.value.added] : []);
       },

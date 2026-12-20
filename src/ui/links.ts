@@ -415,6 +415,9 @@ export async function updateLinks(links: readonly LinkEntry[]): Promise<LinkOutc
     return settle({ text: `Update Links: ${r.error.what.replace(/^component\.apply_link_update: /u, "")}`, error: true, report: [], failed, unchanged });
   }
   const lu = r.result.link_update;
+  // The copy of a file the update did not take is let go (dropAsset keeps an asset the log names).
+  const notTaken = new Set((lu?.failed ?? []).map((f) => f.component));
+  for (const u of updates) if (notTaken.has(links.find((l) => l.step === u.step)?.component ?? "")) await s.dropAsset(u.path);
   const all = [...failed, ...(lu?.failed ?? [])];
   const updated = updates.length - (lu?.failed.length ?? 0);
   return settle({ text: updateText(updated, unchanged.length, all), error: all.length > 0, report: lu?.report ?? [], failed: all, unchanged });

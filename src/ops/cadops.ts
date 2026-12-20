@@ -4224,14 +4224,19 @@ export class PilotCadOps implements CadOps {
       if (locked) return fail(locked);
       const ext = REGISTRY.get(target.value.command);
       // An import amended to another file is matched as a linked file's update is (decision 55): parts, placements, bodies
-      // and faces found again keep their steps and the references into them.
-      if (ext?.id === "file.insert_step" && params !== null && typeof params === "object" && !Array.isArray(params) && typeof params["path"] === "string") {
-        const current = this.folded.steps.find((s) => s.stepId === stepId)!.params["path"];
+      // and faces found again keep their steps and the references into them. So is an amend of which bodies it takes
+      // (body_index, flatten, up) once a matching wrote its maps: the builder takes only the bodies and parts they name.
+      if (ext?.id === "file.insert_step" && params !== null && typeof params === "object" && !Array.isArray(params) && (params["path"] === undefined || typeof params["path"] === "string")) {
+        const held = this.folded.steps.find((s) => s.stepId === stepId)!.params;
+        const current = held["path"];
         // Values the matching reads (body_index, flatten, up) must be plain: an expression among them is rebuilt as X2 did.
         const plain = ["body_index", "flatten", "up"].every((k) => params[k] === undefined || params[k] === null || typeof params[k] !== "string" || k === "up");
-        if (params["path"] !== current && plain) {
-          const { path: file, link, body_index, ...extra } = params;
-          return this.linkUpdate("amend", [{ step: stepId, path: file as string, ...(link !== undefined ? { link: link as LinkRecord | null } : {}), ...(typeof body_index === "number" ? { body_index } : {}), ...(body_index === null ? { extra: { ...extra, body_index: null } } : Object.keys(extra).length ? { extra } : {}) }], meta);
+        const reselects = held["bodies"] !== undefined && ["body_index", "flatten", "up"].some((k) => params[k] !== undefined);
+        const file = typeof params["path"] === "string" ? params["path"] : current;
+        if (plain && typeof file === "string" && (file !== current || reselects)) {
+          const { path: _path, link, body_index, ...extra } = params;
+          void _path;
+          return this.linkUpdate("amend", [{ step: stepId, path: file, ...(link !== undefined ? { link: link as LinkRecord | null } : {}), ...(typeof body_index === "number" ? { body_index } : {}), ...(body_index === null ? { extra: { ...extra, body_index: null } } : Object.keys(extra).length ? { extra } : {}) }], meta);
         }
       }
       if (ext?.build) return this.rebuildExtension(ext, stepId, params, meta);
@@ -5256,6 +5261,8 @@ export class PilotCadOps implements CadOps {
       // What each import left before: its generated steps by local, the placements the user moved since.
       const before = new Map(work.map((w) => [w.step.stepId, this.generatedByLocal(w.step.stepId)]));
       const userMoved = new Map(work.map((w) => [w.step.stepId, this.movedPlacements(insert, w.step)]));
+      // How each body step read its file before the rebuild (an amend of `up` reads the new file another way).
+      const readBefore = new Map(this.folded.steps.filter((s) => s.command === "file.import_body" && s.owner !== undefined && work.some((w) => w.step.stepId === s.owner)).map((s) => [s.stepId, { frame: s.params["frame"] === "part" ? ("part" as const) : ("file" as const), up: s.params["up"] === "y" ? ("y" as const) : ("z" as const) }]));
       const oldProps = new Map(work.map((w) => [w.step.stepId, this.stepRootProperties(matcher, w.values.path, w.values.up ?? "z")]));
       let last: OpResult | null = null;
       for (const w of work) {
@@ -5264,13 +5271,13 @@ export class PilotCadOps implements CadOps {
           : {};
         if (w.u.link !== undefined) values["link"] = w.u.link;
         if (!Object.keys(values).length) continue;
-        // The first import's rebuild takes the call's own meta, so an amend of one import's file logs as an amend did
-        // before the matching; each further import mints its own.
-        const r = this.rebuildExtension(insert, w.step.stepId, values, w === work[0] ? meta : next(`${meta.intent} (${w.name})`));
+        // The first import that changes takes the call's own meta, so an amend of one import's file logs as an amend did
+        // before the matching (and a retry finds its operationId); each further import mints its own.
+        const r = this.rebuildExtension(insert, w.step.stepId, values, last === null ? meta : next(`${meta.intent} (${w.name})`));
         if (!r.ok) return r;
         last = r.value;
       }
-      const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, prior, next);
+      const rebinds = this.linkRebinds(new Set(work.filter((w) => w.plan).map((w) => w.step.stepId)), matcher, prior, next, readBefore);
       if (!rebinds.ok) return rebinds;
       if (rebinds.value.last) last = rebinds.value.last;
       if (!last) return fail(disabled(id, "nothing to change: each copy and record is the import's already", "an update with another file"));
@@ -5315,7 +5322,7 @@ export class PilotCadOps implements CadOps {
    * entity of its step's body before and after, or whose step's body is not built yet (it waits on a rebind of its own),
    * is tried again after the others landed, until no more match. Returns the last append and the moved references.
    */
-  private linkRebinds(imports: ReadonlySet<string>, matcher: LinkMatcher, prior: ReplayState, next: (intent?: string) => Meta): Result<{ last: OpResult | null; moved: Map<string, { step: string; from: string; to: string }[]> }> {
+  private linkRebinds(imports: ReadonlySet<string>, matcher: LinkMatcher, prior: ReplayState, next: (intent?: string) => Meta, readBefore: ReadonlyMap<string, { frame: "part" | "file"; up: StepUp }> = new Map()): Result<{ last: OpResult | null; moved: Map<string, { step: string; from: string; to: string }[]> }> {
     const moved = new Map<string, { step: string; from: string; to: string }[]>();
     if (!imports.size) return ok({ last: null, moved });
     const importOf = new Map(this.folded.steps.filter((s) => s.owner !== undefined && imports.has(s.owner) && s.command === "file.import_body").map((s) => [s.stepId, s.owner!]));
@@ -5328,7 +5335,9 @@ export class PilotCadOps implements CadOps {
       const now = importSource(s);
       if (!s || now === null) return null;
       const [hash, solid] = (file ?? now).split("#");
-      return { asset: `assets/${hash}.step`, solid: Number(solid), frame: s.params["frame"] === "part" ? "part" : "file", up: s.params["up"] === "y" ? "y" : "z" };
+      // The file a reference was picked on is read as the step read it before this update, the new one as it reads now.
+      const was = file !== undefined ? readBefore.get(stepId) : undefined;
+      return { asset: `assets/${hash}.step`, solid: Number(solid), frame: was?.frame ?? (s.params["frame"] === "part" ? "part" : "file"), up: was?.up ?? (s.params["up"] === "y" ? "y" : "z") };
     };
     const done = new Set<string>();
     let last: OpResult | null = null;
@@ -5356,7 +5365,7 @@ export class PilotCadOps implements CadOps {
             if (m) matches.set(imp, m);
           }
           if (matches.size !== changed.length) continue;
-          const mapped = mapRole(binding.role, matches, (x) => look.step(x) !== undefined);
+          const mapped = mapRole(binding.role, matches);
           if (!mapped) continue;
           const after = rolesOf(this.state, binding.step);
           // Not built yet: its step waits on a rebind of its own, tried in the next pass.
@@ -5412,7 +5421,7 @@ export class PilotCadOps implements CadOps {
           const m = from && to ? matcher.faceMatch(from, to) : null;
           if (m) matches.set(imp, m);
         }
-        const mapped = ref.role !== undefined && matches.size === changed.length ? mapRole(ref.role, matches, (x) => look.step(x) !== undefined) : null;
+        const mapped = ref.role !== undefined && matches.size === changed.length ? mapRole(ref.role, matches) : null;
         if (!mapped || !rolesOf(this.state, ref.step)?.has(mapped.role)) {
           whole = false;
           break;

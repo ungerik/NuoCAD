@@ -213,7 +213,15 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
     const m = LOCAL_NUMBER.exec(l);
     if (m) next = Math.max(next, Number(m[1]) + 1);
   }
-  if (!maps) for (const b of generated) next = Math.max(next, b.solid + 1);
+  // Without maps the old locals are numbered by place (bodies) and by STEP entity (parts, placements): a new local takes a
+  // number none of them holds.
+  if (!maps) {
+    for (const b of generated) next = Math.max(next, b.solid + 1);
+    for (const [pd, p] of oldPlan?.parts ?? []) {
+      if (pd >= 0) next = Math.max(next, pd + 1);
+      for (const u of p.uses) if (u.id >= 0) next = Math.max(next, u.id + 1);
+    }
+  }
   const fresh = (kind: "body" | "part" | "use") => `${kind}-${next++}`;
   const site = (asset: string, plan: StepPlan | null, partOf: ReadonlyMap<number, number>, solid: number): BodySite => ({ asset, solid, frame: frameOf(plan, partOf, solid - 1), up: asset === values.path && plan === oldPlan ? up : newUp });
 
@@ -226,6 +234,16 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
     if (bodyIndex !== undefined || newValues.body_index !== values.body_index) solid = newValues.body_index! + 1;
     else if (old) solid = matchBodies([old], newAll).get(old.solid);
     if (solid === undefined || solid > newAll.length) return { error: `its body (body ${values.body_index + 1} of the copy kept) is not found in the new file: the import keeps its copy; pick the body with body_index` };
+    // Another body of the same file is another body: a step of its own, the old one gone.
+    if (old && path === values.path && newUp === up && solid !== old.solid) {
+      const other = fresh("body");
+      return {
+        values: { path, bodies: [{ local: other, solid }], next, body_index: solid - 1 },
+        bodies: { kept: new Map(), added: [other], gone: [local] },
+        parts: { kept: [], added: [], gone: [] },
+        placements: { kept: [], added: [], gone: [] },
+      };
+    }
     const name = names.get(local);
     const kept = new Map<string, { from: BodySite; to: BodySite }>();
     if (old) kept.set(local, { from: site(values.path, null, new Map(), old.solid), to: site(path, null, new Map(), solid) });
@@ -285,8 +303,20 @@ export function planLinkUpdate(matcher: LinkMatcher, values: InsertStepParams, p
     if (was !== undefined) kept.set(was, { from: site(values.path, oldPlan, oldPartOf, from!), to: site(path, newPlan, newPartOf, b.solid) });
     else addedBodies.push(local);
   }
-  const goneBodies = generated.filter((b) => !bodyMap.has(b.solid)).map((b) => oldLocal(maps, "body", b.solid)).filter((l): l is string => l !== undefined);
+  let goneBodies = generated.filter((b) => !bodyMap.has(b.solid)).map((b) => oldLocal(maps, "body", b.solid)).filter((l): l is string => l !== undefined);
   const out: LinkPlan["values"] = { path, bodies, next: 0 };
+  // A body_index sent to an import that took every body: the one body at that place in the new file stays (its local
+  // the old body's it matched, if any), the others go.
+  if (newValues.body_index !== undefined && values.body_index === undefined) {
+    const solid = newValues.body_index + 1;
+    if (solid > newBodies.length) return { error: `body_index ${newValues.body_index}: the new file holds ${newBodies.length} ${newBodies.length === 1 ? "body" : "bodies"}` };
+    const one = bodies.filter((b) => b.solid === solid);
+    goneBodies = [...goneBodies, ...bodies.filter((b) => b.solid !== solid && kept.has(b.local)).map((b) => b.local)];
+    for (const b of bodies) if (b.solid !== solid) kept.delete(b.local);
+    out.bodies = one;
+    out.body_index = newValues.body_index;
+    addedBodies.splice(0, addedBodies.length, ...addedBodies.filter((l) => one.some((b) => b.local === l)));
+  }
   const parts = { kept: [] as string[], added: [] as string[], gone: [] as string[] };
   const placements = { kept: [] as string[], added: [] as string[], gone: [] as string[] };
   if (newPlan) {
@@ -325,12 +355,12 @@ const IMPORTED_FACE = /^f[1-9][0-9]*$/u;
 /**
  * A reference's role in the new files: each imported face it names (`f7`, an operand's `<import>:f7`, an edge's or a
  * corner's faces) replaced by its match, the parts of an edge or corner sorted as the kernel names them. `matches` holds
- * the face match of each changed import the reference's sources name, by the import's step id; `isStep` tells a step id
- * from a role's own prefix (`side:l1`). Null when a face did not match, or a bare face may belong to more than one changed
- * import. `moved`: one of its faces matched in the moved tier. Whether the role still names one entity is the caller's
+ * the face match of each changed import the reference's sources name, by the import's step id; a step's qualifier or a
+ * role's own prefix (`seam:f3`, `side:l1`) keeps its head and maps what follows. Null when a face did not match, or a
+ * bare face may belong to more than one changed import. `moved`: one of its faces matched in the moved tier. Whether the role still names one entity is the caller's
  * check (its topology before and after).
  */
-export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>, isStep: (id: string) => boolean): { role: string; moved: boolean } | null {
+export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>): { role: string; moved: boolean } | null {
   if (role.includes("#") || role.startsWith("edge:")) return null;
   let moved = false;
   const only = matches.size === 1 ? [...matches.values()][0]! : null;
@@ -350,11 +380,10 @@ export function mapRole(role: string, matches: ReadonlyMap<string, FaceMatch>, i
         const to = face(m, rest);
         return to === null ? null : `${head}:${to}`;
       }
-      if (isStep(head)) {
-        const to = part(rest, depth + 1);
-        return to === null ? null : `${head}:${to}`;
-      }
-      return p;
+      // A step's qualifier, or a role's own prefix (`seam:f3`, a closed wall's seam on face f3; `side:l1`): what follows
+      // is mapped as a role of its own, so an imported face under a prefix moves with its face.
+      const to = part(rest, depth + 1);
+      return to === null ? null : `${head}:${to}`;
     }
     if (!IMPORTED_FACE.test(p)) return p;
     if (matches.size === 0) return p;

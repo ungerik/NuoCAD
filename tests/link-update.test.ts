@@ -155,6 +155,34 @@ describe("component.apply_link_update", () => {
   });
 });
 
+describe("component.apply_link_update and body_index", () => {
+  const live = (ops: PilotCadOps) => ops.getState().bodies.map((b) => [b.name, b.step]).sort();
+
+  // Value: protects=a body_index sent with a new file to an import that took every body takes that one body (the matched
+  // body keeping its step), and once an update wrote the import's maps an amend of body_index on the same file still
+  // works, another body of it being a step of its own; fails_when=the body_index is dropped and every body comes in, or
+  // the amend is refused because the maps name no entry for the body, or another body takes the old one's step.
+  it("takes the one body asked for, with a new file or the same", () => {
+    const first = stepOf(twoBoxes);
+    const turned = first.replace(/CLOSED_SHELL\('',\(([^)]*)\)\)/u, (_, list: string) => `CLOSED_SHELL('',(${list.split(",").reverse().join(",")}))`);
+    const { ops, other, r } = linked(first, turned);
+    const peg = r.generated!["body-2"]!;
+    must(ops.amend(r.feature, { path: other, body_index: 1 }, meta(ops, "only the peg, from the new file")));
+    expect(live(ops)).toEqual([["Peg", peg]]);
+    // The import has its maps now: the same file, another body.
+    must(ops.amend(r.feature, { body_index: 0 }, meta(ops, "the box instead")));
+    const box = ops.getState().bodies;
+    expect(box.map((b) => b.name)).toEqual(["Box"]);
+    expect(box[0]!.step).not.toBe(peg);
+    // Every body again: the box keeps the step it has.
+    must(ops.amend(r.feature, { body_index: null }, meta(ops, "both")));
+    expect(live(ops).map(([n]) => n)).toEqual(["Box", "Peg"]);
+    expect(ops.getState().bodies.find((b) => b.name === "Box")!.step).toBe(box[0]!.step);
+    // The bodies an amend dropped are retracted steps; nothing failed or asks again.
+    expect(ops.getState().steps.filter((s) => s.status !== "ok" && s.status !== "retracted")).toEqual([]);
+  });
+});
+
 describe("component.apply_link_update of a clearance on imported faces", () => {
   /** A clearance from the import's Box, by its face toward Peg, to Peg: 10 mm apart, at least 4. */
   const clearance = (ops: PilotCadOps, block: string) => {
@@ -304,12 +332,13 @@ describe("mapRole", () => {
   it("maps faces, edges and qualified faces, and refuses what may mean two", () => {
     const m = matchFaces([face("f1", 0), face("f2", 10)], [face("f2", 0), face("f1", 10)], 20);
     const matches = new Map([["imp", m]]);
-    expect(mapRole("f1", matches, () => false)).toEqual({ role: "f2", moved: false });
-    expect(mapRole("f1|f2", matches, () => false)).toEqual({ role: "f1|f2", moved: false });
-    expect(mapRole("imp:f1|top", matches, (x) => x === "imp")).toEqual({ role: "imp:f2|top", moved: false });
-    expect(mapRole("side:l1", matches, () => false)).toEqual({ role: "side:l1", moved: false });
-    expect(mapRole("f1|f2#2", matches, () => false)).toBeNull();
-    expect(mapRole("f1", new Map([["a", m], ["b", m]]), () => false)).toBeNull();
+    expect(mapRole("f1", matches)).toEqual({ role: "f2", moved: false });
+    expect(mapRole("f1|f2", matches)).toEqual({ role: "f1|f2", moved: false });
+    expect(mapRole("imp:f1|top", matches)).toEqual({ role: "imp:f2|top", moved: false });
+    expect(mapRole("side:l1", matches)).toEqual({ role: "side:l1", moved: false });
+    expect(mapRole("seam:f1", matches)).toEqual({ role: "seam:f2", moved: false });
+    expect(mapRole("f1|f2#2", matches)).toBeNull();
+    expect(mapRole("f1", new Map([["a", m], ["b", m]]))).toBeNull();
   });
 });
 
@@ -415,5 +444,12 @@ describe("the MCP server's linked files", () => {
     const rl = (await callTool(tools, "file", { id: "component.relink", params: { component: "fixture", path: "moved.step" } }, ctx)).structured as Record<string, unknown>;
     expect(rl).toMatchObject({ path: fs.realpathSync(path.join(dir, "moved.step")), previous_path: real });
     expect(await links()).toEqual([expect.objectContaining({ relative: "moved.step", found: true, changed: false })]);
+
+    // An amend to another file by its path keeps the import linked, to that file: the next Update Links reads it, not
+    // the old one back over it.
+    fs.writeFileSync(path.join(dir, "v2.step"), first);
+    const step = (await links())[0]!["step"] as string;
+    expect((await callTool(tools, "amend", { step_id: step, params: { path: "v2.step" }, intent: "the second version", expected_revision: await revision() }, ctx)).isError).toBeFalsy();
+    expect(await links()).toEqual([expect.objectContaining({ file: fs.realpathSync(path.join(dir, "v2.step")), relative: "v2.step", found: true, changed: false })]);
   });
 });

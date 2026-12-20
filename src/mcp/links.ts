@@ -152,6 +152,8 @@ export function linkHandlers(files: LinkFiles, readStep: (path: string) => Promi
     }
     const lu = r.value.link_update;
     const gone = new Set((lu?.failed ?? []).map((f) => f.component));
+    // The copy of a file the update did not take is let go (an asset the log names is kept).
+    for (const u of updates) if (gone.has(of.get(u.step)!.component)) await ctx.request({ kind: "asset.drop", name: u.path });
     out.updated = updates.map((u) => of.get(u.step)!).filter((l) => !gone.has(l.component)).map((l) => ({ component: l.component, name: l.name }));
     out.failed.push(...(lu?.failed ?? []));
     out.report = [...(lu?.report ?? [])];
