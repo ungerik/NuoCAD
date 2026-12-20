@@ -64,7 +64,7 @@ export function box(ops: PilotCadOps, o: BoxOptions = {}): { sketch: OpResult; r
 
 /** The kernel's calls a fake kernel built around the real one passes through: what a projection or a section asks, a
  *  boolean, and the kernel calls no fake stands in for (among them extrudeSheet, thicken and openEdges). */
-export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets" | "distance" | "faceSurfaces" | "facesAt" | "faceSlab" | "wrap" | "sweep" | "revolve" | "extrudeSheet" | "thicken" | "openEdges" | "readStep" | "writeStep" | "meshToSolid"> {
+export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" | "faceInside" | "faceGeometry" | "section" | "silhouette" | "boolean" | "meets" | "distance" | "faceSurfaces" | "facesAt" | "faceSlab" | "wrap" | "sweep" | "revolve" | "extrudeSheet" | "thicken" | "openEdges" | "readStep" | "writeStep" | "meshToSolid" | "writeStepAssembly" | "transform"> {
   return {
     edgeCurve: k.edgeCurve.bind(k),
     faceInside: k.faceInside.bind(k),
@@ -86,6 +86,8 @@ export function kernelReads(k: typeof kernel): Pick<typeof kernel, "edgeCurve" |
     readStep: k.readStep.bind(k),
     writeStep: k.writeStep.bind(k),
     meshToSolid: k.meshToSolid.bind(k),
+    writeStepAssembly: k.writeStepAssembly.bind(k),
+    transform: k.transform.bind(k),
   };
 }
 

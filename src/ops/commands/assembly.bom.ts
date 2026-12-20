@@ -71,7 +71,7 @@ export const assemblyBom = defineCommand({
   rejected: [
     "mass (bodies have no physical material until material.* is ported)",
     "path (NuoCAD's core writes no files: the text comes back as `text`)",
-    "occurrence bom types and repeated placements (occurrences wait for step A1)",
+    "occurrence bom types (occurrence.bom_type is not ported with A1)",
   ],
   read: (p, doc) => {
     let source: string = ROOT_COMPONENT;
@@ -85,7 +85,7 @@ export const assemblyBom = defineCommand({
     const request = { source, view, group, fold: p.group_children === true, purchasedContents: p.show_purchased_contents === true };
     let list;
     try {
-      list = bomList({ components: doc.state.components, bodies: doc.state.bodies, metadata: doc.state.metadata, rootName: doc.state.rootName }, request);
+      list = bomList({ components: doc.state.components, bodies: doc.state.bodies, metadata: doc.state.metadata, rootName: doc.state.rootName, occurrences: doc.state.occurrences }, request);
     } catch (e) {
       return refused("/", e instanceof Error ? e.message : String(e));
     }

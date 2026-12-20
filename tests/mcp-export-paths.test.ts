@@ -588,7 +588,8 @@ describe("Also save as from the MCP server's file.save", () => {
     release();
     expect((await saving).structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("its directory changed while the design was saved") } });
     expect(fs.readdirSync(outside)).toEqual([]);
-    expect(fs.statSync(outside).mtimeMs).toBe(past.getTime());
+    // Untouched: the time set on it, within the 1 ms a file system's nanosecond clock read back as milliseconds may move.
+    expect(Math.abs(fs.statSync(outside).mtimeMs - past.getTime())).toBeLessThan(1);
     expect(fs.readdirSync(path.join(dir, "d.old"))).toEqual([]);
   });
 

@@ -37,6 +37,7 @@ import {
   Vector,
   type Shape3D,
 } from "replicad";
+import { IDENTITY_MAT, MAX_PLACEMENT_DEPTH } from "../geom/placement.js";
 import { homogeneous, homogeneousAt } from "./bezier.js";
 import { edgeDefects, weldGap, weldWithin } from "./tessellation.js";
 import { isMeshBody, meshBody, refuseMesh } from "./meshbody.js";
@@ -65,6 +66,8 @@ import {
   type GeometryKernel,
   type Measures,
   type StepRead,
+  type StepFrame,
+  type StepProduct,
   type StepShape,
   type StepUp,
   type Profile,
@@ -619,6 +622,30 @@ export class ReplicadKernel implements GeometryKernel {
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
       throw explain("boolean", e, summary);
+    }
+  }
+
+  transform(body: Body, m: readonly number[]): Body {
+    refuseIfTrapped("transform");
+    if (m.length !== 12 || !m.every(Number.isFinite)) throw new KernelFailure("transform", "the matrix must be 12 finite numbers", JSON.stringify(m));
+    const o = getOC() as unknown as OcTransform;
+    const trsf = new o.gp_Trsf();
+    try {
+      trsf.SetValues(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!);
+      const op = new o.BRepBuilderAPI_Transform((body as ReplicadBody).shape.wrapped, trsf, true, false);
+      try {
+        if (!op.IsDone()) throw new KernelFailure("transform", "the kernel could not move the body", "1 body");
+        const shape = cast(op.Shape() as never) as unknown as Shape3D;
+        const out: ReplicadBody = { __brand: "Body", shape };
+        return out;
+      } finally {
+        op.delete();
+      }
+    } catch (e) {
+      if (e instanceof KernelFailure) throw e;
+      throw explain("transform", e, "1 body");
+    } finally {
+      trsf.delete();
     }
   }
 
@@ -1437,9 +1464,10 @@ export class ReplicadKernel implements GeometryKernel {
     }
   }
 
-  readStep(bytes: Uint8Array, up: StepUp): StepRead {
+  readStep(bytes: Uint8Array, up: StepUp, frame: StepFrame = "file"): StepRead {
     refuseIfTrapped("readStep");
-    const summary = `STEP file of ${bytes.length} bytes, ${up} up`;
+    const summary = `STEP file of ${bytes.length} bytes, ${up} up${frame === "part" ? ", each in its part's frame" : ""}`;
+    if (frame !== "file" && frame !== "part") throw new KernelFailure("readStep", `frame must be "file" or "part", not ${JSON.stringify(frame)}`, summary);
     if (!(bytes instanceof Uint8Array) || !bytes.length) throw new KernelFailure("readStep", "the file is empty", summary);
     if (up !== "z" && up !== "y") throw new KernelFailure("readStep", `up must be "z" or "y", not ${JSON.stringify(up)}`, summary);
     const o = occ();
@@ -1473,31 +1501,37 @@ export class ReplicadKernel implements GeometryKernel {
       const leftOut = looseFaces.length + looseEdges.length;
       // Each solid's and shell's entity in the file (#id), in the order solids then shells.
       const entities = stepEntities(reader, solids, shells, keep);
-      const add = (handle: Occ, solid: boolean, entity: number | null) => {
-        let shape = cast(handle as never) as unknown as Shape3D;
+      const add = (handle: Occ, solid: boolean, entity: number | null, at: Occ) => {
+        // Where the file places it: the location the explorer composed down the file's tree (an assembly's placements).
+        const location = locationOf(at);
+        // In its part's frame: the same shape with that location taken off (the part as its product defines it).
+        const own = frame === "part" && location ? keep(at.Located(keep(new o.TopLoc_Location()))) : null;
+        const placedHandle = own ? (handle === at ? own : keep(new o.ShapeFix_Solid()).SolidFromShell(o.TopoDS.Shell(own))) : handle;
+        if (own && placedHandle !== own) temp.push(placedHandle);
+        let shape = cast(placedHandle as never) as unknown as Shape3D;
         // A body of tessellated geometry (AP242 TESSELLATED_SOLID or SHELL: faces holding triangles and no surface, which
         // OCCT reads by default) comes in as a mesh body (step M5), its triangles joined where their points are equal.
         const tessellated = triangulatedMesh(shape);
         if (tessellated) {
           free(shape);
-          const mesh = up === "y" ? mapMesh(tessellated, (x, y, z) => [x, 0 - z, y]) : tessellated;
+          const mesh = up === "y" && frame === "file" ? mapMesh(tessellated, (x, y, z) => [x, 0 - z, y]) : tessellated;
           const body = meshBody(mesh);
-          shapes.push({ body, topology: { faces: [], edges: [], vertices: [] }, solid: body.kind === "body", valid: true, entity });
+          shapes.push({ body, topology: { faces: [], edges: [], vertices: [] }, solid: body.kind === "body", valid: true, entity, location });
           return;
         }
         try {
-          if (up === "y") shape = turnYUp(shape);
+          if (up === "y" && frame === "file") shape = turnYUp(shape);
           const faces = shape.faces;
           const raw = faces.map((f, k) => ({ index: k, role: `f${k + 1}`, center: tuple(f.center), normal: tuple(f.normalAt()) }));
           free(...faces);
           const topology = namedTopology(shape, raw);
-          shapes.push({ body: { __brand: "Body", shape } as ReplicadBody, topology, solid, valid: validShape(shape), entity });
+          shapes.push({ body: { __brand: "Body", shape } as ReplicadBody, topology, solid, valid: validShape(shape), entity, location });
         } catch (e) {
           free(shape);
           throw e;
         }
       };
-      solids.forEach((solid, k) => add(solid, true, entities[k] ?? null));
+      solids.forEach((solid, k) => add(solid, true, entities[k] ?? null, solid));
       // A shell that closes is a solid the file did not say was one (some writers leave the solid out): made one, so it
       // has a volume, and numbered with the solids, before the open ones, which are surface bodies.
       const closed = shells.map((shell) => {
@@ -1511,10 +1545,10 @@ export class ReplicadKernel implements GeometryKernel {
       shells.forEach((shell, j) => {
         if (!closed[j]) return;
         const fix = keep(new o.ShapeFix_Solid());
-        add(keep(fix.SolidFromShell(o.TopoDS.Shell(shell))), true, entities[solids.length + j] ?? null);
+        add(keep(fix.SolidFromShell(o.TopoDS.Shell(shell))), true, entities[solids.length + j] ?? null, shell);
       });
       shells.forEach((shell, j) => {
-        if (!closed[j]) add(shell, false, entities[solids.length + j] ?? null);
+        if (!closed[j]) add(shell, false, entities[solids.length + j] ?? null, shell);
       });
       if (!shapes.length) throw new KernelFailure("readStep", leftOut ? `the file holds no solid or shell, only ${leftOut} loose faces and edges` : "the file holds no solid or shell", summary);
       done = true;
@@ -1540,6 +1574,48 @@ export class ReplicadKernel implements GeometryKernel {
     refuseIfTrapped("writeStep");
     const summary = `${bodies.length} bodies as ${JSON.stringify(product)}`;
     if (!bodies.length) throw new KernelFailure("writeStep", "no body to write", summary);
+    return this.writeXcaf("writeStep", summary, (w) => {
+      // One part (upstream's flat export): the bodies are its shape, each a named sub-shape.
+      w.part(product, bodies);
+    });
+  }
+
+  writeStepAssembly(products: readonly StepProduct[], root: number): string {
+    refuseIfTrapped("writeStepAssembly");
+    const summary = `an assembly of ${products.length} products`;
+    if (!products[root]) throw new KernelFailure("writeStepAssembly", `no product ${root} to write`, summary);
+    return this.writeXcaf("writeStepAssembly", summary, (w, o, tool, keep) => {
+      // Each product once, however often it is placed: its label, or null when it holds nothing to write.
+      const labels = new Map<number, Occ | null>();
+      const label = (i: number, depth: number): Occ | null => {
+        if (labels.has(i)) return labels.get(i)!;
+        const p = products[i];
+        if (!p || depth > MAX_PLACEMENT_DEPTH) throw new KernelFailure("writeStepAssembly", p ? `the assembly is more than ${MAX_PLACEMENT_DEPTH} levels deep, or holds itself` : `a product is placed that is not in the list (${i})`, summary);
+        labels.set(i, null);
+        const kids: { label: Occ; placement: readonly number[]; name: string }[] = [];
+        for (const c of p.children) {
+          const l = label(c.product, depth + 1);
+          if (l) kids.push({ label: l, placement: c.placement, name: c.name });
+        }
+        let made: Occ | null = null;
+        if (!kids.length) made = p.bodies.length ? w.part(p.name, p.bodies) : null;
+        else {
+          made = tool.NewShape();
+          o.TDataStd_Name.Set(made, w.text(p.name));
+          // An assembly's shape is its components': its own bodies are a part of its name, placed where it stands.
+          if (p.bodies.length) w.place(made, w.part(p.name, p.bodies), IDENTITY_MAT, p.name);
+          for (const k of kids) w.place(made, k.label, k.placement, k.name);
+        }
+        labels.set(i, made);
+        return made;
+      };
+      if (!label(root, 0)) throw new KernelFailure("writeStepAssembly", "the assembly holds no body to write", summary);
+      tool.UpdateAssemblies();
+    });
+  }
+
+  /** An XCAF document built by `fill` and written as STEP (AP242, mm, names kept, no colours or layers): its text. */
+  private writeXcaf(op: string, summary: string, fill: (w: XcafWriter, o: Occ, tool: Occ, keep: <T extends Occ>(x: T) => T) => void): string {
     const o = occ();
     const file = scratchFile("step");
     const temp: Occ[] = [];
@@ -1547,54 +1623,75 @@ export class ReplicadKernel implements GeometryKernel {
     const text = (t: string) => keep(new o.TCollection_ExtendedString(t, true));
     const copies: Shape3D[] = [];
     try {
-      const builder = keep(new o.TopoDS_Builder());
-      const compound = keep(new o.TopoDS_Compound());
-      builder.MakeCompound(compound);
-      // Two bodies may hold one shape (a STEP file imported twice shares the bodies the replayer read once): the second a
-      // copy, so each is its own sub-shape and keeps its own name.
-      const shapes: Occ[] = [];
-      for (const b of bodies) {
-        // A mesh body goes in as tessellated geometry (step M5): a shape whose faces hold its triangles, which the writer
-        // (write.step.tessellated 2, OCCT's default) writes as TESSELLATED_SOLID or TESSELLATED_SHELL beside the B-reps.
-        if (isMeshBody(b.body)) {
-          const tessellated = meshShape(b.body.mesh, b.body.kind === "body");
-          copies.push(tessellated);
-          shapes.push(tessellated.wrapped as unknown as Occ);
-          continue;
-        }
-        const shape = (b.body as ReplicadBody).shape;
-        const wrapped = shape.wrapped as unknown as Occ;
-        if (!shapes.some((s) => s.IsSame(wrapped))) {
-          shapes.push(wrapped);
-          continue;
-        }
-        // replicad's clone() wraps the same shape again; a transform that copies (translate) makes new topology.
-        const copy = shape.clone().translate([0, 0, 0]) as Shape3D;
-        copies.push(copy);
-        shapes.push(copy.wrapped as unknown as Occ);
-      }
-      for (const s of shapes) builder.Add(compound, s);
+
       const doc = keep(new o.TDocStd_Document(text("XmlOcaf")));
       o.XCAFDoc_ShapeTool.SetAutoNaming(false);
       const tool = o.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
-      // One part (upstream's flat export): the compound is its shape, each body a named sub-shape, which OCCT writes as
-      // the name of its MANIFOLD_SOLID_BREP or SHELL_BASED_SURFACE_MODEL.
-      const top = tool.AddShape(compound, false, false);
-      o.TDataStd_Name.Set(top, text(product));
-      // A body whose shape is a compound (a fillet's or a boolean's answer) names each solid in it, or each shell when it
-      // holds none: OCCT writes a name only on a solid's or shell's own entity, never on a compound's.
-      bodies.forEach((b, k) => {
-        const shape = shapes[k]!;
-        const kind = shape.ShapeType();
-        const single = kind !== o.TopAbs_ShapeEnum.TopAbs_COMPOUND && kind !== o.TopAbs_ShapeEnum.TopAbs_COMPSOLID;
-        let parts = single ? [shape] : exploreAvoiding(shape, "TopAbs_SOLID", null);
-        if (!parts.length) parts = exploreAvoiding(shape, "TopAbs_SHELL", "TopAbs_SOLID");
-        if (!single) temp.push(...parts);
-        for (const part of parts.length ? parts : [shape]) {
-          const label = tool.AddSubShape(top, part);
-          if (!label.IsNull()) o.TDataStd_Name.Set(label, text(b.name));
-        }
-      });
+      // Two bodies may hold one shape (a STEP file imported twice shares the bodies the replayer read once): the second a
+      // copy, so each is its own sub-shape and keeps its own name.
+      const shapes: Occ[] = [];
+      const w: XcafWriter = {
+        text,
+        part: (name, bodies) => {
+          const builder = keep(new o.TopoDS_Builder());
+          const compound = keep(new o.TopoDS_Compound());
+          builder.MakeCompound(compound);
+          const mine: Occ[] = [];
+          for (const b of bodies) {
+            // A mesh body goes in as tessellated geometry (step M5): a shape whose faces hold its triangles, which the
+            // writer (write.step.tessellated 2, OCCT's default) writes as TESSELLATED_SOLID or TESSELLATED_SHELL beside
+            // the B-reps.
+            if (isMeshBody(b.body)) {
+              const tessellated = meshShape(b.body.mesh, b.body.kind === "body");
+              copies.push(tessellated);
+              const t = tessellated.wrapped as unknown as Occ;
+              shapes.push(t);
+              mine.push(t);
+              continue;
+            }
+            const shape = (b.body as ReplicadBody).shape;
+            const wrapped = shape.wrapped as unknown as Occ;
+            if (!shapes.some((x) => x.IsSame(wrapped))) {
+              shapes.push(wrapped);
+              mine.push(wrapped);
+              continue;
+            }
+            // replicad's clone() wraps the same shape again; a transform that copies (translate) makes new topology.
+            const copy = shape.clone().translate([0, 0, 0]) as Shape3D;
+            copies.push(copy);
+            shapes.push(copy.wrapped as unknown as Occ);
+            mine.push(copy.wrapped as unknown as Occ);
+          }
+          for (const x of mine) builder.Add(compound, x);
+          // The compound is the part's shape, each body a named sub-shape, which OCCT writes as the name of its
+          // MANIFOLD_SOLID_BREP or SHELL_BASED_SURFACE_MODEL.
+          const top = tool.AddShape(compound, false, false);
+          o.TDataStd_Name.Set(top, text(name));
+          // A body whose shape is a compound (a fillet's or a boolean's answer) names each solid in it, or each shell when
+          // it holds none: OCCT writes a name only on a solid's or shell's own entity, never on a compound's.
+          bodies.forEach((b, k) => {
+            const shape = mine[k]!;
+            const kind = shape.ShapeType();
+            const single = kind !== o.TopAbs_ShapeEnum.TopAbs_COMPOUND && kind !== o.TopAbs_ShapeEnum.TopAbs_COMPSOLID;
+            let parts = single ? [shape] : exploreAvoiding(shape, "TopAbs_SOLID", null);
+            if (!parts.length) parts = exploreAvoiding(shape, "TopAbs_SHELL", "TopAbs_SOLID");
+            if (!single) temp.push(...parts);
+            for (const part of parts.length ? parts : [shape]) {
+              const label = tool.AddSubShape(top, part);
+              if (!label.IsNull()) o.TDataStd_Name.Set(label, text(b.name));
+            }
+          });
+          return top;
+        },
+        place: (assembly, child, m, name) => {
+          const trsf = keep(new o.gp_Trsf());
+          trsf.SetValues(m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!, m[6]!, m[7]!, m[8]!, m[9]!, m[10]!, m[11]!);
+          const placed = tool.AddComponent(assembly, child, keep(new o.TopLoc_Location(trsf)));
+          if (placed.IsNull()) throw new KernelFailure(op, `OCCT would not place ${JSON.stringify(name)} in its assembly`, summary);
+          o.TDataStd_Name.Set(placed, text(name));
+        },
+      };
+      fill(w, o, tool, keep);
       const session = keep(new o.XSControl_WorkSession());
       const writer = keep(new o.STEPCAFControl_Writer(session, false));
       writer.SetNameMode(true);
@@ -1606,11 +1703,11 @@ export class ReplicadKernel implements GeometryKernel {
       o.Interface_Static.SetIVal("write.stepcaf.subshapes.name", 1);
       o.Interface_Static.SetIVal("write.surfacecurve.mode", 1);
       o.Interface_Static.SetIVal("write.precision.mode", 0);
-      if (!writer.Perform(doc, file, keep(new o.Message_ProgressRange()))) throw new KernelFailure("writeStep", "OCCT's STEP writer refused the bodies", summary);
+      if (!writer.Perform(doc, file, keep(new o.Message_ProgressRange()))) throw new KernelFailure(op, "OCCT's STEP writer refused the bodies", summary);
       return new TextDecoder().decode(joinWrappedStrings(o.FS.readFile(file) as unknown as Uint8Array));
     } catch (e) {
       if (e instanceof KernelFailure) throw e;
-      throw explain("writeStep", e, summary);
+      throw explain(op, e, summary);
     } finally {
       try {
         o.FS.unlink(file);
@@ -1682,6 +1779,32 @@ const NAMED_ENTITIES = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL
  * named took N(N+1)/2 calls into WASM, 2,001,000 for a file of 2000 solids, and takes N now (measured 2026-12-20; what
  * remains is the transfer of each entity, linear in the file).
  */
+/** A shape's location as a row-major 3×4 matrix in mm, or null when it has none. */
+function locationOf(shape: Occ): readonly number[] | null {
+  const loc = shape.Location();
+  try {
+    if (loc.IsIdentity()) return null;
+    const t = loc.Transformation();
+    try {
+      const m: number[] = [];
+      for (let r = 1; r <= 3; r++) for (let c = 1; c <= 4; c++) m.push(Number(t.Value(r, c)));
+      return m;
+    } finally {
+      t.delete?.();
+    }
+  } finally {
+    loc.delete?.();
+  }
+}
+
+/** What writeXcaf's `fill` builds the document with: a part of named bodies (its label), and a label placed in an
+ *  assembly under an instance name. */
+interface XcafWriter {
+  text(t: string): Occ;
+  part(name: string, bodies: readonly { readonly name: string; readonly body: Body }[]): Occ;
+  place(assembly: Occ, child: Occ, placement: readonly number[], name: string): void;
+}
+
 function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[], keep: <T extends Occ>(x: T) => T): (number | null)[] {
   const o = occ();
   const out: (number | null)[] = [...solids.map(() => null), ...shells.map(() => null)];
@@ -2451,6 +2574,12 @@ function namedTopology(shape: Shape3D, raw: { index: number; role: string; cente
   return { faces, edges: sorted, vertices: vertexRoles(shape, faceEnds, (fi) => faceRoles.get(fi)!) };
 }
 
+/** The OCCT classes a transform builds with. */
+interface OcTransform {
+  gp_Trsf: new () => { SetValues(...a: number[]): void; delete(): void };
+  BRepBuilderAPI_Transform: new (s: unknown, t: unknown, copyGeom: boolean, copyMesh: boolean) => { IsDone(): boolean; Shape(): unknown; delete(): void };
+}
+
 /** The OCCT classes the boolean builds with (replicad wraps the operations, not their history). */
 interface OcBoolean {
   BRepAlgoAPI_Fuse: new () => OcBooleanBuilder;
@@ -2622,7 +2751,8 @@ type OccMember =
   | "SetLayerMode" | "writeFile" | "readFile" | "unlink"
   | "gp_Pln" | "gp_Dir"
   | "Triangulation" | "NbNodes" | "NbTriangles" | "Node" | "Triangle" | "Transformation" | "Transformed"
-  | "TopLoc_Location" | "Orientation" | "TopAbs_Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull";
+  | "TopLoc_Location" | "Orientation" | "TopAbs_Orientation" | "TopAbs_REVERSED" | "Surface" | "isNull"
+  | "IsIdentity" | "Located" | "gp_Trsf" | "SetValues" | "NewShape" | "AddComponent" | "UpdateAssemblies";
 type Occ = { readonly [K in OccMember]: Occ } & {
   (...args: unknown[]): Occ;
   new (...args: unknown[]): Occ;

@@ -64,6 +64,10 @@ export interface BodyView {
   readonly vertices?: readonly (PickRef & { readonly point: Vec3 })[];
   /** Owning component id; absent for root. */
   readonly component?: string;
+  /** A further place its component stands in the world (step A1): its index among the component's placements, from 1;
+   *  absent for the first. The same body is listed once per place, each with its own mesh, and a pick on any names the
+   *  same faces and edges. A list of the design's bodies takes the entries without it. */
+  readonly placement?: number;
   /** A mesh body (src/kernel/meshbody.ts): its faces select the body and name nothing a step can take. */
   readonly mesh?: true;
 }

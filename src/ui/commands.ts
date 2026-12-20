@@ -139,6 +139,14 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "component.move_features",
   "component.move_bodies",
   "component.properties",
+  // Occurrences (step A1): reached from the browser's Placements rows, the command line and the S box.
+  "occurrence.copy",
+  "occurrence.move",
+  "occurrence.ground",
+  "occurrence.reparent",
+  "occurrence.properties",
+  "component.paste_new",
+  "component.mirror",
 ]);
 
 export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";

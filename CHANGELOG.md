@@ -4,6 +4,91 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A1
+(occurrences)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, with the owner's decisions of 2026-12-20:
+mirroring is upstream's `component.mirror` in place of decision 23's reflected placement (decision 46), and a move
+amends the entry that placed the occurrence rather than adding a step (decision 47). The plan's "Occurrences (A1)"
+says how it works.
+
+- **Placements (`src/ops/occurrences.ts`, `src/geom/placement.ts`, `src/ops/replay.ts`):** a component is placed
+  once by its `component.create` entry (which takes `transform`, `grounded` and `parent_path` now) and again by each
+  `occurrence.copy` entry; each place in the world is a path of occurrences, its matrix the product along it.
+  Occurrences are named `<component>:<n>` and numbered in log order; the design's first part is grounded by default.
+  `GeometryKernel.transform` moves or reflects a body (`BRepBuilderAPI_Transform`).
+- **Commands:** `occurrence.copy` (translate, `in_place`, a `parent`, or NuoCAD's outright `transform`),
+  `occurrence.move` (local and world space, axis and angle about an origin, `matrix` checked rigid within `tolerance`,
+  `to` and `to_matrix`, `move_grounded`; a plain-number angle is degrees, as every NuoCAD angle, where upstream reads
+  radians and adds an `angle_note`), `occurrence.ground`, `occurrence.reparent` (keeps the world position),
+  `component.paste_new` (the component's steps copied under new ids
+  in one unit), `component.mirror` (as instance, the symmetry found on the part's own mid-plane; as opposite hand, a
+  new `<name> (mirror)` part), the NuoCAD-own step `component.mirror.body` it writes per body, the read
+  `occurrence.properties` (`src/ops/commands/occurrence.properties.ts`) and `component.activate`'s `occurrence` and
+  `path` (the active placement). Refused with their reason: `capture: false`, `keep_joints`, `until_contact`, length
+  expressions, `with`, `about`, and moving a mirror placement.
+- **Reads that changed:** `component.properties` measures a component where its first placement puts it and the design
+  with every placement (a body row per place, with its `path`); `component.list` gives each component's
+  `occurrences`, `active_path` and an empty `pending_moves`; `getState()` has `occurrences`, `instances` and
+  `activePath`; `file.save_mesh` writes every placement of a body, each row naming its placement.
+- **Guards:** `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in
+  different places or out of one placed more than once.
+- **App:** the runtime draws a body once per place (`BodyView.placement` marks the further ones), its mesh and pick
+  points moved there, and a component's sketches at its active placement; the browser lists each component's
+  Placements with Activate Placement, Move…, Ground, Copy Instance, Paste New, Mirror and Move to; the Move dialog
+  (`src/ui/dialogs/MoveOccurrenceDialog.tsx`) previews `occurrence.move`.
+- **Tests and recordings:** `tests/occurrences.test.ts`; the session `tests/sessions/occurrences`; the components demo
+  gains a bolt placed four times by Copy Instance and Mirror and a hook mirrored as the opposite hand. The golden
+  files fingerprint placements now, so `tests/sessions/components.golden.json` and `demos/components.golden.json`
+  were written again (the same designs, with their placements added).
+- **STEP assemblies** (the plan's "STEP assemblies (after A1)", upstream `file.rs` `export_step`/`insert_step` and
+  `crates/io` `step_assembly_with_options`): `file.export_step` writes a design with components as an assembly, a
+  product per component (its bodies once, in its own frame) and a NEXT_ASSEMBLY_USAGE_OCCURRENCE per placement named
+  `<component>:<n>` (`instance_suffix: false`: `<component>`), through OCCT's XCAF writer
+  (`ReplicadKernel.writeStepAssembly`); `structure: products` writes a product per body; listed `bodies` write flat,
+  each where every placement puts it; the reply's `structure` says which. `file.insert_step` brings an assembly in as
+  nested components, a part placed several times as one component with an `occurrence.copy` per further placement and
+  its bodies once in their part's frame (`file.import_body` `frame: part`); `flatten: true` brings it in flat as before.
+  replicad-opencascadejs 1.2.1 binds no `STEPCAFControl_Reader` (nor `TopoDS_Iterator`), so the tree is read from the
+  file's text (`src/ops/stepAssembly.ts`) and checked against OCCT's placed bodies (`StepShape.location`, a new
+  `readStep` frame `part`); a tree it cannot follow comes in flat with a warning. NuoCAD's own builders may generate
+  `component.create` and `occurrence.copy`, in components they made (`GeneratedStep.component`, `$<local>` params).
+  Tests: `tests/step-assembly.test.ts` (with step-conformance's CC0 `cylinder_twice.step`, `tests/fixtures/step/`), the
+  session `tests/sessions/step-assembly`. The three STEP sessions from X2 were recorded again: their golden files now
+  list the import's placement (`Fixture:1`, grounded), with every other value unchanged.
+- **Checks see the world** (`src/ops/worldBodies.ts`, upstream `world_state`/`body_frames`): `inspect.interference`,
+  `inspect.clearance`, `inspect.gap` and the requirements measure every body where each of its placements puts it.
+  A body's first place keeps its name; a further one is `<body> (<path>)`, its occurrences joined by "/" as upstream's
+  `placed_name` (`Shaft (Hinge:2/Pin:1)`), the same label `file.save_mesh` and `file.export_step` give it.
+  Interference's `a_part`/`b_part` name each side's place, and `skip_within` follows upstream's `skip_keeps_pair`. A
+  requirement holds over every pair of places within one copy of the part both sit in, its verdict the worst pair's. A
+  saved intended contact excuses only the first placements it names, a Combine every placement (upstream
+  `Intents::why`), so a copy that runs into another reads as unintended.
+- **Deleting a component** keeps a part made inside it that is also placed outside it, with what it holds, and moves
+  it up to where the deleted one sat; only its placements inside go (upstream `component_removal.rs`
+  `components_kept_by_outside_placements`).
+- **Review fixes:** a rebuild compares a stored placement within 1e-9, as a transform made orthonormal twice moves in
+  its last bits, and reads a left-out transform as the identity, so a revised STEP file still moves a part turned at an
+  oblique angle or placed at the origin; `component.create`'s `parent_path` is resolved and checked; only `parent` and
+  `component` are read as `$<local>` references, so a part named like one keeps its name; the placed-mesh and
+  placed-body caches keep the live places plus 16.
+- **With the bill of materials (L5, merged from `main`):** `assembly.bom` counts a part once per placement, as
+  upstream's walk over occurrences (`src/ops/bom.ts`; L5's "a count is a number of components" held until A1). An
+  assembly's STEP export gives each component's product its part number, description and revision, the root product
+  the design's (main's product data took them only for one product); a 3MF object per placement carries its body's
+  part number; `component.create` takes `bom_quantity` and `virtual` with the placement keys.
+- **Code review fixes:** a call on a part that stands in several places, because its parent is placed more than once,
+  asks for `path` where the place matters (`occurrence.move` in world space, `occurrence.reparent`, an in-place
+  `occurrence.copy` or `component.paste_new`); `parent_path` is refused for the design itself; `component.paste_new`
+  renames the copy's operands (`target`, `tools`, `targets`, `bodies`) with its bodies and keeps `<name> (copy)` within
+  the name limit; a transform may be given flat (12 or 16 numbers) or as rows; a STEP export is an assembly only when a
+  placed component holds bodies; the browser and the menus reach Move, Ground, Place Again, Paste New and Properties.
+- **With mesh bodies (M2, M3 and M5, merged from `main`):** a mesh body in a STEP assembly comes in in its part's frame
+  and goes out once per part, as tessellated geometry, like a B-rep body; `file.save_mesh` checks each placement for
+  32-bit float loss where it stands, since a float's resolution falls with the distance from the origin; every placed
+  copy of a mesh body is marked `mesh` for the app. The two occurrence decisions are numbered 46 and 47, after the mesh
+  decisions 42 to 45.
+
 ## Unreleased: a smooth-scrolling mouse wheel can zoom, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin), upstream 0efc31d7d3 (#16464,

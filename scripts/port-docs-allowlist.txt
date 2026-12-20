@@ -19,3 +19,4 @@ sketch.sweep # NuoCAD's own read command (no upstream id): src/ops/commands/sket
 view.state # NuoCAD's own view command (no upstream id), in the view tool, not the registry: src/mcp/view.ts, docs/plans/2026-12-18-agent-views.md
 view.render # NuoCAD's own view command (no upstream id), the screenshot tool's read: src/mcp/view.ts
 view.highlight # NuoCAD's own view command (no upstream id): src/mcp/view.ts
+component.mirror.body # NuoCAD's own step (no upstream id): what component.mirror as opposite_hand logs per body, src/ops/own-commands.ts, docs/plans/2026-11-18-extensions-mesh-assemblies.md

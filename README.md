@@ -109,12 +109,19 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
-  STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product) and STEP import
+  STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
+  components as an assembly, a product per component and a placement per occurrence) and STEP import
   (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
-  description and revision, the file kept as a design asset, its faces and edges usable by later steps), mesh bodies
+  description and revision, an assembly as nested components with a part placed several times kept as one component,
+  the file kept as a design asset, its faces and edges usable by later steps), mesh bodies
   (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
   `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
   both ways; `file.stl_to_step` converts an STL file).
+- **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
+  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
+  component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
+  `.ground`, `.reparent`), Paste New, and Mirror as the same part or the opposite hand; every placement drawn, measured,
+  checked for clearance and exported where it stands; the browser's Placements and a Move dialog.
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;
@@ -154,7 +161,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
-- **Assemblies, part libraries, parameters & mesh primitives**: occurrences of components (mirrored too),
+- **Assemblies, part libraries, parameters & mesh primitives**: references across components, linked designs,
   part libraries, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment

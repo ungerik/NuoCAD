@@ -461,6 +461,9 @@ describe("mesh bodies in STEP files", () => {
     must(ops.execute("component.activate", { component: 0 }, meta(ops, "back to the root")));
     box(ops, { name: "Block" });
     const out = must(ops.file.exportStep({ name: "Mixed" }));
+    // The scan's import is a placed component (step A1), so the file is an assembly: the design's product holds Block,
+    // and the scan's product, placed in it, holds Scan.
+    expect(out.structure).toBe("assembly");
     expect(out.bodies).toEqual([{ name: "Scan", solid: true }, { name: "Block", solid: true }]);
     expect(out.data).toContain("TESSELLATED_SOLID('Scan'");
     expect(out.data).toContain("MANIFOLD_SOLID_BREP('Block'");
@@ -468,7 +471,8 @@ describe("mesh bodies in STEP files", () => {
     const back = withAsset(new TextEncoder().encode(out.data));
     const mixed = must(back.ops.execute("file.insert_step", { path: back.asset, name: "Mixed" }, meta(back.ops, "the file again")));
     must(back.ops.execute("component.activate", { component: mixed.component }, meta(back.ops, "work in the import")));
-    expect(bodies(back.ops)).toEqual([["Scan", 1000], ["Block", 24000]]);
+    // Read back as the assembly it is: the import's own body first, then its part's.
+    expect(bodies(back.ops)).toEqual([["Block", 24000], ["Scan", 1000]]);
     // The mesh body has no B-rep faces to name; the solid has its six.
     const st = back.ops.getState();
     const faces = (name: string) => st.steps.find((s) => s.stepId === st.bodies.find((b) => b.name === name)!.step)!.topology!.faces.length;

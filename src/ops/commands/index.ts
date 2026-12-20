@@ -7,6 +7,7 @@ import { componentList } from "./component.list.js";
 import { componentProperties } from "./component.properties.js";
 import { componentMetadata } from "./component.metadata.js";
 import { assemblyBom } from "./assembly.bom.js";
+import { occurrenceProperties } from "./occurrence.properties.js";
 import { documentMetadata } from "./document.metadata.js";
 import { docOpen, fileSave } from "./file.js";
 import { fileSaveMesh } from "./file.save_mesh.js";
@@ -26,7 +27,7 @@ import { sketchInspect } from "./sketch.inspect.js";
 import { sketchSolve } from "./sketch.solve.js";
 import { sketchSweep } from "./sketch.sweep.js";
 
-export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, fileExportStep, fileInsertStep, fileInsertMesh, fileStlToStep, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList, componentList, componentProperties, componentMetadata, assemblyBom];
+export const DEFINITIONS: readonly AnyCommandDef[] = [sketchInspect, sketchSolve, sketchSweep, inspectMeasure, sketchExportDxf, sketchDrawingBounds, fileSave, docOpen, fileSaveMesh, fileExportStep, fileInsertStep, fileInsertMesh, fileStlToStep, documentMetadata, inspectClearance, inspectGap, inspectInterference, requirementList, intendedContactList, componentList, componentProperties, componentMetadata, assemblyBom, occurrenceProperties];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));
 

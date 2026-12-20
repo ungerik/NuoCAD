@@ -317,6 +317,7 @@ Every angle-bearing parameter in scope at the pin [measured over the registry's 
 | `solid.chamfer` | `angle` | expr | degrees |
 | `solid.draft` | `angle` | expr | degrees |
 | `solid.move` | `angle` | expr | degrees |
+| `occurrence.move` | `angle`, `to.angle` | **radians** (a bare number, answered with `angle_note`) | degrees; `"0.5 rad"` still reads as radians |
 | `solid.pattern.circular` | `angle` (default 360) | degrees | degrees |
 | `solid.fillet` | `fit: taper` (a mode, no angle) | – | – |
 | `construct.plane.at_angle` | `angle` | expr | degrees |
@@ -595,7 +596,7 @@ the `GeometryKernel` seam), and the NuoCAD op entry it becomes. Keys equal the l
 | `BoundaryFill` | `solid.boundary_fill` (`features_more.rs`) | `boolean` over cells | `op solid.boundary_fill {tools, cells}` |
 | `Remove` | `solid.remove` (`features_more.rs`) | none | `op solid.remove {bodies}`; the body leaves the state, the step stays on the path |
 | `Move` | `solid.move` (`features.rs`, `browser.rs`) | `transform` | `op solid.move {bodies, translate, axis, angle, copy}` |
-| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via replicad) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
+| `Import` | `file.insert_step`, `doc.open` on STEP (`file_import.rs`) | `step_import` (`readStep`: OCCT's STEP reader via replicad) | `op file.insert_step {path: "assets/<sha256>.step", name, up, body_index}`, owning one `op file.import_body {path, solid, name, up}` per body (step X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); an assembly comes in as nested components, `component.create` per part, `occurrence.copy` per further placement and `file.import_body` with `frame: part` (that plan's "STEP assemblies (after A1)", 2026-12-20; `flatten: true` brings it in flat); face roles `f1`, `f2`… in the file's order, edges and corners by their faces; the asset is immutable and travels with the log (§3) |
 | `MeshImport` | `file.insert_mesh`, `doc.open` on a mesh (`file_import.rs`) | mesh body (`src/kernel/meshbody.ts`; no kernel call: the file is read and welded in `src/mesh/`) | `op file.insert_mesh {path: "assets/<sha256>.<ext>", name, units, gap, up}`, owning one `op file.import_mesh {path, mesh, name, units, gap, up}` per mesh (step M3 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, 2026-12-20); the file is read again on every replay (decision 42); a mesh body names no faces; `op mesh.convert {body, tolerance}` (`meshToSolid`, the faceted solid only, decision 44) makes it a solid, bound in its decision to the step that made the mesh |
 | `Cone` | `solid.cone` (`features.rs`, `edit.rs`, `file.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.cone` |
 | `Dome` | `solid.dome` (`features_more.rs`) | not mapped yet (in scope since 2026-12-04) | `op solid.dome` |
@@ -1156,5 +1157,6 @@ as an implementation commitment.
 The milestones' order stands (owner, 2026-11-18). `docs/plans/2026-11-18-extensions-mesh-assemblies.md`
 hangs NuoCAD's own work on them: spline curves, its step S1, landed 2026-11-18 with ellipses and Curvature; loft of
 milestone 2 is what the first extension, Wingwright Studio's wing builder, waits for (K1), and mirror,
-revolve and combine follow (K2, K3; combine landed 2026-12-13); upstream's components and occurrences join the scope when its step
-A1 starts, with mirrored placements of NuoCAD's own.
+revolve and combine follow (K2, K3; combine landed 2026-12-13); upstream's component tree and placements came in with its
+steps C1 (2026-12-18) and A1 (2026-12-20), mirroring as upstream's `component.mirror` in place of the mirrored
+placements first planned (its decision 45).

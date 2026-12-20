@@ -4,7 +4,7 @@
 // dialog shows the triangle count and the file's size, and Save writes the file it showed. A field the command would
 // refuse (a chord out of range, no body to save) says why in the error row, and Save waits.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isUnmet } from "../../ops/requirements";
 import { exportKey, meshBodies, QUALITY_CHOICES, runMeshExport, saveMeshExport, sizeText, unitHint, UNIT_CHOICES, type MeshBodies, type MeshExport, type SaveMeshState } from "../meshExport";
 import { useStore } from "../store";
@@ -15,7 +15,9 @@ const SETTLE_MS = 250;
 
 export function SaveMeshDialog({ d }: { d: SaveMeshState }) {
   const s = useStore.getState();
-  const all = useStore((x) => x.snapshot?.bodies ?? []);
+  const listed = useStore((x) => x.snapshot?.bodies);
+  // Each body once: a component placed more than once lists each place (BodyView.placement), and the file has them all.
+  const all = useMemo(() => (listed ?? []).filter((b) => b.placement === undefined), [listed]);
   const selection = useStore((x) => x.selection);
   const hidden = useStore((x) => x.hiddenBodies);
   const revision = useStore((x) => x.snapshot?.state.revision);

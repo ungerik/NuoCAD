@@ -126,7 +126,8 @@ describe("recorded sessions", () => {
         expect(r.kind === "opened" && r.ok).toBe(true);
         expect(r.kind === "opened" && r.ok && r.warnings.filter((w) => w.startsWith("E_ASSET"))).toEqual([]);
         expect(compareFingerprints(golden.entries.at(-1)!.fingerprint, fingerprint(rt.ops), golden.tolerances)).toEqual([]);
-        if (r.kind === "opened" && r.ok) expect(r.snapshot.bodies.map((b) => b.name)).toEqual(golden.entries.at(-1)!.fingerprint.bodies.map((b) => b.name));
+        // Each body once, at its first place: a component placed more than once is drawn once per place (step A1).
+        if (r.kind === "opened" && r.ok) expect(r.snapshot.bodies.filter((b) => b.placement === undefined).map((b) => b.name)).toEqual(golden.entries.at(-1)!.fingerprint.bodies.map((b) => b.name));
       });
 
       const calls = file.replace(/\.nuocad$/, ".calls.json");
@@ -278,7 +279,11 @@ describe("demo coverage", () => {
 // canvas.decal lands as a canvas.insert step on the face (cadops.ts insertDecal); the decals recording calls it.
 // component.activate and component.activate.parent update session state with no log entry; component.from_bodies lands
 // component.create + component.move_bodies steps in one unit (components.calls.json and demos/components.calls.json call all three).
-const NOT_LOGGED: ReadonlySet<string> = new Set(["inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies"]);
+// Occurrences (step A1): occurrence.move, .ground and .reparent amend the entry that placed the occurrence (owner decision
+// 2026-12-20: a move is no step); component.paste_new lands a copy of the component's steps in one unit;
+// component.mirror lands occurrence.copy (as instance) or component.create and component.mirror.body steps (as
+// opposite_hand). occurrences.calls.json calls all five.
+const NOT_LOGGED: ReadonlySet<string> = new Set(["inspect.measure", "sketch.inspect", "sketch.solve", "sketch.export_dxf", "edit.undo", "edit.redo", "sketch.cancel", "sketch.redefine", "selection.delete", "canvas.decal", "component.activate", "component.activate.parent", "component.from_bodies", "occurrence.move", "occurrence.ground", "occurrence.reparent", "component.paste_new", "component.mirror"]);
 /** Commands and entry kinds no recording covers yet. The list may only shrink: a recording that covers one fails this
  *  test until its name goes, and a new command fails it until a recording covers it (tests/sessions/README.md). */
 const UNCOVERED: ReadonlySet<string> = new Set(["entry:resolution"]);

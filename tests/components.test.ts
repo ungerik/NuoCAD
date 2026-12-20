@@ -228,11 +228,11 @@ describe("component.create, activate, activate.parent, list, rename, delete", ()
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["KeepMe", "ParentBody", "ChildBody"]);
   });
 
-  it("refuses unported occurrence keys with clear messages", () => {
+  it("refuses malformed BOM and occurrence keys with clear messages", () => {
     const ops = new PilotCadOps(kernel, solver);
-    expect(refused(ops.component.create({ name: "A", grounded: true }, meta(ops, "grounded")), "BadParams").what).toMatch(/step A1/);
+    expect(refused(ops.component.create({ name: "A", grounded: "yes" }, meta(ops, "grounded")), "BadParams").what).toMatch(/grounded/);
     expect(refused(ops.component.create({ name: "A", bom_quantity: 2 }, meta(ops, "bom")), "BadParams").what).toMatch(/is an expression, as text/);
-    expect(refused(ops.component.activate({ component: "root", occurrence: 1 }, meta(ops, "occ")), "BadParams").what).toMatch(/step A1/);
+    expect(refused(ops.component.activate({ component: "root", occurrence: 1 }, meta(ops, "occ")), "BadParams").what).toMatch(/occurrence/);
   });
 });
 
@@ -977,7 +977,9 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
 
   it("enforces loadedParamsError amend bounds, parseComponentName/move_features boundaries, and component-scoped canvases", () => {
     // 1. loadedParamsError mirrors component.create / component.rename immutability checks.
-    expect(loadedParamsError("component.create", { name: "A", parent: "root" }, { parent: "root" })).toMatch(/parent/);
+    // `parent` is the first placement's, which occurrence.reparent amends (A1).
+    expect(loadedParamsError("component.create", { name: "A", parent: "root" }, { parent: "root" })).toBeNull();
+    expect(loadedParamsError("component.create", { name: "A", parent: 5 }, { parent: 5 })).toMatch(/parent/);
     expect(loadedParamsError("component.create", { name: "A", activate: false }, { activate: false })).toMatch(/activate/);
     expect(loadedParamsError("component.create", { name: "A" }, { name: null })).toMatch(/name/);
     expect(loadedParamsError("component.rename", { component: "root", name: "A" }, { component: "root" })).toMatch(/target/);

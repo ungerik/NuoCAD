@@ -29,7 +29,7 @@ import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/in
 import type { DxfExport } from "../sketch/dxf.js";
 import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
-import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepUp, type Topology, type Vec2 } from "../kernel/types.js";
+import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepFrame, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { isMeshBody } from "../kernel/meshbody.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, resolvePoint, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
 import type { Dragged } from "../sketch/drag.js";
@@ -81,9 +81,13 @@ import { AssetStore, type Asset } from "./assets.js";
 import { DEFAULT_TRACE_TOLERANCE, loadTraceImage, sharedTolerance, tracePicture, traceRefusal, WORK_RES, type TracePlacement, type TraceRegion } from "./canvasTrace.js";
 import { DIMENSIONED_ROLES, frozenToggle, isSketchDecision, isSketchEdit, MAX_EQUAL_CURVES, MAX_POLYGON_SIDES, MAX_TYPED_VALUE, MIN_TYPED_LENGTH, SKETCH_EDIT_KEYS, type SketchDecision, type SketchEditCommand, type TrimmedPath } from "./sketchops.js";
 import { heightAbove, toLocal, toWorld } from "../geom/frame.js";
+import { componentInstances, componentNameOf as componentNameIn, instanceAt, isOccurrenceCommand, keptByOutsidePlacements, occurrenceViews, type OccurrenceView, MAX_OCCURRENCES, MIRROR_BODY_KEYS, mirrorSpecOf, nearestOwnAxis, OCCURRENCE_KEYS, OCCURRENCE_LOGGED_KEYS, occurrenceName, occurrenceParamsError, occurrenceRefused, ownReflection, PLACEMENT_KEYS, PLACING_COMMANDS, readAngleRad, resolveOccurrence, samePath, wouldContainItself, type Instance, type OccurrenceState } from "./occurrences.js";
+import { determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mulMat, orthogonalityError, orthonormalised, readMat, rigidPlacement, ROTATION_TOLERANCE, rotationMat, tidyMat, translationMat, type Mat34 } from "../geom/placement.js";
+import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
 import type { ComponentListParams, ComponentListResult } from "./commands/component.list.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
+import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 
 /** sketch.export_dxf's result: the DXF, and with `proceed` the requirements it went out with unmet. */
 export type DxfExportResult = DxfExport & { readonly requirements_unmet?: readonly UnmetRequirement[] };
@@ -178,10 +182,21 @@ export interface OpResult {
    *  ids, moved body names, and created components from component.from_bodies. */
   readonly component?: string;
   readonly active?: string;
+  /** component.activate with `occurrence`/`path` (step A1): the active placement, occurrence ids from the design down. */
+  readonly active_path?: readonly string[];
   readonly parent?: string;
   readonly features?: readonly string[];
   readonly bodies?: readonly string[];
   readonly components?: readonly { readonly component: string; readonly name: string; readonly body: string }[];
+  /** Occurrence commands (step A1): the occurrence placed, moved, grounded or reparented (its id; `occurrence_name` its
+   *  name), its placement in its parent (row-major 3×4), whether it is grounded; component.paste_new and component.mirror:
+   *  each placement made (`placements`). */
+  readonly occurrence?: string;
+  readonly occurrence_name?: string;
+  readonly transform?: readonly number[];
+  readonly grounded?: boolean;
+  readonly pending?: boolean;
+  readonly placements?: readonly { readonly component: string; readonly occurrence: string; readonly name: string; readonly as?: "instance" | "opposite_hand" }[];
   readonly evaluation: {
     readonly status: StepResult["status"];
     readonly error?: ErrorBase;
@@ -249,6 +264,13 @@ export interface State {
   readonly components?: readonly ComponentView[];
   /** Active component id (session state; absent when `"root"`). */
   readonly activeComponent?: string;
+  /** Where the components are placed (step A1), in the order placed; absent when the design has no component. */
+  readonly occurrences?: readonly OccurrenceView[];
+  /** Each component's places in the world, by component id: occurrence ids from the design down and the world matrix
+   *  (row-major 3×4) of the component's own frame there. Absent when the design has no component. */
+  readonly instances?: Readonly<Record<string, readonly Instance[]>>;
+  /** The active placement (component.activate `occurrence`/`path`; session state); absent when none was chosen. */
+  readonly activePath?: readonly string[];
   /** Name of the root component when renamed from `"Untitled"` (absent otherwise). */
   readonly rootName?: string;
 }
@@ -474,6 +496,16 @@ export interface Preview {
   readonly result: OpResult;
   readonly bodies: readonly DisplayBody[];
   readonly sketches: readonly SketchView[];
+  /** Where each component shows as the preview leaves it (displayPlacements). */
+  readonly placements: DisplayPlacements;
+}
+
+/** Where a UI draws each component's geometry (step A1): its bodies once per place in the world, its sketches once, at
+ *  the active placement for the active component and at the first for the others. A component absent from `bodies`
+ *  shows at the identity (the design itself, or a component placed nowhere). */
+export interface DisplayPlacements {
+  readonly bodies: ReadonlyMap<string, readonly Mat34[]>;
+  readonly sketches: ReadonlyMap<string, Mat34>;
 }
 
 export type OperationStatus =
@@ -687,6 +719,17 @@ export interface CadOps {
     moveFeatures(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     moveBodies(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
     properties(params?: ComponentPropertiesParams): Result<ComponentPropertiesResult>;
+    pasteNew(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    mirror(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    mirrorBody(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+  };
+  /** Occurrence commands (step A1; occurrences.ts, commands/occurrence.properties.ts). */
+  readonly occurrence: {
+    copy(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    move(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    ground(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    reparent(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    properties(params: OccurrencePropertiesParams): Result<OccurrencePropertiesResult>;
   };
   execute(id: string, params: Record<string, unknown>, meta: Meta): Result<OpResult>;
   /** A read-only command of the registry (src/ops/commands/) by id: validated, its references resolved, never an entry. */
@@ -728,7 +771,7 @@ const KEYS = {
   "surface.extrude": ["sketch", "curves", "profiles", "distance", "extent", "direction", "name"],
   "surface.thicken": ["bodies", "thickness", "symmetric", "operation", "targets", "name"],
   // NuoCAD's own: one body of a STEP file, the step file.insert_step generates per body (its schema in own-commands.ts).
-  "file.import_body": ["path", "solid", "name", "up"],
+  "file.import_body": ["path", "solid", "name", "up", "frame"],
   // NuoCAD's own: one mesh of a mesh file, the step file.insert_mesh generates per mesh (its schema in own-commands.ts).
   "file.import_mesh": ["path", "mesh", "name", "units", "gap", "up"],
   "mesh.convert": ["body", "tolerance", "method", "repair"],
@@ -742,6 +785,14 @@ const KEYS = {
   ...METADATA_KEYS,
   ...REQUIREMENT_KEYS,
   ...COMPONENT_KEYS,
+  "occurrence.copy": [...OCCURRENCE_KEYS["occurrence.copy"], ...OCCURRENCE_LOGGED_KEYS["occurrence.copy"]],
+  "occurrence.move": OCCURRENCE_KEYS["occurrence.move"],
+  "occurrence.ground": OCCURRENCE_KEYS["occurrence.ground"],
+  "occurrence.reparent": OCCURRENCE_KEYS["occurrence.reparent"],
+  "component.paste_new": OCCURRENCE_KEYS["component.paste_new"],
+  "component.mirror": OCCURRENCE_KEYS["component.mirror"],
+  // NuoCAD's own (src/ops/own-commands.ts): what component.mirror as opposite_hand records, one step per mirrored body.
+  "component.mirror.body": MIRROR_BODY_KEYS,
 } as const;
 type KeyedCommand = keyof typeof KEYS;
 
@@ -878,13 +929,19 @@ let replayStepsOf: (ops: PilotCadOps) => readonly StepResult[];
  *  preview already runs it): Extrude, the one upstream window with an Operation that NuoCAD has, and Emboss. */
 const AHEAD_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.emboss", "solid.hole"]);
 
+/** Each state's component places in the world (componentInstances), worked out once per state. */
+const INSTANCES = new WeakMap<ReplayState, Map<string, Instance[]>>();
+
 export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [] };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [] };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
+  /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
+   *  counts only while it is still a placement of the active component: see activePath. */
+  private _activePath: readonly string[] = [];
   /** Committed results by operationId, with the canonical form of the request they answered. */
   private readonly committed = new Map<string, { result: OpResult; request: string }>();
   /** Set while preview() runs a mutation: appendEntry then replays a copy of the log and keeps this state. */
@@ -1435,7 +1492,8 @@ export class PilotCadOps implements CadOps {
         if (this.state.openSketch) return fail(disabled(id, "a sketch is being edited", "sketch.finish"));
         const path = params["path"] as string;
         const up = (params["up"] ?? "z") as StepUp;
-        const read = this.replayer.stepFile(path, up);
+        const frame = (params["frame"] ?? "file") as StepFrame;
+        const read = this.replayer.stepFile(path, up, frame);
         if ("error" in read) return fail(badParams(id, "/path", `a STEP file the kernel reads: ${read.error}`, path));
         const solid = params["solid"] as number;
         if (solid > read.shapes.length) return fail(badParams(id, "/solid", `a body of the file: 1 to ${read.shapes.length}`, solid));
@@ -1444,6 +1502,7 @@ export class PilotCadOps implements CadOps {
         if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
         const p: Record<string, unknown> = { path, solid, name };
         if (params["up"] !== undefined) p["up"] = params["up"];
+        if (params["frame"] !== undefined) p["frame"] = params["frame"];
         return this.appendOp(id, p, meta, this.mintStep());
       }),
     insertMesh: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.execute("file.insert_mesh", params, meta),
@@ -1718,6 +1777,9 @@ export class PilotCadOps implements CadOps {
     moveFeatures: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.move_features", params, meta, () => this.moveFeaturesComponent(params, meta)),
     moveBodies: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.move_bodies", params, meta, () => this.moveBodiesComponent(params, meta)),
     properties: (params: ComponentPropertiesParams = {}): Result<ComponentPropertiesResult> => this.read("component.properties", params) as Result<ComponentPropertiesResult>,
+    pasteNew: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.paste_new", params, meta, () => this.pasteNewComponent(params, meta)),
+    mirror: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.mirror", params, meta, () => this.mirrorComponents(params, meta)),
+    mirrorBody: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("component.mirror.body", params, meta, () => this.mirrorBodyStep(params, meta)),
     /** component.metadata, a read (src/ops/commands/component.metadata.ts): a component's part properties. */
     metadata: (params: Record<string, unknown>): Result<ComponentMetadataResult> => this.read("component.metadata", params) as Result<ComponentMetadataResult>,
     /** component.metadata.set (partprops.ts): a component's part properties and free properties, all or nothing, one step. */
@@ -1778,12 +1840,13 @@ export class PilotCadOps implements CadOps {
   }
 
   /** Session-only component reply (component.activate and component.activate.parent). */
-  private sessionComponentResult(active: string, meta: Meta): Result<OpResult> {
+  private sessionComponentResult(active: string, meta: Meta, path: readonly string[] = []): Result<OpResult> {
     return ok({
       revision: this.log.revision,
       head: this.log.head,
       feature: "",
       active,
+      ...(path.length ? { active_path: [...path] } : {}),
       created_bodies: [],
       changed_bodies: [],
       removed_bodies: [],
@@ -1810,19 +1873,42 @@ export class PilotCadOps implements CadOps {
     if (componentDepth(this.state.components, parent) >= MAX_COMPONENT_DEPTH) {
       return fail(componentRefused(id, "/parent", `component nesting exceeds ${MAX_COMPONENT_DEPTH} levels`, parent));
     }
+    // Which place of the parent the new component is made in (upstream: "parent_path belongs to another component"
+    // otherwise): the path it is active at when it is made active. Session state, never logged.
+    let parentPath: readonly string[] | undefined;
+    if (params["parent_path"] !== undefined) {
+      if (parent === ROOT_COMPONENT) return fail(componentRefused(id, "/parent_path", "the design is placed nowhere: `parent_path` belongs to another component", params["parent_path"]));
+      const at = instanceAt(this.instancesOf(), parent, params["parent_path"]);
+      if ("error" in at) return fail(componentRefused(id, "/parent_path", `\`parent_path\` belongs to another component: ${at.error}`, params["parent_path"]));
+      parentPath = at.instance.path;
+    }
     const filled = this.virtualRefusal(id, parent, "/parent", params["parent"] ?? parent);
     if (filled) return fail(filled);
     const rawName = typeof params["name"] === "string" ? params["name"].trim() : "";
     const name = rawName ? rawName : freshComponentName(this.state.components);
     const quantity = typeof params["bom_quantity"] === "string" && params["bom_quantity"] !== "" ? params["bom_quantity"] : undefined;
     const made_virtual = params["virtual"] === true;
-    const p: Record<string, unknown> = { name, ...(parent !== ROOT_COMPONENT ? { parent } : {}), ...(quantity !== undefined ? { bom_quantity: quantity } : {}), ...(made_virtual ? { virtual: true } : {}) };
+    // Its first placement (step A1): a `transform` in the parent, `grounded`, or the `mirror` component.mirror records.
+    const transform = params["transform"] !== undefined ? tidyMat(orthonormalised(rigidPlacement(params["transform"], 1e-6)!)) : null;
+    const p: Record<string, unknown> = {
+      name,
+      ...(parent !== ROOT_COMPONENT ? { parent } : {}),
+      ...(transform && !isIdentityMat(transform) ? { transform } : {}),
+      ...(typeof params["grounded"] === "boolean" ? { grounded: params["grounded"] } : {}),
+      ...(params["mirror"] !== undefined ? { mirror: params["mirror"] } : {}),
+      ...(quantity !== undefined ? { bom_quantity: quantity } : {}),
+      ...(made_virtual ? { virtual: true } : {}),
+    };
     const stepId = this.mintStep();
     const r = this.appendOp(id, p, meta, stepId, undefined, parent);
     if (!r.ok) return r;
     // Upstream: a virtual component is not activated unless asked, and can't be when asked (componentParamsError).
     const activate = typeof params["activate"] === "boolean" ? params["activate"] : !made_virtual;
-    if (activate && !this.draft && this.state.components.has(stepId)) this._activeComponent = stepId;
+    if (activate && !this.draft && this.state.components.has(stepId)) {
+      this._activeComponent = stepId;
+      const own = [...this.state.occurrences.values()].find((o) => o.component === stepId);
+      if (parentPath && own) this._activePath = [...parentPath, own.id];
+    }
     return r;
   }
 
@@ -1834,8 +1920,24 @@ export class PilotCadOps implements CadOps {
     const resolved = resolveComponent(this.state, params["component"], "component");
     if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
     if (isVirtual(this.state.components.get(resolved.id)?.metadata)) return fail(componentRefused(id, "/component", "a virtual component can't be the active component: it holds no geometry", params["component"]));
-    if (!this.draft) this._activeComponent = resolved.id;
-    return this.sessionComponentResult(resolved.id, meta);
+    let path: readonly string[] = [];
+    if (params["occurrence"] !== undefined || params["path"] !== undefined) {
+      if (resolved.id === ROOT_COMPONENT) return fail(componentRefused(id, "/occurrence", "the design itself is placed nowhere", params["occurrence"] ?? params["path"]));
+      // `path` alone: its last id is the occurrence.
+      const occurrence = params["occurrence"] ?? (params["path"] as readonly string[]).at(-1);
+      const picked = this.pickPlacement(id, { ...params, component: resolved.id, occurrence }, true);
+      if (!picked.ok) return picked;
+      if (picked.value.occ.component !== resolved.id) return fail(componentRefused(id, "/occurrence", "`occurrence` must be a placement of `component`", params["occurrence"]));
+      // Several places of one occurrence (its parent placed more than once): `path` says which.
+      const places = (this.instancesOf().get(resolved.id) ?? []).filter((i) => i.path.at(-1) === picked.value.occ.id);
+      if (params["path"] === undefined && places.length > 1) return fail(componentRefused(id, "/path", `the occurrence sits in ${places.length} places (its parent is placed more than once): give \`path\``));
+      path = picked.value.instance.path;
+    }
+    if (!this.draft) {
+      this._activeComponent = resolved.id;
+      this._activePath = path;
+    }
+    return this.sessionComponentResult(resolved.id, meta, path);
   }
 
   private activateParentComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -1846,9 +1948,476 @@ export class PilotCadOps implements CadOps {
     if (this._activeComponent === ROOT_COMPONENT) {
       return fail(disabled(id, "the design is active: it has no parent to return to", "component.activate"));
     }
-    const parent = this.state.components.get(this._activeComponent)?.parent ?? ROOT_COMPONENT;
-    if (!this.draft) this._activeComponent = parent;
-    return this.sessionComponentResult(parent, meta);
+    // From an exact placement, the component that placement sits in and its placement there (empty when that is the
+    // design); an occurrence.copy may place a component in another parent than the one it was made in.
+    const placedIn = this.activePath.length ? this.state.occurrences.get(this.activePath.at(-1)!)?.parent : undefined;
+    const parent = placedIn ?? this.state.components.get(this._activeComponent)?.parent ?? ROOT_COMPONENT;
+    const path = parent === ROOT_COMPONENT ? [] : this.activePath.slice(0, -1);
+    if (!this.draft) {
+      this._activeComponent = parent;
+      this._activePath = path;
+    }
+    return this.sessionComponentResult(parent, meta, path);
+  }
+
+  /**
+   * Occurrence commands (step A1; occurrences.ts). `occurrence.copy` lands as an op of its own (the new placement's id is
+   * its stepId); `occurrence.move`, `.ground` and `.reparent` amend the entry that made the placement (owner decision of
+   * 2026-12-20: a move is no step in the history); `component.paste_new` lands a copy of a component's steps as one unit;
+   * `component.mirror` lands placements whose transform follows their source.
+   */
+  readonly occurrence = {
+    copy: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("occurrence.copy", params, meta, () => this.copyOccurrence(params, meta)),
+    move: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("occurrence.move", params, meta, () => this.moveOccurrence(params, meta)),
+    ground: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("occurrence.ground", params, meta, () => this.groundOccurrence(params, meta)),
+    reparent: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("occurrence.reparent", params, meta, () => this.reparentOccurrence(params, meta)),
+    properties: (params: OccurrencePropertiesParams): Result<OccurrencePropertiesResult> => this.read("occurrence.properties", params) as Result<OccurrencePropertiesResult>,
+  };
+
+  /** Each component's places in the world as the committed (or draft) state has them, worked out once per state. */
+  private instancesOf(state: ReplayState = this.draft?.state ?? this.state): Map<string, Instance[]> {
+    let hit = INSTANCES.get(state);
+    if (!hit) INSTANCES.set(state, (hit = componentInstances(state.occurrences)));
+    return hit;
+  }
+
+  /** Why geometry can't move from component `a` to `b` as it is (step A1): it is built in its component's own frame, so
+   *  the move keeps it in place only where both stand in one place, the same one. Null when they do. */
+  private placementsDiffer(a: string, b: string): string | null {
+    if (a === b) return null;
+    const instances = this.instancesOf(this.state);
+    const pa = a === ROOT_COMPONENT ? [{ world: IDENTITY_MAT }] : (instances.get(a) ?? []);
+    const pb = b === ROOT_COMPONENT ? [{ world: IDENTITY_MAT }] : (instances.get(b) ?? []);
+    const many = pa.length > 1 ? a : pb.length > 1 ? b : null;
+    if (many) return `${this.componentNameOf(many)} is placed more than once: moving geometry into or out of it would change how often it shows (moving the geometry with its placement is not ported)`;
+    const wa = pa[0]?.world ?? IDENTITY_MAT;
+    const wb = pb[0]?.world ?? IDENTITY_MAT;
+    if (wa.some((v, k) => Math.abs(v - wb[k]!) > 1e-9)) return `${this.componentNameOf(a)} and ${this.componentNameOf(b)} are placed differently: the geometry would jump (moving it with its placement is not ported; move one placement onto the other first)`;
+    return null;
+  }
+
+  private componentNameOf(component: string): string {
+    return componentNameIn(this.state, component);
+  }
+
+  /** The placement a call names, and the one of its places in the world it means: `occurrence` (an id or a name), or
+   *  `component` (its first placement) where the command takes one; `path` picks among the places of a component inside a
+   *  component placed several times (when `needUniquePath` is true, an ambiguous multi-placed parent requires `path`). */
+  private pickPlacement(id: string, p: Record<string, unknown>, componentKey: boolean, needUniquePath = false): Result<{ occ: Readonly<OccurrenceState>; instance: Instance }> {
+    let occId: string;
+    if (p["occurrence"] !== undefined) {
+      const r = resolveOccurrence(this.state.occurrences, (c) => this.componentNameOf(c), p["occurrence"]);
+      if ("error" in r) return fail(occurrenceRefused(id, "/occurrence", r.error, p["occurrence"]));
+      occId = r.id;
+      if (componentKey && p["component"] !== undefined) {
+        const c = resolveComponent(this.state, p["component"], "component");
+        if ("error" in c || c.id !== this.state.occurrences.get(occId)!.component) return fail(occurrenceRefused(id, "/component", "`component` and `occurrence` name different components", p["component"]));
+      }
+    } else {
+      const c = resolveComponent(this.state, p["component"], "component");
+      if ("error" in c) return fail(occurrenceRefused(id, "/component", c.error, p["component"]));
+      if (c.id === ROOT_COMPONENT) return fail(occurrenceRefused(id, "/component", "the design itself is placed nowhere", p["component"]));
+      const first = [...this.state.occurrences.values()].find((o) => o.component === c.id);
+      if (!first) return fail(occurrenceRefused(id, "/component", `component ${this.componentNameOf(c.id)} is placed nowhere`, p["component"]));
+      occId = first.id;
+    }
+    const occ = this.state.occurrences.get(occId)!;
+    const places = (this.instancesOf().get(occ.component) ?? []).filter((i) => i.path.at(-1) === occ.id);
+    if (p["path"] !== undefined) {
+      const at = instanceAt(this.instancesOf(), occ.component, p["path"]);
+      if ("error" in at || at.instance.path.at(-1) !== occ.id) return fail(occurrenceRefused(id, "/path", "error" in at ? at.error : "`path` must end at the occurrence", p["path"]));
+      return ok({ occ, instance: at.instance });
+    }
+    if (needUniquePath && places.length > 1) {
+      return fail(occurrenceRefused(id, "/path", `${occurrenceName(this.componentNameOf(occ.component), occ.number)} stands in ${places.length} places (its parent is placed more than once): give \`path\``));
+    }
+    const instance = places[0];
+    if (!instance) return fail(occurrenceRefused(id, "/occurrence", `${occurrenceName(this.componentNameOf(occ.component), occ.number)} is placed nowhere: its parent is not placed`, occ.id));
+    return ok({ occ, instance });
+  }
+
+  /** Where a parent component's frame stands in the world: by `parent_path`, else its first place. */
+  private parentWorld(id: string, parent: string, parentPath: unknown): Result<Mat34> {
+    if (parent === ROOT_COMPONENT) {
+      if (parentPath !== undefined) return fail(occurrenceRefused(id, "/parent_path", "the design is placed nowhere: `parent_path` belongs to another component", parentPath));
+      return ok(IDENTITY_MAT);
+    }
+    if (parentPath !== undefined) {
+      const at = instanceAt(this.instancesOf(), parent, parentPath);
+      if ("error" in at) return fail(occurrenceRefused(id, "/parent_path", at.error, parentPath));
+      return ok(at.instance.world);
+    }
+    const places = this.instancesOf().get(parent) ?? [];
+    const active = parent === this._activeComponent ? this.activePath : [];
+    const hit = (active.length ? places.find((i) => samePath(i.path, active)) : undefined) ?? places[0];
+    if (!hit) return fail(occurrenceRefused(id, "/parent", `component ${this.componentNameOf(parent)} is placed nowhere`, parent));
+    return ok(hit.world);
+  }
+
+  /** The reply of an occurrence command, its placement as the state has it after the entry. */
+  private placementReply(r: OpResult, occId: string): OpResult {
+    const o = (this.draft?.state ?? this.state).occurrences.get(occId);
+    if (!o) return r;
+    return { ...r, occurrence: o.id, occurrence_name: occurrenceName(this.componentNameOf(o.component), o.number), component: o.component, parent: o.parent, transform: [...o.transform], grounded: o.grounded };
+  }
+
+  /** An amend of a placing entry's placement keys (transform, grounded, parent). The keys are not what an extension's
+   *  builder owns, so an imported or generated component is moved like any other; its rebuild leaves them alone. */
+  private amendPlacement(id: string, occId: string, change: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const step = this.folded.steps.find((s) => s.stepId === occId);
+    if (!step || !PLACING_COMMANDS.has(step.command)) return fail(internal(`${id}: occurrence ${occId} has no placing entry`));
+    const entry: Entry = { kind: "amend", stepId: occId, params: json(change), intent: meta.intent, operationId: meta.operationId, at: this.stamp() };
+    const r = this.appendEntry(entry, meta, occId);
+    return r.ok ? ok(this.placementReply(r.value, occId)) : r;
+  }
+
+  private copyOccurrence(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "occurrence.copy";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (params["mirror"] !== undefined) return fail(occurrenceRefused(id, "/mirror", "a mirrored placement is made by component.mirror, which works out where it goes", params["mirror"]));
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const src = this.pickPlacement(id, params, true, params["in_place"] === true);
+    if (!src.ok) return src;
+    const { occ, instance } = src.value;
+    let parent = occ.parent;
+    if (params["parent"] !== undefined) {
+      const c = resolveComponent(this.state, params["parent"], "parent");
+      if ("error" in c) return fail(occurrenceRefused(id, "/parent", c.error, params["parent"]));
+      parent = c.id;
+    }
+    if (wouldContainItself(this.state.occurrences, occ.component, parent)) return fail(occurrenceRefused(id, "/parent", "a component can't contain itself", params["parent"]));
+    if (this.state.occurrences.size >= MAX_OCCURRENCES) return fail(occurrenceRefused(id, "/", `at most ${MAX_OCCURRENCES} occurrences per design`));
+    const pw = params["in_place"] === true || params["parent_path"] !== undefined ? this.parentWorld(id, parent, params["parent_path"]) : null;
+    if (pw && !pw.ok) return pw;
+    const t = (params["translate"] as Vec3 | undefined) ?? [0, 0, 0];
+    let transform: Mat34;
+    if (params["transform"] !== undefined) transform = rigidPlacement(params["transform"], 1e-6)!;
+    else if (params["in_place"] === true) transform = mulMat(invertRigid(pw!.value), mulMat(translationMat(t), instance.world));
+    else transform = mulMat(translationMat(t), occ.transform);
+    // A `transform` within the 1e-6 the params check allows is stored as the rotation it is meant to be.
+    transform = tidyMat(orthonormalised(transform));
+    if (!isPlacement(transform)) return fail(occurrenceRefused(id, "/translate", "the copy would be placed out of range (within 1e9 mm)", params["translate"]));
+    const record: Record<string, unknown> = { component: occ.component, ...(parent !== ROOT_COMPONENT ? { parent } : {}), ...(isIdentityMat(transform) ? {} : { transform }), ...(typeof params["grounded"] === "boolean" ? { grounded: params["grounded"] } : {}) };
+    const stepId = this.mintStep();
+    const r = this.appendOp(id, record, meta, stepId, undefined, parent);
+    return r.ok ? ok(this.placementReply(r.value, stepId)) : r;
+  }
+
+  private moveOccurrence(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "occurrence.move";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const world = params["space"] === "world";
+    const picked = this.pickPlacement(id, params, false, world);
+    if (!picked.ok) return picked;
+    const { occ, instance } = picked.value;
+    const placing = this.folded.steps.find((s) => s.stepId === occ.id)!;
+    if (mirrorSpecOf(placing.params)) return fail(disabled(id, `${occurrenceName(this.componentNameOf(occ.component), occ.number)} is a mirror and follows its source`, "a move of the occurrence it mirrors, or of the mirror plane (component.mirror again)"));
+    if (occ.grounded && params["move_grounded"] !== true) return fail(disabled(id, `${occurrenceName(this.componentNameOf(occ.component), occ.number)} is grounded`, "move_grounded: true, or occurrence.ground with grounded: false first"));
+    const tol = typeof params["tolerance"] === "number" ? params["tolerance"] : ROTATION_TOLERANCE;
+    // Where the parent's frame stands in the world, at the place picked.
+    const parentWorld = mulMat(instance.world, invertRigid(occ.transform));
+    let next: Mat34;
+    const rigid = (m: Mat34, k: string): Result<Mat34> => {
+      if (orthogonalityError(m) > tol || determinant(m) <= 0) return fail(occurrenceRefused(id, `/${k}`, `\`${k}\` must be a rigid move: a rotation and a translation (no scale, shear or mirror), within tolerance ${tol}`, params[k]));
+      return ok(orthonormalised(m));
+    };
+    if (params["to"] !== undefined || params["to_matrix"] !== undefined) {
+      let target: Mat34;
+      if (params["to_matrix"] !== undefined) {
+        const m = rigid(readMat(params["to_matrix"])!, "to_matrix");
+        if (!m.ok) return m;
+        target = m.value;
+      } else {
+        const to = params["to"] as { position: Vec3; axis?: Vec3; angle?: unknown };
+        const turn = to.axis !== undefined ? rotationMat(to.axis, readAngleRad(to.angle)!) : IDENTITY_MAT;
+        if (!turn) return fail(occurrenceRefused(id, "/to/axis", "the axis must not be zero", to.axis));
+        target = mulMat(translationMat(to.position), turn);
+      }
+      next = world ? mulMat(invertRigid(parentWorld), target) : target;
+    } else {
+      let delta: Mat34;
+      if (params["matrix"] !== undefined) {
+        const m = rigid(readMat(params["matrix"])!, "matrix");
+        if (!m.ok) return m;
+        delta = m.value;
+      } else {
+        const t = (params["translate"] as Vec3 | undefined) ?? [0, 0, 0];
+        let turn: Mat34 = IDENTITY_MAT;
+        if (params["axis"] !== undefined) {
+          const r = rotationMat(params["axis"] as Vec3, readAngleRad(params["angle"])!, (params["origin"] as Vec3 | undefined) ?? [0, 0, 0]);
+          if (!r) return fail(occurrenceRefused(id, "/axis", "the axis must not be zero", params["axis"]));
+          turn = r;
+        }
+        delta = mulMat(translationMat(t), turn);
+      }
+      next = world ? mulMat(invertRigid(parentWorld), mulMat(delta, mulMat(parentWorld, occ.transform))) : mulMat(delta, occ.transform);
+    }
+    next = tidyMat(orthonormalised(next));
+    if (!isPlacement(next)) return fail(occurrenceRefused(id, "/translate", "the move would place it out of range (within 1e9 mm)", params["translate"] ?? params["to"] ?? params["to_matrix"] ?? params["matrix"]));
+    const r = this.amendPlacement(id, occ.id, { transform: isIdentityMat(next) ? null : next }, meta);
+    if (!r.ok) return r;
+    return ok({ ...r.value, pending: false });
+  }
+
+  private groundOccurrence(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "occurrence.ground";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    const picked = this.pickPlacement(id, params, false);
+    if (!picked.ok) return picked;
+    const { occ } = picked.value;
+    const grounded = typeof params["grounded"] === "boolean" ? params["grounded"] : !occ.grounded;
+    return this.amendPlacement(id, occ.id, { grounded }, meta);
+  }
+
+  private reparentOccurrence(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "occurrence.reparent";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    const picked = this.pickPlacement(id, params, false, true);
+    if (!picked.ok) return picked;
+    const { occ, instance } = picked.value;
+    const c = resolveComponent(this.state, params["parent"], "parent");
+    if ("error" in c) return fail(occurrenceRefused(id, "/parent", c.error, params["parent"]));
+    const parent = c.id;
+    if (parent === occ.parent) return fail(occurrenceRefused(id, "/parent", `it is in ${this.componentNameOf(parent)} already`, params["parent"]));
+    if (wouldContainItself(this.state.occurrences, occ.component, parent)) return fail(occurrenceRefused(id, "/parent", "a component can't contain itself", params["parent"]));
+    if (componentDepth(this.state.components, parent) >= MAX_COMPONENT_DEPTH) return fail(occurrenceRefused(id, "/parent", `component nesting exceeds ${MAX_COMPONENT_DEPTH} levels`, params["parent"]));
+    const placing = this.folded.steps.find((s) => s.stepId === occ.id)!;
+    if (mirrorSpecOf(placing.params)) return fail(disabled(id, "a mirror's placement follows its source", "component.mirror into another parent"));
+    // It keeps its place in the world (upstream).
+    const pw = this.parentWorld(id, parent, params["parent_path"]);
+    if (!pw.ok) return pw;
+    const next = tidyMat(orthonormalised(mulMat(invertRigid(pw.value), instance.world)));
+    // Replay reads an absent `parent` as the component the entry was appended in: back to the design from a component, the
+    // entry names "root" outright.
+    const parentValue = parent !== ROOT_COMPONENT ? parent : placing.component !== undefined && placing.component !== ROOT_COMPONENT ? ROOT_COMPONENT : null;
+    return this.amendPlacement(id, occ.id, { parent: parentValue, transform: isIdentityMat(next) ? null : next }, meta);
+  }
+
+  /**
+   * component.paste_new: an independent copy of a component, its history and the components inside it, placed where the
+   * source is (or translated). Every step of the source's components on the path is landed again under a new step id, its
+   * params with every source step id replaced by the copy's (step ids are ULIDs, unique strings, so a replace of the string
+   * renames every reference and nothing else), body names given a free `(n)` suffix. One unit.
+   */
+  private pasteNewComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "component.paste_new";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and component.paste_new lands a copy of a component's history", "component.paste_new itself"));
+    const src = this.pickPlacement(id, params, true, params["in_place"] === true);
+    if (!src.ok) return src;
+    const { occ, instance } = src.value;
+    let parent = occ.parent;
+    if (params["parent"] !== undefined) {
+      const c = resolveComponent(this.state, params["parent"], "parent");
+      if ("error" in c) return fail(occurrenceRefused(id, "/parent", c.error, params["parent"]));
+      parent = c.id;
+    }
+    if (parent !== occ.parent && params["path"] === undefined) {
+      const places = (this.instancesOf().get(occ.component) ?? []).filter((i) => i.path.at(-1) === occ.id);
+      if (places.length > 1) return fail(occurrenceRefused(id, "/path", `${occurrenceName(this.componentNameOf(occ.component), occ.number)} stands in ${places.length} places (its parent is placed more than once): give \`path\``));
+    }
+    const inside = componentsWithin(this.state.components, occ.component);
+    if (inside.has(parent)) return fail(occurrenceRefused(id, "/parent", "not the component or one inside it", params["parent"]));
+    // What the copy is made of: the steps of the component and of the components defined inside it, in log order.
+    const live = (s: FoldedStep) => !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId) && this.state.steps.find((x) => x.stepId === s.stepId)?.status !== "retracted";
+    const steps = this.folded.steps.filter((s) => live(s) && (inside.has(s.stepId) && s.command === "component.create" ? true : inside.has(this.stepComponentOf(s.stepId))));
+    const outside = steps.find((s) => s.owner !== undefined && !steps.some((x) => x.stepId === s.owner));
+    if (outside) return fail(occurrenceRefused(id, "/component", `step ${outside.stepId} was generated by extension step ${outside.owner}, which is not in the component: copy the component that holds the extension step`, params["component"]));
+    const moved = steps.find((s) => s.command === "component.move_bodies" || s.command === "component.move_features");
+    if (moved) return fail(occurrenceRefused(id, "/component", `step ${moved.stepId} (${moved.command}) moved work across components: a copy of it waits for references across components (step A2)`, params["component"]));
+    const fresh = new Map<string, string>();
+    for (const s of steps) fresh.set(s.stepId, this.mintStep());
+    // Body names: each body made in the copy (including consumed intermediates whose name is now taken elsewhere) gets
+    // a name no body has.
+    const taken = new Set(this.state.bodies.keys());
+    const renamed = new Map<string, string>();
+    const allocBodyName = (name: string) => {
+      if (renamed.has(name)) return;
+      let k = 2;
+      let n = `${name} (${k})`;
+      while (taken.has(n)) n = `${name} (${++k})`;
+      taken.add(n);
+      renamed.set(name, n);
+    };
+    for (const [name, b] of this.state.bodies) {
+      if (inside.has(b.component)) allocBodyName(name);
+    }
+    for (const s of steps) {
+      if (s.command === "component.create" || s.command === "component.rename" || s.command === "sketch.create") continue;
+      if (typeof s.params["name"] === "string" && s.params["name"].trim() && taken.has(s.params["name"])) allocBodyName(s.params["name"]);
+    }
+    const remap = (v: unknown): unknown => {
+      if (typeof v === "string") return fresh.get(v) ?? v;
+      if (Array.isArray(v)) return v.map(remap);
+      if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)]));
+      return v;
+    };
+    const needParentWorld = params["in_place"] === true || parent !== occ.parent;
+    const pw = needParentWorld || params["parent_path"] !== undefined ? this.parentWorld(id, parent, params["parent_path"]) : null;
+    if (pw && !pw.ok) return pw;
+    const t = (params["translate"] as Vec3 | undefined) ?? [0, 0, 0];
+    let transform: Mat34;
+    if (needParentWorld) transform = mulMat(invertRigid(pw!.value), mulMat(translationMat(t), instance.world));
+    else transform = mulMat(translationMat(t), occ.transform);
+    transform = tidyMat(orthonormalised(transform));
+    const root = occ.component;
+    const copySuffix = " (copy)";
+    const rawCopyBase = this.componentNameOf(root);
+    const copyName = rawCopyBase.length + copySuffix.length <= MAX_COMPONENT_NAME_CHARS
+      ? `${rawCopyBase}${copySuffix}`
+      : `${rawCopyBase.slice(0, MAX_COMPONENT_NAME_CHARS - copySuffix.length).trimEnd()}${copySuffix}`;
+    return this.inUnit(meta, (next) => {
+      for (const s of steps) {
+        let p = remap(structuredClone(s.params)) as Record<string, unknown>;
+        if (s.stepId === root) {
+          const { transform: _t, grounded: _g, mirror: _m, ...rest } = p;
+          void _t, void _g, void _m;
+          p = { ...rest, name: copyName, ...(parent !== ROOT_COMPONENT ? { parent } : { parent: undefined }), ...(isIdentityMat(transform) ? {} : { transform }) };
+          if (p["parent"] === undefined) delete p["parent"];
+        }
+        // A body-making step names its body, and booleans/holes/thicken name their operands: keep the copy's body names in sync.
+        if (typeof p["name"] === "string" && s.command !== "component.create" && s.command !== "component.rename" && s.command !== "sketch.create" && renamed.has(p["name"])) {
+          p = { ...p, name: renamed.get(p["name"]) };
+        }
+        if (typeof p["target"] === "string" && renamed.has(p["target"])) p = { ...p, target: renamed.get(p["target"]) };
+        for (const k of ["tools", "targets", "bodies"] as const) {
+          if (Array.isArray(p[k]) && (p[k] as unknown[]).some((x) => typeof x === "string" && renamed.has(x))) {
+            p = { ...p, [k]: (p[k] as unknown[]).map((x) => (typeof x === "string" ? (renamed.get(x) ?? x) : x)) };
+          }
+        }
+        const comp = s.stepId === root ? parent : (remap(this.stepComponentOf(s.stepId)) as string);
+        const decided = s.decided ? (remap(structuredClone(s.decided)) as Decided) : undefined;
+        const owned = s.owner !== undefined && s.local !== undefined ? { owner: fresh.get(s.owner)!, local: s.local } : null;
+        const outer = this.owning;
+        this.owning = owned;
+        let r: Result<OpResult>;
+        try {
+          r = this.appendOp(s.command, p, next(`${meta.intent} (${s.command})`), fresh.get(s.stepId)!, decided, comp);
+        } finally {
+          this.owning = outer;
+        }
+        if (!r.ok) return r;
+        const made = this.state.steps.find((x) => x.stepId === fresh.get(s.stepId));
+        if (made && made.status !== "ok" && made.status !== "retracted") return fail(evaluationFailed(made.stepId, made.command, `the copy of step ${s.stepId} did not build: ${made.error ?? made.status}`));
+      }
+      const copy = fresh.get(root)!;
+      const last = this.appendOp("component.rename", { component: copy, name: copyName }, next(), this.mintStep(), undefined, copy);
+      if (!last.ok) return last;
+      const o = this.state.occurrences.get(copy)!;
+      return ok({ ...this.placementReply(last.value, copy), operationId: meta.operationId, feature: copy, placements: [{ component: copy, occurrence: copy, name: occurrenceName(this.componentNameOf(copy), o.number) }] });
+    });
+  }
+
+  /**
+   * component.mirror (upstream component_mirror.rs): each source placed again as its mirror image across a world plane.
+   * `as: instance` (default) places the same component again, reflected in its own mid-plane square to `symmetry` (auto:
+   * the first of X, Y, Z the part is symmetric about, as the kernel finds it), which is rigid only for a part symmetric
+   * there. `as: opposite_hand` makes a new component `<name> (mirror)` whose bodies are the source's mirrored in its own
+   * plane (component.mirror.body, one step each, following the source body), placed rigidly. Both placements follow the
+   * source's place and the plane (MirrorSpec). One unit.
+   */
+  private mirrorComponents(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "component.mirror";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    if (this.draft) return fail(disabled(id, "a preview shows one step, and component.mirror lands a placement per source", "component.mirror itself"));
+    if (params["follow"] === false) return fail(occurrenceRefused(id, "/follow", "`follow: false` (a mirror that no longer follows its source) is not ported yet: every mirror follows"));
+    const as = typeof params["as"] === "string" && params["as"].trim().toLowerCase() !== "instance" ? "opposite_hand" : "instance";
+    const plane = params["plane"];
+    const named: Record<string, { origin: Vec3; normal: Vec3 }> = { XY: { origin: [0, 0, 0], normal: [0, 0, 1] }, XZ: { origin: [0, 0, 0], normal: [0, 1, 0] }, YZ: { origin: [0, 0, 0], normal: [1, 0, 0] } };
+    const pl = typeof plane === "string" ? named[plane.toUpperCase()]! : (plane as { origin: Vec3; normal: Vec3 });
+    const len = Math.hypot(...pl.normal);
+    const worldPlane = { origin: [...pl.origin] as Vec3, normal: [pl.normal[0] / len, pl.normal[1] / len, pl.normal[2] / len] as Vec3 };
+    const symRaw = typeof params["symmetry"] === "string" ? params["symmetry"].trim().toUpperCase() : "AUTO";
+    const sources: { occ: Readonly<OccurrenceState>; instance: Instance }[] = [];
+    for (const [i, n] of (params["components"] as string[]).entries()) {
+      const byOcc = resolveOccurrence(this.state.occurrences, (c) => this.componentNameOf(c), n);
+      const picked = "id" in byOcc ? this.pickPlacement(id, { occurrence: byOcc.id }, false, true) : this.pickPlacement(id, { component: n }, false, true);
+      if (!picked.ok) return fail({ ...picked.error, context: { ...picked.error.context, pointer: `/components/${i}` } });
+      if (!sources.some((s) => s.occ.id === picked.value.occ.id)) sources.push(picked.value);
+    }
+    if (this.state.occurrences.size + sources.length > MAX_OCCURRENCES) return fail(occurrenceRefused(id, "/components", `at most ${MAX_OCCURRENCES} occurrences per design`));
+    // `instance`: the part's own mid-plane it is symmetric about, decided now and recorded.
+    const axes: (0 | 1 | 2)[] = [];
+    for (const [i, src] of sources.entries()) {
+      if (as === "opposite_hand") {
+        const hasNested = [...this.state.occurrences.values()].some((o) => o.parent === src.occ.component);
+        if (hasNested) {
+          return fail(occurrenceRefused(id, `/components/${i}`, `${this.componentNameOf(src.occ.component)} holds nested placements: mirror each part on its own`, src.occ.id));
+        }
+        axes.push(nearestOwnAxis(src.instance.world, worldPlane.normal));
+        continue;
+      }
+      const tried: (0 | 1 | 2)[] = symRaw === "AUTO" ? [0, 1, 2] : [(["X", "Y", "Z"] as const).indexOf(symRaw as "X")] as (0 | 1 | 2)[];
+      const found = tried.find((k) => this.symmetricAbout(src.occ.component, k));
+      if (found === undefined) return fail(occurrenceRefused(id, `/components/${i}`, symRaw === "AUTO" ? `${this.componentNameOf(src.occ.component)} is not symmetric about any of its own mid-planes, so the same part can't be its mirror image: use as: opposite_hand` : `${this.componentNameOf(src.occ.component)} is not symmetric about its own ${symRaw} mid-plane: use as: opposite_hand, or another symmetry`, sources[i]!.occ.id));
+      axes.push(found);
+    }
+    return this.inUnit(meta, (next) => {
+      const placements: { component: string; occurrence: string; name: string; as: "instance" | "opposite_hand" }[] = [];
+      let last: Result<OpResult> = fail(internal("nothing mirrored"));
+      for (const [i, { occ }] of sources.entries()) {
+        const axis = axes[i]!;
+        const mirror = { of: occ.id, plane: worldPlane, axis, ...(as === "instance" ? { mid: true } : {}) };
+        if (as === "instance") {
+          const stepId = this.mintStep();
+          last = this.appendOp("occurrence.copy", { component: occ.component, ...(occ.parent !== ROOT_COMPONENT ? { parent: occ.parent } : {}), mirror }, next(), stepId, undefined, occ.parent);
+          if (!last.ok) return last;
+          const o = this.state.occurrences.get(stepId);
+          placements.push({ component: occ.component, occurrence: stepId, name: o ? occurrenceName(this.componentNameOf(occ.component), o.number) : stepId, as });
+          continue;
+        }
+        const srcName = this.componentNameOf(occ.component);
+        const made = this.createComponent({ name: `${srcName} (mirror)`.slice(0, MAX_COMPONENT_NAME_CHARS), parent: occ.parent, activate: false, mirror }, next(`${meta.intent} (${srcName})`));
+        if (!made.ok) return made;
+        const comp = made.value.component!;
+        last = made;
+        for (const [name, b] of this.state.bodies) {
+          if (b.component !== occ.component) continue;
+          let mirrored = `${name} (mirror)`;
+          for (let k = 2; this.state.bodies.has(mirrored); k++) mirrored = `${name} (mirror ${k})`;
+          last = this.appendOp("component.mirror.body", { source: b.maker, axis, name: mirrored }, next(`${meta.intent} (${name})`), this.mintStep(), undefined, comp);
+          if (!last.ok) return last;
+        }
+        placements.push({ component: comp, occurrence: comp, name: occurrenceName(this.componentNameOf(comp), this.state.occurrences.get(comp)?.number ?? 1), as });
+      }
+      if (!last.ok) return last;
+      return ok({ ...last.value, operationId: meta.operationId, feature: placements[0]?.occurrence ?? last.value.feature, placements });
+    });
+  }
+
+  /** Whether a component's bodies are their own mirror image in its own mid-plane square to `axis`, as the kernel finds
+   *  it (upstream symmetric_about): each closed body overlaps its mirror image by its whole volume. A component without a
+   *  closed body is not. */
+  private symmetricAbout(component: string, axis: 0 | 1 | 2): boolean {
+    const bodies = [...this.state.bodies.values()].filter((b) => b.component === component);
+    if (!bodies.length) return false;
+    let lo = Infinity, hi = -Infinity;
+    for (const b of bodies) {
+      const box = this.replayer.measure(b.body).bbox;
+      lo = Math.min(lo, box.min[axis]);
+      hi = Math.max(hi, box.max[axis]);
+    }
+    return this.replayer.symmetricIn(bodies.map((b) => b.body), ownReflection(axis, (lo + hi) / 2));
+  }
+
+  private mirrorBodyStep(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "component.mirror.body";
+    const bad = paramsError(id, params);
+    if (bad) return fail(bad);
+    if (this.state.openSketch) return fail(disabled(id, `sketch ${this.state.openSketch} is being edited`, "sketch.finish"));
+    if (![...this.state.bodies.values()].some((b) => b.maker === params["source"])) return fail(occurrenceRefused(id, "/source", `no body made by step ${String(params["source"])}`, params["source"]));
+    if (this.state.bodies.has(String(params["name"]).trim())) return fail(occurrenceRefused(id, "/name", `a body named ${String(params["name"])} exists already`, params["name"]));
+    return this.appendOp(id, { ...params, name: String(params["name"]).trim() }, meta);
   }
 
   private renameComponent(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
@@ -1874,6 +2443,8 @@ export class PilotCadOps implements CadOps {
     if (locked) return fail(locked);
     const target = this.state.components.get(resolved.id)!;
     const gone = componentsWithin(this.state.components, resolved.id);
+    const kept = keptByOutsidePlacements(this.state.components, this.state.occurrences, resolved.id, gone);
+    for (const k of kept) gone.delete(k);
     for (const s of this.folded.steps) {
       if (this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId)) continue;
       if (!s.owner || gone.has(this.stepComponentOf(s.owner))) continue;
@@ -1915,6 +2486,8 @@ export class PilotCadOps implements CadOps {
     for (const [i, name] of names.entries()) {
       const b = this.state.bodies.get(name);
       if (!b) return fail(componentRefused(id, `/bodies/${i}`, `no body \`${clip(name)}\``, name));
+      const placed = this.placementsDiffer(b.component, resolved.id);
+      if (placed) return fail(componentRefused(id, `/bodies/${i}`, placed, name));
       makers.push(b.maker);
     }
     return this.appendOp(id, { bodies: [...names], component: resolved.id }, meta, this.mintStep(), { bodies: makers }, resolved.id);
@@ -2006,6 +2579,10 @@ export class PilotCadOps implements CadOps {
       }
     }
     const toMove = resolvedSteps.filter((s) => this.stepComponentOf(s.stepId) !== dest);
+    for (const s of toMove) {
+      const placed = this.placementsDiffer(this.stepComponentOf(s.stepId), dest);
+      if (placed) return fail(componentRefused(id, "/features", placed, s.stepId));
+    }
     if (!toMove.length) {
       const destName = dest === ROOT_COMPONENT ? this.state.rootName : (this.state.components.get(dest)?.name ?? dest);
       return fail(componentRefused(id, "/features", `all requested features are already in \`${destName}\``));
@@ -2745,7 +3322,7 @@ export class PilotCadOps implements CadOps {
     if (def.ownChecks) return this[def.ownChecks](params as never);
     const bad = validate(id, def.params, params) ?? def.check?.(params);
     if (bad) return fail(bad);
-    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent, dates: this.logDates() };
+    const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
     return def.read!(resolved.value, doc);
@@ -2864,6 +3441,13 @@ export class PilotCadOps implements CadOps {
           } as const;
           return this.component[m[id]](params, meta);
         }
+        if (isOccurrenceCommand(id)) {
+          if (id === "component.paste_new") return this.component.pasteNew(params, meta);
+          if (id === "component.mirror") return this.component.mirror(params, meta);
+          const m = { "occurrence.copy": "copy", "occurrence.move": "move", "occurrence.ground": "ground", "occurrence.reparent": "reparent" } as const;
+          return this.occurrence[m[id]](params, meta);
+        }
+        if (id === "component.mirror.body") return this.component.mirrorBody(params, meta);
         if (id === "canvas.decal") return this.canvas.decal(params, meta);
         if (isCanvasCommand(id)) {
           const m = { "canvas.insert": "insert", "canvas.edit": "edit", "canvas.frame_sketch": "frameSketch", "canvas.calibrate": "calibrate", "canvas.straighten": "straighten", "canvas.delete": "delete", "canvas.to_sketch": "toSketch" } as const;
@@ -3110,6 +3694,15 @@ export class PilotCadOps implements CadOps {
     return this._activeComponent;
   }
 
+  /** The active placement (component.activate `occurrence`/`path`), occurrence ids from the design down; empty when
+   *  none was chosen or it no longer places the active component (an undo, a reparent, a delete). */
+  get activePath(): readonly string[] {
+    const path = this._activePath;
+    if (!path.length || this._activeComponent === ROOT_COMPONENT) return [];
+    const hit = (this.instancesOf(this.state).get(this._activeComponent) ?? []).some((i) => samePath(i.path, path));
+    return hit ? path : [];
+  }
+
   /** Sets the session active component (falls back to root when `comp` does not exist, or is virtual: another session may
    *  have made it virtual since this one activated it). */
   setActiveComponent(comp: string): void {
@@ -3152,6 +3745,8 @@ export class PilotCadOps implements CadOps {
       ...(this.state.threads.length ? { threads: structuredClone([...this.state.threads]) } : {}),
       ...(comps.length ? { components: comps } : {}),
       ...(this._activeComponent !== ROOT_COMPONENT ? { activeComponent: this._activeComponent } : {}),
+      ...(this.state.occurrences.size ? { occurrences: occurrenceViews(this.state.occurrences, (c) => this.componentNameOf(c)), instances: Object.fromEntries([...this.instancesOf(this.state)].filter(([c]) => c !== ROOT_COMPONENT).map(([c, list]) => [c, list.map((i) => ({ path: [...i.path], world: [...i.world] }))])) } : {}),
+      ...(this.activePath.length ? { activePath: [...this.activePath] } : {}),
       ...(this.state.rootName !== DEFAULT_ROOT_NAME ? { rootName: this.state.rootName } : {}),
     };
   }
@@ -3267,6 +3862,21 @@ export class PilotCadOps implements CadOps {
     return displayBodiesOf(this.state);
   }
 
+  /** Where each component's bodies and sketches are drawn (step A1; DisplayPlacements). */
+  displayPlacements(state: ReplayState = this.state): DisplayPlacements {
+    const instances = this.instancesOf(state);
+    const bodies = new Map<string, Mat34[]>();
+    const sketches = new Map<string, Mat34>();
+    const active = this.activePath;
+    for (const [c, list] of instances) {
+      if (c === ROOT_COMPONENT || !list.length) continue;
+      bodies.set(c, list.map((i) => i.world));
+      const at = c === this._activeComponent && active.length ? list.find((i) => samePath(i.path, active)) : undefined;
+      sketches.set(c, (at ?? list[0]!).world);
+    }
+    return { bodies, sketches };
+  }
+
   /** The sketches on the path, for a UI runtime to draw. */
   sketches(): readonly SketchView[] {
     return sketchesOf(this.state, this.replayer);
@@ -3285,7 +3895,7 @@ export class PilotCadOps implements CadOps {
     try {
       const r = run(meta);
       if (!r.ok) return r;
-      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false) });
+      return ok({ result: r.value, bodies: displayBodiesOf(this.draft.state), sketches: sketchesOf(this.draft.state, this.replayer, false), placements: this.displayPlacements(this.draft.state) });
     } finally {
       this._activeComponent = active;
       this.draft = null;
@@ -3504,7 +4114,7 @@ export class PilotCadOps implements CadOps {
     if ("error" in read) return { error: badParams("file.insert_step", "/path", `a STEP file the kernel reads: ${read.error}`, asset) };
     // The owner's own live body steps alone: its component.create's name is a component's, and a retracted step holds no
     // name, so neither may free a name another body holds.
-    return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner) };
+    return { solids: read.shapes.filter((x) => x.solid).length, shells: read.shapes.filter((x) => !x.solid).length, entities: read.shapes.map((x) => x.entity), text: read.text, taken: this.namesTakenOutside(owner), plan: read.plan };
   }
 
   /** The body names in use outside the import `owner`'s own live body steps (an amend renames its own bodies freely). */
@@ -3568,7 +4178,11 @@ export class PilotCadOps implements CadOps {
       if (g === null || typeof g !== "object" || typeof g.local !== "string" || !g.local || g.local.length > MAX_ID_CHARS) return refused(`returned step ${i} without a local name`, g);
       if (seen.has(g.local)) return refused(`returned two steps named ${g.local}`);
       seen.add(g.local);
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || isComponentCommand(g.command) || isMetadataCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      // NuoCAD's own builders place parts (an assembly's import): component.create and occurrence.copy, in components
+      // they made themselves.
+      const placing = !def.extension && (g.command === "component.create" || g.command === "occurrence.copy");
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (g.component !== undefined && (def.extension || !out.slice(0, i).some((x) => x.local === g.component && x.command === "component.create"))) return refused(`returned step ${g.local} in ${JSON.stringify(g.component)}, which is no component it made before`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
     return ok(out);
@@ -3596,11 +4210,14 @@ export class PilotCadOps implements CadOps {
           this._activeComponent = ownComp;
         }
         const generated: Record<string, string> = {};
+        const home = this._activeComponent;
         for (const g of built.value) {
-          const r = this.generate(def, stepId, g, next(g.intent));
+          this._activeComponent = g.component !== undefined ? generated[g.component]! : home;
+          const r = this.generate(def, stepId, withLocals(def, g, generated, ownComp), next(g.intent));
           if (!r.ok) return r;
           generated[g.local] = r.value;
         }
+        this._activeComponent = home;
         const decided: Decided = { extension: def.extension?.version ?? null, generated, ...(ownComp ? { component: ownComp } : {}) };
         const r = this.appendOp(def.id, values, next(), stepId, decided, parentComp);
         if (!r.ok) return r;
@@ -3650,6 +4267,9 @@ export class PilotCadOps implements CadOps {
     const ownCompStep = rawOwnComp ? this.folded.steps.find((s) => s.stepId === rawOwnComp && s.command === "component.create" && s.owner === stepId && s.local === "$component") : undefined;
     const ownComp = ownCompStep?.stepId;
     const targetComp = ownComp && this.state.components.has(ownComp) ? ownComp : this.stepComponentOf(stepId);
+    // The same list as the steps it landed: a placement key a step holds otherwise was amended since by
+    // occurrence.move, .ground or .reparent, which the builder does not own.
+    const landedBefore = new Map((was.ok ? was.value : []).map((g) => [g.local, withLocals(def, g, before, ownComp).params]));
     const prior = this.state;
     return this.inUnit(meta, (next) => this.withActiveComponent(targetComp, () => {
       const outer = this.regenerating;
@@ -3664,15 +4284,33 @@ export class PilotCadOps implements CadOps {
           if (!r.ok) return fail({ ...r.error, what: `${def.id}: its component: ${r.error.what}` });
         }
         const generated: Record<string, string> = {};
-        for (const g of built.value) {
+        const home = this._activeComponent;
+        for (const raw of built.value) {
+          const g = withLocals(def, raw, generated, ownComp);
+          const into = raw.component !== undefined ? generated[raw.component]! : home;
+          this._activeComponent = into;
           const rawId = before[g.local];
           const id = ownsGenerated(g.local, rawId) ? rawId : undefined;
           const live = id !== undefined ? this.state.steps.find((s) => s.stepId === id && s.status !== "retracted") : undefined;
           const current = live ? this.folded.steps.find((s) => s.stepId === id) : undefined;
-          if (current && current.command === g.command) {
+          // A step of NuoCAD's own builder that now lands in another component (its part made again, or the import
+          // flattened) is made again there: an amend cannot move a step.
+          const moved = !def.extension && current !== undefined && (current.component ?? ROOT_COMPONENT) !== into;
+          if (current && current.command === g.command && !moved) {
+            const landed = landedBefore.get(g.local);
+            // `activate` is session state, never amended; a placement the user changed since stays theirs.
+            // A stored transform was made orthonormal again, which moves its last bits: a move is more than that. An
+            // identity placement is left out of the stored entry.
+            const same = (k: string, a: unknown, b: unknown): boolean => {
+              const [x, y] = k === "transform" ? [readMat(a ?? IDENTITY_MAT), readMat(b ?? IDENTITY_MAT)] : [null, null];
+              return x && y ? x.every((v, i) => Math.abs(v - y[i]!) <= 1e-9) : canonical(a) === canonical(b);
+            };
+            const kept = (k: string): boolean =>
+              (k === "activate" && g.command === "component.create") ||
+              (PLACING_COMMANDS.has(g.command) && PLACEMENT_KEYS.has(k) && landed !== undefined && !same(k, current.params[k], landed[k]));
             const change: Record<string, unknown> = {};
-            for (const [k, v] of Object.entries(g.params)) if (canonical(v) !== canonical(current.params[k])) change[k] = v;
-            for (const k of Object.keys(builtBefore.get(g.local) ?? {})) if (!(k in g.params) && k in current.params) change[k] = null;
+            for (const [k, v] of Object.entries(g.params)) if (!kept(k) && canonical(v) !== canonical(current.params[k])) change[k] = v;
+            for (const k of Object.keys(builtBefore.get(g.local) ?? {})) if (!kept(k) && !(k in g.params) && k in current.params) change[k] = null;
             if (Object.keys(change).length) {
               const r = this.amend(id!, change, next(g.intent));
               const error = !r.ok ? r.error : this.notBuilt(g.command, r.value);
@@ -3689,6 +4327,7 @@ export class PilotCadOps implements CadOps {
           if (!r.ok) return r;
           generated[g.local] = r.value;
         }
+        this._activeComponent = home;
         for (const [local, id] of Object.entries(before)) {
           if (local in generated) continue;
           if (!ownsGenerated(local, id)) continue;
@@ -3818,6 +4457,7 @@ export class PilotCadOps implements CadOps {
           const target = prior.result.active;
           if (typeof target === "string" && (target === ROOT_COMPONENT || this.state.components.has(target))) {
             this._activeComponent = target;
+            this._activePath = Array.isArray(prior.result.active_path) ? [...prior.result.active_path] : [];
             return ok(structuredClone(prior.result));
           }
           // Component no longer exists: fall through to re-run against live state.
@@ -4446,9 +5086,40 @@ export class PilotCadOps implements CadOps {
         return badParams("amend", "/stepId", "an unmoved step (retract the component.move_features that moved this step before changing its boolean operation or references)", stepId);
       }
     }
+    if (command === "occurrence.copy") {
+      for (const k of ["translate", "in_place", "occurrence", "path", "parent_path"]) {
+        if (k in params) return badParams("amend", `/${k}`, `absent: ${k} is not stored on occurrence.copy (use occurrence.move or occurrence.reparent)`, params[k]);
+      }
+      if ("component" in params && params["component"] !== current["component"]) {
+        return badParams("amend", "/component", "unchanged: an occurrence's component cannot be amended", params["component"]);
+      }
+      if ("mirror" in params) return badParams("amend", "/mirror", "absent: a mirror's placement is owned by component.mirror", params["mirror"]);
+      if (mirrorSpecOf(current) && ("transform" in params || "parent" in params)) {
+        return badParams("amend", "transform" in params ? "/transform" : "/parent", "absent: a mirror's placement follows its source", params["transform"] ?? params["parent"]);
+      }
+      if ("parent" in params) {
+        const compId = String(current["component"] ?? "");
+        let nextParent: string;
+        if (params["parent"] === null) {
+          nextParent = stepRec?.component ?? ROOT_COMPONENT;
+        } else {
+          const resolved = resolveComponent(this.state, params["parent"], "parent");
+          if ("error" in resolved) return badParams("amend", "/parent", resolved.error, params["parent"]);
+          nextParent = resolved.id;
+        }
+        if (wouldContainItself(this.state.occurrences, compId, nextParent)) {
+          return badParams("amend", "/parent", "a component can't contain itself", params["parent"]);
+        }
+        if (componentDepth(this.state.components, nextParent) >= MAX_COMPONENT_DEPTH) {
+          return badParams("amend", "/parent", `component nesting exceeds ${MAX_COMPONENT_DEPTH} levels`, params["parent"]);
+        }
+      }
+    }
     if (command === "component.create") {
       if ("parent" in params) return badParams("amend", "/parent", "absent: a component's parent cannot be amended", params["parent"]);
       if ("activate" in params) return badParams("amend", "/activate", "absent: activate is session state and cannot be amended", params["activate"]);
+      if ("mirror" in params) return badParams("amend", "/mirror", "absent: a mirror's placement is owned by component.mirror", params["mirror"]);
+      if (mirrorSpecOf(current) && "transform" in params) return badParams("amend", "/transform", "absent: a mirror's placement follows its source", params["transform"]);
       for (const k of ["bom_quantity", "virtual"]) if (k in params) return badParams("amend", `/${k}`, `absent: change a component's ${k} with component.metadata.set`, params[k]);
       if ("name" in params && (params["name"] === null || (typeof params["name"] === "string" && !params["name"].trim()))) {
         return badParams("amend", "/name", "a non-empty string (a component keeps a name)", params["name"]);
@@ -5321,6 +5992,25 @@ function shapeError(id: KeyedCommand | "amend", params: unknown): ErrorBase | nu
 
 /** The commands whose faces, edges and corners carry roles: an extrude's from its profiles, a fillet's kept from its input
  *  and its rounds named after the edges they replaced, a boolean's (combine, emboss, engrave) from its operands' faces. */
+
+/** A generated step of NuoCAD's own builder with its `$<local>` params landed as step ids: an earlier generated step's,
+ *  or `$component` the owner's own component. An extension's step, and a string naming no local, are left as they are.
+ *  Only the keys that name a component are read so: a name from a file's text that starts with `$` stays a name. */
+const LOCAL_KEYS: ReadonlySet<string> = new Set(["parent", "component"]);
+function withLocals(def: AnyCommandDef, g: GeneratedStep, generated: Readonly<Record<string, string>>, ownComp: string | undefined): GeneratedStep {
+  if (def.extension) return g;
+  let params: Record<string, unknown> | null = null;
+  for (const [k, v] of Object.entries(g.params)) {
+    if (!LOCAL_KEYS.has(k) || typeof v !== "string" || !v.startsWith("$")) continue;
+    const local = v.slice(1);
+    const id = local === "component" ? ownComp : generated[local];
+    if (id === undefined) continue;
+    params ??= { ...g.params };
+    params[k] = id;
+  }
+  return params ? { ...g, params } : g;
+}
+
 /** The name a step that makes its own component (registry `component: "own"`) gives it: its `name` value, else the
  *  command's componentName, else the extension's own name. */
 function ownComponentName(def: AnyCommandDef, values: Record<string, unknown>): string {
@@ -5693,7 +6383,9 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
         (typeof p["path"] === "string" && STEP_ASSET.test(p["path"]) ? null : badParams(id, "/path", "a STEP asset of this design, assets/<sha256>.step (the runtime's asset.add names it)", brief(p["path"]))) ??
         (Number.isSafeInteger(p["solid"]) && (p["solid"] as number) >= 1 ? null : badParams(id, "/solid", "a whole number of at least 1: which body of the file, in the kernel's order", p["solid"])) ??
         optionalString(id, p, "name") ??
-        oneOf(id, p, "up", ["z", "y"])
+        oneOf(id, p, "up", ["z", "y"]) ??
+        oneOf(id, p, "frame", ["file", "part"]) ??
+        (p["frame"] === "part" && p["up"] !== undefined && p["up"] !== "z" ? badParams(id, "/up", "absent with frame: part (a body in its part's frame is turned by its component's placement)", p["up"]) : null)
       );
     case "mesh.convert":
       return (
@@ -5759,6 +6451,14 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "component.move_bodies":
     case "component.metadata.set":
       return componentParamsError(id, p);
+    case "occurrence.copy":
+    case "occurrence.move":
+    case "occurrence.ground":
+    case "occurrence.reparent":
+    case "component.paste_new":
+    case "component.mirror":
+    case "component.mirror.body":
+      return occurrenceParamsError(id, p);
   }
 }
 
@@ -5800,7 +6500,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
     return `amend: ${id} cannot be amended`;
   }
   if (sent && id === "component.create") {
-    if ("parent" in sent) return "amend: component.create parent cannot be amended";
+    // `parent`, `transform` and `grounded` are its first placement's, which occurrence.reparent, .move and .ground amend.
     if ("activate" in sent) return "amend: component.create activate is session state and cannot be amended";
     if ("bom_quantity" in sent || "virtual" in sent) return "amend: component.create bom_quantity and virtual are changed with component.metadata.set";
     if ("name" in sent && (sent["name"] === null || (typeof sent["name"] === "string" && !sent["name"].trim()))) return "amend: component.create name cannot be cleared";

@@ -28,7 +28,10 @@
 // - `ascii` is read whenever the format is STL; upstream's save_mesh reads it only with `format: stl` given (with no
 //   path extension to go by, an absent format is STL here).
 
-import { KernelFailure } from "../../kernel/types.js";
+import { KernelFailure, type PrintTessellation } from "../../kernel/types.js";
+import { ROOT_COMPONENT } from "../../log/document.js";
+import { applyPoint, isIdentityMat, type Mat34 } from "../../geom/placement.js";
+import { componentInstances, componentNameOf, placementLabel } from "../occurrences.js";
 import { exportGateError } from "../dxfops.js";
 import { unmetRow } from "../requirement-params.js";
 import { requirementsGate, unmetRequirements } from "../requirements.js";
@@ -39,7 +42,6 @@ import { asciiWord, float32Loss, NOTHING_WRITTEN, STL_UNITS, stlAscii, stlBinary
 import { write3mf } from "../threemf.js";
 import { PART_NUMBER, textOf, threemfMetadata } from "../metadata.js";
 import { partText } from "../partprops.js";
-import { ROOT_COMPONENT } from "../../log/document.js";
 import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.save_mesh";
@@ -98,7 +100,7 @@ const result = object({
   data: string("the file"),
   bytes: integer("the file's size in bytes"),
   triangles: integer("how many triangles the file holds (one whose corners meet at 32-bit precision is left out)"),
-  bodies: array(object({ name: text(), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm") })),
+  bodies: array(object({ name: text(), placement: optional(text(200, "the occurrence that places this copy of the body (`Bracket:2`), when its component stands in more than one place")), triangles: integer("its triangles in the print tessellation"), chord: number("the chord tolerance it was meshed at, mm") })),
   requirements_unmet: optional(array(unmetRow, {}, "with proceed: the requirements the file went out with unmet")),
   warnings: array(string("a text the file holds changed: control characters, lone surrogates and noncharacters written as U+FFFD, invisible ones left out (3MF only)")),
 });
@@ -152,20 +154,39 @@ export const fileSaveMesh = defineCommand({
     const units = (p.units?.trim().toLowerCase() ?? "mm") as StlUnit;
     const threeMf = p.format?.trim().toLowerCase() === "3mf";
     const meshes: StlMesh[] = [];
-    const bodies = [];
+    const objects: string[] = [];
+    const bodies: { name: string; placement?: string; triangles: number; chord: number }[] = [];
+    // A component's body once per place it stands in the world (step A1), moved there.
+    const instances = componentInstances(doc.state.occurrences);
+    const nameOf = (c: string) => componentNameOf(doc.state, c);
     const losses: [string, string | null][] = [];
     for (const name of names) {
-      const body = doc.state.bodies.get(name)!.body;
+      const { body, component } = doc.state.bodies.get(name)!;
       const { min, max } = doc.replayer.measure(body).bbox;
       const chord = chordFor(quality, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
       try {
         const mesh = doc.replayer.printMesh(body, chord);
         // The file holds 32-bit floats: a body that is no closed solid at that precision is refused as an open one is,
         // rather than written as a surface (NuoCAD's own; upstream writes it without a word). One that writes no
-        // triangle at all is refused below with upstream's words when no body writes any.
-        losses.push([name, float32Loss(mesh, STL_UNITS[units])]);
-        meshes.push(mesh);
-        bodies.push({ name, triangles: mesh.indices.length / 3, chord });
+        // triangle at all is refused below with upstream's words when no body writes any. Each placement is checked where
+        // it stands, since a float's resolution falls with the distance from the origin.
+        const places = component === ROOT_COMPONENT ? [] : (instances.get(component) ?? []);
+        if (places.length <= 1) {
+          const placed = places[0] ? placePrintMesh(mesh, places[0].world) : mesh;
+          losses.push([name, float32Loss(placed, STL_UNITS[units])]);
+          meshes.push(placed);
+          objects.push(name);
+          bodies.push({ name, triangles: mesh.indices.length / 3, chord });
+          continue;
+        }
+        for (const place of places) {
+          const placement = placementLabel(doc.state.occurrences, nameOf, place.path);
+          const placed = placePrintMesh(mesh, place.world);
+          losses.push([name, float32Loss(placed, STL_UNITS[units])]);
+          meshes.push(placed);
+          objects.push(`${name} (${placement})`);
+          bodies.push({ name, placement, triangles: mesh.indices.length / 3, chord });
+        }
       } catch (e) {
         if (!(e instanceof KernelFailure)) throw e;
         const open = NOT_CLOSED.exec(e.detail);
@@ -186,8 +207,9 @@ export const fileSaveMesh = defineCommand({
         const c = doc.state.bodies.get(name)!.component;
         return (c === ROOT_COMPONENT ? null : partText(doc.state.components.get(c)?.metadata, PART_NUMBER)) ?? designPn;
       };
-      const objects = names.map((name, k) => ({ name, mesh: meshes[k]!, partnumber: partnumber(name) }));
-      const { bytes, triangles, warnings } = write3mf(objects, units, threemfMetadata(doc.state.metadata, doc.dates));
+      // An object per placement, each with its body's part number (`bodies` holds the body of each, in step).
+      const items = objects.map((name, k) => ({ name, mesh: meshes[k]!, partnumber: partnumber(bodies[k]!.name) }));
+      const { bytes, triangles, warnings } = write3mf(items, units, threemfMetadata(doc.state.metadata, doc.dates));
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
       return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings, ...went });
@@ -205,3 +227,16 @@ export const fileSaveMesh = defineCommand({
     return ok({ format: "StlBinary" as const, units, name: solid, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles, bodies, warnings: [], ...went });
   },
 });
+
+/** A print mesh where a placement puts it: the points moved (a placement is rigid, so the triangles keep their winding). */
+function placePrintMesh(mesh: PrintTessellation, world: Mat34): PrintTessellation {
+  if (isIdentityMat(world)) return mesh;
+  const positions = new Float32Array(mesh.positions.length);
+  for (let i = 0; i + 2 < positions.length; i += 3) {
+    const p = applyPoint(world, [mesh.positions[i]!, mesh.positions[i + 1]!, mesh.positions[i + 2]!]);
+    positions[i] = p[0];
+    positions[i + 1] = p[1];
+    positions[i + 2] = p[2];
+  }
+  return { ...mesh, positions, faces: mesh.faces.map((f) => ({ ...f, center: applyPoint(world, f.center) })) };
+}

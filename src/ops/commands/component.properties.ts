@@ -1,13 +1,15 @@
 // component.properties (upstream crates/engine/src/cmd/component_properties.rs `component` and
 // crates/engine/src/schema/component.rs PropertiesResult at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR
 // Apache-2.0, taken under MIT; see NOTICE and ATTRIBUTION.md): geometric properties (volume, area, centre of mass,
-// bounding box, face and edge counts) of a component and optionally its descendants. Material density, mass and inertia
-// wait for material.* and kernel inertia support; multiple placements wait for A1.
+// bounding box, face and edge counts) of a component and optionally its descendants, where its first placement puts it
+// (every placement for the design; step A1). Material density, mass and inertia wait for material.* and kernel inertia
+// support.
 
 import type { Vec3 } from "../../kernel/types.js";
 import { ROOT_COMPONENT } from "../../log/document.js";
 import { componentRefused, componentsWithin, resolveComponent } from "../components.js";
-import { defineCommand } from "../registry.js";
+import { componentInstances, instancesWithin, type Instance } from "../occurrences.js";
+import { defineCommand, type ReadContext } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, optional, point3, string, text, union, type Infer } from "../schema.js";
 
 const bboxSchema = object({
@@ -18,6 +20,7 @@ const bboxSchema = object({
 const bodyPropsSchema = object({
   name: string("body name"),
   component: string("owning component id"),
+  path: optional(array(string(), {}, "the placement measured, occurrence ids from the design down; given when the body's component stands in more than one place")),
   closed: flag("true for a closed solid, false for an open surface body"),
   volume_mm3: nullable(number(), "volume in mm³; null for open bodies"),
   area_mm2: number("surface area in mm²"),
@@ -27,7 +30,9 @@ const bodyPropsSchema = object({
   edges: integer("edge count"),
 });
 
-const totalPropsSchema = object({
+export type BodyProps = Infer<typeof bodyPropsSchema>;
+
+export const totalPropsSchema = object({
   open_bodies_skipped: integer("number of open bodies excluded from volume and centre-of-mass totals"),
   volume_mm3: number("total volume of closed bodies in mm³"),
   area_mm2: number("total surface area of all bodies in mm²"),
@@ -36,6 +41,8 @@ const totalPropsSchema = object({
   faces: integer("total face count"),
   edges: integer("total edge count"),
 });
+
+export { bodyPropsSchema, bboxSchema };
 
 export const componentPropertiesParams = object({
   component: optional(union([text(), literal(0)], "component id or name (`\"root\"` or `0` for the design); default the active component")),
@@ -59,7 +66,7 @@ export type ComponentPropertiesResult = Infer<typeof componentPropertiesResult>;
 export const componentProperties = defineCommand({
   id: "component.properties",
   effects: "read-only",
-  summary: "Measures volume, area, centre of mass, bounding box and topology counts of a component (and optionally its descendants) in world coordinates.",
+  summary: "Measures volume, area, centre of mass, bounding box and topology counts of a component (and optionally its descendants) in world coordinates, where its first placement puts it (every placement for the design).",
   params: componentPropertiesParams,
   result: componentPropertiesResult,
   supported: [
@@ -69,7 +76,7 @@ export const componentProperties = defineCommand({
   rejected: [
     "about: inertia tensors wait for material.* and kernel inertia",
     "material density, mass_g and inertia_g_mm2 (material.* not ported)",
-    "multiple placements and pending moves (occurrences wait for step A1)",
+    "pending moves (every move is captured: Capture Position is not ported)",
   ],
   check: (p) => {
     if (p.about !== undefined) {
@@ -89,23 +96,59 @@ export const componentProperties = defineCommand({
     if (name === undefined) return { ok: false, error: componentRefused("component.properties", "/component", `no component \`${id}\``, id) };
 
     const descendants = p.descendants !== false;
-    const scope = descendants ? componentsWithin(state.components, id) : new Set([id]);
+    // Where it is measured (step A1): a component where its first placement puts it, the design with every placement.
+    const instances = componentInstances(state.occurrences);
+    const anchor = id === ROOT_COMPONENT ? [] : (instances.get(id)?.[0]?.path ?? null);
+    const scope = scopeOf(doc, instances, id, anchor, descendants);
+    const { bodies, total } = measurePlaced(doc, scope, anchor, instances);
+    return {
+      ok: true,
+      value: {
+        component: id,
+        name,
+        coordinate_frame: "world",
+        descendants,
+        body_count: bodies.length,
+        bodies,
+        total,
+      },
+    };
+  },
+});
 
-    const bodies: Infer<typeof bodyPropsSchema>[] = [];
-    let openSkipped = 0;
-    let totalVolume = 0;
-    let totalArea = 0;
-    let momentX = 0, momentY = 0, momentZ = 0;
-    let totalFaces = 0, totalEdges = 0;
-    let min: [number, number, number] | null = null;
-    let max: [number, number, number] | null = null;
+/** The components measured with `component`: itself, and with `descendants` every component inside it: in its component
+ *  tree, and placed inside its place `anchor` (an occurrence.copy may place a component in another parent). */
+export function scopeOf(doc: ReadContext, instances: ReadonlyMap<string, readonly Instance[]>, component: string, anchor: readonly string[] | null, descendants: boolean): Set<string> {
+  if (!descendants) return new Set([component]);
+  const scope = componentsWithin(doc.state.components, component);
+  if (anchor) for (const [c, list] of instances) if (list.some((i) => i.path.length > anchor.length && anchor.every((x, k) => i.path[k] === x))) scope.add(c);
+  return scope;
+}
 
-    for (const [bodyName, b] of state.bodies) {
-      if (!scope.has(b.component)) continue;
-      const m = doc.replayer.measure(b.body);
+/** The bodies of the `scope` components where they stand in the world inside one place of their ancestor (`anchor`,
+ *  its occurrence path, `[]` for the design; null: a component placed nowhere, measured in its own frame), one row
+ *  per body and place, and their totals. Shared by component.properties and occurrence.properties. */
+export function measurePlaced(doc: ReadContext, scope: ReadonlySet<string>, anchor: readonly string[] | null, instances: ReadonlyMap<string, readonly Instance[]>): { bodies: BodyProps[]; total: Infer<typeof totalPropsSchema> } {
+  const placed = anchor ? instancesWithin(instances, scope, anchor) : new Map<string, Instance[]>();
+  const bodies: BodyProps[] = [];
+  let openSkipped = 0;
+  let totalVolume = 0;
+  let totalArea = 0;
+  let momentX = 0, momentY = 0, momentZ = 0;
+  let totalFaces = 0, totalEdges = 0;
+  let min: [number, number, number] | null = null;
+  let max: [number, number, number] | null = null;
+
+  for (const [bodyName, b] of doc.state.bodies) {
+    if (!scope.has(b.component)) continue;
+    // The design's own bodies, and a component placed nowhere, stand where they were built.
+    const places: readonly (Instance | null)[] = b.component === ROOT_COMPONENT || !anchor ? [null] : (placed.get(b.component) ?? []);
+    for (const place of places) {
+      const m = place ? doc.replayer.measurePlaced(b.body, place.world) : doc.replayer.measure(b.body);
       bodies.push({
         name: bodyName,
         component: b.component,
+        ...(place && places.length > 1 ? { path: [...place.path] } : {}),
         closed: m.closed,
         volume_mm3: m.volume_mm3,
         area_mm2: m.area_mm2,
@@ -137,27 +180,19 @@ export const componentProperties = defineCommand({
         max[2] = Math.max(max[2], m.bbox.max[2]);
       }
     }
+  }
 
-    const center: Vec3 | null = totalVolume > 0 ? [momentX / totalVolume, momentY / totalVolume, momentZ / totalVolume] : null;
-    return {
-      ok: true,
-      value: {
-        component: id,
-        name,
-        coordinate_frame: "world",
-        descendants,
-        body_count: bodies.length,
-        bodies,
-        total: {
-          open_bodies_skipped: openSkipped,
-          volume_mm3: totalVolume,
-          area_mm2: totalArea,
-          center_of_mass: center,
-          bbox: min && max ? { min, max } : null,
-          faces: totalFaces,
-          edges: totalEdges,
-        },
-      },
-    };
-  },
-});
+  const center: Vec3 | null = totalVolume > 0 ? [momentX / totalVolume, momentY / totalVolume, momentZ / totalVolume] : null;
+  return {
+    bodies,
+    total: {
+      open_bodies_skipped: openSkipped,
+      volume_mm3: totalVolume,
+      area_mm2: totalArea,
+      center_of_mass: center,
+      bbox: min && max ? { min, max } : null,
+      faces: totalFaces,
+      edges: totalEdges,
+    },
+  };
+}

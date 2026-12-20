@@ -76,6 +76,9 @@ export interface Fingerprint {
   }[];
   readonly sketches: readonly { readonly step: string; readonly points: readonly string[]; readonly curves: readonly string[]; readonly dof: number; readonly component?: string }[];
   readonly conflicts: readonly string[];
+  /** Where the components are placed (step A1), when the design has any component: each placement's component, parent,
+   *  name, grounding and its row-major 3×4 transform in the parent. */
+  readonly occurrences?: readonly { readonly id: string; readonly component: string; readonly parent: string; readonly name: string; readonly grounded: boolean; readonly transform: readonly number[] }[];
   /** How many requirements stand in each status, while the design has any. */
   readonly requirements?: Readonly<Record<string, number>>;
   /** The canvases (reference images), when the design has any: what each shows and where its corners are (bottom-left,
@@ -116,6 +119,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     ...(s.requirements ? { requirements: s.requirements } : {}),
     ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}) })) } : {}),
     ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent, ...(c.metadata ? { metadata: c.metadata } : {}), ...(c.properties ? { properties: c.properties } : {}) })) } : {}),
+    ...(s.occurrences?.length ? { occurrences: s.occurrences.map((o) => ({ id: o.id, component: o.component, parent: o.parent, name: o.name, grounded: o.grounded, transform: [...o.transform] })) } : {}),
     ...(s.rootName ? { rootName: s.rootName } : {}),
   };
 }
@@ -139,6 +143,15 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   exact("steps", want.steps, got.steps);
   exact("conflicts", want.conflicts, got.conflicts);
   exact("components", want.components ?? [], got.components ?? []);
+  const placed = (f: Fingerprint) => (f.occurrences ?? []).map(({ transform: _t, ...rest }) => (void _t, rest));
+  exact("occurrences", placed(want), placed(got));
+  for (const w of want.occurrences ?? []) {
+    const g = got.occurrences?.find((o) => o.id === w.id);
+    w.transform.forEach((a, i) => {
+      const b = g?.transform[i];
+      if (b !== undefined && Math.abs(a - b) > tol.mm) out.push(`occurrence ${w.name} transform [${i}]: recorded ${a}, replayed ${b}`);
+    });
+  }
   exact("rootName", want.rootName ?? "", got.rootName ?? "");
   exact("bodies", want.bodies.map((b) => [b.name, b.step, b.component ?? ""]), got.bodies.map((b) => [b.name, b.step, b.component ?? ""]));
   for (const w of want.bodies) {

@@ -6,8 +6,9 @@
 // Where NuoCAD differs:
 // - Every pair whose boxes, grown by half the clearance each, meet is measured on the exact faces (src/ops/clearance.ts);
 //   upstream first rules pairs out by their display meshes. Nothing is measured on a mesh, so `exact` is never false.
-// - NuoCAD has no components, occurrences, envelopes, library threads or mesh bodies yet: `skip_within`, `envelopes` and
-//   `ignore_thread_engagement` are taken with upstream's meaning and change nothing (every body sits at the root),
+// - Bodies are checked as the world shows them (worldBodies, step A1): a component's body once per place, moved there,
+//   a further place named "Block (Bracket:2)" as upstream's world names; `skip_within` is upstream's. NuoCAD has no
+//   envelopes, library threads or mesh bodies yet: `envelopes` and `ignore_thread_engagement` change nothing,
 //   `thread_engagements` and `thread_hand_mismatches` are always empty, and no mesh body is listed as unchecked.
 // - A body that names none is UnresolvedReference listing the bodies (upstream: "no solid body `n`").
 // - Each near pair and overlap carries `a_side` and `b_side` (NuoCAD's): the body's maker step and the faces at the
@@ -17,6 +18,7 @@
 import { KernelFailure, type Body } from "../../kernel/types.js";
 import { badParams, fail, ok, unresolvedReference } from "../errors.js";
 import { boxesMeet, measurePair, sideOf, type PairOutcome } from "../clearance.js";
+import { skipKeepsPair, worldBodies, worldState } from "../worldBodies.js";
 import { contactInfo, declaredContact } from "../requirements.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { array, flag, integer, nullable, number, object, oneOf, optional, point3, string, text, tuple, type Infer, type Schema } from "../schema.js";
@@ -63,7 +65,7 @@ const params = object({
   min_volume: optional(nullable(between(0, Number.MAX_VALUE, "mm³ (default 0.01): smaller overlaps count as contact"))),
   tolerance: optional(nullable(between(0, 1, "mm (default 1e-6): a gap below it is contact, 0"))),
   nearest: optional(nullable(between(0, MAX_NEAREST, "n: each body of `bodies` gets its n nearest others"))),
-  skip_within: optional(nullable(oneOf(["occurrence", "component"], "pairs of bodies of one occurrence or one placed component are skipped; every body sits at the root until components are ported, so nothing is"))),
+  skip_within: optional(nullable(oneOf(["occurrence", "component"], "pairs of bodies of one placement (occurrence), or of one component placed in the design and what it holds (component), are skipped"))),
   envelopes: optional(nullable(flag("component envelopes checked instead of the bodies inside them; NuoCAD has no component envelopes yet, so it changes nothing"))),
   ignore_thread_engagement: optional(nullable(flag("leave a threaded part seated in a tapped hole of its own thread out of overlaps and near; NuoCAD has no library threads yet, so it changes nothing"))),
   evidence: optional(nullable(flag("NuoCAD's: each overlap (and each intended pair that overlaps) carries `evidence_mesh`, the shared volume's triangles, for a view to draw in red"))),
@@ -144,7 +146,10 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
   const minVolume = p.min_volume ?? 0.01;
   const tolerance = p.tolerance ?? 1e-6;
   const nearestCount = Math.floor(p.nearest ?? 0);
-  const all = [...doc.state.bodies.keys()];
+  // Every body where the world shows it: a component placed twice brings its bodies twice.
+  const world = worldBodies(doc.state, doc.replayer);
+  const ws = worldState(doc.state, doc.replayer, world);
+  const all = [...world.keys()];
   const index = new Map(all.map((n, i) => [n, i]));
   const named = (key: "bodies" | "against") => {
     const list = p[key] ?? [];
@@ -184,10 +189,11 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
   const isAgainst = new Set(against ?? []);
   const allowed = (i: number, j: number) => {
     if (i === j) return false;
+    if (!skipKeepsPair(p.skip_within, world.get(all[i]!)!.path, world.get(all[j]!)!.path)) return false;
     if (pairSet && !pairSet.has(`${Math.min(i, j)},${Math.max(i, j)}`)) return false;
     return against === null ? isSubject.has(i) && isSubject.has(j) : (isSubject.has(i) && isAgainst.has(j)) || (isSubject.has(j) && isAgainst.has(i));
   };
-  const bodyOf = (i: number) => doc.state.bodies.get(all[i]!)!.body;
+  const bodyOf = (i: number) => world.get(all[i]!)!.body;
   const boxOf = (i: number) => doc.replayer.measure(bodyOf(i)).bbox;
   // Every allowed pair once, in the design's order; those whose grown boxes meet are measured.
   const pairs: [number, number][] = [];
@@ -222,14 +228,14 @@ export function clearance(p: ClearanceParams, doc: ReadContext) {
     if (r.overlap && !r.distance) {
       const o = r.overlap;
       const mesh = p.evidence ? evidenceOf(bodyOf(i), bodyOf(j)) : null;
-      overlaps.push({ a: name(i), b: name(j), volume_mm3: o.volume_mm3, area_mm2: o.area_mm2, bbox: o.bbox, center: o.center, a_side: sideOf(doc.state, doc.replayer, name(i), o.center, false), b_side: sideOf(doc.state, doc.replayer, name(j), o.center, false), ...(mesh ? { evidence_mesh: mesh } : {}) });
+      overlaps.push({ a: name(i), b: name(j), volume_mm3: o.volume_mm3, area_mm2: o.area_mm2, bbox: o.bbox, center: o.center, a_side: sideOf(ws, doc.replayer, name(i), o.center, false), b_side: sideOf(ws, doc.replayer, name(j), o.center, false), ...(mesh ? { evidence_mesh: mesh } : {}) });
       known.set(key, 0);
       return;
     }
     const d = r.distance!;
     known.set(key, d.distance);
     if (d.distance < gap) {
-      nearList.push({ a: name(i), b: name(j), distance_mm: d.distance, from: d.from, to: d.to, ...(r.overlap ? { overlap_mm3: r.overlap.volume_mm3 } : {}), a_side: sideOf(doc.state, doc.replayer, name(i), d.from), b_side: sideOf(doc.state, doc.replayer, name(j), d.to) });
+      nearList.push({ a: name(i), b: name(j), distance_mm: d.distance, from: d.from, to: d.to, ...(r.overlap ? { overlap_mm3: r.overlap.volume_mm3 } : {}), a_side: sideOf(ws, doc.replayer, name(i), d.from), b_side: sideOf(ws, doc.replayer, name(j), d.to) });
     }
   });
   nearList.sort((x, y) => x.distance_mm - y.distance_mm);
@@ -310,7 +316,8 @@ export const inspectClearance = defineCommand({
   supported: [
     "bodies, against, pairs (which pairs are checked)",
     "clearance (mm), min_volume (mm³), tolerance (mm), nearest (n)",
-    "skip_within, envelopes, ignore_thread_engagement (taken; nothing to skip, no envelopes, no threads yet)",
+    "every placement of a component's bodies, by world name (\"Block (Bracket:2)\" for a further place), and skip_within",
+    "envelopes, ignore_thread_engagement (taken; no envelopes, no threads yet)",
     "a_side and b_side on each near pair and overlap (NuoCAD's): the maker step and the faces at the closest point",
     "evidence (NuoCAD's): the shared volume's triangles on each overlap, for a view to draw",
   ],
