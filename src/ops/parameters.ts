@@ -366,7 +366,8 @@ export function recordedCall(command: ParameterCommand, p: Record<string, unknow
     return x && !findParam(before, name) && !isText(x) ? x.unit : undefined;
   };
   if (command === "parameters.add" || command === "parameters.change") {
-    if (p["unit"] !== undefined || p["changes"] !== undefined || typeof p["name"] !== "string") return p;
+    // Only a text unit is a unit the call gave (setParam reads `unit: null` as none, and works one out).
+    if (typeof p["unit"] === "string" || p["changes"] !== undefined || typeof p["name"] !== "string") return p;
     const created = after.params.filter((x) => !findParam(before, x.name));
     const unit = created.length === 1 ? settled(created[0]!.name) : undefined;
     return unit === undefined ? p : { ...p, unit };

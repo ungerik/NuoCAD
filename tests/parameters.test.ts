@@ -589,6 +589,10 @@ describe("pre-landing review findings", () => {
     if (!parsed.ok) throw new Error(parsed.error.what);
     const again = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
     expect(row(again, "half")).toMatchObject({ unit: "deg", error: null });
+    // `unit: null` (as expr.evaluate's schema takes it) is no unit given: the worked-out unit is recorded over it.
+    must(call(ops, "parameters.add", { name: "third", expression: "top_angle / 3", unit: null }));
+    expect(ops.foldedSteps().filter((s) => s.command === "parameters.add").at(-1)!.params["unit"]).toBe("deg");
+    expect(row(ops, "third")).toMatchObject({ unit: "deg", error: null });
   });
 
   // Value: protects=an import records the units it worked out, as an add does; fails_when=a unit-less import row
