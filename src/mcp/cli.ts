@@ -16,7 +16,7 @@ import fs from "node:fs";
 import { version } from "../../package.json";
 import path from "node:path";
 import { assetsOf, readDesignFile, type Project } from "../project/container.js";
-import { nodeFileHandlers, nodeImageReader } from "./files.js";
+import { nodeFileHandlers, nodeImageReader, nodeStepReader } from "./files.js";
 import { loadCadRuntime } from "../runtime/load.js";
 import { toolContext } from "./context.js";
 import { nuocadResources } from "./resources.js";
@@ -123,12 +123,14 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   const files = nodeFileHandlers({ root, file: own, project });
   // A canvas.insert names an image file by its path, read in the same directory as the design's files.
   const images = nodeImageReader({ root });
+  // A file.insert_step names a STEP file by its path, read there too.
+  const stepFiles = nodeStepReader({ root });
   await serveStdio({
     name: "nuocad",
     version,
     context,
     // Files are read and written in the design file's directory (else the working directory), and nowhere else.
-    tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images }), ...views],
+    tools: [...nuocadTools({ ...(commands ? { commands } : {}), exclude, files, images, stepFiles }), ...views],
     resources: nuocadResources({ ...(commands ? { commands } : {}), files }),
     instructions: views.length ? `${defaultInstructions()}\n${HEADLESS_VIEW_INSTRUCTIONS}` : defaultInstructions(),
   });

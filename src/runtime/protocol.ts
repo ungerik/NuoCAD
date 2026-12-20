@@ -10,7 +10,7 @@ import type { History } from "../ops/player.js";
 import type { SketchEditCommand } from "../ops/sketchops.js";
 import type { SketchInspected } from "../ops/commands/sketch.inspect.js";
 import type { Effects } from "../ops/registry.js";
-import type { ImageAsset } from "../ops/assets.js";
+import type { Asset } from "../ops/assets.js";
 
 /** A sketch edit: the command and its params (CadOps' typed sketch methods). */
 export type SketchEditCall = { [C in SketchEditCommand]: { readonly op: "sketch.edit"; readonly command: C; readonly params: SketchEditParams[C] } }[SketchEditCommand];
@@ -219,7 +219,7 @@ export type Response =
   | { readonly kind: "read"; readonly ok: true; readonly value: unknown; readonly revision: number }
   | { readonly kind: "read"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "log"; readonly log: string; readonly revision: number; readonly assets: Readonly<Record<string, Uint8Array>> }
-  | { readonly kind: "asset.added"; readonly ok: true; readonly asset: ImageAsset }
+  | { readonly kind: "asset.added"; readonly ok: true; readonly asset: Asset }
   | { readonly kind: "asset.added"; readonly ok: false; readonly error: ErrorBase }
   | { readonly kind: "asset"; readonly ok: true; readonly name: string; readonly bytes: Uint8Array }
   | { readonly kind: "asset"; readonly ok: false; readonly error: ErrorBase }

@@ -30,7 +30,7 @@ import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resol
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepRead, type StepUp, type Topology, type Vec2, type Vec3 } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { PatternMade } from "./sketchpattern.js";
 import { conflictKey, ROOT_COMPONENT, type Decided, type EntityRef, type Folded, type FoldedStep } from "../log/document.js";
@@ -74,6 +74,11 @@ const MEMO_LIMIT = 200;
 export const DETERMINED_PROBES = 150;
 /** Entries kept by the display-only caches of a sketch's profiles and what it determines. */
 const DISPLAY_CACHE_LIMIT = 50;
+/** NuoCAD's own steps that build nothing themselves and own the steps their builder generated, as an extension step
+ *  does (the registry's `build`): file.insert_step. */
+export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
+/** STEP files whose bodies the replayer keeps read (stepFile). */
+const STEP_READS_LIMIT = 8;
 /** A step's error text is cut to this many characters (describe). */
 const ERROR_CHARS = 400;
 
@@ -310,10 +315,46 @@ export class Replayer {
   private readonly readCache = new WeakMap<Body, Map<string, unknown>>();
   private readsMade?: GeometryKernel;
 
+  /** The design's STEP files, by asset name (useAssets). */
+  private assetBytes: (name: string) => Uint8Array | undefined = () => undefined;
+  /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
+   *  (a small cache: each entry holds every body of the file). */
+  private readonly stepReads = new Map<string, StepRead | { readonly error: string }>();
+
   constructor(
     private readonly kernel: GeometryKernel,
     private readonly solver: SketchSolver,
   ) {}
+
+  /** Where file.import_body steps read their STEP files: the design's assets (cadops passes its AssetStore). */
+  useAssets(bytes: (name: string) => Uint8Array | undefined): void {
+    this.assetBytes = bytes;
+  }
+
+  /** The bodies the STEP asset `name` holds, turned `up` (the kernel's readStep), read once per file; why not, when the
+   *  design holds no such asset or the kernel cannot read it. */
+  stepFile(name: string, up: StepUp): StepRead | { readonly error: string } {
+    const key = `${name}\u0000${up}`;
+    const known = this.stepReads.get(key);
+    if (known) {
+      // Most recently used last, so the oldest goes first.
+      this.stepReads.delete(key);
+      this.stepReads.set(key, known);
+      return known;
+    }
+    const bytes = this.assetBytes(name);
+    if (!bytes) return { error: `the design holds no STEP file ${name}: put its bytes in first (the runtime's asset.add request)` };
+    let read: StepRead | { readonly error: string };
+    try {
+      read = this.kernel.readStep(bytes, up);
+    } catch (e) {
+      if (!(e instanceof KernelFailure)) throw e;
+      read = { error: `the STEP file cannot be read: ${e.detail}` };
+    }
+    this.stepReads.set(key, read);
+    while (this.stepReads.size > STEP_READS_LIMIT) this.stepReads.delete(this.stepReads.keys().next().value!);
+    return read;
+  }
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
   private get reads(): GeometryKernel {
@@ -897,8 +938,8 @@ export class Replayer {
     if (editsSketch(step.command)) return this.sketchEdit(step, step.command, folded, ctx, noSketch);
     // An extension step builds nothing itself: the steps its builder generated are ordinary steps of the log, which
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
-    // steps in the log"). Opening never runs a builder.
-    if (step.command.includes("/")) return { result: { ...base, status: "ok", memoHit: false } };
+    // steps in the log"). Opening never runs a builder. NuoCAD's own owner steps (file.insert_step) are such steps too.
+    if (step.command.includes("/") || OWNER_COMMANDS.has(step.command)) return { result: { ...base, status: "ok", memoHit: false } };
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
     // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
     // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).
@@ -1089,6 +1130,25 @@ export class Replayer {
         return this.engrave(step, folded, ctx, noSketch);
       case "solid.hole":
         return this.hole(step, folded, ctx, noSketch);
+      case "file.import_body": {
+        // One body of a STEP file (a design asset, fixed by its hash), as the kernel reads it: the solid or surface body
+        // `solid` (1-based, in the reader's order), turned `up`. Made by file.insert_step, one step per body.
+        const path = p["path"];
+        const k = p["solid"];
+        const up = p["up"] ?? "z";
+        if (typeof path !== "string") return stepFailed(base, "path must name a STEP asset of the design (assets/<sha256>.step)");
+        if (!(typeof k === "number" && Number.isSafeInteger(k) && k >= 1)) return stepFailed(base, "solid must be a whole number of at least 1");
+        if (up !== "z" && up !== "y") return stepFailed(base, `up must be "z" or "y", not ${JSON.stringify(up)}`);
+        const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+        const holder = ctx.bodies.get(name);
+        if (holder) return stepFailed(base, `body name ${name} is already used by step ${holder.step}`);
+        const read = this.stepFile(path, up);
+        if ("error" in read) return stepFailed(base, read.error);
+        const shape = read.shapes[k - 1];
+        if (!shape) return stepFailed(base, `the STEP file holds ${read.shapes.length} bodies, not ${k}`);
+        const warning = shape.valid ? undefined : `OCCT's checker finds body ${k} of the STEP file unsound; it came in as the file has it`;
+        return this.buildBodies(step, ctx, hash([step.stepId, path, k, up]), [name], () => ({ changes: [{ name, maker: step.stepId, body: shape.body, topology: shape.topology }], primary: name, ...(warning ? { warning } : {}) }));
+      }
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
@@ -3375,6 +3435,12 @@ export class Replayer {
     return this.kernel.tessellate(body, "print", tolerance);
   }
 
+  /** STEP text of `bodies` as named solids of one product (the kernel's writeStep), its header OCCT's. A KernelFailure when
+   *  the kernel cannot write them. */
+  stepText(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string {
+    return this.kernel.writeStep(product, bodies);
+  }
+
   /** The shortest distance between two bodies, or chosen faces of each (by index), on their exact faces: cached per pair
    *  of bodies, as bodies are immutable. A KernelFailure when the kernel cannot measure it. */
   distanceBetween(a: Body, b: Body, aFaces?: readonly number[], bFaces?: readonly number[]): BodyDistance {
@@ -3886,6 +3952,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.hole": "Hole",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
+  "file.import_body": "Import",
 };
 export const FEATURE_COMMANDS: ReadonlySet<string> = new Set(Object.keys(FEATURE_KIND_NAMES));
 
@@ -3977,7 +4044,7 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 }
 
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken", "file.import_body"]);
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an
  *  entry that records none. */

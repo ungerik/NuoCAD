@@ -666,5 +666,7 @@ export async function editFeature(step: string): Promise<void> {
     s.openDialog({ kind: "combine", target, tools, operation: op, keepTools: p["keep_tools"] === true, active: "tools", editing: step });
     return;
   }
+  // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
+  if (params.command === "file.import_body") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);
   void start(params.command);
 }

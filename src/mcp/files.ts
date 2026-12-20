@@ -12,6 +12,7 @@ import { assetsOf, newProject, readDesignFile, writeProject, type Project } from
 import type { ToolContext } from "./context.js";
 import type { CommandHandler, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
+import { MAX_STEP_BYTES } from "../ops/assets.js";
 import { errorText } from "../util/error.js";
 
 export interface FileHandlersOptions {
@@ -107,24 +108,35 @@ const MAX_IMAGE_READ = MAX_CANVAS_BYTES + 1;
  *  server puts its bytes in the design's assets and the command names the asset, so an agent inserts a canvas from a file
  *  path in one call. */
 export function nodeImageReader(options: { readonly root: string }): ImageReader {
-  const root = fs.realpathSync(options.root);
+  return nodeFileReader(options.root, MAX_IMAGE_READ, "an image file", (size) => `${tooLarge(size)}`, "give a smaller image; nothing was changed");
+}
+
+/** Reads a STEP file for file.insert_step, confined to `root` as the file handlers are (nuocadTools' `stepFiles`): the
+ *  server puts its bytes in the design's assets and the command names the asset. */
+export function nodeStepReader(options: { readonly root: string }): ImageReader {
+  return nodeFileReader(options.root, MAX_STEP_BYTES, "a STEP file", (size) => `the file has ${size} bytes, more than the ${MAX_STEP_BYTES} a design keeps`, "give a smaller STEP file; nothing was changed");
+}
+
+/** Reads a file inside `root` (symbolic links followed) of at most `max` bytes. */
+function nodeFileReader(rootDir: string, max: number, what: string, tooBig: (size: number) => string, smaller: string): ImageReader {
+  const root = fs.realpathSync(rootDir);
   return async (given: string) => {
     let real: string;
     try {
       real = fs.realpathSync(path.resolve(root, given));
     } catch {
-      return { error: { code: "BadParams", what: `${given}: no such file`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+      return { error: { code: "BadParams", what: `${given}: no such file`, recovery: `name ${what} inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
     }
     const rel = path.relative(root, real);
-    if (!isBelow(rel)) return { error: { code: "BadParams", what: `${given} is outside ${root}, the directory this server reads`, recovery: `name an image file inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
+    if (!isBelow(rel)) return { error: { code: "BadParams", what: `${given} is outside ${root}, the directory this server reads`, recovery: `name ${what} inside ${root}`, sideEffects: "none", context: { pointer: "/path", got: given } } };
     const refuse = (what: string, recovery: string) => ({ error: { code: "BadParams" as const, what, recovery, sideEffects: "none" as const, context: { pointer: "/path", got: given } } });
     try {
       const stat = fs.statSync(real);
-      if (!stat.isFile()) return refuse(`${given} is not a file`, `name an image file inside ${root}`);
-      if (stat.size > MAX_IMAGE_READ) return refuse(`${given}: ${tooLarge(stat.size)}`, "give a smaller image; nothing was changed");
+      if (!stat.isFile()) return refuse(`${given} is not a file`, `name ${what} inside ${root}`);
+      if (stat.size > max) return refuse(`${given}: ${tooBig(stat.size)}`, smaller);
       return { bytes: new Uint8Array(fs.readFileSync(real)) };
     } catch (e) {
-      return refuse(`${given} cannot be read: ${errorText(e)}`, `name an image file inside ${root} this server may read`);
+      return refuse(`${given} cannot be read: ${errorText(e)}`, `name ${what} inside ${root} this server may read`);
     }
   };
 }

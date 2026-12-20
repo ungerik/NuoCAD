@@ -1,0 +1,166 @@
+// file.export_step (step X1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md) and the STEP text helpers of
+// src/ops/step.ts: the header upstream writes (solidcraft crates/io/src/lib.rs step_header at b01cd9515700), the strings
+// as ISO 10303-21 encodes them, the body names an export gives its solids, and the gates every export passes.
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { headerLine, placeholderName, readStepString, readStepText, stepBodyNames, stepString, withStepHeader } from "../src/ops/step.js";
+import { importName, stepExportBodies } from "../src/ui/stepFile.js";
+import { box, kernel, meta, must, refused, solver } from "./support.js";
+
+const bytes = (text: string) => new TextEncoder().encode(text);
+
+/** A design of two boxes: Box (40 × 30 × 20) and Peg (10 × 10 × 20 beside it). */
+function twoBoxes(): PilotCadOps {
+  const ops = new PilotCadOps(kernel, solver);
+  box(ops);
+  box(ops, { p0: [50, 0], p1: [60, 10], name: "Peg" });
+  return ops;
+}
+
+describe("STEP strings", () => {
+  // Value: protects=a name or header field reaches the file as the standard encodes it: quotes and backslashes doubled,
+  // every character past ASCII as \X2\ (or \X4\ past the BMP), control characters as spaces, and the reader takes each
+  // back, with \X\, \S\ and \P\ besides; fails_when=a raw UTF-8 byte reaches the file (edition 2 readers refuse it), a
+  // quote ends the string early, or an escape is read as text; why_new=the STEP port is new; seam=stepString,
+  // readStepString; no_claim=\X2\ runs split across lines.
+  it("escapes what ISO 10303-21 escapes, and reads it back", () => {
+    expect(stepString("Jörg's \\ part")).toBe("'J\\X2\\00F6\\X0\\rg''s \\\\ part'");
+    expect(stepString("a\tb\u0007c")).toBe("'a b c'");
+    expect(stepString("Ünger 😀 ok")).toBe("'\\X2\\00DC\\X0\\nger \\X4\\0001F600\\X0\\ ok'");
+    for (const s of ["Jörg's \\ part", "Ünger 😀 ok", "plain", "日本語"]) expect(readStepString(stepString(s).slice(1, -1))).toBe(s);
+    expect(readStepString("caf\\X\\E9 \\S\\i \\PA\\x")).toBe("café é x");
+    expect(headerLine("  two\n lines\t here ")).toBe("two lines here");
+  });
+
+  // Value: protects=an import reads the names a file gives (solids, surface models, products, the originating system),
+  // a `;` or `(` inside a string or a comment being no structure, in entity-number order; fails_when=a name with a `;`
+  // ends its instance, or the order follows the text rather than the numbers; why_new=the STEP port is new;
+  // seam=readStepText; no_claim=names in STEP files that split an instance over a 200-character head.
+  it("reads the names a STEP file gives its solids and products", () => {
+    const text = [
+      "ISO-10303-21;",
+      "HEADER;",
+      "FILE_NAME('x.step','',('a'),('o'),'pre','Some CAD 2.1','');",
+      "ENDSEC;",
+      "DATA;",
+      "#12=MANIFOLD_SOLID_BREP('Second; (one)',#1);",
+      "/* #13=MANIFOLD_SOLID_BREP('commented',#1); */",
+      "#5=MANIFOLD_SOLID_BREP('First',#1);",
+      "#7=SHELL_BASED_SURFACE_MODEL('Skin',(#2));",
+      "#3=PRODUCT('W-1','Widget','',(#4));",
+      "ENDSEC;",
+      "END-ISO-10303-21;",
+    ].join("\n");
+    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin"], products: ["Widget"], system: "Some CAD 2.1" });
+    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], products: [], system: null });
+  });
+
+  // Value: protects=upstream's `names: auto`: a solid's own name where it says something, else the one product's, else
+  // the import's name, each unique among the design's bodies with " 2", " 3"; fails_when=a placeholder ("Open CASCADE
+  // STEP translator", "Solid1", "") names a body, or two bodies get one name; why_new=the STEP port is new;
+  // seam=stepBodyNames, placeholderName; no_claim=names the kernel's order would pair with other solids.
+  it("names imported bodies as upstream's names: auto does", () => {
+    for (const p of ["", "12", "Open CASCADE STEP translator 7.8 1", "Solid1", "body", "Part 3"]) expect(placeholderName(p), p).toBe(true);
+    for (const p of ["Bracket", "Pin 6 mm", "Gehäuse"]) expect(placeholderName(p), p).toBe(false);
+    const text = { solidNames: ["Bracket", "Solid2"], shellNames: [], products: ["Widget"], system: null };
+    expect(stepBodyNames(text, 2, 0, "Import", new Set(["Bracket"]))).toEqual(["Bracket 2", "Widget"]);
+    // The counts do not match the kernel's bodies: the product names them all.
+    expect(stepBodyNames(text, 3, 1, "Import", new Set())).toEqual(["Widget", "Widget 2", "Widget 3", "Widget 4"]);
+    // Two products: neither names the import; the import's name does.
+    expect(stepBodyNames({ ...text, solidNames: [], products: ["A", "B"] }, 1, 0, "Import", new Set())).toEqual(["Import"]);
+    // A name longer than a body's may be is cut to 190 units, room for " 2".
+    const long = "x".repeat(300);
+    const [cut, again] = stepBodyNames({ solidNames: [long, long], shellNames: [], products: [], system: null }, 2, 0, "Import", new Set());
+    expect([cut!.length, again]).toEqual([190, `${"x".repeat(190)} 2`]);
+  });
+});
+
+describe("file.export_step", () => {
+  // Value: protects=the export's header as upstream writes it (file name, author, organization, NuoCAD as the
+  // preprocessor and system, an empty time stamp, the description), AP242 in millimetres, each body a named solid of
+  // one product named after the file, the text pure ASCII, and the same design giving the same bytes; fails_when=OCCT's
+  // header (its time stamp, "Open CASCADE") stays, a name reaches the file as UTF-8, the schema falls back to AP214, a
+  // body's name is lost, or a time stamp makes two exports differ; why_new=the STEP port is new;
+  // seam=file.export_step over ReplicadKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
+  it("writes upstream's header and each body as a named solid", () => {
+    const ops = twoBoxes();
+    must(ops.execute("document.metadata.set", { values: { author: "Jörg Ünger", organization: "Acme", description: "A test\nbracket" } }, meta(ops, "the design's properties")));
+    const ex = must(ops.file.exportStep({ name: "Bracket" }));
+    expect(ex).toMatchObject({ format: "Step", name: "Bracket", encoding: "text", bodies: [{ name: "Box", solid: true }, { name: "Peg", solid: true }], warnings: [] });
+    expect(ex.bytes).toBe(bytes(ex.data).length);
+    expect(ex.data).toMatch(/^ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION\(\('A test bracket'\),'2;1'\);\nFILE_NAME\('Bracket\.step','',\('J\\X2\\00F6\\X0\\rg \\X2\\00DC\\X0\\nger'\),\('Acme'\),'NuoCAD','NuoCAD',''\);\nFILE_SCHEMA/);
+    expect(ex.data).toContain("AP242_MANAGED_MODEL_BASED_3D_ENGINEERING");
+    expect(ex.data).toContain("MANIFOLD_SOLID_BREP('Box'");
+    expect(ex.data).toContain("MANIFOLD_SOLID_BREP('Peg'");
+    expect(ex.data).toContain("PRODUCT('Bracket','Bracket'");
+    expect(ex.data).toMatch(/SI_UNIT\(\.MILLI\.,\.METRE\.\)/);
+    expect(ex.data).not.toMatch(/[^\x00-\x7f]/);
+    expect(ex.data).not.toContain("Open CASCADE");
+    expect(must(ops.file.exportStep({ name: "Bracket" })).data).toBe(ex.data);
+    // The kernel's reader takes the file back: two solids of the volumes written.
+    const read = kernel.readStep(bytes(ex.data), "z");
+    expect(read.shapes.map((s) => [s.solid, Math.round(kernel.measure(s.body).volume_mm3!)])).toEqual([[true, 24000], [true, 2000]]);
+    expect(readStepText(bytes(ex.data)).solidNames).toEqual(["Box", "Peg"]);
+  });
+
+  // Value: protects=the defaults an export without params takes (every body, the one body's name, else "design", the
+  // description "NuoCAD model"), `bodies` picking some, and the refusals: a path (the core writes no files), an unknown
+  // body (UnresolvedReference), a design with no body; fails_when=a path is taken and ignored, an unknown body exports the rest silently, or an
+  // empty design gives an empty file; why_new=the STEP port is new; seam=file.export_step's run; no_claim=surface bodies
+  // (tests/step-import.test.ts brings one back).
+  it("takes upstream's defaults and refuses what it cannot write", () => {
+    const ops = twoBoxes();
+    const all = must(ops.file.exportStep());
+    expect(all.name).toBe("design");
+    expect(all.data).toContain("FILE_NAME('design.step','',(''),(''),'NuoCAD','NuoCAD','');");
+    expect(all.data).toContain("FILE_DESCRIPTION(('NuoCAD model'),'2;1');");
+    const one = must(ops.file.exportStep({ bodies: ["Peg"] }));
+    expect([one.name, one.bodies]).toEqual(["Peg", [{ name: "Peg", solid: true }]]);
+    expect(one.data).not.toContain("'Box'");
+    expect(refused(ops.read("file.export_step", { path: "out.step" }), "BadParams").context).toMatchObject({ pointer: "/path" });
+    refused(ops.read("file.export_step", { bodies: ["Nope"] }), "UnresolvedReference");
+    refused(new PilotCadOps(kernel, solver).read("file.export_step", {}), "Disabled");
+  });
+
+  // Value: protects=an export is refused while a step does not build, as every NuoCAD export is (docs/design.md, the
+  // failure table); fails_when=a design with a failed step exports the bodies that happen to build; why_new=the STEP
+  // port is new; seam=exportGateError in file.export_step; no_claim=requirements (tests/clearance-requirements tests
+  // the shared gate).
+  it("refuses to export while a step does not build", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { extrude } = box(ops);
+    const vertical = ["side:l1|side:l2", "side:l2|side:l3", "side:l3|side:l4", "side:l1|side:l4"];
+    const corners = must(ops.solid.fillet({ edges: vertical.map((role) => ({ step: extrude.feature, role })), radius: 5 }, meta(ops, "round the corners")));
+    must(ops.file.exportStep());
+    must(ops.amend(corners.feature, { radius: 50 }, meta(ops, "a radius that cannot fit")));
+    const r = refused(ops.file.exportStep(), "Disabled");
+    expect(r.what).toContain("file.export_step is not available");
+    expect(r.what).toContain(`${corners.feature} ("round the corners") failed`);
+    must(ops.amend(corners.feature, { radius: 5 }, meta(ops, "back to a radius that fits")));
+    expect(must(ops.file.exportStep()).bodies).toEqual([{ name: "Box", solid: true }]);
+  });
+
+  // Value: protects=withStepHeader replaces OCCT's FILE_DESCRIPTION and FILE_NAME alone, keeps the schema line and the
+  // data, and escapes wide characters after the header; fails_when=the header swap eats the schema or the data, or a
+  // UTF-8 name after the header stays raw; why_new=the STEP port is new; seam=withStepHeader; no_claim=none.
+  it("swaps the kernel's header for NuoCAD's and escapes the rest", () => {
+    const occt = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Open CASCADE Model'),'2;1');\nFILE_NAME('Open CASCADE Shape Model','2026-12-20T10:00:00',('Author'),(\n    'Open CASCADE'),'Open CASCADE STEP processor 8.0','Open CASCADE 8.0'\n  ,'Unknown');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));\nENDSEC;\nDATA;\n#1=MANIFOLD_SOLID_BREP('Grüße',#2);\nENDSEC;\nEND-ISO-10303-21;\n";
+    const out = withStepHeader(occt, { fileName: "Part.step", author: "A", organization: undefined, description: undefined });
+    expect(out).toBe("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('NuoCAD model'),'2;1');\nFILE_NAME('Part.step','',('A'),(''),'NuoCAD','NuoCAD','');\nFILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));\nENDSEC;\nDATA;\n#1=MANIFOLD_SOLID_BREP('Gr\\X2\\00FC00DF\\X0\\e',#2);\nENDSEC;\nEND-ISO-10303-21;\n");
+    expect(() => withStepHeader("not step", { fileName: "x" })).toThrow();
+  });
+});
+
+describe("the app's STEP menu items", () => {
+  // Value: protects=File › Export STEP… writes the bodies selected (a face or edge selects its body), every body when
+  // none is, and Insert STEP names the import after the file without its extension; fails_when=a face selection exports
+  // every body, or the import is named "Part.step"; why_new=the STEP port is new; seam=src/ui/stepFile.ts;
+  // no_claim=the browser's save picker (tests/ui.test.ts stands in for it elsewhere).
+  it("exports what is selected and names an import after its file", () => {
+    const all = [{ name: "Box" }, { name: "Peg" }];
+    expect(stepExportBodies([], all)).toEqual(["Box", "Peg"]);
+    expect(stepExportBodies([{ kind: "face", body: "Peg", index: 2 }, { kind: "edge", body: "Peg", index: 0 }, { kind: "origin" }], all)).toEqual(["Peg"]);
+    expect([importName("Gear Box.step"), importName("part.v2.STP"), importName(".step")]).toEqual(["Gear Box", "part.v2", "Import"]);
+  });
+});

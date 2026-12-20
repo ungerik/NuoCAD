@@ -115,6 +115,28 @@ export const OWN_COMMANDS: readonly OwnCommand[] = [
     summary: "Records a requirement in prose only, with its source: design rationale, listed as inert (never as passing).",
     paramsSchema: toJsonSchema(REQUIREMENT_PARAMS["requirement.rationale"]),
   },
+  // STEP import (docs/plans/2026-11-18-extensions-mesh-assemblies.md, step X2): one body of a STEP file, the step
+  // file.insert_step makes per body of the file it brings in (and locks); upstream keeps the bodies in its import step.
+  {
+    id: "file.import_body",
+    label: "Import Body",
+    tab: "",
+    panel: "",
+    icon: "import",
+    after: "file.insert_step",
+    summary: "One body of a STEP asset (solid: its number, from 1, in the kernel's order: the file's solids, then its surface bodies), as a new body; file.insert_step makes one per body of the file.",
+    paramsSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", pattern: "^assets/[0-9a-f]{64}\\.step$", description: "The STEP file: an asset of this design, assets/<sha256>.step" },
+        solid: { type: "integer", minimum: 1, description: "The body's number in the file, from 1: its solids, then its surface bodies" },
+        name: { type: "string", minLength: 1, maxLength: 200, description: "The new body's name; default the next free Body <n>" },
+        up: { enum: ["z", "y"], description: "z (default: the file's axes are kept) or y (the file has Y up: turned a quarter turn about X)" },
+      },
+      required: ["path", "solid"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export const OWN_BY_ID: ReadonlyMap<string, OwnCommand> = new Map(OWN_COMMANDS.map((c) => [c.id, c]));

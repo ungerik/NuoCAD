@@ -3482,7 +3482,8 @@
         "path: a NuoCAD project file (.nuocad) or a bare log (log.jsonl)"
       ],
       "rejectedModes": [
-        "STEP, IGES, 3MF, STL, OBJ, drawings and point clouds (no imports yet)",
+        "a STEP file as a new design (file.insert_step brings its bodies into the open one)",
+        "IGES, 3MF, STL, OBJ, drawings and point clouds (no imports of those yet)",
         "up, names, units, origin, folder, reuse_import, history, reader, read_only, verify"
       ],
       "dependencies": [],
@@ -4134,14 +4135,218 @@
       "toolName": "file_export_step",
       "method": "ops.file.exportStep",
       "namespace": "file",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "bodies (default all)",
+        "name (the product's name, for the path's file stem)",
+        "header from the design properties (author, organization, description)",
+        "surface bodies as named surface models"
+      ],
+      "rejectedModes": [
+        "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
+        "structure: products (a product per body)",
+        "face_names, persistent_face_names (named faces)",
+        "stamp (the provenance stamp waits for file.verify_export)",
+        "instance_suffix (no occurrences before step A1)",
+        "writer: cadmpeg"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Export › STEP…)"
+          },
+          "bodies": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "maxItems": 10000,
+                "x-kind": "array",
+                "description": "the bodies to export, by name (default: every body), each a named solid of the one product"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the one body's name, else \"design\""
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "proceed": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export writes nothing and lists them (requirements_not_met)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "Step"
+            ],
+            "x-kind": "one-of",
+            "description": "the file's format, as upstream names it"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the product's name"
+          },
+          "encoding": {
+            "enum": [
+              "text"
+            ],
+            "x-kind": "one-of",
+            "description": "`data` holds the file's text (STEP is ASCII: every other character is written as an escape)"
+          },
+          "data": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file"
+          },
+          "bytes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the file's size in bytes"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "x-kind": "text"
+                },
+                "solid": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "false: a surface body, written as a surface model"
+                }
+              },
+              "required": [
+                "name",
+                "solid"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "requirements_unmet": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the requirement's step id"
+                },
+                "prose": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "status": {
+                  "enum": [
+                    "fail",
+                    "conflict",
+                    "unknown"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "why": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "margin_mm": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "how far the worst gap is above the minimum (negative: short); null when not measured"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "step",
+                "prose",
+                "status",
+                "why",
+                "margin_mm"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "with proceed: the requirements the file went out with unmet"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text",
+              "description": "what the file leaves out or changed"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "format",
+          "name",
+          "encoding",
+          "data",
+          "bytes",
+          "bodies",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "file.export_stl": {
       "canonicalId": "file.export_stl",
@@ -4212,24 +4417,71 @@
       "toolName": "file_insert_step",
       "method": "ops.file.insertStep",
       "namespace": "file",
-      "effects": "file-io",
-      "batchable": false,
+      "effects": "mutating",
+      "batchable": true,
       "supportedVariants": [
-        "path: STEP or IGES file",
-        "name",
-        "up: z|y",
-        "names: solid|product|instance"
+        "path (a STEP asset of the design)",
+        "name (the component's)",
+        "up z|y",
+        "body_index",
+        "names: auto (a solid's own name, else the product's)",
+        "surface bodies (shells in no solid)"
       ],
       "rejectedModes": [
-        "FreeCAD .FCStd and Rhino .3dm files (no cadmpeg; out of scope)",
-        "assembly structure: products become one body set in the active design, no nested components or occurrences (components are out of scope); a repeated part is flattened",
-        "matrix / tolerance (occurrence placement is out of scope)"
+        "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
+        "names: solid|product|instance (auto only)",
+        "flatten: false (OCCT's reader keeps no product structure: every import is flat)",
+        "folder, split_to_files, split_folder, overwrite, structure",
+        "matrix, tolerance (no occurrences before step A1)",
+        "envelope, link (a copy is always kept), history, pmi"
       ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": true,
-      "note": "The asset is recorded by content hash and travels with the log (guide §3); E_ASSET_MISSING when absent."
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the STEP file: an asset of this design, assets/<sha256>.step (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the new component's name, and its bodies' where the file names none (default Import; the app and the MCP server give the file's name)"
+          },
+          "up": {
+            "enum": [
+              "z",
+              "y"
+            ],
+            "x-kind": "one-of",
+            "description": "z (default: the file's axes are kept) or y (the file has Y up: its bodies are turned a quarter turn about X, Y becoming Z)"
+          },
+          "body_index": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "authored": false,
+      "note": "The asset is recorded by content hash and travels with the log (guide §3); E_ASSET_MISSING when absent.",
+      "registry": true
     },
     "file.new": {
       "canonicalId": "file.new",

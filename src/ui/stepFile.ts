@@ -1,0 +1,91 @@
+// File › Export STEP… and Insert STEP (steps X1 and X2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md; upstream's
+// File › Export STEP and SOLID › INSERT › Insert STEP, crates/ui-egui at b01cd9515700, which open a file picker at once).
+//
+// Export STEP saves the selected bodies (every body when none is selected) through file.export_step, a read that answers
+// with the file's text, named after the design; the file leaves an evidence record with the design, as every export does
+// (src/project/evidence.ts). A browser opens a save picker only shortly after a click, and the export is a worker round
+// trip: when the picker is refused because the export took too long, the file stays made and the next Export STEP of the
+// same design saves it at once.
+//
+// Insert STEP asks for a .step or .stp file, puts its bytes in the design's assets (asset.add) and lands file.insert_step
+// named after the file: its bodies in a component of their own, one Import step per body.
+
+import { evidenceFile } from "../project/evidence";
+import { isUnmet, type RequirementRow } from "../ops/requirements";
+import type { ExportedStep } from "../ops/commands/file.export_step";
+import { confirmUnmet, pickFile, recordExport, saveExport, type FileAccept } from "./file";
+import { fileStem } from "./meshExport";
+import { useStore, type Sel } from "./store";
+import { errorText } from "../util/error";
+
+/** What the pickers offer and save (ISO 10303-21's media type). */
+export const STEP_FILES: FileAccept = { description: "STEP file", mime: "model/step", extensions: [".step", ".stp"] };
+
+/** The bodies Export STEP writes: those selected (a body, or one of its faces or edges), else every body. */
+export function stepExportBodies(selection: readonly Sel[], all: readonly { readonly name: string }[]): string[] {
+  const picked = [...new Set(selection.flatMap((x) => (x.kind === "body" || x.kind === "face" || x.kind === "edge" ? [x.body] : [])))];
+  return picked.length ? picked : all.map((b) => b.name);
+}
+
+/** The last file Export STEP made, kept until a save of it is not refused: its design revision, bodies and name are the
+ *  key, so a second Export STEP of the same design saves without waiting on the worker. */
+let made: { key: string; file: string; bytes: Uint8Array; params: Record<string, unknown>; revision: number; requirements: readonly RequirementRow[] } | null = null;
+
+/** File › Export STEP…: the bodies as a STEP file, saved where the person picks. */
+export async function exportStep(): Promise<void> {
+  const s = useStore.getState();
+  const snap = s.snapshot;
+  if (!snap?.bodies.length) return s.say("Export STEP: there is no body to export yet", true);
+  const bodies = stepExportBodies(s.selection, snap.bodies);
+  const name = fileStem(s.doc.name);
+  // Requirements not met: the person decides (the plan's Q3), before anything is awaited.
+  const requirements = snap.state.requirement_rows ?? [];
+  const unmet = requirements.filter((r) => isUnmet(r.status));
+  if (unmet.length && !confirmUnmet("Export STEP", unmet)) return s.say("Export STEP: not exported, requirements are not met (the Requirements list says which)", true);
+  const params: Record<string, unknown> = { bodies, name, ...(unmet.length ? { proceed: true } : {}) };
+  // The step ids (minted from the time and a random number) tell this design from another opened since at the same
+  // revision with the same name and bodies.
+  const key = JSON.stringify([snap.state.revision, snap.state.steps.map((x) => x.stepId), bodies, name, unmet.length > 0]);
+  if (made?.key !== key) {
+    const r = await s.read("file.export_step", params);
+    if (!r.ok) return s.say(`Export STEP: ${r.error.what.replace(/^file\.export_step: /, "")}`, true);
+    const value = r.value as ExportedStep;
+    made = { key, file: `${name}.step`, bytes: new TextEncoder().encode(value.data), params, revision: r.revision ?? snap.state.revision, requirements };
+  }
+  const file = made;
+  let saved: Awaited<ReturnType<typeof saveExport>>;
+  try {
+    saved = await saveExport(file.file, file.bytes, STEP_FILES);
+  } catch (e) {
+    // A picker refused for want of a recent click: the file is made, and the next Export STEP saves it at once.
+    const late = e instanceof Error && (e.name === "SecurityError" || e.name === "NotAllowedError");
+    return s.say(late ? "Export STEP: the file is ready; choose Export STEP again to save it" : `Export STEP: ${errorText(e)}`, true);
+  }
+  if (saved === null) return; // cancelled
+  made = null;
+  const rec = recordExport("file.export_step", file.params, file.revision, saved.design, [evidenceFile(saved.name, file.bytes)], file.requirements);
+  const what = `${saved.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`}, ${file.bytes.length.toLocaleString("en")} bytes`;
+  s.say("error" in rec ? `Exported ${what}; ${rec.error}` : `Exported ${what} (export record ${rec.id}, kept with the design when it is saved)`, "error" in rec);
+}
+
+/** The name an import takes from its file: the file name without its extension, cut to the 200 characters a name
+ *  holds. */
+export function importName(file: string): string {
+  return file.replace(/\.[^.]*$/u, "").slice(0, 200).trim() || "Import";
+}
+
+/** Insert STEP: a STEP file's bodies brought into the design in a component named after the file. Cancelled: nothing
+ *  changes. */
+export async function insertStep(): Promise<void> {
+  const picked = await pickFile(STEP_FILES);
+  if (!picked) return;
+  const s = useStore.getState();
+  const added = await s.addAsset(picked.bytes);
+  if (!added.ok) return s.say(`Insert STEP: ${picked.name}: ${added.error.what}`, true);
+  if (added.value.format !== "step") return s.say(`Insert STEP: ${picked.name} is not a STEP file (ISO 10303-21 text)`, true);
+  const name = importName(picked.name);
+  const r = await s.mutate({ op: "execute", id: "file.insert_step", params: { path: added.value.asset, name } }, `insert ${picked.name}`);
+  if (!r.ok) return s.say(`Insert STEP: ${r.error.what.replace(/^file\.insert_step: /, "")}`, true);
+  const bodies = r.result.created_bodies;
+  s.say(`Inserted ${picked.name}: ${bodies.length === 1 ? bodies[0] : `${bodies.length} bodies`} in the component ${name}${r.result.warnings.length ? `; ${r.result.warnings[0]}` : ""}`);
+}

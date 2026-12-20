@@ -148,6 +148,10 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length >= 2 ? null : "interference needs two bodies";
     case "file.save_mesh":
       return state.bodies.length ? null : "there is no body to save yet";
+    case "file.export_step":
+      return state.bodies.length ? null : "there is no body to export yet";
+    case "file.insert_step":
+      return sketching ? "finish the open sketch first" : null;
     case "sketch.inspect":
     case "sketch.auto_constrain":
       return sketching ? null : "no sketch is being edited";
@@ -344,6 +348,16 @@ export async function start(id: string): Promise<void> {
       const { newDesignPropertiesDialog } = await import("./designProperties");
       s.openProperties(newDesignPropertiesDialog());
       return;
+    }
+    case "file.export_step": {
+      // File › Export STEP…: a read, so a sketch being edited stays open, as for Save as mesh.
+      const { exportStep } = await import("./stepFile");
+      return exportStep();
+    }
+    case "file.insert_step": {
+      // Insert STEP: the file picker at once (upstream's), then the import in a component of its own.
+      const { insertStep } = await import("./stepFile");
+      return insertStep();
     }
     case "file.save_mesh": {
       // File › Save as mesh… (dialogs_save_mesh.rs): the dialog as last used, Bodies on Selected when bodies are selected.

@@ -9,7 +9,7 @@ import { ROOT_COMPONENT, type EntityRef } from "../log/document";
 import type { OpResult } from "../ops/cadops";
 import type { ProfilePick } from "../sketch/profiles";
 import type { ErrorBase, Result } from "../ops/errors";
-import type { ImageAsset } from "../ops/assets";
+import type { Asset } from "../ops/assets";
 import type { SketchInspected } from "../sketch/inspect";
 import { RuntimeClient, type Transport } from "../runtime/client";
 import type { OpCall, PreviewSnapshot, ReplayEntry, Response, Snapshot } from "../runtime/protocol";
@@ -430,7 +430,7 @@ export interface AppState {
   replaceDocument(req: { kind: "open"; log: string; assets?: Readonly<Record<string, Uint8Array>> } | { kind: "new" }): Promise<{ ok: true; warnings: readonly string[] } | { ok: false; error: ErrorBase }>;
   /** An image's bytes into the open design's assets (PNG or JPEG; an SVG is drawn into a PNG first, canvasSvg.ts): the
    *  asset's name for canvas.insert's `path`, its format and size. Queued behind the mutations, as the insert after it. */
-  addAsset(bytes: Uint8Array): Promise<Result<ImageAsset>>;
+  addAsset(bytes: Uint8Array): Promise<Result<Asset>>;
   /** A read-only registry command (sketch.drawing_bounds for the Insert SVG dialog) answered by the runtime, not queued
    *  behind the mutations: what it reads does not depend on the design. */
   /** A read-only command by id; on success, the revision of the design it read. */

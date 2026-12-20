@@ -124,7 +124,7 @@ export function readDesignFile(bytes: Uint8Array): DesignRead {
 }
 
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
- *  parts are deflated, assets stored as they are (an image is compressed already). */
+ *  parts are deflated, assets stored as they are (an image is compressed already) but a STEP file, which is text. */
 export function writeProject(project: Project): Uint8Array {
   const enc = new TextEncoder();
   const mtime = new Date(1980, 0, 1);
@@ -133,7 +133,7 @@ export function writeProject(project: Project): Uint8Array {
   parts[LOG] = [enc.encode(project.log), { level: 6, mtime }];
   for (const name of [...project.files.keys()].sort()) {
     if (name === MANIFEST || name === LOG) continue;
-    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") ? 0 : 6, mtime }];
+    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") && !name.endsWith(".step") ? 0 : 6, mtime }];
   }
   return zipSync(parts);
 }

@@ -4,6 +4,43 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: STEP export and import (steps X1 and X2), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **X1 (STEP
+export)** and **X2 (STEP import)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, with the owner's decisions
+of 2026-12-20: a STEP file's solids come in as one body each, and an imported body's faces and edges may be referenced
+by later steps.
+
+- **`file.export_step` (`src/ops/commands/file.export_step.ts`, `src/ops/step.ts`, `ReplicadKernel.writeStep`):** a read
+  (no log entry) that answers with the STEP text, as `file.save_mesh` does. Upstream's flat structure: one product named
+  after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, written by OCCT's
+  `STEPCAFControl_Writer`. The header is upstream's (`step_header`, `product_header`): `FILE_NAME` with the design's
+  author and organization and NuoCAD as the system, an empty time stamp (the same design gives the same bytes),
+  `FILE_DESCRIPTION` from the design's description (`NuoCAD model` without one). Characters past ASCII are written as
+  `\X2\`/`\X4\` escapes (OCCT writes raw UTF-8). `bodies`, `name`, `proceed`; `path` refused (the core writes no files);
+  refused while a step does not build or a requirement is not met. Not ported: `structure: products`, face names,
+  colours, `stamp`, `instance_suffix`, `writer: cadmpeg`, PMI.
+- **`file.insert_step` and `file.import_body` (`src/ops/commands/file.insert_step.ts`, `src/ops/replay.ts`,
+  `ReplicadKernel.readStep`):** the import is a step that owns others, as an extension step does: a component of its
+  own named by `name` (the app and the MCP server give the file's name), and one `file.import_body` step per body, owned
+  and locked. The STEP file is a design asset (`assets/<sha256>.step`, deflated in the project file), so the design
+  replays from the same bytes; a file without it opens with an `E_ASSET_MISSING` warning and the import's bodies unbuilt.
+  Bodies are named as upstream's `names: auto` (a solid's own name, else the one product's, else the import's; made
+  unique with ` 2`); faces `f1`, `f2`… in the file's order, edges and corners by their faces. `up: y` turns a Y-up file,
+  `body_index` picks one body; a closed shell outside any solid comes in as a solid, an open one as a surface body. An
+  amend rebuilds by difference, and a new name now renames the owned component (extension steps too); a retract takes
+  everything. Not ported: IGES, FreeCAD and Rhino files, the product structure (an assembly comes in flat), colours,
+  `names` other than auto, `split_to_files`, `matrix`, `tolerance`, `link`, `history`, `reader`, PMI.
+- **App (`src/ui/stepFile.ts`):** File › Export STEP… saves the selected bodies (every body when none is selected)
+  named after the design and keeps an evidence record; SOLID › INSERT › Insert STEP picks a `.step`/`.stp` file and
+  imports it. Imported bodies show in the timeline as Import features with pickable faces and edges.
+- **MCP server (`src/mcp/tools.ts`, `src/mcp/files.ts`):** `file.insert_step`'s `path` may name a STEP file inside
+  the server's root (`nodeStepReader`, up to 256 MiB); the server puts it in the design's assets and names the import
+  after the file. OCCT's standard output is dropped, so its STEP statistics no longer reach a stdio server's protocol
+  stream.
+- **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, session `tests/sessions/step-import`; the session
+  checks and `scripts/project.ts` now replay a recording with its project's assets.
+
 ## Unreleased: the package's type declarations check again (2026-12-20)
 
 - **`nuocad/ui`'s declarations no longer import the theme tokens' JSON**, which the package does not ship: `ThemeName`

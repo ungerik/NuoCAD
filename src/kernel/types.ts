@@ -249,6 +249,27 @@ export interface BodyDistance {
   readonly inner: boolean;
 }
 
+/** A body a STEP file holds, as the kernel read it: a solid, or a shell that lies in no solid (a surface body). Its faces
+ *  are named `f1`, `f2`… in the order the file's shape gives them, its edges and corners by their faces as an extrude's
+ *  are; the file is fixed (a design asset, by its hash), so the numbering does not move. `valid`: OCCT's checker finds the
+ *  shape sound (an unsound one still comes in, with a warning). */
+export interface StepShape {
+  readonly body: Body;
+  readonly topology: Topology;
+  readonly solid: boolean;
+  readonly valid: boolean;
+}
+
+/** What a STEP file holds: its bodies in the reader's order (the solids, then the shells that lie in no solid), and how
+ *  many faces, edges and points lie in neither, which no body holds. */
+export interface StepRead {
+  readonly shapes: readonly StepShape[];
+  readonly leftOut: number;
+}
+
+/** Which way up a STEP file is: `z`, as NuoCAD is (its axes kept), or `y` (turned a quarter turn about X, Y becoming Z). */
+export type StepUp = "z" | "y";
+
 export interface GeometryKernel {
   /** Extrude closed profiles on a frame into one body. Faces and edges of the result carry roles derived from the
    *  profiles' curve ids (`top`, `bottom`, `side:<curveId>`, edges `<faceRole>|<faceRole>`; a second cap or a
@@ -336,4 +357,11 @@ export interface GeometryKernel {
   /** The body's outline seen along the frame's normal: its visible edges and the rims of its curved faces, laid onto the
    *  frame's plane. */
   silhouette(body: Body, frame: Frame): EdgeCurve[];
+  /** The bodies a STEP file holds (OCCT STEPControl_Reader, lengths in mm whatever unit the file is in), turned `up`. A
+   *  file OCCT cannot read, or one with no face in it, is a KernelFailure. */
+  readStep(bytes: Uint8Array, up: StepUp): StepRead;
+  /** STEP text (AP242, mm) of `bodies` as named solids (or surface models) of one product named `product` (OCCT
+   *  STEPCAFControl_Writer), the flat structure of upstream's step_export_bodies. The header is OCCT's: the caller writes
+   *  its own (src/ops/step.ts). */
+  writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string;
 }

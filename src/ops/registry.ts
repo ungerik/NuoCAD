@@ -9,6 +9,8 @@ import { ROOT_COMPONENT, type Folded } from "../log/document.js";
 import { fail, ok, unresolvedReference, type ErrorBase, type Result } from "./errors.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import type { ObjectSchema, Schema } from "./schema.js";
+import type { StepUp } from "../kernel/types.js";
+import type { StepText } from "./step.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
 
@@ -21,7 +23,7 @@ export interface ReadContext {
   readonly head: number;
   /** The active component (session state; "root" for the design, or a component's stepId). */
   readonly activeComponent: string;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "stepText" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {
@@ -52,6 +54,8 @@ export interface CommandDef<P = unknown, R = unknown> {
    *  (`"active"`, default). Reads and external commands take none (extensions plan, "Whether an extension step gets a
    *  component of its own"). */
   readonly component?: "own" | "active";
+  /** The own component's name when the values give none (`name`); default the command's name after its last `/`. */
+  readonly componentName?: string;
   /** The extension that registered this command (absent for NuoCAD's own). */
   readonly extension?: { readonly id: string; readonly version: string };
   /** NuoCAD's own command (no upstream solidcraft id, so not in the generated catalogue overlay). */
@@ -73,6 +77,26 @@ export interface GeneratedStep {
 export interface BuildContext {
   readonly stepId: string;
   readonly steps: readonly { readonly stepId: string; readonly command: string; readonly params: Readonly<Record<string, unknown>> }[];
+  /** NuoCAD's own builders only (file.insert_step; an extension's builder sees it absent): what the STEP asset `asset`
+   *  holds, read once per file (the file is fixed by its hash, so the same values still give the same steps). */
+  readonly stepFile?: (asset: string, up: StepUp) => StepFileInfo | { readonly error: ErrorBase };
+}
+
+/** What a builder reads of a STEP asset (BuildContext.stepFile): how many solids and surface bodies the kernel made of
+ *  it, the names its text holds, and the body names the design uses outside the builder's own step. */
+export interface StepFileInfo {
+  readonly solids: number;
+  readonly shells: number;
+  readonly text: StepText;
+  readonly taken: ReadonlySet<string>;
+}
+
+/** A builder's refusal of the values it was given, as the call's error (a builder of NuoCAD's own throws it: the values
+ *  are wrong, not the builder). */
+export class BuildRefused extends Error {
+  constructor(readonly error: ErrorBase) {
+    super(error.what);
+  }
 }
 
 /** An extension: an id in reverse-domain form (`studio.wingwright.wing`), a semantic version, and its commands, each
