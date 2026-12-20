@@ -29,6 +29,15 @@ export const MAX_OVERRIDES = 100_000;
 /** Upstream's default body colour (crates/engine/src/view.rs:120), named `Default` by appearance.pick_up. */
 export const DEFAULT_LOOK: Look = { name: "Default", color: "#b0bac6", opacity: 1 };
 
+/** Upstream's threshold for the Glass class (a face drawn see-through) and its least alpha (viewport.rs:4443-4500). */
+export const SEE_THROUGH = 0.999;
+export const MIN_ALPHA = 0.05;
+
+/** A look's opacity as drawn, in the browser and in agent pictures alike: 1 when opaque enough, else at least MIN_ALPHA. */
+export function drawnOpacity(opacity: number): number {
+  return opacity >= SEE_THROUGH ? 1 : Math.max(opacity, MIN_ALPHA);
+}
+
 /** Upstream's built-in plain appearances (library.rs LIBRARY): names, sRGB colours and opacity. */
 const LIBRARY_VALUES: readonly (readonly [string, readonly [number, number, number], number])[] = [
   ["Aluminum - Satin", [204, 208, 214], 1.0],

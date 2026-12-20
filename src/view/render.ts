@@ -11,7 +11,7 @@ import { toWorld } from "../geom/frame.js";
 import { curvePolyline } from "../sketch/geom.js";
 import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
 import type { BodyLookView } from "../ops/cadops.js";
-import { drawnOpacity } from "../ui/viewport/looks.js";
+import { drawnOpacity } from "../ops/appearance.js";
 import { entityPixels, labelledSketches, type EntityPixels, type IdKind } from "./labels.js";
 import { screenFor, type Screen } from "./project.js";
 import type { Rgba } from "./font.js";

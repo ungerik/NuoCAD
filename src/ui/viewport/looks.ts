@@ -6,6 +6,7 @@
 
 import type { BodyLookView } from "../../ops/cadops";
 import type { DisplayTessellation } from "../../kernel/types";
+import { drawnOpacity, MIN_ALPHA, SEE_THROUGH } from "../../ops/appearance";
 
 /** Faces of one colour and opacity, as triangle indices into the body's mesh. */
 export interface LookGroup {
@@ -15,14 +16,9 @@ export interface LookGroup {
   readonly indices: Uint32Array;
 }
 
-/** Upstream's threshold for the Glass class and its least alpha. */
-export const SEE_THROUGH = 0.999;
-export const MIN_ALPHA = 0.05;
-
-/** A look's opacity as drawn: 1 when opaque enough, else at least MIN_ALPHA. */
-export function drawnOpacity(opacity: number): number {
-  return opacity >= SEE_THROUGH ? 1 : Math.max(opacity, MIN_ALPHA);
-}
+// The opacity rule lives with the looks, so the headless renderer (src/view/render.ts) draws as this does without
+// loading the UI.
+export { SEE_THROUGH, MIN_ALPHA, drawnOpacity };
 
 /**
  * The body's faces grouped by the colour and opacity each shows: `base` for a face with no look of its own when the body
