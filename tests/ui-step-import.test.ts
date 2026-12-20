@@ -9,7 +9,7 @@ import { setFileIO } from "../src/ui/file";
 import { insertStep } from "../src/ui/stepFile";
 import { deleteComponent } from "../src/ui/actions";
 import { useStore } from "../src/ui/store";
-import { bodiesMadeBy, featureList, ownerOfComponent } from "../src/ui/shell/features";
+import { bodiesMadeBy, featureList } from "../src/ui/shell/features";
 import { box, kernel, must, solver } from "./support";
 import { connected, mutated } from "./ui-support";
 import { encodePng } from "./image-fixtures";
@@ -52,20 +52,20 @@ describe("Insert › STEP… in the timeline", () => {
     expect(featureList(after)).toEqual([]);
   });
 
-  // Value: protects=the browser's Delete on an imported component; fails_when=it sends component.delete, which a
-  // generated component refuses; why_new=#13 of the 2026-12-20 outside review; seam=deleteComponent's owner lookup;
-  // no_claim=components the user made, which keep component.delete.
-  it("deletes the component an import made by retracting the import", async () => {
+  // Value: protects=the browser's Delete on an imported component takes the import along (component.delete of a
+  // generated component deletes its owner and everything it generated, decision 41 of the extensions plan);
+  // fails_when=the delete is refused as a change of a generated step, or leaves the import behind with no component;
+  // why_new=#13 of the 2026-12-20 outside review, then step A2; seam=deleteComponent, ownersWithin in replay.ts;
+  // no_claim=an import another component builds on (tests/step-cross-component.test.ts).
+  it("deletes the component an import made, and the import with it", async () => {
     await inserted();
     const snap = useStore.getState().snapshot!;
     const comp = snap.state.components![0]!.id;
-    const owner = snap.steps.find((s) => s.command === "file.insert_step")!.stepId;
-    expect(ownerOfComponent(snap, comp)).toBe(owner);
     await deleteComponent(comp, "Fixture");
     const after = useStore.getState().snapshot!;
     expect(after.state.bodies).toEqual([]);
     expect(after.state.components ?? []).toEqual([]);
-    expect(after.steps.find((s) => s.stepId === owner)!.retracted).toBe(true);
+    expect(featureList(after)).toEqual([]);
   });
 
   // Value: protects=a file the STEP picker let through that is no STEP file leaves nothing in the design's assets;
@@ -92,17 +92,15 @@ describe("Insert › STEP… in the timeline", () => {
     await connected();
     await mutated({ op: "execute", id: "component.create", params: { name: "Mine" } }, "a component");
     const comp = useStore.getState().snapshot!.state.components![0]!.id;
-    expect(ownerOfComponent(useStore.getState().snapshot!, comp)).toBeNull();
     await deleteComponent(comp, "Mine");
     expect(useStore.getState().snapshot!.state.components ?? []).toEqual([]);
   });
 
-  // Value: protects=only an owner with a row of its own (an import's file.insert_step) folds the steps it generated,
-  // and only a component an owner's component.create made is deleted through that owner; fails_when=another
-  // extension's generated steps vanish from the timeline (its owner has no row to stand for them), or Delete on the
-  // user's component retracts an extension run inside it; why_new=findings 2 and 3 of the 2026-12-20 read-only review;
-  // seam=featureList, bodiesMadeBy, ownerOfComponent over a snapshot's step owners; no_claim=a row for other extensions.
-  it("folds only into an owner with a row, and deletes only a generated component through its owner", () => {
+  // Value: protects=only an owner with a row of its own (an import's file.insert_step) folds the steps it generated;
+  // fails_when=another extension's generated steps vanish from the timeline (its owner has no row to stand for them);
+  // why_new=findings 2 and 3 of the 2026-12-20 read-only review; seam=featureList, bodiesMadeBy over a snapshot's step
+  // owners; no_claim=a row for other extensions.
+  it("folds only into an owner with a row", () => {
     const step = (stepId: string, command: string, extra: Record<string, unknown> = {}) => ({ stepId, command, params: {}, intent: "", retracted: false, ...extra });
     const steps = [
       step("mine", "component.create"),
@@ -116,7 +114,5 @@ describe("Insert › STEP… in the timeline", () => {
     expect(featureList(snap).map((f) => [f.step, f.name])).toEqual([["tooth", "Extrude1"], ["ins", "Import1"]]);
     expect(bodiesMadeBy(snap, ["ins"])).toEqual(["Box"]);
     expect(bodiesMadeBy(snap, ["gear"])).toEqual([]);
-    expect(ownerOfComponent(snap, "mine")).toBeNull();
-    expect(ownerOfComponent(snap, "fixture")).toBe("ins");
   });
 });

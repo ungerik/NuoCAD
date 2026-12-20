@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { disabledReason, showComponentProperties, start } from "../src/ui/actions";
 import { Browser } from "../src/ui/shell/Browser";
+import { DialogDock } from "../src/ui/dialogs/Dialogs";
 import { useStore } from "../src/ui/store";
 import { connected, mutated, sketchOnXY } from "./ui-support";
 
@@ -180,5 +181,39 @@ describe("Browser component tree (C1)", () => {
     expect(store().status?.text).toMatch(/1 body/);
     await showComponentProperties(c.component!);
     expect(store().status?.text).toMatch(/0 bodies/);
+  });
+
+  // Value: protects=Hole and Combine stay enabled in a component whose bodies are all elsewhere (two in the root), and the
+  // Engrave dialog's Sketch list offers a finished sketch of another component (the root's, beside the child's own);
+  // fails_when=disabledReason counts only the active component's bodies again, or the dialog filters sketches by the
+  // active component; why_new=the test above covers fillet, emboss and engrave with one body, not hole or combine, and
+  // nothing renders the Engrave dialog's sketch list across components; seam=none; no_claim=that OK lands the engrave
+  // (cross-component.test.ts engraves across components through the ops).
+  it("enables hole and combine on other components' bodies and lists every component's finished sketch in Engrave", async () => {
+    await connected();
+    for (const [name, x] of [["Left", 0], ["Right", 30]] as const) {
+      await mutated({ op: "sketch.create", params: { plane: "XY" } }, `${name} sketch`);
+      await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [x, 0], p1: [x + 20, 10] } }, `${name} rect`);
+      await mutated({ op: "sketch.finish", params: {} }, `${name} finish`);
+      await mutated({ op: "solid.extrude", params: { distance: 5, name } }, `${name} extrude`);
+    }
+    const rootSketch = store().snapshot!.sketches[0]!.stepId;
+    await mutated({ op: "execute", id: "component.create", params: { name: "Tools" } }, "create tools");
+    const childSketch = (await mutated({ op: "sketch.create", params: { plane: "XY" } }, "child sketch")).feature;
+    await mutated({ op: "sketch.edit", command: "sketch.line", params: { points: [[2, 2], [18, 2]] } }, "child line");
+    await mutated({ op: "sketch.finish", params: {} }, "child finish");
+    const snap = store().snapshot!;
+    expect(snap.state.activeComponent).toBeTruthy();
+    expect(snap.bodies.every((b) => b.component === undefined)).toBe(true);
+    expect(snap.sketches.find((k) => k.stepId === rootSketch)!.component).toBeUndefined();
+
+    expect(disabledReason("solid.hole")).toBeNull();
+    expect(disabledReason("solid.combine")).toBeNull();
+
+    await start("solid.engrave");
+    expect(store().dialog?.kind).toBe("engrave");
+    const el = render(() => createElement(DialogDock));
+    const options = [...(el.querySelector('select[aria-label="Sketch"]') as HTMLSelectElement).options].map((o) => o.value);
+    expect(options).toEqual(expect.arrayContaining([rootSketch, childSketch]));
   });
 });

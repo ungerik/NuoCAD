@@ -19,7 +19,6 @@ import { toggleConstruction } from "./sketch/lineType";
 import { REPLAYING, useStore, type EdgePick } from "./store";
 import { lookAtOpenedSketch, noteCommandView, sketchEnded } from "./viewTurns";
 import { reloadOnHotUpdate } from "./hot";
-import { ownerOfComponent } from "./shell/features";
 
 /** A sketch tool started outside a sketch: Create Sketch runs first, then this tool (keymap.rs:114-134). */
 let toolAfterSketch: string | null = null;
@@ -64,14 +63,11 @@ export function defaultProfileSketch(snap: Snapshot): string | null {
   return free.at(-1)?.stepId ?? null;
 }
 
-/** Deletes a child component: component.delete, or, for a component an import generated (a STEP file's), a retract of
- *  the file.insert_step that made it, which takes its bodies along as one unit (a generated step refuses a change of its
- *  own). */
+/** Deletes a child component with component.delete. A component an import made (a STEP file's) goes with the import, or
+ *  stays in the history with it while another component builds on its bodies (decision 41 of
+ *  docs/plans/2026-11-18-extensions-mesh-assemblies.md); the warning names who still uses it. */
 export async function deleteComponent(id: string, label: string): Promise<void> {
-  const s = useStore.getState();
-  const owner = s.snapshot ? ownerOfComponent(s.snapshot, id) : null;
-  if (owner) await s.mutate({ op: "retract", stepId: owner }, `delete ${label}`);
-  else await s.mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
+  await useStore.getState().mutate({ op: "execute", id: "component.delete", params: { component: id } }, `delete ${label}`);
 }
 
 /** Reads occurrence.properties and announces the summary in the status bar. */

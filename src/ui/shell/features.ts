@@ -93,12 +93,3 @@ export function bodiesMadeBy(snap: Pick<Snapshot, "state" | "steps">, steps: rea
   return snap.state.bodies.filter((b) => features.has(b.step)).map((b) => b.name);
 }
 
-/** The live extension step (an import's file.insert_step) that generated `component`, or null when the user made it:
- *  deleting a generated component is retracting that step, as only its owner's retract removes what it generated. */
-export function ownerOfComponent(snap: Pick<Snapshot, "steps">, component: string): string | null {
-  // The component is its component.create step's id: generated, that step names its owner. A user's component holding
-  // generated steps (an extension run inside it) is the user's still.
-  const create = snap.steps.find((s) => s.stepId === component && s.command === "component.create" && !s.retracted);
-  const owner = create?.owner;
-  return owner !== undefined && snap.steps.some((s) => s.stepId === owner && !s.retracted) ? owner : null;
-}

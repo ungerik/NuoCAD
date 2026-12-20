@@ -4,12 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: references across components (step A2, first part), ported from b01cd951 (2026-12-20)
+## Unreleased: references across components (step A2 without placements, and the STEP case), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). The part of step **A2
 (references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` that needs no placements
 (decisions 39 to 41). Every component still sits once at its parent's origin, so the frame mapping, the occurrence path
-and the resolved transforms wait for A1 (occurrences), and the STEP case waits for X2 (STEP import) on `main`.
+and the resolved transforms wait for A1 (occurrences). The STEP case is built on X1 and X2 (the entry below).
 
 - **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
   corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
@@ -20,18 +20,31 @@ and the resolved transforms wait for A1 (occurrences), and the STEP case waits f
   hole, emboss, engrave, combine, cut or join. The body stays in its component, the step in the one it was
   made in. A join or cut that names no target still takes only its own component's bodies.
 - **`component.move_features`** no longer refuses a move that splits a reference across components. It still refuses
-  moving a join, cut, emboss, engrave or hole away from the bodies it works on when it does not name them.
+  moving a join, cut, emboss, engrave or hole away from the bodies it works on when it does not name them (an emboss
+  or engrave on a picked face names its body).
 - **`component.delete` deletes only the steps nothing outside uses** (decision 41, reference counting). Steps of the
   deleted tree that a live step outside reads, directly or through other kept steps, stay in the history before the
   delete and keep running; at the delete the component, its bodies and its sketches leave the design. A step that
   shaped a used body after its last outside reader is deleted. The result carries `kept`, `users` and a warning naming
-  the components that still use the kept steps. The count is taken again on every replay, so retracting the last user
-  lets the kept steps go. **Departs from upstream,** whose `component_removal` refuses a delete that would strand a
+  the components that still use the kept steps. The count is taken again on every replay, so retracting the last user,
+  or deleting its component, lets the kept steps go. **Departs from upstream,** whose `component_removal` refuses a delete that would strand a
   body moved out of the tree or consumed outside it; those cases now keep steps by the same rule.
+- **The STEP case:** a part modelled in the root on an imported motor's faces (`f6`) and edges (`f1|f2`) builds without
+  activating the import's component first, and follows an amend of the import that keeps its file (`up`, `name`); an
+  amend to another file asks for the faces again (X2's per-file sources) and the part follows once they are picked.
+  `component.delete` of a component an import made now deletes the import with it, its `file.insert_step` and every
+  `file.import_body` (an owner step goes or stays with all it generated, `ownersWithin` in `src/ops/replay.ts`); while
+  another component builds on it, the import stays in the history whole, with the warning. The app's Delete on that
+  component sends `component.delete` (it retracted the import, which left the part a conflict); `ownerOfComponent` is
+  gone. The delete is still refused where an owner also generated steps outside the tree.
 - **Tests:** `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
-  motor, a root fillet on the motor, a projected face, the delete's kept steps, warning, undo and cold replay) and
-  `tests/components.test.ts` rewritten where it expected the refusals. **Sessions:** `tests/sessions/cross-component`
-  is new; `tests/sessions/components` lost its four refused calls (the golden file did not move).
+  motor, a root fillet on the motor, a projected face, the delete's kept steps, warning, undo and cold replay, a later
+  delete of the last user's component releasing them, a face emboss moved to a third component),
+  `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
+  refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
+  `tests/sessions/cross-component` and `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
+  its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
+  activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.
 
 ## Unreleased: occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
 
@@ -474,7 +487,8 @@ by later steps.
     `generated` and `component`, not an empty closed object.
   - *Delete an import in the app:* the timeline shows the import as one Import feature (its `file.insert_step`, the
     bodies' steps folded into it), and Delete on it, or on the component it made, retracts it; snapshot steps carry their
-    `owner`.
+    `owner`. (Since A2, the entry above, Delete on the component sends `component.delete`, which keeps the import while
+    another component builds on it.)
   - *The MCP log resource* asks the runtime for the log alone (`{kind: "log", assets: false}`), without copying every
     asset at each revision.
 - **Found in the read-only review, 2026-12-20:** a face picked again by a rebind recorded no file, and a face of a later

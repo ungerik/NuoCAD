@@ -2443,16 +2443,18 @@ export class PilotCadOps implements CadOps {
     const resolved = resolveComponent(this.state, params["component"], "component");
     if ("error" in resolved) return fail(componentRefused(id, "/component", resolved.error, params["component"]));
     if (resolved.id === ROOT_COMPONENT) return fail(componentRefused(id, "/component", "the design itself can't be deleted", params["component"]));
-    const locked = this.ownedLock(id, resolved.id);
-    if (locked) return fail(locked);
     const target = this.state.components.get(resolved.id)!;
     const gone = componentsWithin(this.state.components, resolved.id);
-    const kept = keptByOutsidePlacements(this.state.components, this.state.occurrences, resolved.id, gone);
-    for (const k of kept) gone.delete(k);
+    // A component made inside it that is also placed outside it stays (upstream components_kept_by_outside_placements).
+    for (const k of keptByOutsidePlacements(this.state.components, this.state.occurrences, resolved.id, gone)) gone.delete(k);
+    // A step another step generated (an import's body, the component it made) goes only with its owner and all the owner
+    // generated (ownersWithin in replay.ts), so the delete is refused where the owner also made steps outside the tree.
+    const live = (s: { stepId: string }) => !this.folded.retracted.has(s.stepId) && !this.state.deletedSteps.has(s.stepId);
+    const inTree = (stepId: string) => gone.has(stepId) || gone.has(this.stepComponentOf(stepId));
     for (const s of this.folded.steps) {
-      if (this.folded.retracted.has(s.stepId) || this.state.deletedSteps.has(s.stepId)) continue;
-      if (!s.owner || gone.has(this.stepComponentOf(s.owner))) continue;
-      if (gone.has(s.stepId) || gone.has(this.stepComponentOf(s.stepId))) {
+      if (!live(s) || !s.owner || !inTree(s.stepId) || inTree(s.owner)) continue;
+      const owner = s.owner;
+      if (this.folded.steps.some((g) => g.owner === owner && live(g) && !inTree(g.stepId))) {
         const ownLock = this.ownedLock(id, s.stepId);
         if (ownLock) return fail(ownLock);
       }
@@ -2630,6 +2632,9 @@ export class PilotCadOps implements CadOps {
       if (!FEATURE_COMMANDS.has(s.command)) continue;
       const implicit = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
       if (!implicit || Array.isArray(s.params["targets"]) || (Array.isArray(s.decided?.["targets"]) && (s.decided["targets"] as unknown[]).length)) continue;
+      // An emboss or engrave on a picked face names its body through the face: replay takes the face's body, whatever its
+      // component.
+      if ((s.command === "solid.emboss" || s.command === "solid.engrave") && s.params["face"] !== undefined && s.params["face"] !== null) continue;
       const sComp = proposedStep(s.stepId);
       const sMoves = moving.has(s.stepId);
       const sr = this.state.steps.find((x) => x.stepId === s.stepId);
@@ -2639,12 +2644,12 @@ export class PilotCadOps implements CadOps {
         }
       } else {
         const maker = this.state.makerOf.get(s.stepId);
-        if (maker && maker !== s.stepId && (sMoves || moving.has(maker)) && proposedMaker(maker) !== sComp) return clash(s.stepId, maker, "body from");
+        if (maker && maker !== s.stepId && (sMoves || moving.has(maker)) && proposedMaker(maker) !== sComp) return clash(s.stepId, maker, "body made by");
       }
       // Bodies the step consumed (absorbed or removed), recorded in consumedBy.
       for (const [consumedMaker, byStep] of this.state.consumedBy) {
         if (byStep !== s.stepId || consumedMaker === s.stepId) continue;
-        if ((sMoves || moving.has(consumedMaker)) && proposedMaker(consumedMaker) !== sComp) return clash(s.stepId, consumedMaker, "consumed body from");
+        if ((sMoves || moving.has(consumedMaker)) && proposedMaker(consumedMaker) !== sComp) return clash(s.stepId, consumedMaker, "consumed body made by");
       }
       // Moving it while another body stays before it in its original component would leave it evaluating against that
       // body on replay.

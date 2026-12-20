@@ -256,9 +256,9 @@ modelled elsewhere cannot use the imported faces. The design is "References acro
 39. **A2 is built in two parts** (changed 2026-12-20). First answer: A2 waits for A1 and is
     built whole once occurrences exist. Later the same day the owner asked to build what waits on
     no other thread: the part that needs no placements (every component sits once at its parent's
-    origin, so a reference across components is already unambiguous) is built; the frame mapping,
-    the occurrence path and the resolved transforms wait for A1, and the STEP case for X2 on
-    `main`.
+    origin, so a reference across components is already unambiguous) is built, and the STEP case
+    with it once X2 reached `main`; the frame mapping, the occurrence path and the resolved
+    transforms wait for A1.
 40. **A step may change a body of another component,** as upstream allows when the body is named
     (a fillet made in the root on an imported motor's edges, a cut through a placed part,
     upstream #21156). The body stays in its own component and the step in the one it was made in.
@@ -877,8 +877,8 @@ move's `translate`/`origin` as typed), which old logs simply lack.
   as upstream has it at `b01cd951`. **Built 2026-12-20:** reads, writes, `component.move_features`
   and `component.delete` below, with `tests/cross-component.test.ts` and the recorded session
   `tests/sessions/cross-component`. **Waiting for A1:** the frame mapping (every frame is still
-  the identity), the occurrence path and the captured frame. **Waiting for X2 on `main`:** the
-  STEP case. One thing stays refused: `canvas.frame_sketch` into an open sketch of another
+  the identity), the occurrence path and the captured frame. **The STEP case** below was built
+  the same day, after X2 reached `main`. One thing stays refused: `canvas.frame_sketch` into an open sketch of another
   component, which would write that sketch's steps.
   - **Reads:** a sketch on another component's face, a projection of its edges, corners or
     sketches, an extrude or revolve of its sketch, an extent up to its face or corner, its body as
@@ -906,19 +906,28 @@ move's `translate`/`origin` as typed), which old logs simply lack.
     live step outside it uses, directly or through other kept steps (a STEP body's `file.insert_step`
     with its `file.import_body`), and deletes the rest from the whole history as C1 does. The
     count is taken again on every replay, so retracting the last user lets the next replay delete
-    the kept steps too. Kept steps keep their component and run where they stand; at the delete
+    the kept steps too, and so does deleting the last user's component: a later delete counts what
+    earlier ones kept again with its own tree. Kept steps keep their component and run where they stand; at the delete
     the component, its bodies and sketches leave the design as in C1. The result carries a
     warning naming each component that uses a kept step and the kept steps. C1's two refusals
     (a body moved out of the tree, a body outside consumed by a step inside) become kept steps by
     the same rule. A step that shaped a used body before its outside reader is kept; one made
     after the last read is deleted, since nothing outside saw it (a slot cut into the motor after
-    the bracket was sketched on it goes, one before stays). Undoing the delete restores everything. Retracting a step another component
-    uses is unchanged: its users become orphan conflicts.
-  - **The STEP case:** a bracket modelled in the root on an imported motor's face `f3`, filleted
-    along the motor's edges named by their faces, and the import amended to a longer motor: the
-    bracket follows. Lands with a test beside `tests/step-import.test.ts` and a recorded session,
-    and A2 removes the "activate the import's component first" workaround from the STEP docs, the
-    STEP tests and the refusal messages.
+    the bracket was sketched on it goes, one before stays). An owner step (an import's
+    `file.insert_step`, an extension step) whose generated steps all lie in the tree goes or stays
+    with all of them, so an import is never half deleted; where an owner also generated steps
+    outside the tree, the delete is refused. Undoing the delete restores everything. Retracting a
+    step another component uses is unchanged: its users become orphan conflicts.
+  - **The STEP case** (built 2026-12-20): a bracket modelled in the root on an imported motor's
+    top face `f6`, the motor's edge `f1|f2` filleted from the root, and the import amended: an
+    amend that keeps the file (`up`, `name`) moves the bracket with the motor; one to a longer
+    motor's file asks for the face and edge again (X2's per-file `sources`, owner decision
+    2026-12-20), and once they are picked the bracket stands on the new top. Deleting the motor's
+    component keeps the import whole while the bracket uses it, and deletes it with the component
+    otherwise; the app's Delete on an import's component sends `component.delete` instead of
+    retracting the import. `tests/step-cross-component.test.ts` and the session
+    `tests/sessions/step-cross-component`; the STEP tests and sessions no longer activate the
+    import's component first.
 - **A design linked into another** (`component.insert_design`) is how one part kept in a file of
   its own is used in several designs; a part from a library is not a link ("Part libraries").
   With parameters (P1) the link carries values for the linked design's parameters, which is how
@@ -1315,8 +1324,9 @@ external commands in the one registry, and the change report of its steps.
 - An STL file imported with a unit and a gap becomes a `MeshBody`, measures a volume and exports
   again; one with a hole becomes a `MeshSurface` and says where it is open.
 - A bracket modelled in the root on the faces of a motor imported from STEP follows an amend of
-  the import to another file. Deleting the motor's component keeps the import steps the bracket
-  uses, warns naming the root, and the bracket keeps its shape (A2).
+  the import, and an amend to another file once its faces are picked again. Deleting the motor's
+  component keeps the import steps the bracket uses, warns naming the root, and the bracket keeps
+  its shape (A2, met 2026-12-20).
 - An aircraft is an assembly of components, each placed in its parent, and a part attached to a
   face of another component follows it. A reader without the kernel finds the attached part's new
   transform in the log.

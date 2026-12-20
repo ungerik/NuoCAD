@@ -452,12 +452,18 @@ describe("extension command component mode (own vs active)", () => {
     expect(ops.getState().bodies).toHaveLength(0);
   });
 
-  it("enforces ownedLock on extension-owned components/steps, allows deleting a component holding an active extension step, and blocks component mutations in extension builders", () => {
+  it("deletes an extension-owned component with its owner, enforces ownedLock on moving its steps, allows deleting a component holding an active extension step, and blocks component mutations in extension builders", () => {
     const ops = new PilotCadOps(kernel, solver);
-    // Test ownedLock against component.delete and component.move_features on a component: "own" step.
+    // component.delete of a component: "own" step's component takes the owner step along, as an import's does (step A2:
+    // an owner and everything it generated go together, ownersWithin in replay.ts).
     const own = must(ops.execute(WING, { span: 20, name: "LockedWing" }, meta(ops, "build locked wing")));
     const wingComp = own.component!;
-    refused(ops.component.delete({ component: wingComp }, meta(ops, "delete owned comp")), "Disabled");
+    must(ops.component.delete({ component: wingComp }, meta(ops, "delete owned comp")));
+    expect(ops.getState().bodies.find((b) => b.name === "LockedWing")).toBeUndefined();
+    expect(ops.getState().steps.find((s) => s.stepId === own.feature)?.status).toBe("retracted");
+    must(ops.undo(meta(ops, "bring the wing back")));
+    expect(ops.getState().bodies.find((b) => b.name === "LockedWing")?.component).toBe(wingComp);
+    // ownedLock still refuses moving its generated steps.
     const dest = must(ops.component.create({ name: "TargetComp" }, meta(ops, "dest"))).component!;
     refused(ops.component.moveFeatures({ features: [own.generated!["sk"]!, own.generated!["body"]!], component: dest }, meta(ops, "move owned")), "Disabled");
 
@@ -593,7 +599,11 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     expect(ops.getState().components?.find((c) => c.id === madeId)?.parent).toBe(c2);
   });
 
-  it("scopes toAtPoint to active component and runs replay.grow cleanly on non-root extrudes", () => {
+  // Value: protects=an extrude in a child component up to a point on the root body's top face records `to: {face:
+  // {step, role: "top"}}`, and replay.grow previews a non-root extrude; fails_when=toAtPoint is scoped to the active
+  // component again and the point is recorded bare; why_new=the C1 version asserted only that the extrude landed, which
+  // a bare `{point}` also does; seam=none; no_claim=that the extrude follows the face when it moves (cross-component.test.ts).
+  it("records an extrude's To point on another component's face and runs replay.grow cleanly on non-root extrudes", () => {
     const rt = new CadRuntime(kernel, solver);
     let rev = 0;
     const send = (call: OpCall, intent: string) => {
@@ -626,15 +636,18 @@ describe("component amend, validation, clipping, scoping and replay.grow regress
     }
     rt.handle({ kind: "replay.end" });
 
-    // toAtPoint in Child ignores RootTall's top face at z=50 (different component) and treats [5, 5, 50] as a point.
+    // An extrude in Child up to [5, 5, 50] records RootTall's top face there, though RootTall is in the root (step A2,
+    // decision 40 of docs/plans/2026-11-18-extensions-mesh-assemblies.md), as upstream's To Object pick names the face.
     const ops = new PilotCadOps(kernel, solver);
-    box(ops, 20, 20, 50, "RootTall");
+    const rootTall = box(ops, 20, 20, 50, "RootTall");
     must(ops.component.create({ name: "Child" }, meta(ops, "child")));
     const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "sk"))).feature;
     must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [5, 5] }, meta(ops, "rect")));
     must(ops.sketch.finish({}, meta(ops, "fin")));
     const toPoint = must(ops.solid.extrude({ sketch: sk, to: [5, 5, 50], name: "ToPt" }, meta(ops, "to point")));
     expect(toPoint.evaluation.status).toBe("ok");
+    const recorded = ops.entries().map((e) => e.entry).find((e) => e.kind === "op" && e.stepId === toPoint.feature) as { params: Record<string, unknown> };
+    expect(recorded.params["to"]).toEqual({ face: { step: rootTall.extrude, role: "top" } });
   });
 
   it("handles framePoint/frameDir/composeFrame, empty & open-surface component.properties, and cross-component project/thicken/emboss (A2)", () => {

@@ -276,6 +276,9 @@ interface Ctx {
   /** Components whose parent was retracted/deleted on this pass: their descendants and steps retract transitively. */
   componentsOff: Set<string>;
   deletedSteps: Set<string>;
+  /** The components component.delete steps removed on this pass, so a later delete releases the steps an earlier one kept
+   *  once nothing outside uses them any more (decision 41). */
+  deletedComponents: Set<string>;
   /** ReplayState.makerOf. */
   makerOf: Map<string, string>;
   /** Per maker step, the name its body has on this pass (its extrude's `name` as amended). */
@@ -510,7 +513,7 @@ export class Replayer {
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), deletedComponents: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], threads: [] };
     const results = new Map<string, StepResult>();
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
@@ -712,6 +715,11 @@ export class Replayer {
       case "component.delete": {
         const target = typeof p["component"] === "string" ? p["component"] : "";
         const gone = staticSubtree(folded, target, step);
+        // The trees earlier deletes removed: the steps they kept are counted again with this one (decision 41).
+        for (const s of folded.steps) {
+          if (s === step) break;
+          if (s.command === "component.delete" && typeof s.params["component"] === "string") for (const c of staticSubtree(folded, s.params["component"], s)) gone.add(c);
+        }
         const deps: string[] = [];
         const seen = new Set<string>();
         const add = (id: string) => {
@@ -722,10 +730,11 @@ export class Replayer {
         const stepOrder = new Map(folded.steps.map((s, i) => [s.stepId, i]));
         const myIdx = stepOrder.get(step.stepId) ?? Infinity;
         let transferredOut = false;
+        const owners = ownersWithin(folded, (s) => gone.has(s.stepId) || gone.has(s.component ?? ROOT_COMPONENT), step);
         for (const s of folded.steps) {
           if (s === step) break;
           const sc = s.component ?? ROOT_COMPONENT;
-          if (gone.has(s.stepId) || gone.has(sc) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") {
+          if (gone.has(s.stepId) || gone.has(sc) || owners.has(s.stepId) || s.command === "component.move_bodies" || s.command === "component.move_features" || s.command === "component.delete") {
             add(s.stepId);
             if (s.command === "component.move_bodies") {
               const makers = Array.isArray(s.decided?.["bodies"]) ? (s.decided["bodies"] as unknown[]).filter((x): x is string => typeof x === "string") : null;
@@ -1071,25 +1080,34 @@ export class Replayer {
         const target = typeof p["component"] === "string" ? p["component"] : "";
         if (target === ROOT_COMPONENT) return stepFailed(base, "the design itself can't be deleted");
         if (!ctx.components.has(target)) return stepFailed(base, `no component ${target}`);
-        const gone = componentsWithin(ctx.components, target);
+        const tree = componentsWithin(ctx.components, target);
         // A component made inside it that is also placed outside it stays, with everything inside it (upstream
         // component_removal.rs components_kept_by_outside_placements: "they go with the last placement"); only its
         // placements inside the deleted tree go, and it moves up to the component the deleted one sat in.
-        const placedOutside = keptByOutsidePlacements(ctx.components, ctx.occurrences, target, gone);
-        for (const k of placedOutside) gone.delete(k);
+        const placedOutside = keptByOutsidePlacements(ctx.components, ctx.occurrences, target, tree);
+        for (const k of placedOutside) tree.delete(k);
         // Reference counting (decision 41 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): the steps of the deleted
         // tree that something outside it still uses stay in the history, where they still run; the rest leave it. From
-        // the delete on, the tree's components, bodies and sketches are gone either way.
-        const use = usedFromOutside(step, folded, ctx, gone);
+        // the delete on, the tree's components, bodies and sketches are gone either way. The steps an earlier delete kept
+        // are counted again with the tree, so they leave once their last user goes with it.
+        const earlier = new Set(ctx.deletedComponents);
+        const gone = new Set([...tree, ...earlier]);
+        const stepComp = (s: FoldedStep) => ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
+        const keptBefore = (s: FoldedStep) => earlier.has(s.stepId) || earlier.has(stepComp(s));
+        const owners = ownersWithin(folded, (s) => ctx.deletedSteps.has(s.stepId) || gone.has(s.stepId) || gone.has(stepComp(s)), step);
+        const use = usedFromOutside(step, folded, ctx, gone, owners);
         const componentName = (c: string) => (c === ROOT_COMPONENT ? ctx.rootName : (ctx.components.get(c)?.name ?? c));
         const userNames = new Map([...use.users].map((c) => [c, componentName(c)]));
         const up = ctx.components.get(target)!.parent;
         for (const k of placedOutside) {
           const c = ctx.components.get(k)!;
-          if (gone.has(c.parent)) ctx.components.set(k, { ...c, parent: up });
+          if (tree.has(c.parent)) ctx.components.set(k, { ...c, parent: up });
         }
-        const deletedComps = [...ctx.components.keys()].filter((id) => gone.has(id));
-        for (const id of deletedComps) ctx.components.delete(id);
+        const deletedComps = [...ctx.components.keys()].filter((id) => tree.has(id));
+        for (const id of deletedComps) {
+          ctx.components.delete(id);
+          ctx.deletedComponents.add(id);
+        }
         // Its placements go, and every placement inside it (upstream: "its subcomponents, occurrences and features").
         for (const [oid, o] of [...ctx.occurrences]) if (gone.has(o.component) || gone.has(o.parent)) ctx.occurrences.delete(oid);
         const atOrder = ctx.order.get(step.stepId) ?? Infinity;
@@ -1113,29 +1131,36 @@ export class Replayer {
         for (const s of folded.steps) {
           if (s === step) break;
           if (folded.retracted.has(s.stepId) || ctx.deletedSteps.has(s.stepId)) continue;
-          const sc = ctx.stepComponent.get(s.stepId) ?? s.component ?? ROOT_COMPONENT;
           // A kept component's own step stays: its placement inside the deleted tree goes with the tree (below).
           if (s.command === "component.create" && placedOutside.has(s.stepId)) continue;
           // A placement of a deleted component goes with it.
           const placesGone = s.command === "occurrence.copy" && gone.has(String(s.params["component"]));
-          if (!gone.has(s.stepId) && !gone.has(sc) && !placesGone) continue;
+          if (!gone.has(s.stepId) && !gone.has(stepComp(s)) && !owners.has(s.stepId) && !placesGone) continue;
           if (!placesGone && use.kept.has(s.stepId)) {
-            keptSteps.push(s.stepId);
+            // The warning names what this delete keeps; what an earlier one kept stays as it was.
+            if (!keptBefore(s)) keptSteps.push(s.stepId);
             continue;
           }
           ctx.deletedSteps.add(s.stepId);
           ctx.onPath.delete(s.stepId);
-          if (!gone.has(s.stepId) && FEATURE_COMMANDS.has(s.command)) deletedFeatures.push(s.stepId);
+          if (!tree.has(s.stepId) && FEATURE_COMMANDS.has(s.command)) deletedFeatures.push(s.stepId);
         }
         let warning: string | undefined;
         if (keptSteps.length) {
           const names = featureNamesOf(folded, ctx.deletedSteps);
           const users = [...use.users].map((c) => `\`${userNames.get(c) ?? c}\``).join(", ");
-          const kept = keptSteps.map((id) => names.get(id) ?? id);
+          // A step with no feature name: a component by its name, an import by its own, else its command.
+          const label = (id: string) => {
+            const k = folded.steps.find((x) => x.stepId === id);
+            if (!k) return id;
+            const name = typeof k.params["name"] === "string" ? k.params["name"] : null;
+            return k.command === "component.create" ? `component \`${name ?? id}\`` : name !== null ? `${k.command} \`${name}\`` : k.command;
+          };
+          const kept = keptSteps.map((id) => names.get(id) ?? label(id));
           warning = `${keptSteps.length === 1 ? "1 step" : `${keptSteps.length} steps`} of the deleted component stay in the history because ${users} still ${use.users.size === 1 ? "uses" : "use"} them: ${kept.slice(0, 20).join(", ")}${kept.length > 20 ? ", …" : ""}`;
         }
         return {
-          result: { ...base, status: "ok", componentResult: { kind: "delete", deleted: deletedComps, features: deletedFeatures, kept: keptSteps, users: [...use.users] }, ...(warning ? { warning } : {}), memoHit: false },
+          result: { ...base, status: "ok", componentResult: { kind: "delete", deleted: deletedComps, features: deletedFeatures, kept: keptSteps, users: keptSteps.length ? [...use.users] : [] }, ...(warning ? { warning } : {}), memoHit: false },
           ...(closedOpen ? { openSketch: null } : {}),
         };
       }
@@ -4254,22 +4279,41 @@ function effectiveStepComponent(folded: Folded, stepId: string): { component: st
 }
 
 /**
+ * The owner steps (an import's file.insert_step, an extension step) whose every live generated step lies in a deleted
+ * tree (`inside`): a component delete takes such an owner along with what it generated, or keeps it with all of it
+ * (usedFromOutside), so an import never stays half deleted.
+ */
+export function ownersWithin(folded: Folded, inside: (s: FoldedStep) => boolean, before: FoldedStep): Set<string> {
+  const all = new Map<string, boolean>();
+  for (const s of folded.steps) {
+    if (s === before) break;
+    if (s.owner === undefined || folded.retracted.has(s.stepId)) continue;
+    all.set(s.owner, (all.get(s.owner) ?? true) && inside(s));
+  }
+  return new Set([...all].filter(([, within]) => within).map(([owner]) => owner));
+}
+
+/**
  * What a component delete keeps (decision 41 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, reference counting):
  * the steps of the deleted tree (`gone`: its components, and steps in them or creating them) that a live step outside it
  * before the delete uses, and what those steps use in turn. A step outside uses what it names (namedReads: a sketch, a face,
  * edge, corner or body by its step, a body by its maker, after resolutions), each named body as it stood when the step ran
  * (every step of its history before it), and every body whose history it is part of (a write on another component's body,
  * a consumed tool, a moved body). A body that outlives the delete outside the tree keeps its history. A kept step keeps
- * its sketch's earlier steps, its owner, and the steps that created its components. `users`: the components outside that
- * use a kept step.
+ * its sketch's earlier steps, its owner and every step that owner generated (`owners`: the owners whose generated steps
+ * all lie in the tree, deleted or kept with them), and the steps that created its components. `gone` also holds the
+ * components earlier deletes removed, so what they kept counts again and leaves once its last user goes; an earlier delete
+ * is no user. `users`: the components outside that use a kept step.
  */
-function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: ReadonlySet<string>): { readonly kept: Set<string>; readonly users: Set<string> } {
+function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: ReadonlySet<string>, owners: ReadonlySet<string>): { readonly kept: Set<string>; readonly users: Set<string> } {
   const kept = new Set<string>();
   const users = new Set<string>();
   const delOrder = ctx.order.get(del.stepId) ?? Infinity;
   const byId = new Map(folded.steps.map((s) => [s.stepId, s]));
   const compOf = (id: string) => ctx.stepComponent.get(id) ?? byId.get(id)?.component ?? ROOT_COMPONENT;
-  const inside = (id: string) => gone.has(id) || gone.has(compOf(id));
+  const inside = (id: string) => gone.has(id) || gone.has(compOf(id)) || owners.has(id);
+  const generated = new Map<string, string[]>();
+  for (const s of folded.steps) if (s.owner !== undefined && owners.has(s.owner)) generated.set(s.owner, [...(generated.get(s.owner) ?? []), s.stepId]);
   const live = (s: FoldedStep) => !folded.retracted.has(s.stepId) && !ctx.deletedSteps.has(s.stepId) && ctx.onPath.has(s.stepId) && (ctx.order.get(s.stepId) ?? Infinity) < delOrder;
   // Each body's history entries by maker, whatever names the body had.
   const byMaker = new Map<string, BodyAt[]>();
@@ -4312,7 +4356,8 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   };
   for (const s of folded.steps) {
     if (s === del) break;
-    if (!live(s) || inside(s.stepId)) continue;
+    // An earlier delete recorded the bodies it removed, but uses none of them.
+    if (!live(s) || inside(s.stepId) || s.command === "component.delete") continue;
     for (const id of usesOf(s)) keep(id, compOf(s.stepId));
   }
   // A body that outlives the delete outside the tree.
@@ -4325,7 +4370,9 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
     const s = byId.get(id);
     if (!s) continue;
     for (const x of usesOf(s)) keep(x, null);
+    // An owner and what it generated stay together (an import is one unit).
     if (s.owner) keep(s.owner, null);
+    for (const g of generated.get(id) ?? []) keep(g, null);
     const own = s.command === "sketch.create" ? null : typeof s.params["sketch"] === "string" ? s.params["sketch"] : null;
     if (own !== null) for (const x of through(own, ctx.order.get(id) ?? Infinity)) keep(x, null);
     for (let c: string | undefined = compOf(id); c !== undefined && gone.has(c); c = ctx.components.get(c)?.parent) keep(c, null);
