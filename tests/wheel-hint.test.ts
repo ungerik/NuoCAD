@@ -275,6 +275,26 @@ describe("the smooth-wheel notice", () => {
     expect(notice()).toBeNull();
   });
 
+  // Value: protects=a blur with the pointer on the notice counts as the pointer leaving it (hidden, the notice gets no
+  // pointerleave), so back with the pointer elsewhere it still goes 30 s after the blur, nothing saved;
+  // fails_when=the hover hold outlives the blur and the notice stays for good; why_new=found by the pre-landing review,
+  // the hover test never loses the focus; seam=the notice's timer.
+  it("lets a blur end the hover hold", () => {
+    vi.useFakeTimers();
+    act(steady);
+    act(() => void notice()!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    act(() => void vi.advanceTimersByTime(SHOW_MS * 2));
+    act(() => void dispatchEvent(new Event("blur")));
+    act(() => void vi.advanceTimersByTime(10_000));
+    act(() => void dispatchEvent(new Event("focus")));
+    expect(notice()).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(SHOW_MS - 10_000 - 100));
+    expect(notice()).not.toBeNull();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(notice()).toBeNull();
+    expect(prefs().browser_wheel_hint_dismissed).toBe(false);
+  });
+
   // Value: protects=a wheel seen while the window is in the background (a Mac scrolls background windows) brings the
   // notice once the window has the focus, for a full 30 s from then (upstream's due sets since only when focused);
   // fails_when=the count starts unfocused and the notice comes back already gone; why_new=the other tests start focused;

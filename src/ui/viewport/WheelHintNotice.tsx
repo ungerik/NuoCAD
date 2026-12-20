@@ -2,9 +2,9 @@
 // wheel hint toast, upstream 0efc31d7 #16464, read at b01cd951; the state is wheelHint.ts). Two buttons, "Make the wheel
 // zoom" (Always zoom) and "Don't ask again", and a close that does what the second does. It is drawn only while the
 // window has the focus, and goes by itself 30 s after it was first drawn unless the pointer is on it (a ring around the
-// close counts the time down); leaving it starts the 30 s again. Time with the window away counts, as upstream's `due`
-// keeps `since`: a notice whose 30 s ran out meanwhile does not come back. Drawn in NuoCAD's own style: upstream's toast
-// is under its brand licence.
+// close counts the time down); leaving it, or the window losing the focus with the pointer on it, starts the 30 s
+// again. Time with the window away counts, as upstream's `due` keeps `since`: a notice whose 30 s ran out meanwhile does
+// not come back. Drawn in NuoCAD's own style: upstream's toast is under its brand licence.
 
 import { useEffect, useState } from "react";
 import { usePrefs } from "../prefs";
@@ -36,7 +36,10 @@ export function WheelHintNotice() {
   useEffect(() => {
     // Answered, timed out or started over: a later notice counts its own 30 s. Losing the focus keeps the count.
     if (!pending) return void (setSince(null), setHovered(false));
-    if (!focused || hovered) return;
+    // Hidden by the blur, the notice gets no pointerleave: the blur is the leave (upstream hit-tests the pointer each
+    // frame), so the count restarts from it and a notice the pointer left meanwhile still goes.
+    if (!focused) return void (hovered && (setHovered(false), setSince(performance.now())));
+    if (hovered) return;
     if (since === null) return setSince(performance.now());
     const t = setTimeout(hideWheelHint, Math.max(0, SHOW_MS - (performance.now() - since)));
     return () => clearTimeout(t);
