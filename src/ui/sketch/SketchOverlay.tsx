@@ -25,7 +25,7 @@ import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from ".
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
 import { dimensionBoxAt } from "./dims";
-import { parseAngle, parseLength } from "./snap";
+import { parseAngle, parseLength, valueOrExpr } from "./snap";
 import { activeSketch, hidesLinked, projector, useTool } from "./tools";
 import { sketchName } from "../shell/features";
 
@@ -168,16 +168,38 @@ function offsetAmend(stepId: string, dims: readonly string[], params: Record<str
  *  change_value). `flips`: a negative distance may flip to the other side, which sketch.dimension's and an offset's
  *  amend do, and toggle_driven (upstream's parameters.change flips it); a sketch.draw.dimensioned amend takes sizes only.
  *  Null when it has no value to change. */
-export function dimensionEditCall(id: string, value: number): { call: OpCall; flips: boolean } | null {
-  const amend = dimensionAmend(id, value);
+export function dimensionEditCall(id: string, value: number | string): { call: OpCall; flips: boolean } | null {
+  // An expression (a string) goes only where the core evaluates one (exprFields.ts HAND_FIELDS): sketch.dimension's and
+  // sketch.toggle_driven's value. An offset's or a typed shape's sizes take numbers (dimensionStep says which step it is).
+  const step = typeof value === "string" ? dimensionStep(id) : null;
+  const amend = typeof value === "number" ? dimensionAmend(id, value) : step && EXPR_STEPS.has(step.command) ? { stepId: step.stepId, params: { value } } : null;
   if (amend) {
     const command = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId)?.command;
     return { call: { op: "amend", stepId: amend.stepId, params: amend.params }, flips: command === "sketch.dimension" || command === "sketch.offset" || command === "sketch.toggle_driven" };
   }
+  if (step) return null;
   const c = activeSketch()?.constraints.find((x) => x.id === id);
   // An offset's own distance always drives its copies: toggle_driven refuses it.
   if (!c || !isDimension(c.kind) || c.driven || c.kind.kind === "offset_distance") return null;
   return { call: { op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false, value } }, flips: true };
+}
+
+/** The steps whose dimension value may be an expression (exprFields.ts HAND_FIELDS). */
+const EXPR_STEPS: ReadonlySet<string> = new Set(["sketch.dimension", "sketch.toggle_driven"]);
+
+/** The step whose params hold dimension `id`'s value (as dimensionAmend finds it), with its command and its recorded
+ *  value, or null when no step holds one. */
+export function dimensionStep(id: string): { stepId: string; command: string; value: unknown } | null {
+  const amend = dimensionAmend(id, 0);
+  if (!amend) return null;
+  const step = useStore.getState().snapshot?.steps.find((x) => x.stepId === amend.stepId);
+  return step ? { stepId: step.stepId, command: step.command, value: step.params["value"] } : null;
+}
+
+/** The expression a dimension's value was given as (`width / 2`), shown as typed in its editor; null for a number. */
+export function dimensionExpression(id: string): string | null {
+  const step = dimensionStep(id);
+  return step && EXPR_STEPS.has(step.command) && typeof step.value === "string" ? step.value : null;
 }
 
 /** Bumped by every editor opening, so a freed edit whose dry run comes back after another opening (or Esc) opens nothing. */
@@ -195,7 +217,8 @@ export function startDimensionEdit(id: string): void {
   if (!c || !isDimension(c.kind)) return;
   if (c.driven) return void startFreedEdit(id);
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
-  const text = angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`;
+  // A value given as an expression opens as typed (decision 50), so Enter without typing changes nothing.
+  const text = dimensionExpression(id) ?? (angle ? `${Number(((c.kind.value * 180) / Math.PI).toFixed(3))} deg` : `${Number(c.kind.value.toFixed(3))} mm`);
   useDimEdit.setState({ id, text, opened: text, freed: false });
 }
 
@@ -251,7 +274,9 @@ export async function applyDimensionEdit(): Promise<void> {
   const c = sk?.constraints.find((x) => x.id === id);
   if (!id || !c || !isDimension(c.kind)) return useDimEdit.setState({ id: null });
   const angle = c.kind.kind === "angle" || c.kind.kind === "line_angle";
-  const v = angle ? parseAngle(text) : parseLength(text);
+  // A number, or the text as an expression or a definition (`w = 20`) over the design's parameters (decision 50); the core
+  // evaluates it, refuses it with its reason, or makes the parameter in the same step.
+  const v = valueOrExpr(text, angle ? parseAngle : parseLength);
   const s = useStore.getState();
   if (freed && untouched) {
     const r = await s.mutate({ op: "sketch.edit", command: "sketch.toggle_driven", params: { constraint: id, driven: false } }, `make ${id} driving`);
@@ -264,11 +289,12 @@ export async function applyDimensionEdit(): Promise<void> {
   // flips it: sketch.dimension's and an offset's amend, and sketch.toggle_driven (a freed dimension's, or one whose step
   // holds no value; upstream's parameters.change). A size must be more than zero.
   const sided = flipsWhenNegative(c.kind) && (edit?.flips ?? true);
-  if (v === null || (!angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"} (expressions are not ported yet)`, true);
-  if (!edit) return s.say("Dimension: this dimension has no value to change", true);
+  if (v === null || (typeof v === "number" && !angle && !sided && !(v > 0))) return s.say(`Dimension: type a ${angle ? "number of degrees" : sided ? "length (negative for the other side)" : "length greater than zero"}, or an expression such as width / 2`, true);
+  if (!edit) return s.say(typeof v === "string" ? "Dimension: this dimension's value takes a number, not an expression" : "Dimension: this dimension has no value to change", true);
   const call = edit.call;
-  const r = await s.mutate(call, `set ${id} to ${angle ? `${v}°` : `${v} mm`}`);
+  const r = await s.mutate(call, `set ${id} to ${typeof v === "string" ? v : angle ? `${v}°` : `${v} mm`}`);
   // Close this editor only: another dimension may have been opened while the amend was in flight.
+  // A refusal (an expression that does not evaluate) keeps the editor open with the text; mutate says why.
   if (r.ok && useDimEdit.getState().id === id) useDimEdit.setState({ id: null });
 }
 

@@ -1,0 +1,306 @@
+// The values of a step that may hold an expression (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md,
+// decision 49): every number in a registry command's params, found by walking its schema, and the hand-written tools'
+// main fields, listed in HAND_FIELDS. A value is a number or an expression's text (`Expr = number | string`,
+// spec/cad-api.ts); the log keeps the text, and the step is checked, built and replayed with the numbers the expressions
+// come to now (evaluateStep). A parameter rename rewrites the texts (renameInStep), and a definition typed as a value
+// (`width = 80`) is found here (definitionsIn) for cadops.ts to make the parameter.
+//
+// Lengths come out in mm, angles in degrees (porting guide §5); a bare number is mm or degrees as the field takes it.
+
+import { definition, evaluate, evaluateAs, evaluateCount, kindOf, references, renameReference, type Lookup } from "./expr.js";
+import type { ObjectSchema, Schema } from "./schema.js";
+import { isAngle, isDimension, type SketchConstraint } from "../sketch/model.js";
+
+/** What a field holds: a length (mm), an angle (degrees), a plain number, a whole number, or a dimension's value, which
+ *  is a length or an angle by the dimension it sets (`auto`: the expression's own kind decides, a bare number passes). */
+export type FieldKind = "length" | "angle" | "unitless" | "count" | "auto";
+
+type HandField = FieldKind | ((params: Record<string, unknown>) => FieldKind);
+
+/** The hand-written commands' expression fields (decision 49). Sketch coordinates, patterns, emboss and engrave offsets and
+ *  canvas values stay numbers. */
+export const HAND_FIELDS: Readonly<Record<string, Readonly<Record<string, HandField>>>> = {
+  "solid.extrude": { distance: "length", distance2: "length", to_offset: "length", taper: "angle", taper2: "angle" },
+  "solid.fillet": { radius: "length" },
+  "solid.hole": { diameter: "length", head_gap: "length", depth: "length", tip_angle: "angle", cb_diameter: "length", cb_depth: "length", cs_diameter: "length", cs_angle: "angle", head_clearance: "length", thread_depth: "length" },
+  "surface.thicken": { thickness: "length" },
+  "surface.extrude": { distance: "length" },
+  "sketch.dimension": { value: (p) => (p["type"] === "angle" ? "angle" : p["type"] === undefined || p["type"] === "auto" ? "auto" : "length") },
+  "sketch.toggle_driven": { value: "auto" },
+};
+
+/** One expression in a step's params: where (a JSON Pointer), its text and what it holds. */
+export interface ExprField {
+  readonly pointer: string;
+  readonly text: string;
+  readonly kind: FieldKind;
+}
+
+/** A command's params schema, for a registry command (absent for a hand-written one). */
+export type SchemaOf = (command: string) => ObjectSchema<unknown> | undefined;
+
+const NUMERIC: Readonly<Record<string, FieldKind>> = { length: "length", coordinate: "length", angle: "angle", number: "auto", count: "count", integer: "count" };
+
+const token = (k: string) => k.replace(/~/g, "~0").replace(/\//g, "~1");
+
+/** Whether `command`'s params may hold expressions at all. */
+export function takesExpressions(command: string, schemaOf?: SchemaOf): boolean {
+  return Object.hasOwn(HAND_FIELDS, command) || schemaOf?.(command) !== undefined;
+}
+
+/** The expressions (string values in number fields) of a step's params. A number needs no evaluation and is left out. */
+export function exprFields(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): ExprField[] {
+  const out: ExprField[] = [];
+  const hand = HAND_FIELDS[command];
+  if (hand) {
+    for (const [key, k] of Object.entries(hand)) {
+      const v = params[key];
+      if (typeof v === "string") out.push({ pointer: `/${token(key)}`, text: v, kind: typeof k === "function" ? k(params) : k });
+    }
+    return out;
+  }
+  const schema = schemaOf?.(command);
+  if (schema) walk(schema, params, "", out);
+  return out;
+}
+
+function walk(s: Schema<unknown>, v: unknown, at: string, out: ExprField[]): void {
+  if (v === undefined || v === null && s.kind !== "nullable") return;
+  const numeric = NUMERIC[s.kind];
+  if (numeric !== undefined) {
+    if (typeof v === "string") out.push({ pointer: at, text: v, kind: numeric });
+    return;
+  }
+  switch (s.kind) {
+    case "object": {
+      if (v === null || typeof v !== "object" || Array.isArray(v)) return;
+      const props = (s as ObjectSchema<unknown>).properties;
+      for (const [k, child] of Object.entries(props)) walk(child, (v as Record<string, unknown>)[k], `${at}/${token(k)}`, out);
+      return;
+    }
+    case "array":
+      if (Array.isArray(v) && s.item) v.forEach((x, i) => walk(s.item!, x, `${at}/${i}`, out));
+      return;
+    case "tuple":
+      if (Array.isArray(v) && s.items) v.forEach((x, i) => s.items![i] && walk(s.items![i]!, x, `${at}/${i}`, out));
+      return;
+    case "nullable":
+      if (v !== null && s.inner) walk(s.inner, v, at, out);
+      return;
+    case "union": {
+      const alts = s.alternatives ?? [];
+      // A value one alternative takes as it is (a text a text field holds) is no expression.
+      if (alts.some((a) => NUMERIC[a.kind] === undefined && a.check(v, at) === null)) {
+        const shaped = alts.find((a) => NUMERIC[a.kind] === undefined && a.check(v, at) === null && (a.kind === "object" || a.kind === "array" || a.kind === "tuple" || a.kind === "nullable"));
+        if (shaped) walk(shaped, v, at, out);
+        return;
+      }
+      if (typeof v === "string") {
+        const n = alts.find((a) => NUMERIC[a.kind] !== undefined);
+        if (n) out.push({ pointer: at, text: v, kind: NUMERIC[n.kind]! });
+        return;
+      }
+      // Of several list shapes (a placement flat or as rows, of 12 or 16 numbers), the one the value has, so each entry is
+      // read as that shape's (its translation entries take an expression, its rotation entries do not).
+      const fits = (a: Schema<unknown>): boolean =>
+        a.kind === "tuple" && Array.isArray(v) && a.items!.length === v.length && a.items!.every((s, i) => Array.isArray(v[i]) === (s.kind === "tuple" || s.kind === "array"));
+      const shaped = (Array.isArray(v) ? alts.find(fits) : undefined) ?? alts.find((a) => (Array.isArray(v) ? a.kind === "array" || a.kind === "tuple" : a.kind === "object"));
+      if (shaped) walk(shaped, v, at, out);
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+/** The number `text` comes to as a field of `kind` holds it, or why it can't. A definition (`w = 3`) evaluates as its
+ *  expression until cadops.ts stores the parameter (upstream #2916). */
+export function evaluateField(text: string, kind: FieldKind, lookup: Lookup): { ok: true; value: number } | { ok: false; error: string } {
+  const def = definition(text);
+  const e = def ? def.expression : text;
+  switch (kind) {
+    case "length":
+      return evaluateAs(e, "length", lookup);
+    case "angle":
+      return evaluateAs(e, "angle", lookup);
+    case "unitless":
+      return evaluateAs(e, "unitless", lookup);
+    case "count":
+      // A fraction is refused, not rounded to another number of copies (upstream evaluate_count).
+      return evaluateCount(e, lookup);
+    case "auto": {
+      const r = evaluate(e, lookup);
+      if (!r.ok) return r;
+      const k = kindOf(r.value);
+      if (k === "length" || k === "angle" || k === "unitless") return { ok: true, value: r.value.value };
+      return { ok: false, error: `expected a length or an angle, got ${k ?? "a mixed unit"}` };
+    }
+  }
+}
+
+/** Why a sketch dimension's value expression is of the other kind than the dimension, or null: an angle parameter on a
+ *  length dimension, a length on an angle one. A bare number or a unit-less expression fits either. A dimension of type
+ *  `auto` (and a toggle_driven value) learns its kind only from the sketch, so its field evaluates as `auto` and this
+ *  check runs once the kind is decided (upstream evaluates a dimension's expression in the dimension's own unit). */
+export function dimensionKindProblem(text: string, angle: boolean, lookup: Lookup): string | null {
+  const def = definition(text);
+  const r = evaluate(def ? def.expression : text, lookup);
+  if (!r.ok) return null;
+  const k = kindOf(r.value);
+  if (angle && k === "length") return "expected an angle, got a length";
+  if (!angle && k === "angle") return "expected a length, got an angle";
+  return null;
+}
+
+/** Whether the dimension a sketch.dimension step decided measures an angle, or undefined when the decision names none. */
+export function decidedDimensionIsAngle(decided: unknown): boolean | undefined {
+  const d = (decided as { sketch?: { primary?: string; constraints?: readonly SketchConstraint[] } } | undefined)?.sketch;
+  const c = d?.primary && Array.isArray(d.constraints) ? d.constraints.find((x) => x.id === d.primary) : undefined;
+  return c && isDimension(c.kind) ? isAngle(c.kind) : undefined;
+}
+
+function setAt(root: Record<string, unknown>, pointer: string, value: unknown): void {
+  const parts = pointer.split("/").slice(1).map((t) => t.replace(/~1/g, "/").replace(/~0/g, "~"));
+  let cur: Record<string, unknown> | unknown[] = root;
+  for (let i = 0; i < parts.length - 1; i++) cur = (cur as Record<string, unknown>)[parts[i]!] as Record<string, unknown>;
+  (cur as Record<string, unknown>)[parts.at(-1)!] = value;
+}
+
+/** The params with every expression replaced by its number, or the first that does not evaluate (its pointer and the
+ *  evaluator's words). Params without expressions come back as they are (the same object). */
+export function evaluateStep(command: string, params: Record<string, unknown>, lookup: Lookup, schemaOf?: SchemaOf): { ok: true; params: Record<string, unknown> } | { ok: false; pointer: string; text: string; error: string } {
+  const fields = exprFields(command, params, schemaOf);
+  if (!fields.length) return { ok: true, params };
+  const copy = structuredClone(params);
+  for (const f of fields) {
+    const r = evaluateField(f.text, f.kind, lookup);
+    if (!r.ok) return { ok: false, pointer: f.pointer, text: f.text, error: r.error };
+    setAt(copy, f.pointer, r.value);
+  }
+  return { ok: true, params: copy };
+}
+
+/** The parameter names a step's values read. */
+export function stepReads(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): string[] {
+  const names = new Set<string>();
+  for (const f of exprFields(command, params, schemaOf)) {
+    const def = definition(f.text);
+    for (const r of references(def ? def.expression : f.text)) names.add(r);
+  }
+  return [...names];
+}
+
+/** The fields of a step that read `name`, as their labels (the field's key path, `distance`, `points/0`). */
+export function fieldsReading(command: string, params: Readonly<Record<string, unknown>>, name: string, schemaOf?: SchemaOf): string[] {
+  return exprFields(command, params, schemaOf)
+    .filter((f) => references(f.text).includes(name))
+    .map((f) => f.pointer.slice(1));
+}
+
+/** The top-level values of a step whose expressions `rename` changes, rewritten (an amend's partial params), or null
+ *  when none reads a renamed name. */
+export function renameInStep(command: string, params: Readonly<Record<string, unknown>>, rename: (text: string) => string, schemaOf?: SchemaOf): Record<string, unknown> | null {
+  const fields = exprFields(command, params, schemaOf);
+  const copy = structuredClone(params) as Record<string, unknown>;
+  const touched = new Set<string>();
+  for (const f of fields) {
+    const next = rename(f.text);
+    if (next === f.text) continue;
+    setAt(copy, f.pointer, next);
+    touched.add(f.pointer.split("/")[1]!.replace(/~1/g, "/").replace(/~0/g, "~"));
+  }
+  if (!touched.size) return null;
+  return Object.fromEntries([...touched].map((k) => [k, copy[k]]));
+}
+
+/** `renameReference` over a map of names (old → new), all at once. */
+export function renamer(map: ReadonlyMap<string, string>): (text: string) => string {
+  return (text) => {
+    let out = text;
+    const holds: [string, string][] = [];
+    let i = 0;
+    for (const [from, to] of map) {
+      const hold = `__nuocad_rename_${i++}__`;
+      const next = renameReference(out, from, hold);
+      if (next !== out) holds.push([hold, to]);
+      out = next;
+    }
+    for (const [hold, to] of holds) out = renameReference(out, hold, to);
+    return out;
+  };
+}
+
+/** The definitions typed as values (`width = 80`, `#width = 80`): where, the name, its expression and the field's kind. */
+export function definitionsIn(command: string, params: Readonly<Record<string, unknown>>, schemaOf?: SchemaOf): { pointer: string; name: string; expression: string; kind: FieldKind }[] {
+  const out: { pointer: string; name: string; expression: string; kind: FieldKind }[] = [];
+  for (const f of exprFields(command, params, schemaOf)) {
+    const def = definition(f.text);
+    if (def) out.push({ pointer: f.pointer, name: def.name, expression: def.expression, kind: f.kind });
+  }
+  return out;
+}
+
+/** The params with the value at each pointer replaced (a definition's field reading its name). */
+export function replaceAt(params: Readonly<Record<string, unknown>>, values: readonly { pointer: string; value: unknown }[]): Record<string, unknown> {
+  const copy = structuredClone(params) as Record<string, unknown>;
+  for (const { pointer, value } of values) setAt(copy, pointer, value);
+  return copy;
+}
+
+/** Whether a registry command's numbers take an expression (decision 49): a builder step's (an extension step's,
+ *  file.insert_step's) and a read's. The parameters' own reads and expr.evaluate take their expressions as text. */
+export function registryTakesExpressions(def: { readonly id: string; readonly effects: string; readonly build?: unknown }): boolean {
+  if (def.build) return true;
+  return def.effects === "read-only" && !def.id.startsWith("parameters.") && def.id !== "expr.evaluate";
+}
+
+const numericJson = (x: Record<string, unknown>) => typeof x["x-kind"] === "string" && NUMERIC[x["x-kind"]] !== undefined;
+const isTextJson = (x: unknown) => x !== null && typeof x === "object" && (x as Record<string, unknown>)["type"] === "string" && !numericJson(x as Record<string, unknown>);
+
+/** A params JSON Schema whose number values also take an expression's text (the catalogue and MCP tools say so). */
+export function withExpressionsJson(json: Record<string, unknown>): Record<string, unknown> {
+  const kind = json["x-kind"];
+  if (typeof kind === "string" && NUMERIC[kind] !== undefined) {
+    const { description, ...rest } = json as { description?: string };
+    return { anyOf: [rest, { type: "string", minLength: 1, maxLength: 4096, "x-kind": "expression", description: "an expression over the design's parameters (`width / 2 + 3`, `1 in`)" }], ...(description !== undefined ? { description } : {}) };
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(json)) {
+    if (k === "properties" && v && typeof v === "object") out[k] = Object.fromEntries(Object.entries(v as Record<string, Record<string, unknown>>).map(([pk, pv]) => [pk, withExpressionsJson(pv)]));
+    else if ((k === "items" || k === "additionalProperties") && v && typeof v === "object" && !Array.isArray(v)) out[k] = withExpressionsJson(v as Record<string, unknown>);
+    else if (k === "anyOf" && Array.isArray(v) && v.some(isTextJson)) {
+      // A string a text alternative takes is that text, never an expression (walk's union rule): its number siblings stay
+      // numbers, so a component given by name or index doesn't advertise an expression no call can reach.
+      out[k] = v.map((x) => (x && typeof x === "object" && !numericJson(x as Record<string, unknown>) ? withExpressionsJson(x as Record<string, unknown>) : x));
+    } else if ((k === "prefixItems" || k === "anyOf") && Array.isArray(v)) out[k] = v.map((x) => (x && typeof x === "object" ? withExpressionsJson(x as Record<string, unknown>) : x));
+    else out[k] = v;
+  }
+  return out;
+}
+
+/** The value at a JSON Pointer of `params`, or undefined. */
+export function valueAt(params: Readonly<Record<string, unknown>>, pointer: string): unknown {
+  let cur: unknown = params;
+  for (const part of pointer.split("/").slice(1).map((t) => t.replace(/~1/g, "/").replace(/~0/g, "~"))) {
+    if (cur === null || typeof cur !== "object") return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+/** The `ExpressionEvaluator` seam of spec/cad-api.ts (docs/cad-api.md §7): an expression over a map of parameter values,
+ *  each a length in mm (a value given without a unit is a length, as a bare number in a length field is), answering mm,
+ *  degrees or a plain number; and the names it reads. The design's own evaluation goes through its parameter table
+ *  (parameters.ts evaluateTable), whose values carry their units. */
+export const expressionEvaluator = {
+  evaluate(expr: number | string, parameters: Readonly<Record<string, number>>): { ok: true; value: { value: number; unit: "mm" | "deg" | "" } } | { ok: false; error: { code: "BadParams"; what: string; recovery: string; sideEffects: "none"; context: Record<string, unknown> } } {
+    const r = evaluate(expr, (n) => (Object.hasOwn(parameters, n) ? { value: parameters[n]!, dims: [1, 0, 0] } : { error: `unknown parameter \`${n}\`` }));
+    const k = r.ok ? kindOf(r.value) : null;
+    if (r.ok && (k === "length" || k === "angle" || k === "unitless")) return { ok: true, value: { value: r.value.value, unit: k === "length" ? "mm" : k === "angle" ? "deg" : "" } };
+    const why = r.ok ? `the result is a ${k ?? "mixed unit"}, not a length, an angle or a number` : r.error;
+    return { ok: false, error: { code: "BadParams", what: `expression \`${String(expr)}\`: ${why}`, recovery: "fix the expression", sideEffects: "none", context: { expression: String(expr) } } };
+  },
+  references(expr: number | string): readonly string[] {
+    return typeof expr === "number" ? [] : references(expr);
+  },
+};

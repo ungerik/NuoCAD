@@ -23,6 +23,7 @@ import type { ErrorBase } from "./errors.js";
 import type { Folded, FoldedStep, RequirementCheck } from "../log/document.js";
 import { GAP_CONTACT_MM, measureGap, measurePair, sliverVolume, type Along, type GapReads, type PairSide } from "./clearance.js";
 import { isMetadataCommand } from "./metadata.js";
+import { isParameterCommand } from "./parameters.js";
 import type { Replayer, ReplayState } from "./replay.js";
 import { sameCopy, worldBodies, worldState } from "./worldBodies.js";
 import { isContactCommand, type FaceRef, type RequirementCommand } from "./requirement-params.js";
@@ -222,7 +223,7 @@ export function evaluateRequirements(state: Omit<ReplayState, "requirements">, f
   const status = new Map(state.steps.map((s) => [s.stepId, s]));
   // A step that did not build leaves the design other than the log says: nothing measured on it is evidence.
   // Steps that build no geometry (intended contacts, design properties) leave the design as the log says when they fail.
-  const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command));
+  const broken = state.steps.find((s) => s.status !== "ok" && s.status !== "retracted" && !isContactCommand(s.command) && !isMetadataCommand(s.command) && !isParameterCommand(s.command));
   const onPath = new Set(folded.steps.filter((s) => !folded.retracted.has(s.stepId)).map((s) => s.stepId));
   // The bodies where the world shows them: a moved part is measured where it stands.
   const placed = worldBodies(state, rp);

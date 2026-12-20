@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { REGISTRY } from "../src/ops/commands/index.js";
 import { toJsonSchema } from "../src/ops/schema.js";
+import { registryTakesExpressions, withExpressionsJson } from "../src/ops/exprFields.js";
 import { inScope, type LedgerScope } from "./lib/ledger-model.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,7 +58,7 @@ const covered = inScope(registry.commands, ledger.scope).sort((a, b) => (a.id < 
 
 const READ_ONLY = new Set(["engine.script_types", "model.select", "sketch.inspect", "sketch.solve", "parameters.list", "parameters.users", "parameters.graph", "parameters.complete", "parameters.export", "expr.evaluate", "timeline.inspect", "timeline.dependents", "view.list", "document.inspect", "engine.commands", "engine.describe", "model.faces", "model.edges",
   "model.mesh", "model.threads", "model.body_features", "component.list", "component.links", "component.copies", "component.properties", "component.metadata", "occurrence.properties", "material.list", "material.inspect", "material.properties.validate", "material.properties.directional", "selection.get", "doc.info", "doc.recovery_list", "document.metadata", "document.revision", "sketch.references", "sketch.loose_ends", "view.status_details", "view.pick"]);
-const FILE_IO = new Set(["file.export_face_dxf", "file.export", "file.insert_step", "file.insert_mesh", "file.save_mesh", "file.save", "doc.open", "sketch.export_dxf", "parameters.import", "parameters.export",
+const FILE_IO = new Set(["file.export_face_dxf", "file.export", "file.insert_step", "file.insert_mesh", "file.save_mesh", "file.save", "doc.open", "sketch.export_dxf",
   "file.save_as", "file.revert_saved", "file.export_step", "file.export_stl", "file.export_3mf", "file.export_obj", "file.stl_to_step", "file.export_view_dxf", "doc.recover", "doc.recovery_discard", "sketch.insert_dxf", "sketch.insert_svg", "sketch.insert_airfoil", "sketch.drawing_bounds", "sketch.export_svg", "timeline.export_script", "component.insert_design", "component.update_links", "component.relink", "component.replace_with_link"]);
 
 // History, evaluation-cutoff, camera and document-lifecycle commands never go in a batch: a batch evaluates in
@@ -100,10 +101,12 @@ for (const c of covered) {
   };
   // Authored fields survive regeneration; derived fields are recomputed unless the entry is authored.
   const e: OverlayEntry = prev?.authored ? { ...base, ...prev, method: base.method, namespace: base.namespace } : { ...base, ...(prev ? { supportedVariants: prev.supportedVariants, rejectedModes: prev.rejectedModes, dependencies: prev.dependencies, note: prev.note } : {}) };
-  // A registry command's fields come from its definition: the registry wins over a schema written by hand earlier.
+  // A registry command's fields come from its definition: the registry wins over a schema written by hand earlier. A
+  // builder command's and a read's numbers also take an expression (step P1, decision 49).
   const def = REGISTRY.get(c.id);
   if (def) {
-    Object.assign(e, { effects: def.effects, supportedVariants: [...(def.supported ?? [])], rejectedModes: [...(def.rejected ?? [])], paramsSchema: toJsonSchema(def.params), resultSchema: toJsonSchema(def.result), authored: false, registry: true });
+    const params = toJsonSchema(def.params);
+    Object.assign(e, { effects: def.effects, supportedVariants: [...(def.supported ?? [])], rejectedModes: [...(def.rejected ?? [])], paramsSchema: registryTakesExpressions(def) ? withExpressionsJson(params) : params, resultSchema: toJsonSchema(def.result), authored: false, registry: true });
   } else delete e.registry;
   e.batchable = batchableOf(c.id, e.effects); // always derived, authored or not
   if (e.note === undefined) delete e.note;

@@ -243,6 +243,21 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   // in the app (TODOS.md, "Feature demos"); tests/sessions/step-import covers both.
   "file.insert_step",
   "file.import_body",
+  // The design's parameters (step P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): their demo is still to
+  // come (TODOS.md).
+  "parameters.add",
+  "parameters.change",
+  "parameters.rename",
+  "parameters.delete",
+  "parameters.favorite",
+  "parameters.move",
+  "parameters.comment",
+  "parameters.group.create",
+  "parameters.group.rename",
+  "parameters.group.delete",
+  "parameters.group.assign",
+  "parameters.name_driven",
+  "parameters.import",
   // Mesh import (same plan, steps M3 and M5): its demo waits for a look at Insert Mesh in the app (TODOS.md, "Feature
   // demos"); tests/sessions/mesh-import covers all three.
   "file.insert_mesh",

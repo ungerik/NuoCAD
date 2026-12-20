@@ -536,3 +536,25 @@ input, select, textarea { font: inherit; }
 .brow .badge.req.pass { color: var(--form_success); }
 .brow .badge.req.fail, .brow .badge.req.conflict, .brow .badge.req.unknown { color: var(--error); }
 .brow .badge.req.inert { color: var(--text_dim); }
+/* Change Parameters (src/ui/dialogs/ParametersDialog.tsx): a window docked left as Design Properties, wider for its table. */
+.dialog.parameters-dialog { z-index: 19; max-width: min(760px, calc(100% - 24px)); right: auto; left: 0; top: 36px; max-height: calc(100% - 92px); border-right: 1px solid var(--dialog_border); border-left: none; border-radius: 0 4px 4px 0; }
+.dialog.parameters-dialog .body { grid-template-columns: 1fr; }
+.dialog.parameters-dialog .body .full { grid-column: 1; }
+.dialog.parameters-dialog .hint, .dialog.parameters-dialog .error { max-width: none; }
+.dialog.parameters-dialog table.params { border-collapse: collapse; font-size: 13px; }
+.dialog.parameters-dialog table.params th { text-align: left; font-weight: normal; color: var(--text_dim); padding: 0 4px 2px; }
+.dialog.parameters-dialog table.params td { padding: 1px 4px; vertical-align: middle; }
+.dialog.parameters-dialog table.params input[type="text"].name { width: 110px; }
+.dialog.parameters-dialog table.params input[type="text"].expr { width: 150px; }
+.dialog.parameters-dialog table.params input[type="text"].comment { width: 130px; }
+.dialog.parameters-dialog table.params select { width: 140px; }
+.dialog.parameters-dialog table.params input[readonly] { color: var(--text_dim); }
+.dialog.parameters-dialog table.params .unit { color: var(--text_dim); }
+.dialog.parameters-dialog table.params .value { font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.dialog.parameters-dialog table.params .value.error { color: var(--error); }
+.dialog.parameters-dialog table.params button.star, .dialog.parameters-dialog table.params button.del, .dialog.parameters-dialog table.params button.add { background: none; border: none; color: var(--text_dim); font-size: 14px; cursor: default; padding: 0 2px; }
+.dialog.parameters-dialog table.params button.star.on { color: var(--accent); }
+.dialog.parameters-dialog .footer .count { font-size: 12.5px; color: var(--text_dim); }
+.dialog.parameters-dialog .transfer summary { font-size: 13px; cursor: default; }
+.dialog.parameters-dialog .transfer textarea { width: 100%; box-sizing: border-box; resize: vertical; margin-top: 4px; background: var(--field); color: var(--text); border: 1px solid var(--border); border-radius: 2px; padding: 2px 4px; font-size: 12.5px; font-family: monospace; }
+.dialog.parameters-dialog .transfer .buttons { display: flex; gap: 6px; margin-top: 4px; }

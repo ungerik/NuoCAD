@@ -20,6 +20,7 @@ import { inspectClearance } from "./inspect.clearance.js";
 import { inspectGap } from "./inspect.gap.js";
 import { inspectInterference } from "./inspect.interference.js";
 import { requirementList } from "./requirement.list.js";
+import { exprEvaluate, parametersComplete, parametersExport, parametersGraph, parametersList, parametersUsers } from "./parameters.js";
 import { intendedContactList } from "./assembly.intended_contact.list.js";
 import { inspectMeasure } from "./inspect.measure.js";
 import { sketchDrawingBounds } from "./sketch.drawing_bounds.js";
@@ -53,6 +54,12 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   componentMetadata,
   assemblyBom,
   occurrenceProperties,
+  parametersList,
+  parametersUsers,
+  parametersGraph,
+  parametersExport,
+  parametersComplete,
+  exprEvaluate,
   appearanceLibrary,
   appearanceList,
   appearanceChain,

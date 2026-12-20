@@ -263,7 +263,7 @@ export async function start(id: string): Promise<void> {
   // Construction with no curves selected switches the drawing mode only: the shape being drawn keeps its points.
   const modeOnly = id === "sketch.construction" && !s.selection.some((x) => x.kind === "skcurve" || x.kind === "skmid");
   // The Design Properties window sits beside the tool, as beside the command dialog: a line half drawn keeps its point.
-  const beside = id === "document.metadata" || id === "document.metadata.set";
+  const beside = id === "document.metadata" || id === "document.metadata.set" || id === "parameters.change";
   if (!Object.hasOwn(TOOLS, id) && !chain && !modeOnly && !beside) resetToolPending();
   if (!sketching && startsASketch(id)) {
     toolAfterSketch = id;
@@ -437,6 +437,13 @@ export async function start(id: string): Promise<void> {
       // Insert STEP: the file picker at once (upstream's), then the import in a component of its own.
       const { insertStep } = await import("./stepFile");
       return insertStep();
+    }
+    case "parameters.change": {
+      // Change Parameters (upstream toolbar.rs OpenWindow: SOLID › CONFIGURE's button, and File › Change Parameters…
+      // here): the Parameters window, a window of its own beside the command dialog and the tool, as Design Properties.
+      const { openParameters } = await import("./parameters");
+      await openParameters();
+      return;
     }
     case "file.insert_mesh": {
       // Insert Mesh: the file picker at once (upstream's), then the dialog for its unit, gap and up axis with a preview.

@@ -23,7 +23,7 @@ export interface Failure {
 /** A param's meaning, as `x-kind` in the emitted JSON Schema. Reference kinds are resolved against the document before a
  *  command runs (registry.ts). */
 export type SchemaKind =
-  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "length" | "coordinate" | "angle"
+  | "text" | "flag" | "one-of" | "count" | "integer" | "number" | "real" | "length" | "coordinate" | "angle"
   | "sketch-ref" | "body-ref" | "point2" | "point3" | "object" | "array" | "tuple" | "union" | "nullable" | "literal";
 
 export interface Schema<T> {
@@ -37,6 +37,12 @@ export interface Schema<T> {
   check(value: unknown, at: string): Failure | null;
   /** JSON Schema 2020-12 of the value. */
   json(): Record<string, unknown>;
+  /** The schemas inside a list (`item`), a tuple (`items`), a nullable (`inner`) or a union (`alternatives`), so a walk
+   *  over params can reach every value (exprFields.ts evaluates the expressions in them). */
+  readonly item?: Schema<unknown>;
+  readonly items?: readonly Schema<unknown>[];
+  readonly inner?: Schema<unknown>;
+  readonly alternatives?: readonly Schema<unknown>[];
 }
 
 export type Infer<S> = S extends Schema<infer T> ? T : never;
@@ -64,6 +70,11 @@ function make<T>(kind: SchemaKind, check: Schema<T>["check"], json: () => Record
     check,
     json: () => ({ ...json(), "x-kind": kind, ...(description !== undefined ? { description } : {}) }),
   };
+}
+
+/** A schema with the schemas inside it recorded (Schema.item and its siblings). */
+function withChildren<T>(children: Pick<Schema<unknown>, "item" | "items" | "alternatives">, s: Schema<T>): Schema<T> {
+  return { ...s, ...children };
 }
 
 const fail = (pointer: string, expected: string, got: unknown): Failure => ({ pointer, expected, got });
@@ -112,6 +123,12 @@ export function integer(description?: string): Schema<number> {
 /** Any finite number (results: areas, volumes). */
 export function number(description?: string): Schema<number> {
   return make("number", (v, at) => (finite(v) ? null : fail(at, "a finite number", v)), () => ({ type: "number" }), description);
+}
+
+/** A finite number that takes no expression where a builder's other numbers do (exprFields.ts walks past it): a
+ *  placement's rotation entries, which upstream reads as numbers only. `expected` words its refusal. */
+export function real(description?: string, expected = "a finite number"): Schema<number> {
+  return make("real", (v, at) => (finite(v) ? null : fail(at, expected, v)), () => ({ type: "number" }), description);
 }
 
 /** A length in mm: finite, from MIN_LENGTH_MM to the modelling range. */
@@ -166,13 +183,13 @@ export function literal<const V extends string | number | boolean | null>(value:
 
 /** The value, or null. */
 export function nullable<T>(s: Schema<T>, description?: string): Schema<T | null> {
-  return make("nullable", (v, at) => (v === null ? null : s.check(v, at)), () => ({ anyOf: [s.json(), { type: "null" }] }), description);
+  return { ...make<T | null>("nullable", (v, at) => (v === null ? null : s.check(v, at)), () => ({ anyOf: [s.json(), { type: "null" }] }), description), inner: s };
 }
 
 /** A list of `item`, `min` to `max` long. */
 export function array<T>(item: Schema<T>, bounds: { min?: number; max?: number } = {}, description?: string): Schema<T[]> {
   const { min = 0, max } = bounds;
-  return make(
+  return withChildren({ item }, make(
     "array",
     (v, at) => {
       if (!Array.isArray(v) || v.length < min || (max !== undefined && v.length > max)) return fail(at, `a list of ${min}${max !== undefined ? ` to ${max}` : " or more"} items`, Array.isArray(v) ? `${v.length} items` : v);
@@ -184,12 +201,12 @@ export function array<T>(item: Schema<T>, bounds: { min?: number; max?: number }
     },
     () => ({ type: "array", items: item.json(), ...(min ? { minItems: min } : {}), ...(max !== undefined ? { maxItems: max } : {}) }),
     description,
-  );
+  ));
 }
 
 /** A list of fixed length whose items have their own schemas. */
 export function tuple<const S extends readonly Schema<unknown>[]>(items: S, description?: string): Schema<{ -readonly [K in keyof S]: Infer<S[K]> }> {
-  return make(
+  return withChildren({ items }, make(
     "tuple",
     (v, at) => {
       if (!Array.isArray(v) || v.length !== items.length) return fail(at, `a list of ${items.length} items`, v);
@@ -201,12 +218,12 @@ export function tuple<const S extends readonly Schema<unknown>[]>(items: S, desc
     },
     () => ({ type: "array", prefixItems: items.map((s) => s.json()), minItems: items.length, maxItems: items.length, items: false }),
     description,
-  );
+  ));
 }
 
 /** One of several shapes; the first that accepts the value wins, and a refusal names the alternatives. */
 export function union<const S extends readonly Schema<unknown>[]>(alternatives: S, expected: string, description?: string): Schema<Infer<S[number]>> {
-  return make("union", (v, at) => (alternatives.some((s) => s.check(v, at) === null) ? null : fail(at, expected, v)), () => ({ anyOf: alternatives.map((s) => s.json()) }), description);
+  return withChildren({ alternatives }, make("union", (v, at) => (alternatives.some((s) => s.check(v, at) === null) ? null : fail(at, expected, v)), () => ({ anyOf: alternatives.map((s) => s.json()) }), description));
 }
 
 /** An object with these keys and no others (an unknown key is refused: a dropped key would change a design silently).

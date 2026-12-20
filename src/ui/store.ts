@@ -28,6 +28,7 @@ import type { SaveMeshState } from "./meshExport";
 import type { AppearanceState } from "./appearanceDialog";
 import type { InsertMeshState } from "./meshImport";
 import type { DesignPropertiesState } from "./designProperties";
+import type { ParametersState } from "./parameters";
 import { overtaking } from "./latest";
 
 export type PlaneName = "XY" | "XZ" | "YZ";
@@ -412,6 +413,13 @@ export interface AppState {
   /** What the window's OK applied when it last closed because that landed a step (each changed property's text, empty
    *  when removed), or null: a session track tells that close from a Cancel and shows what it applied. */
   readonly propertiesApplied: Readonly<Record<string, string>> | null;
+  /** The Parameters window (Change Parameters, src/ui/parameters.ts; upstream params_dialog.rs): a window of its own
+   *  beside the command dialog, as Design Properties is. Each change it makes is a step of its own as it is applied. */
+  readonly parameters: ParametersState | null;
+  /** Bumped each time the Parameters window opens or closes. */
+  readonly parametersGen: number;
+  /** Why the Parameters window's last change was refused, until a field changes. */
+  readonly parametersError: string | null;
   /** Bumped each time a dialog opens or closes: a dialog's own work (its preview, its commit closing it) belongs to one
    *  opening, and opening the same dialog again starts afresh. */
   readonly dialogGen: number;
@@ -466,6 +474,11 @@ export interface AppState {
   openProperties(d: DesignPropertiesState | null, applied?: Readonly<Record<string, string>>): void;
   patchProperties(patch: Partial<Pick<DesignPropertiesState, "fields" | "also">>): void;
   setPropertiesError(e: string | null): void;
+  /** Opens (fresh) or closes the Parameters window. */
+  openParameters(d: ParametersState | null): void;
+  /** Changes what the Parameters window holds; `keepError`: the change is not the user's typing (a list read again). */
+  patchParameters(patch: Partial<Omit<ParametersState, "kind">>, keepError?: boolean): void;
+  setParametersError(e: string | null): void;
   say(text: string, error?: boolean): void;
   toggleBody(name: string): void;
   toggleProjected(sketch: string): void;
@@ -668,6 +681,9 @@ export const useStore = create<AppState>()((set, get) => {
     propertiesGen: 0,
     propertiesError: null,
     propertiesApplied: null,
+    parameters: null,
+    parametersGen: 0,
+    parametersError: null,
     dialogGen: 0,
     dialogError: null,
     overlay: null,
@@ -852,6 +868,21 @@ export const useStore = create<AppState>()((set, get) => {
       set({ propertiesError: e });
     },
 
+    openParameters(d) {
+      // A replay is view-only: the window changes the design.
+      if (d && get().replay) return get().say(REPLAYING, true);
+      set({ parameters: d, parametersGen: get().parametersGen + 1, parametersError: null });
+    },
+
+    patchParameters(patch, keepError = false) {
+      const d = get().parameters;
+      if (d) set({ parameters: { ...d, ...patch }, ...(keepError ? {} : { parametersError: null }) });
+    },
+
+    setParametersError(e) {
+      set({ parametersError: e });
+    },
+
     say(text, error = false) {
       const status = { text, error, at: Date.now() };
       set((s) => ({ status, messages: [...s.messages.slice(-199), status] }));
@@ -930,6 +961,7 @@ export const useStore = create<AppState>()((set, get) => {
         }
         get().openDialog(null);
         get().openProperties(null);
+        get().openParameters(null);
         set({ selection: [], hover: null, tool: null, hiddenBodies: new Set(), hiddenProjected: new Set(), hiddenGrid: new Set(), meshes: new Map(), sketchReport: null });
         adopt(snap);
         return { ok: true, warnings: r.kind === "opened" && r.ok ? r.warnings : [] };
@@ -1003,6 +1035,7 @@ export const useStore = create<AppState>()((set, get) => {
         if (r.kind !== "replay.begun" || !r.ok) return { ok: false as const, error: r.kind === "replay.begun" && !r.ok ? r.error : r.kind === "failed" ? r.error : internalError(`unexpected runtime answer ${r.kind}`) };
         get().openDialog(null);
         get().openProperties(null);
+        get().openParameters(null);
         const docRevision = get().snapshot?.state.revision ?? 0;
         set({ replay: { source: log?.source ?? null, histories: r.histories, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision }, selection: [], hover: null, tool: null });
         const shown = await c.request({ kind: "replay.show", history: "everything", upTo: 0 });

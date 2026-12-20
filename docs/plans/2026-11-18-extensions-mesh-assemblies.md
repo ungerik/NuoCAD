@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
 A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57), not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
@@ -295,7 +295,7 @@ number. Each open branch that adds decisions numbers them in its own block, what
 
 | Branch (step) | PR | Decisions | Numbers |
 |---|---|---|---|
-| `ungerik/parameters-expressions` (P1: parameters and expressions) | not yet open | 6 | 48 to 53 |
+| `ungerik/parameters-expressions` (P1: parameters and expressions) | #84 | 6 | 48 to 53 |
 | `ungerik/linked-designs-step` (A3: linked designs, STEP update links) | #74 | 4 | 54 to 57 |
 | `ungerik/body-appearances` (body colours and appearances, STEP colours) | #77 | 3 | 58 to 60 |
 | `ungerik/cross-component-references` (A2: cross-component references, STEP faces) | #78 | 3 | 61 to 63 |
@@ -841,8 +841,8 @@ per body.
   (NuoCAD's included) write them, so NuoCAD's own export comes back as the components it was written from. `up: y`
   turns what stands in the import's own component. `body_index` imports flat.
 - **Not built:** colours, `names` other than auto, the occurrences' names from the file (NuoCAD numbers them
-  `<component>:<n>`), the rigid group upstream holds an import in until `component.unlock`, `matrix` and `tolerance`
-  (below), MAPPED_ITEM placements.
+  `<component>:<n>`), the rigid group upstream holds an import in until `component.unlock`, MAPPED_ITEM placements.
+  `matrix` and `tolerance` were built with P1 (below).
 
 What replicad-opencascadejs 1.2.1 binds (`node_modules/replicad-opencascadejs/dist/replicad_single.d.ts`):
 
@@ -860,7 +860,10 @@ What replicad-opencascadejs 1.2.1 binds (`node_modules/replicad-opencascadejs/di
 - **`file.insert_step`'s `matrix`** (owner, 2026-12-20, agreed with P1 (parameters and expressions)): refused until A1
   is on `main`; whichever of A1 and P1 lands second wires it as upstream has it (`file.rs` ~line 138): the placement
   of the new component's occurrence, stored as that occurrence's `transform`, whose translation entries (4, 8 and 12,
-  one-based) may be numbers or length expressions, one naming a parameter followed when it changes.
+  one-based) may be numbers or length expressions, one naming a parameter followed when it changes. **Built**
+  2026-12-20 on P1's branch, which landed second: the step keeps `matrix` as given, and the builder places its own
+  component's entry (`CommandDef.ownPlacement`), so a parameter change amends that placement, unless it is grounded
+  or was moved since.
 
 **Placements and expressions (P1).** A placement is stored as upstream's flat row-major 3×4 `transform` on its
 placing entry, so P1 lets the translation entries (indices 3, 7 and 11) hold expression text without changing the
@@ -1180,6 +1183,69 @@ Outlined, not planned in full: the open points below are A3b's own planning.
 `parameters.*` and `expr.evaluate` are milestone 3 and stay there. Two additions serve this plan:
 an extension step's values may be expressions, and a replay may take parameter values from outside
 (a link, a preview) without writing an entry.
+
+#### Decisions (owner, 2026-12-20): step P1
+
+Numbered 48 to 53, the block "Decision numbers reserved for open branches" keeps for this step.
+
+The workshop-plate plan's step 5 (`docs/plans/2026-11-14-workshop-plate-slice.md`, `parameters.add` and
+`parameters.change` with expressions) is this step; its oracle cases 85 and 86 (`width` 80 → 100, `bore1_d` 10 → 12)
+are P1's acceptance.
+
+48. **All 19 upstream commands are ported:** `parameters.add`, `.change`, `.rename`, `.delete`, `.list`, `.users`,
+    `.graph`, `.comment`, `.favorite`, `.move`, `.group.create`, `.group.rename`, `.group.delete`, `.group.assign`,
+    `.name_driven`, `.import`, `.export`, `.complete` and `expr.evaluate`.
+49. **Which values take an expression:** every number in a registry command's params (extension steps,
+    `file.insert_step`, the registry's reads), and the hand-written tools' main fields: the extrude's distances and
+    tapers, a fillet's radius, a hole's sizes and depths, a thickness, a surface extrude's distance, and a sketch
+    dimension's value. Sketch coordinates, patterns, emboss and engrave offsets and canvas values stay numbers for
+    now.
+50. **UI in P1:** the Parameters dialog (name, expression, value, unit, comment, favourite, groups), value boxes that take
+    an expression, and a definition typed into any such box (`width = 80`, upstream #2916 and #4071), which makes the
+    user parameter and leaves the box reading `width`.
+51. **Names only where someone gives them.** Upstream names every feature input and sketch dimension `d1`, `d2`, …;
+    NuoCAD lists only user parameters, text parameters and the driven dimensions someone named
+    (`parameters.name_driven`). A deviation, in the ledger. Automatic names can come later without changing the log
+    format: they would be stored names of step values.
+52. **Text parameters are ported** (unit `text`, a text or a words expression such as `'STRIP-' + number(k, 0)`),
+    although nothing in NuoCAD reads them yet; sketch text and part numbers (L5) will.
+53. **`file.insert_step`'s placement waits for A1.** `matrix` stays refused until occurrences exist. Whichever of P1 and
+    A1 lands second wires it as upstream has it: the placement of the new component's occurrence, its translation
+    entries numbers or length expressions that follow their parameters. *(Built 2026-12-20 on P1's branch, which
+    landed second; with `tolerance`.)*
+
+#### How parameters live in the log
+
+- **Each mutating `parameters.*` call is one `op` step,** as a design property step is (`document.metadata.set`): the
+  call's params as checked, one undo step, no timeline row, not amendable (a new call changes the parameters again).
+  Replay folds the parameter steps on the path into the parameter table **before any other step runs**, so a parameter
+  is design-wide state as upstream's is: a change appended at the end re-evaluates a step anywhere before it. A step
+  that no longer applies (its parameter deleted by an earlier step that an undo brought back) fails with upstream's
+  reason, at its own place, and the table goes on without it.
+- **A value holds the expression's text** (`Expr = number | string`, `spec/cad-api.ts`). Replay evaluates a step's
+  expression values against the table and runs the step with the numbers, so the memo keys on what was built and a
+  parameter edit rebuilds exactly the steps whose values moved. A value that does not evaluate (an unknown name, a
+  cycle, a length where an angle belongs) fails its step with the evaluator's words.
+- **Lengths in mm, angles in degrees, in every value and reply** (porting guide §5). An expression may name another
+  unit (`1 in`, `30 deg`, `0.5 rad`), which is converted when it is evaluated; a bare number in a length is mm. A
+  parameter's own unit is the unit its display value is shown in; `rad` and the length units other than mm stay
+  rejected as a parameter's unit (guide §5: conversion is the client's), so a design reads the same everywhere.
+- **A rename follows its users,** as upstream's: one unit of the rename step and an amend of every step whose values
+  read the name, with the expression text rewritten and the step's recorded decisions kept, so nothing rebuilds and
+  nothing binds by a name that is gone. Expressions of other parameters are rewritten by the rename step itself. A
+  delete is refused while anything reads the parameter, naming the users.
+- **A definition typed into a value** (`width = 80`) lands as one unit: the `parameters.add` (or, for a parameter that
+  exists with that expression, nothing) and the step, whose value reads `width`. The result names it in `defined`, as
+  upstream's.
+- **Driven dimensions named by `parameters.name_driven`** are read-only parameters whose value is the dimension's
+  measured value. Replay knows it only after its sketch solves, so an expression reading it is evaluated when its step
+  runs, and refused (upstream `check_driven_timeline`) in a step before the sketch.
+- **An extension step whose values read a parameter is regenerated in the unit of the change,** by difference
+  (`rebuildExtension`), as any amend of it is. Its builder gets numbers, never expressions. With the extension missing,
+  its steps keep the values they were built with and the change report says so.
+- **A replay with values from outside** (a linked design's parameter values, A3; a preview while a value is dragged)
+  applies a `parameters.change` to a copy of the log, as a preview does, and writes nothing. An extension step in that
+  copy regenerates there.
 
 ### Part libraries
 
@@ -1569,7 +1635,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **A3b** | Linked designs with parameter values: `component.insert_design` of a `.nuocad`, replayed from its copy with the link's values and written to nothing, placed as an occurrence; `component.set_link_parameters`; Update Links, Relink and Break Link for a design. Planned in outline 2026-12-20 | A1, P1, A2, A3a | M |
 | **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, materials (colours: AP3), the provenance stamp (waits for `file.verify_export`) | nothing | S |
 | **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
-| **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
+| **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside. Scoped 2026-12-20 (decisions 48 to 53, "Parameters"): all 19 upstream commands, text parameters, expressions in registry values and the main tools' fields, the Parameters dialog and definitions typed into a value; `file.insert_step`'s `matrix` with A1. **Built** 2026-12-20, with `file.insert_step`'s `body_index` taking an expression once X2 merged and its `matrix` and `tolerance` once A1 merged (CHANGELOG "parameters and expressions"; what it left: TODOS "Parameters: what the 2026-12-20 port (step P1) left") | milestone 2 | L |
 | **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
 | **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |
 | **L3** | Entries made from designs: NuoCAD's builder for a kind whose body is a design with parameters; assembly entries with slots, inner parts as owned steps of their own libraries, interfaces passed outward, poses, the libraries an entry uses, a slot whose library is missing; `partlib.save_entry` and the user's library | L2 | L |

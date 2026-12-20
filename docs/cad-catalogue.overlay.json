@@ -66,10 +66,21 @@
                     "description": "a body's name"
                   },
                   "face": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1000000,
-                    "x-kind": "count",
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000,
+                        "x-kind": "count"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
                     "description": "the face's zero-based index"
                   }
                 },
@@ -240,10 +251,21 @@
                     "description": "a body's name"
                   },
                   "face": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1000000,
-                    "x-kind": "count",
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000,
+                        "x-kind": "count"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ],
                     "description": "the face's zero-based index"
                   }
                 },
@@ -363,16 +385,49 @@
                         "type": "array",
                         "prefixItems": [
                           {
-                            "type": "number",
-                            "x-kind": "number"
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "x-kind": "number"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4096,
+                                "x-kind": "expression",
+                                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                              }
+                            ]
                           },
                           {
-                            "type": "number",
-                            "x-kind": "number"
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "x-kind": "number"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4096,
+                                "x-kind": "expression",
+                                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                              }
+                            ]
                           },
                           {
-                            "type": "number",
-                            "x-kind": "number"
+                            "anyOf": [
+                              {
+                                "type": "number",
+                                "x-kind": "number"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4096,
+                                "x-kind": "expression",
+                                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                              }
+                            ]
                           }
                         ],
                         "minItems": 3,
@@ -393,8 +448,19 @@
               "opacity": {
                 "anyOf": [
                   {
-                    "type": "number",
-                    "x-kind": "number"
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
                   },
                   {
                     "type": "null"
@@ -1055,16 +1121,49 @@
                     "type": "array",
                     "prefixItems": [
                       {
-                        "type": "number",
-                        "x-kind": "number"
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
                       },
                       {
-                        "type": "number",
-                        "x-kind": "number"
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
                       },
                       {
-                        "type": "number",
-                        "x-kind": "number"
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
                       }
                     ],
                     "minItems": 3,
@@ -1085,8 +1184,19 @@
           "opacity": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number"
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ]
               },
               {
                 "type": "null"
@@ -1227,10 +1337,21 @@
                         "description": "a body's name"
                       },
                       "face": {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 1000000,
-                        "x-kind": "count",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000,
+                            "x-kind": "count"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ],
                         "description": "the face's zero-based index"
                       }
                     },
@@ -6260,12 +6381,67 @@
       "namespace": "expr",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "units, functions, parameters, `name = expression`, text (unit text)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expression": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the expression (`W / 2 + 3 mm`), a number, or `name = expression`"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text",
+                "description": "a unit to show the value in (`in`, `deg`), or `text` for a text parameter's words"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "length",
+                  "angle",
+                  "mass",
+                  "volume",
+                  "area",
+                  "unitless",
+                  "number"
+                ],
+                "x-kind": "one-of",
+                "description": "the kind it must be"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "x-kind": "object",
+        "description": "{ok: true, value, kind, display_value, references, defines?} or {ok: false, error, references, defines?}; with unit `text`, {ok: true, kind: text, text, references}"
+      },
+      "authored": false,
+      "registry": true
     },
     "face.delete": {
       "canonicalId": "face.delete",
@@ -6728,8 +6904,19 @@
             "description": "the unit the file's coordinates are in: required for an STL, OBJ or PLY (the file does not say); for a 3MF or glTF, which states its own, it overrides that unit"
           },
           "gap": {
-            "type": "number",
-            "x-kind": "number",
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "points closer than this on every axis (mm, after scaling) become one vertex, from 0 to 10; 0 joins only equal points"
           },
           "up": {
@@ -6850,13 +7037,13 @@
         "an assembly's products as nested components, a repeated part as one component with several placements",
         "flatten",
         "the top product's part number, description and revision as the component's part properties (NuoCAD's)",
-        "the file's colours of each body and face, with their opacity and name"
+        "the file's colours of each body and face, with their opacity and name",
+        "matrix (its translation entries numbers or length expressions that follow their parameters), tolerance"
       ],
       "rejectedModes": [
         "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
         "names: solid|product|instance (auto only)",
         "folder, split_to_files, split_folder, overwrite, structure",
-        "matrix, tolerance (wired once both step A1 and step P1's expressions are on main)",
         "envelope, link (a copy is always kept), history, pmi"
       ],
       "dependencies": [],
@@ -6887,14 +7074,526 @@
             "description": "z (default: the file's axes are kept) or y (the file has Y up: its bodies are turned a quarter turn about X, Y becoming Z)"
           },
           "body_index": {
-            "type": "integer",
-            "x-kind": "integer",
+            "anyOf": [
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "only this body of the file, zero-based in the kernel's order (its solids, then its surface bodies); default every body; the file then comes in flat"
           },
           "flatten": {
             "type": "boolean",
             "x-kind": "flag",
             "description": "default false: an assembly's products become nested components, a part placed several times one component with a placement each; true: every body in the import's own component, a body per placement where the file places it"
+          },
+          "matrix": {
+            "anyOf": [
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  }
+                ],
+                "minItems": 12,
+                "maxItems": 12,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": -1000000,
+                        "maximum": 1000000,
+                        "x-kind": "coordinate"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "x-kind": "expression",
+                        "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  },
+                  {
+                    "type": "number",
+                    "x-kind": "real"
+                  }
+                ],
+                "minItems": 16,
+                "maxItems": 16,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "minItems": 3,
+                "maxItems": 3,
+                "items": false,
+                "x-kind": "tuple"
+              },
+              {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": -1000000,
+                            "maximum": 1000000,
+                            "x-kind": "coordinate"
+                          },
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 4096,
+                            "x-kind": "expression",
+                            "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                          }
+                        ]
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "real"
+                      }
+                    ],
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "minItems": 4,
+                "maxItems": 4,
+                "items": false,
+                "x-kind": "tuple"
+              }
+            ],
+            "x-kind": "union",
+            "description": "where the import's component is placed in the active component, after `up`: a rigid row-major 3×4 rotation and translation, or a 4×4 ending [0, 0, 0, 1], flat or as rows, as occurrence.move takes it; its translation entries (4, 8 and 12) may be length expressions, and the import follows their parameters when they change (unless its placement is grounded or was moved since); a scale, shear or mirror is refused"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "how far matrix's rotation may be from a rotation and still be taken (and made exact): above 0, at most 0.001 (default 1e-9)"
           }
         },
         "required": [
@@ -7318,11 +8017,22 @@
           "chord": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
-                "description": "instead of quality: the farthest a facet may stand off a curved face, in mm, the same for every body; coarser gives fewer triangles",
-                "minimum": 0.001,
-                "maximum": 1000
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0.001,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "instead of quality: the farthest a facet may stand off a curved face, in mm, the same for every body; coarser gives fewer triangles"
               },
               {
                 "type": "null"
@@ -7613,8 +8323,19 @@
           "tolerance": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
                 "description": "how far the solid's flat faces may lie from the mesh's triangles, in mm, above 0 and at most 10 (default 0.05)"
               },
               {
@@ -7888,11 +8609,22 @@
           "clearance": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
-                "description": "mm (default 0): report pairs closer than this",
-                "minimum": 0,
-                "maximum": 1000000
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm (default 0): report pairs closer than this"
               },
               {
                 "type": "null"
@@ -7903,11 +8635,22 @@
           "min_volume": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
-                "description": "mm³ (default 0.01): smaller overlaps count as contact",
-                "minimum": 0,
-                "maximum": 1.7976931348623157e+308
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0,
+                    "maximum": 1.7976931348623157e+308
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm³ (default 0.01): smaller overlaps count as contact"
               },
               {
                 "type": "null"
@@ -7918,11 +8661,22 @@
           "tolerance": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
-                "description": "mm (default 1e-6): a gap below it is contact, 0",
-                "minimum": 0,
-                "maximum": 1
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "mm (default 1e-6): a gap below it is contact, 0"
               },
               {
                 "type": "null"
@@ -7933,11 +8687,22 @@
           "nearest": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
-                "description": "n: each body of `bodies` gets its n nearest others",
-                "minimum": 0,
-                "maximum": 1000
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 0,
+                    "maximum": 1000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
+                "description": "n: each body of `bodies` gets its n nearest others"
               },
               {
                 "type": "null"
@@ -9036,8 +9801,19 @@
           "budget_s": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ],
                 "description": "seconds (default 240, above 0, at most 86400): pairs not finished by then are listed in unchecked"
               },
               {
@@ -9641,17 +10417,39 @@
             "description": "only body_count of the matching bodies, nothing listed or measured; default false"
           },
           "limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991,
-            "x-kind": "count",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "at most this many bodies; the reply adds offset and truncated, body_count staying the number matching; default all; not read with count_only"
           },
           "offset": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "x-kind": "count",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "x-kind": "count"
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "skip this many matching bodies first; the reply adds offset and truncated; default 0; not read with count_only"
           }
         },
@@ -11566,12 +12364,114 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name, expression (a number or an expression: `40 mm`, `width * 3 / 4`; `value` is the same key upstream's scripts send)",
+        "unit (mm, deg, another kind's unit, \"\" or text; default the value's kind's)",
+        "unit: text (a text parameter: the text itself, quotes round it optional, or a words expression it is built from: 'PLATE-' + number(width, 0))",
+        "comment",
+        "favorite",
+        "a dotted name (`motor.kv`) joins an existing namespace"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          },
+          "expression": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 4096
+              }
+            ],
+            "description": "the parameter's expression, or a text parameter's text"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 4096
+              }
+            ],
+            "description": "as `expression` (upstream's alias)"
+          },
+          "unit": {
+            "type": "string",
+            "description": "the parameter's unit: mm for a length, deg for an angle, another kind's unit (kg, mm³, mm²…), \"\" for a plain number, or `text` for a text parameter; default the value's kind's (a bare number is mm)"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "the parameter's comment"
+          },
+          "favorite": {
+            "type": "boolean",
+            "description": "also mark it a favourite"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "unit",
+          "value"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "mm, degrees or g whatever the unit; null for a text or one that does not evaluate"
+          },
+          "display_value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "in the parameter's own unit"
+          },
+          "text": {
+            "type": "string",
+            "description": "a text parameter's text"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.change": {
       "canonicalId": "parameters.change",
@@ -11581,48 +12481,95 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "name, expression",
-        "unit: mm|deg|\"\"",
-        "comment",
-        "new_name"
+        "name, expression (or `value`): a new expression for a user or text parameter (one that does not exist yet is added)",
+        "unit, comment, favorite",
+        "new_name (references in expressions and step values follow)",
+        "an expression `new = value` renames to `new` and sets value, or sets `new` when the parameter's expression is just `new` (reply changed_through)",
+        "delete: name (as parameters.delete)",
+        "changes: {name: expression, …} (existing parameters, checked together, all or nothing; reply changed_values)"
       ],
       "rejectedModes": [
-        "unit: cm|m|in|ft|rad (NuoCAD is mm and degrees; conversions are the client's)",
-        "favorite",
-        "delete (use parameters.delete)"
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "configurations (switched is always empty)",
+        "reply `changed` as upstream's batch map: NuoCAD's every op result's `changed` is the change report, so the batch's values are `changed_values`"
       ],
       "dependencies": [],
       "paramsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "name",
-          "expression"
-        ],
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
           },
           "expression": {
-            "type": [
-              "string",
-              "number"
-            ]
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 4096
+              }
+            ],
+            "description": "the new expression, or a text parameter's text; `new = value` renames and sets"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 4096
+              }
+            ],
+            "description": "as `expression` (upstream's alias)"
           },
           "unit": {
-            "enum": [
-              "mm",
-              "deg",
-              ""
-            ]
+            "type": "string",
+            "description": "the parameter's unit: mm for a length, deg for an angle, another kind's unit (kg, mm³, mm²…), \"\" for a plain number, or `text` for a text parameter; default the value's kind's (a bare number is mm)"
           },
           "comment": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 4096,
+            "description": "the parameter's comment"
+          },
+          "favorite": {
+            "type": "boolean"
           },
           "new_name": {
             "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "rename it (references follow)"
+          },
+          "delete": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "delete this parameter instead (refused while something uses it)"
+          },
+          "changes": {
+            "type": "object",
+            "maxProperties": 10000,
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              ],
+              "description": "the parameter's new expression"
+            },
+            "description": "{name: expression, …}: existing parameters changed together, all or nothing"
           }
         }
       },
@@ -11632,22 +12579,108 @@
           "revision"
         ],
         "properties": {
-          "recomputed": {
-            "type": "array",
-            "items": {
-              "type": "string"
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "string"
+          },
+          "expression": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "display_value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "renamed": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "references_updated"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "references_updated": {
+                "type": "integer"
+              }
             }
           },
+          "changed_through": {
+            "type": "string"
+          },
+          "changed_values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "description": "with changes: each changed parameter's value (upstream's batch `changed`)"
+          },
+          "switched": {
+            "type": "array",
+            "maxItems": 0,
+            "description": "always empty: configurations are not ported"
+          },
+          "recomputed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many steps' values came to other numbers"
+          },
           "restored": {
+            "type": "integer",
+            "const": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "feature",
+                "error"
+              ],
+              "properties": {
+                "feature": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "the steps that built before and fail now"
+          },
+          "regenerated": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "the extension steps rebuilt because their values came to other numbers"
           }
         }
       },
-      "authored": true,
-      "note": "Not in the pilot; authored because the example sequence ends with a parameter edit. Needs the ExpressionEvaluator seam."
+      "authored": true
     },
     "parameters.comment": {
       "canonicalId": "parameters.comment",
@@ -11656,12 +12689,56 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name, comment (a user, text or named driven parameter; \"\" clears it)"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "the parameter's comment"
+          }
+        },
+        "required": [
+          "name",
+          "comment"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "comment"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.complete": {
       "canonicalId": "parameters.complete",
@@ -11670,12 +12747,65 @@
       "namespace": "parameters",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "parameters, namespaces, functions, constants, units"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the text before the cursor"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "include_groups": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "also the namespaces, each ending in a dot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object",
+              "description": "a suggestion: text, kind (group, parameter, function, unit, constant) and detail"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "parameters.delete": {
       "canonicalId": "parameters.delete",
@@ -11684,26 +12814,157 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name (refused while something reads it; the error lists the users)"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "deleted"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "deleted": {
+            "type": "string"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.export": {
       "canonicalId": "parameters.export",
       "toolName": "parameters_export",
       "method": "ops.parameters.export",
       "namespace": "parameters",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "csv",
+        "json",
+        "include_model"
+      ],
+      "rejectedModes": [
+        "path (the runtime holds no files: the host's file tool writes the reply's `text`)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "csv",
+                  "json",
+                  "CSV",
+                  "JSON"
+                ],
+                "x-kind": "one-of",
+                "description": "csv (default) or json"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "include_model": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "also the named driven dimensions, with source, owner and input (a report, not for import)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text",
+                "description": "refused: the runtime holds no files; write `text` with the host's file tool"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "text": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "not_exported": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "note": {
+            "type": "string",
+            "x-kind": "text"
+          }
+        },
+        "required": [
+          "format",
+          "path",
+          "text",
+          "not_exported"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "parameters.favorite": {
       "canonicalId": "parameters.favorite",
@@ -11712,12 +12973,54 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name, favorite (default true)"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          },
+          "favorite": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "favorite"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "favorite": {
+            "type": "boolean"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.graph": {
       "canonicalId": "parameters.graph",
@@ -11726,12 +13029,65 @@
       "namespace": "parameters",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "user, text and named driven parameters"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "x-kind": "array"
+            },
+            "x-kind": "array"
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "errors": {
+            "type": "object",
+            "x-kind": "object",
+            "description": "each parameter's error, by name"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "cycles",
+          "errors"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "parameters.group.assign": {
       "canonicalId": "parameters.group.assign",
@@ -11740,12 +13096,66 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name: a user parameter, group: an ordinary group's id, or null to unassign"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "moving a parameter into or out of a namespace by assignment (rename it to its full destination name)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "description": "a parameter group's id (parameters.list with include_user_groups lists them)"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "group"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "group": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.group.create": {
       "canonicalId": "parameters.group.create",
@@ -11754,12 +13164,87 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name, parent (a group id), namespace: true (a namespace: its path takes part in its members' names, `motor.kv`)"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "id (a script's replay id: NuoCAD mints a group's id per design, from 1)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "the group's name (1 to 128 characters, no control characters)"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "description": "a parameter group's id (parameters.list with include_user_groups lists them)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the parent group's id; null or absent: a root group"
+          },
+          "namespace": {
+            "type": "boolean",
+            "default": false
+          },
+          "id": {
+            "not": {},
+            "description": "refused: NuoCAD mints a group's id"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "group"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "group": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "namespace"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "integer"
+              },
+              "namespace": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.group.delete": {
       "canonicalId": "parameters.group.delete",
@@ -11768,12 +13253,50 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "group (its parameters stay in the design, unassigned; refused while it has child groups or a namespace has members)"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "a parameter group's id (parameters.list with include_user_groups lists them)"
+          }
+        },
+        "required": [
+          "group"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "group",
+          "unassigned"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "group": {
+            "type": "integer"
+          },
+          "unassigned": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.group.rename": {
       "canonicalId": "parameters.group.rename",
@@ -11782,26 +13305,158 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "group, name, parent (a group id, or null for the root; absent keeps it)",
+        "a namespace's new path renames its members (`motor.kv` → `engine.kv`), and every expression follows"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "group": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "a parameter group's id (parameters.list with include_user_groups lists them)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "description": "a parameter group's id (parameters.list with include_user_groups lists them)"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group",
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "group"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "group": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "namespace"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "integer"
+              },
+              "namespace": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.import": {
       "canonicalId": "parameters.import",
       "toolName": "parameters_import",
       "method": "ops.parameters.import",
       "namespace": "parameters",
-      "effects": "file-io",
-      "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [
+        "text: CSV (a header with name, expression (or value), unit?, comment?) or JSON [{name, expression, unit?, comment?}]; adds or changes user parameters, all or nothing, as one step"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "path (the runtime holds no files: the host reads the file and passes its `text`)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "the CSV or JSON text"
+          },
+          "path": {
+            "not": {},
+            "description": "refused: the runtime holds no files; the host's file tool reads the file and passes its `text`"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "imported",
+          "errors"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "imported": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the parameters set, in order"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "feature",
+                "error"
+              ],
+              "properties": {
+                "feature": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "the steps that built before and fail now"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.list": {
       "canonicalId": "parameters.list",
@@ -11810,12 +13465,97 @@
       "namespace": "parameters",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "filter user, driven, model, favorites",
+        "include_user_groups",
+        "text parameters"
+      ],
+      "rejectedModes": [
+        "sketch and feature parameters (d1, d2, …): NuoCAD names only what someone names (decision 51), so those filters list nothing"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "include_user_groups": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "include the groups and each user parameter's group id"
+          },
+          "favorites": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "only the favourites; when true, `filter` is not read"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text",
+                "description": "which ones, case ignored: all, user, driven, sketch, feature, model or favorites; anything else lists all"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object",
+              "description": "a parameter: name, expression, unit, value (mm, degrees, g), display_value (its own unit), error, comment, source (user or driven), feature and input (a driven dimension's sketch and constraint), favorite, uses, used_by, text (a text parameter's), read_only, user_group"
+            },
+            "x-kind": "array"
+          },
+          "user_groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object",
+              "description": "a group: id, name, parent, namespace"
+            },
+            "x-kind": "array"
+          },
+          "count": {
+            "type": "integer",
+            "x-kind": "integer"
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "parameters",
+          "count",
+          "cycles"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "parameters.move": {
       "canonicalId": "parameters.move",
@@ -11824,12 +13564,77 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name, before | after: another user parameter (the parameter is listed just before or after it)",
+        "a text parameter moves among the user parameters too (upstream moves number parameters only)"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          },
+          "before": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "before"
+            ]
+          },
+          {
+            "required": [
+              "after"
+            ]
+          }
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "order"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the user parameters in their new order"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.name_driven": {
       "canonicalId": "parameters.name_driven",
@@ -11838,12 +13643,68 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "sketch (its sketch.create step id or its name; recorded by step id), constraint (a driven dimension without a name), name: the dimension becomes a read-only parameter whose value is what it measures"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sketch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the sketch: its sketch.create step id or its name"
+          },
+          "constraint": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a driven (reference) dimension's constraint id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          }
+        },
+        "required": [
+          "sketch",
+          "constraint",
+          "name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "name",
+          "sketch",
+          "constraint"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sketch": {
+            "type": "string"
+          },
+          "constraint": {
+            "type": "string"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.rename": {
       "canonicalId": "parameters.rename",
@@ -11852,12 +13713,65 @@
       "namespace": "parameters",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name, new_name (expressions, step values and dimensions that read it follow)",
+        "a user, text or named driven parameter",
+        "a dotted new name moves a user parameter into that namespace"
+      ],
+      "rejectedModes": [
+        "automatic model parameters (d1, d2, … for feature inputs and sketch dimensions; NuoCAD names a value only where someone gives it a name)",
+        "a parameter unit other than mm for a length or deg for an angle (in, cm, rad …: an expression may still say `1 in`)",
+        "param_warnings (the warn parameter-check mode is not ported: bad params are refused)",
+        "renaming d1, d2 … model parameters (there are none)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "a parameter's name (a dotted name, `motor.kv`, in an existing namespace)"
+          },
+          "new_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "name",
+          "new_name"
+        ]
+      },
+      "resultSchema": {
+        "type": "object",
+        "required": [
+          "revision",
+          "from",
+          "to",
+          "references_updated"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "references_updated": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "the steps whose values were rewritten"
+          }
+        }
+      },
+      "authored": true
     },
     "parameters.users": {
       "canonicalId": "parameters.users",
@@ -11866,12 +13780,62 @@
       "namespace": "parameters",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "parameters, feature values and sketch dimensions that read it"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the parameter, by name"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "x-kind": "text"
+          },
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object",
+              "description": "a user: {type: parameter, name}, {type: feature, feature (its step id), name, input} or {type: dimension, feature (the sketch's step id), name, constraint}"
+            },
+            "x-kind": "array"
+          },
+          "drives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object",
+              "description": "a step whose values read it: id (its step id) and name"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "name",
+          "users",
+          "drives"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "select.all": {
       "canonicalId": "select.all",
@@ -16056,9 +18020,20 @@
             "description": "with type auto or distance: horizontal or vertical measures along that axis, as type does; aligned measures the distance between them wherever text_at is; with any other type it is ignored"
           },
           "value": {
-            "type": "number",
-            "minimum": -1000000,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "mm, or degrees for an angle; default what the geometry measures now. A negative distance, horizontal, vertical or point-to-line distance puts its free side on the other side of its reference"
           },
           "text_at": {
@@ -16231,8 +18206,15 @@
         "then": {
           "properties": {
             "value": {
-              "type": "number",
-              "minimum": 0
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "string"
+                }
+              ]
             }
           }
         }
@@ -17089,10 +19071,21 @@
           "dpi": {
             "anyOf": [
               {
-                "type": "number",
-                "x-kind": "number",
-                "minimum": 1,
-                "maximum": 10000
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number",
+                    "minimum": 1,
+                    "maximum": 10000
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096,
+                    "x-kind": "expression",
+                    "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+                  }
+                ]
               },
               {
                 "type": "null"
@@ -24182,9 +26175,20 @@
             "description": "true makes it a reference, false makes it drive at what it measures now; default the opposite of now"
           },
           "value": {
-            "type": "number",
-            "minimum": -1000000,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "with driven false: mm, or degrees for an angle, the dimension drives at (a reference switched to driving, or a driving one's value set); a negative distance flips its free side to the other side of its reference and keeps the magnitude; default what it measures now"
           },
           "sketch": {
@@ -24825,10 +26829,10 @@
         "operation: new|join|cut|intersect (upstream extrude_from)",
         "targets (body names; default: the face's body for a join from a face sketch, else every body before the step)",
         "touching: one_body",
-        "all_bodies_touched (with no targets: every body the tool touches, no face default)"
+        "all_bodies_touched (with no targets: every body the tool touches, no face default)",
+        "distance, distance2, to_offset, taper, taper2: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "distance as an expression string (needs the ExpressionEvaluator seam)",
         "face / faces / face_body (extrude a body face)",
         "convention: legacy_per_side (the pilot's own reading until 2026-10-20)",
         "start_offset",
@@ -24859,10 +26863,21 @@
         "additionalProperties": false,
         "properties": {
           "distance": {
-            "type": "number",
-            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance); absent with through_all or to (the model gives it)",
-            "maximum": 1000000,
-            "minimum": 0.000001
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000,
+                "minimum": 0.000001
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm; with extent symmetric the total thickness, split evenly about the sketch plane (upstream's total_distance); absent with through_all or to (the model gives it)"
           },
           "extent": {
             "enum": [
@@ -24939,15 +26954,37 @@
             ]
           },
           "to_offset": {
-            "type": "number",
-            "minimum": -1000000,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "mm past the To object in the direction travelled (negative: short of it); only with to"
           },
           "distance2": {
-            "type": "number",
-            "minimum": -1000000,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "upstream Two Sides: the second side's distance in mm, run the other way from the first side (negative turns it to the first side's way); at least 0.000001 either way; not with extent symmetric"
           },
           "through_all2": {
@@ -24955,15 +26992,37 @@
             "description": "upstream Two Sides: the second side runs through all, the other way from the first; not with distance2, extent symmetric or a taper"
           },
           "taper": {
-            "type": "number",
-            "exclusiveMinimum": -90,
-            "exclusiveMaximum": 90,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -90,
+                "exclusiveMaximum": 90
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "draft angle of the side walls in degrees (positive grows the profile toward the far end); on a symmetric or two-sided extrude, the first side's (each side drafted from the sketch's plane)"
           },
           "taper2": {
-            "type": "number",
-            "exclusiveMinimum": -90,
-            "exclusiveMaximum": 90,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": -90,
+                "exclusiveMaximum": 90
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "the second side's draft angle in degrees; only with distance2; defaults to taper"
           },
           "profiles": {
@@ -25226,7 +27285,8 @@
         "edges: [{step, role}] (references by role)",
         "edges: {all: <step>}",
         "radius (number, mm)",
-        "type: constant (implicit)"
+        "type: constant (implicit)",
+        "radius: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
         "edges as [x,y,z] points or {body, index} picks (NuoCAD references entities by (stepId, index, role), never by a point)",
@@ -25310,9 +27370,20 @@
             ]
           },
           "radius": {
-            "type": "number",
-            "maximum": 1000000,
-            "minimum": 0.000001
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000,
+                "minimum": 0.000001
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ]
           }
         }
       },
@@ -25354,13 +27425,13 @@
         "ISO 273 clearance hole (`clearance`: M1.6–M64, `fit`: close|normal|loose or fine|medium|coarse) with optional screw head recess (`head`: ISO 4762 / socket, ISO 7380-1 / button, ISO 10642 / countersunk; `head_gap`, default 0.5 mm)",
         "cosmetic tapped hole (`thread`: ISO metric coarse/fine, UNC/UNF, G/Rp; `series`, `hand`, `thread_class`, `thread_depth`; drills tabulated tap drill and records cosmetic thread metadata without modelling thread geometry)",
         "targets: optional list of body names (recorded by maker step; defaults to face-sketch body or all bodies before the step)",
-        "face roles via GeometryKernel.boolean(\"cut\"): bore, floor, tip, cbore, cbore:floor, csink, csink:wall, prefixed with point:<id>: for multi-point sketch holes"
+        "face roles via GeometryKernel.boolean(\"cut\"): bore, floor, tip, cbore, cbore:floor, csink, csink:wall, prefixed with point:<id>: for multi-point sketch holes",
+        "diameter, head_gap, depth, tip_angle, cb_diameter, cb_depth, cs_diameter, cs_angle, head_clearance, thread_depth: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
         "modeled: true (modelled helical threads wait on solid.thread)",
         "off-face `position` snapping along `direction` onto the first face hit (use a point on the face, or `from_position: true`)",
         "ease_out, far (far-side counterbore/countersink), bridge (3D-print bridge layers), references (edge/vertex offset placement), measure_from",
-        "expressions and unit strings for numeric lengths and angles (plain numbers in mm/deg only)",
         "participants, body, name, body_name, body_names, old_surface_start, mirror_outward"
       ],
       "dependencies": [
@@ -25470,9 +27541,20 @@
             ]
           },
           "diameter": {
-            "type": "number",
-            "minimum": 0.000001,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "hole diameter in mm (optional when clearance or thread supplies it)"
           },
           "clearance": {
@@ -25500,16 +27582,38 @@
             "description": "screw head recess for a clearance hole (ISO 4762, ISO 7380-1, ISO 10642, or socket_head_cap_screw/button_head_cap_screw/countersunk_socket_screw)"
           },
           "head_gap": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000,
-            "default": 0.5,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000,
+                "default": 0.5
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "radial clearance around the screw head in mm (default 0.5)"
           },
           "depth": {
-            "type": "number",
-            "minimum": 0.000001,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "blind hole depth in mm (omit with to for through-all)"
           },
           "to": {
@@ -25641,41 +27745,107 @@
             "description": "hole profile form (defaults to simple, or counterbore/countersink when head supplies it)"
           },
           "tip_angle": {
-            "type": "number",
-            "exclusiveMinimum": 0.115,
-            "maximum": 180,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.115,
+                "maximum": 180
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "included drill point angle in degrees (> 0.115 to 179 conical; 180 flat)"
           },
           "cb_diameter": {
-            "type": "number",
-            "minimum": 0.000001,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "counterbore diameter in mm (wider than diameter)"
           },
           "cb_depth": {
-            "type": "number",
-            "minimum": 0.000001,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "counterbore depth in mm (shallower than hole depth)"
           },
           "cs_diameter": {
-            "type": "number",
-            "minimum": 0.000001,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "countersink top diameter in mm (wider than diameter)"
           },
           "cs_angle": {
-            "type": "number",
-            "exclusiveMinimum": 0.115,
-            "exclusiveMaximum": 180,
-            "default": 90,
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.115,
+                "exclusiveMaximum": 180,
+                "default": 90
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "included countersink angle in degrees (> 0.115 and < 180, default 90)"
           },
           "head_clearance": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1000000,
-            "default": 0,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000000,
+                "default": 0
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "cylindrical recess depth above a countersink cone in mm"
           },
           "thread": {
@@ -25705,9 +27875,20 @@
             "description": "internal thread tolerance class (e.g. 6H, 2B)"
           },
           "thread_depth": {
-            "type": "number",
-            "minimum": 0.000001,
-            "maximum": 1000000,
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.000001,
+                "maximum": 1000000
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "depth of the tapped thread in mm (default: full cylindrical wall)"
           },
           "modeled": {
@@ -26613,10 +28794,10 @@
         "sketch (defaults to the last finished sketch)",
         "curves: open or closed chains of sketch curves meeting end to end (upstream curve_chains)",
         "profiles: \"all\" (the default when no curves are given: every profile of the drawn curves, shared sides merged), or index, {curves: [ids]} and {point: [x, y]} picks as solid.extrude",
-        "name (a surface body: walls only, no caps; each wall faces the curve's direction crossed with the sketch normal)"
+        "name (a surface body: walls only, no caps; each wall faces the curve's direction crossed with the sketch normal)",
+        "distance: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "distance as an expression string (needs the ExpressionEvaluator seam)",
         "to / to_offset (To Object)",
         "to_next (each wall runs on until it meets a body)",
         "convention: legacy_per_side",
@@ -26722,10 +28903,21 @@
             ]
           },
           "distance": {
-            "type": "number",
-            "description": "mm; with extent symmetric the total length, split evenly about the sketch plane (upstream's total_distance)",
-            "maximum": 1000000,
-            "minimum": 0.000001
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1000000,
+                "minimum": 0.000001
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
+            "description": "mm; with extent symmetric the total length, split evenly about the sketch plane (upstream's total_distance)"
           },
           "extent": {
             "enum": [
@@ -27057,10 +29249,10 @@
         "symmetric (half the thickness each way)",
         "operation: new|join|cut|intersect (the surface stays; new makes the solid a body of its own, the others apply it to the targets as an extrude does, upstream apply_traced)",
         "targets (body names; default: every body before the step; a join leaves the surface bodies out, a cut too when it has a solid to cut (else it fails on any other surface its tool meets), an intersect only the thickened one and refuses any other)",
-        "name (the new solid body's name; default the next free BodyN; a new body or a join with nothing to join only)"
+        "name (the new solid body's name; default the next free BodyN; a new body or a join with nothing to join only)",
+        "thickness: a number, or an expression over the design's parameters (`width / 2`, `1 in`; lengths come out in mm, angles in degrees); `name = expression` (or `#name = expression`) defines the user parameter and the field reads it (reply `defined`)"
       ],
       "rejectedModes": [
-        "thickness as an expression string (needs the ExpressionEvaluator seam)",
         "bodies with more than one body (one thicken per surface for now)",
         "body_name",
         "form_half_walls / form_planar_walls",
@@ -27090,14 +29282,25 @@
             "description": "the surface body to thicken (one with open edges): exactly one for now"
           },
           "thickness": {
-            "type": "number",
-            "minimum": -1000000,
-            "maximum": 1000000,
-            "not": {
-              "type": "number",
-              "exclusiveMinimum": -0.000001,
-              "exclusiveMaximum": 0.000001
-            },
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -1000000,
+                "maximum": 1000000,
+                "not": {
+                  "type": "number",
+                  "exclusiveMinimum": -0.000001,
+                  "exclusiveMaximum": 0.000001
+                }
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "x-kind": "expression",
+                "description": "an expression over the design's parameters (`width / 2 + 3`, `1 in`)"
+              }
+            ],
             "description": "mm along the faces' normals (negative: against them), at least 1e-06 either way; with symmetric the total, half each way. Refused where the offset reaches a curved face's radius of curvature (the face would collapse)"
           },
           "symmetric": {

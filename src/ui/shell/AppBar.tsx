@@ -80,6 +80,7 @@ export function AppBar() {
     { label: "Export STEP…", disabled: disabledReason("file.export_step"), tip: "Save the selected bodies (all when none is selected) as a STEP file, each an exact solid named after its body", run: () => void start("file.export_step") },
     { label: "Save as mesh…", disabled: disabledReason("file.save_mesh"), tip: "Save bodies as an STL (binary or ASCII) or a 3MF file, at a mesh quality and unit you choose", run: () => void start("file.save_mesh") },
     "sep",
+    { label: "Change Parameters…", disabled: disabledReason("parameters.change"), tip: "The table of named values and expressions that drive the dimensions of the design: change a size in one place and every feature that uses it follows", run: () => void start("parameters.change") },
     { label: "Design Properties…", disabled: disabledReason("document.metadata"), tip: "The design's project, part number, revision, author, organization, description, material, finish and license; a 3MF export carries some of them", run: () => void start("document.metadata") },
     "sep",
     { label: "Preferences…", key: "Ctrl+,", run: () => openPreferences() },

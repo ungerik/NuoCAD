@@ -156,6 +156,36 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Why:** a revised supplier part with one hole moved asks again for every pocket and fillet on it.
 - **Effort:** CC M.
 
+## P2 — Parameters: what the 2026-12-20 port (step P1) left
+
+- **What:** step P1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` landed (CHANGELOG "parameters and
+  expressions"). Left, each small unless said:
+  - Values that take no expression yet (decision 49 chose the registry's numbers and the tools' main fields): sketch
+    coordinates, pattern counts and spacings, emboss and engrave offsets, canvas values, `sketch.offset`'s `param` and
+    `param2` (still refused "parameters are not ported yet"), and the extrude dialog's other boxes; each is one
+    `HAND_FIELDS` line in `src/ops/exprFields.ts` plus its overlay schema and ledger note, S each.
+  - `part_number_expression` (`document.metadata.set` and `component.metadata.set`), a `bom_quantity` that names a
+    parameter (`src/ops/partprops.ts` `amount` evaluates without them), and `sketch.inspect`'s parameter fields, now
+    portable (the bill of materials, step L5, landed beside P1 and still refuses them), S each.
+  - Upstream's `sketch.toggle_driven` `name` (name a dimension as it is switched), S.
+  - A dimension whose expression comes to a negative value keeps the side its step recorded: a value edit typed negative
+    flips, an expression changing sign later does not (replay.ts `dimensionValued`), S-M.
+  - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
+  - A read that looks up another step's values in `doc.folded` gets an extension or registry step's expression as its
+    text (`evaluatedView` in `src/ops/cadops.ts` evaluates only the hand-written tools' fields, `HAND_FIELDS`), so a
+    read multiplying them, like `docs/library.md`'s `my.parts/area`, comes to NaN. Giving reads numbers there must keep
+    the texts the parameters' own reads (`parameters.users`) find their readers by, S-M.
+  - The Parameters window's missing parts (upstream `params_dialog.rs`): the Named / Dimensions / Key parameters
+    views, groups shown and edited (`parameters.group.*` are calls only), sorting and filtering, held changes with Apply
+    and Cancel, sliders, the dependency graph, and completion under the expression boxes (`parameters.complete` is
+    ported), M.
+  - The parameters commands are not in a demo yet (`tests/sessions.test.ts` DEMO_UNCOVERED), S.
+  - `a = 30` typed in an angle dimension's box is refused ("expected an angle, got a length"): the definition's
+    parameter takes mm, as a bare number does, before the dimension's kind is known. Its unit could come from the
+    dimension it is typed in, as a hand-written tool's angle field gives its own (`a = 30 deg` works today), S.
+  - Automatic `d1`, `d2`, … names stay out (decision 51, owner 2026-12-20); revisit only if the owner asks.
+- **Context:** owner decisions 48 to 53 (2026-12-20) in the plan's "Parameters" section.
+
 ## P2 — Appearances: what AP1 to AP3 left (2026-12-20)
 
 - **What:** Steps AP1 (appearances core, viewport, Appearance dialog), AP2 (3MF colours) and AP3 (STEP colours both

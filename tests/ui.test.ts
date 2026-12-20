@@ -715,7 +715,7 @@ describe("dialog calls", () => {
   const profiles = [{ curves: ["l1", "l2", "l3", "l4"] }];
   // Value: protects=the op each dialog state produces (upstream's apply_commands): symmetric and reversed extents, a
   // negative distance flips the side, the picked profiles go as {curves} picks, an edit amends and clears dropped keys
-  // with null, unparsable text or no profile is a reason not a call; fails_when=a field maps to the wrong param;
+  // with null, an empty box or no profile is a reason not a call (other text goes as an expression); fails_when=a field maps to the wrong param;
   // why_new=dialogs are new; seam=none; no_claim=preview.
   it("builds extrude and fillet calls", () => {
     expect(extrudeCall(extrude)).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, profiles } });
@@ -723,7 +723,9 @@ describe("dialog calls", () => {
     expect(extrudeCall({ ...extrude, reverse: true })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 10, direction: "negative", profiles } });
     expect(extrudeCall({ ...extrude, distance: "-4" })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: 4, direction: "negative", profiles } });
     expect(extrudeCall({ ...extrude, distance: "0" })).toBe("extrude distance is zero");
-    expect(typeof extrudeCall({ ...extrude, distance: "d1*2" })).toBe("string");
+    // Text that is not a plain length goes as an expression, as typed (decision 50); an empty box is a reason.
+    expect(extrudeCall({ ...extrude, distance: " d1*2 " })).toEqual({ op: "solid.extrude", params: { sketch: "S1", distance: "d1*2", profiles } });
+    expect(typeof extrudeCall({ ...extrude, distance: "  " })).toBe("string");
     expect(typeof extrudeCall({ ...extrude, sketch: null, profiles: [] })).toBe("string");
     expect(extrudeCall({ ...extrude, profiles: [] })).toContain("select a profile");
     expect(extrudeCall({ ...extrude, editing: "E1" })).toEqual({ op: "amend", stepId: "E1", params: { distance: 10, extent: null, direction: null, profiles } });
@@ -1383,7 +1385,7 @@ describe("app state and sketch tools", () => {
     let failing = false;
     const defect = { code: "Internal" as const, what: "runtime defect", recovery: "", sideEffects: "unknown" as const, context: {} };
     rt.handle = (req) => {
-      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance!);
+      if (req.kind === "preview" && req.call.op === "solid.extrude") sent.push(req.call.params.distance as number);
       if (req.kind === "preview" && failing) return { kind: "failed", error: defect };
       return handle(req);
     };
@@ -3482,10 +3484,11 @@ describe("sketch tool states", () => {
     }],
     // The /ship coverage audit's row: without commitDimension's first guard, unreadable text commits the measured value
     // silently; without the second, the core's refusal replaces the tool's wording (each passed the whole suite).
+    // Text that is not a plain length goes to the core as an expression (decision 50): only an empty box is unreadable here.
     ["dimension: typed text it cannot read, or a length not above zero, is refused in the status line and nothing is sent", async () => {
       const rt = await sketchWith("sketch.dimension");
       await clickMid("l1");
-      for (const [text, says] of [["2*3", "type a length"], ["0", "greater than zero"], ["-4 mm", "greater than zero"]] as const) {
+      for (const [text, says] of [["  ", "type a length"], ["0", "greater than zero"], ["-4 mm", "greater than zero"]] as const) {
         setDimensionText(text);
         await commitDimension();
         expect(useStore.getState().status, text).toMatchObject({ error: true });

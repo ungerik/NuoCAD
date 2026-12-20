@@ -26,7 +26,7 @@
 // src/ops/extent.ts, adapted from solidcraft crates/doc/src/eval.rs at 0d753a903ace19a2d8c0ddee6f98d845df70b223 (same
 // licence); its To face or corner is a reference a lost face turns into a conflict, as an emboss's face.
 
-import { dist, emptySketch, isDimension, lineEnds, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
+import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, mergePoints, pointById, resolvePoint, type Created, type CurveSplit, type SketchConstraint, type SketchModel } from "../sketch/model.js";
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
@@ -51,6 +51,9 @@ import { followSplits } from "../sketch/modify.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, type Evaluated, type ParamTable } from "./parameters.js";
+import { decidedDimensionIsAngle, dimensionKindProblem, evaluateStep, HAND_FIELDS } from "./exprFields.js";
+import type { Lookup } from "./expr.js";
 import { applyComponentMetadataStep } from "./partprops.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
 import { canonical } from "../util/json.js";
@@ -206,6 +209,9 @@ export interface ReplayState {
   /** The design properties the property steps on the path leave (metadata.ts): the design's `metadata` object, its keys
    *  sorted. They build no geometry. */
   readonly metadata: Metadata;
+  /** The design's parameters, as the parameter steps on the path leave them (parameters.ts). Design-wide: folded before
+   *  any other step runs, so every step's expressions read the same table. */
+  readonly parameters: ParamTable;
   /** The pairs saved as touching or overlapping by design (requirements.ts, assembly.intended_contact.*), in the order
    *  saved. They build no geometry. */
   readonly contacts: readonly IntendedContact[];
@@ -322,6 +328,10 @@ interface Ctx {
   canvases: Map<string, CanvasState>;
   /** ReplayState.metadata. */
   metadata: Record<string, unknown>;
+  /** ReplayState.parameters. */
+  parameters: ParamTable;
+  /** The parameter values the steps' expressions read, worked out again when a named driven dimension gets measured. */
+  paramValues: { readonly known: string; readonly ev: Evaluated } | null;
   /** ReplayState.contacts. */
   contacts: IntendedContact[];
   /** ReplayState.appearances. */
@@ -380,6 +390,10 @@ export class Replayer {
    *  capped): a few short strings a file, kept apart from stepReads (taken from it when the file was read there, else
    *  read from the text alone) so an import's part properties never make the kernel read a file again. */
   private readonly stepRoots = new Map<string, ReturnType<typeof stepPartProperties>>();
+
+  /** The checks a call runs on a step's values (cadops.ts loadedParamsError), run on the numbers a step's expressions come
+   *  to: a parameter change that takes a value out of its range fails the step, as the call would be refused. */
+  valueCheck: ((command: string, params: Record<string, unknown>) => string | null) | null = null;
 
   constructor(
     private readonly kernel: GeometryKernel,
@@ -534,12 +548,31 @@ export class Replayer {
   replay(folded: Folded, keep?: readonly RequirementVerdict[]): ReplayState {
     this.gen++;
     const conflicts: Conflict[] = [];
-    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
+    const ctx: Ctx = { sketches: new Map(), bodyOfStep: new Map(), stepHash: new Map(), onPath: onPathOf(folded), sketchesOff: new Set(), openSketch: null, bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), mirrored: new Map(), stepComponent: new Map(), componentsOff: new Set(), deletedSteps: new Set(), makerOf: new Map(), makers: new Map(), consumed: new Map(), topologyOf: new Map(), bodyHistory: new Map(), order: new Map(folded.steps.map((s, i) => [s.stepId, i])), decided: new Map(), floors: new Map(), floorsBefore: new Map(), unstable: new Map(), removed: new Map(), relied: new Map(), canvases: new Map(), metadata: {}, contacts: [], parameters: EMPTY_TABLE, paramValues: null, appearances: emptyAppearances(), importedPaint: new Map(), threads: [] };
     const results = new Map<string, StepResult>();
+    // The parameter steps on the path are folded first, in their order (parameters.ts): the table is design-wide, so a
+    // change appended at the end is what every step before it reads too. A step that no longer applies fails at its place.
+    const paramResults = new Map<string, StepResult>();
+    for (const step of folded.steps) {
+      if (!isParameterCommand(step.command) || folded.retracted.has(step.stepId)) continue;
+      const r = applyParameterCall(step.command, step.params, ctx.parameters, "replay");
+      if ("error" in r) paramResults.set(step.stepId, stepFailed(step, r.error).result);
+      else {
+        ctx.parameters = r.table;
+        paramResults.set(step.stepId, { stepId: step.stepId, command: step.command, status: "ok", memoHit: false });
+      }
+    }
     const run = (step: FoldedStep) => {
       let r: { result: StepResult; openSketch?: SketchState | null };
       try {
-        r = this.runStep(step, folded, ctx);
+        const done = paramResults.get(step.stepId);
+        if (done) r = { result: done };
+        else {
+          const evaluated = this.evaluated(step, ctx);
+          // A step that is gone with its sketch, its Edit Sketch session or its component is retracted (or skipped) by
+          // runStep before it reads a value: an expression that no longer evaluates there does not fail it.
+          r = !("result" in evaluated) ? this.runStep(evaluated.step, folded, ctx) : outOfScope(step, folded, ctx) ? this.runStep(step, folded, ctx) : evaluated;
+        }
       } catch (e) {
         // A step never throws out of replay: it lands as failed.
         r = stepFailed(step, describe(e));
@@ -646,7 +679,7 @@ export class Replayer {
       if (!this.hasThreadBore(live.body, t)) return [];
       return [live.name === t.body ? t : { ...t, body: live.name }];
     });
-    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
+    const state = { steps: folded.steps.map((s) => results.get(s.stepId)!), bodies: ctx.bodies, components: ctx.components, rootName: ctx.rootName, occurrences: ctx.occurrences, stepComponent: ctx.stepComponent, deletedSteps: ctx.deletedSteps, makerOf: ctx.makerOf, consumedBy, conflicts: activeConflicts, openSketch: ctx.openSketch?.stepId ?? null, sketches: ctx.sketches, decided: ctx.decided, removed: ctx.removed, canvases: ctx.canvases, metadata: ctx.metadata, parameters: ctx.parameters, contacts: ctx.contacts, threads, appearances: ctx.appearances, looks: new Map<string, BodyLooks>() };
     state.looks = this.resolveLooks({ ...state, requirements: [] }, ctx);
     // Requirements are evaluated against the end of the path, after every step (requirements.ts).
     const hasRequirements = (folded.requirements ?? []).some((r) => !folded.retracted.has(r.stepId));
@@ -1270,6 +1303,31 @@ export class Replayer {
       default:
         return stepFailed(base, `unknown component command ${step.command}`);
     }
+  }
+
+  /** The step with its expressions evaluated against the parameters (exprFields.ts), or its failure naming the value
+   *  that does not evaluate. A step without expressions comes back as it is. */
+  private evaluated(step: FoldedStep, ctx: Ctx): { step: FoldedStep } | { result: StepResult } {
+    if (!Object.hasOwn(HAND_FIELDS, step.command)) return { step };
+    const r = evaluateStep(step.command, step.params, parameterLookup(ctx));
+    if (!r.ok) return stepFailed(step, `${r.pointer.slice(1)}: \`${r.text}\`: ${r.error}`);
+    // A dimension's value of the other kind than the dimension (exprFields.ts dimensionKindProblem): a length parameter
+    // on an angle, or an angle on a length, fails the step rather than setting the number in the wrong unit.
+    const text = step.params["value"];
+    if (typeof text === "string" && (step.command === "sketch.dimension" || step.command === "sketch.toggle_driven")) {
+      const angle = step.command === "sketch.dimension"
+        ? decidedDimensionIsAngle(step.decided)
+        : (() => {
+            const c = (ctx.sketches.get(String(step.params["sketch"] ?? "")) ?? ctx.openSketch)?.model.constraints.find((x) => x.id === step.params["constraint"]);
+            return c && isDimension(c.kind) ? isAngle(c.kind) : undefined;
+          })();
+      const why = angle === undefined ? null : dimensionKindProblem(text, angle, parameterLookup(ctx));
+      if (why) return stepFailed(step, `value: \`${text}\`: ${why}`);
+    }
+    if (r.params === step.params) return { step };
+    const bad = this.valueCheck?.(step.command, r.params);
+    if (bad) return stepFailed(step, `${bad} (what its expressions come to with the parameters as they are)`);
+    return { step: { ...step, params: r.params, ...(step.decided ? { decided: dimensionValued(step, r.params) } : {}) } };
   }
 
   private runStep(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult; openSketch?: SketchState | null } {
@@ -5197,6 +5255,62 @@ function sameFace(f: { readonly center: Vec3; readonly normal: Vec3 }, g: { read
   return c <= 1e-6 && n <= 1e-6 * Math.max(1, Math.hypot(f.normal[0], f.normal[1], f.normal[2]));
 }
 
+/** Whether runStep answers `step` before it reads a value (Replayer.runStep's early returns): its component did not
+ *  build or is gone, or it edits a sketch whose Edit Sketch session was taken back or which is missing. */
+function outOfScope(step: FoldedStep, folded: Folded, ctx: Ctx): boolean {
+  const ownComp = step.component ?? ROOT_COMPONENT;
+  if (step.command !== "component.create" && ownComp !== ROOT_COMPONENT && !ctx.components.has(ownComp)) return true;
+  if (!editsSketch(step.command)) return false;
+  return sessionRetracted(folded, step) || !ctx.sketches.has(String(step.params["sketch"]));
+}
+
+/** What a named driven dimension measures now: its sketch's dimension, once the sketch has it. */
+function drivenValue(sketches: ReadonlyMap<string, Readonly<SketchState>>, table: ParamTable): Lookup {
+  return (name) => {
+    const d = drivenOf(table, name);
+    if (!d) return { error: `unknown parameter \`${name}\`` };
+    const sk = sketches.get(d.sketch);
+    const c = sk?.model.constraints.find((x) => x.id === d.constraint);
+    if (!sk || !c || !isDimension(c.kind)) return { error: `\`${name}\` is a driven dimension of sketch ${d.sketch}, measured only after it` };
+    const v = measureDimension(sk.model, c.kind);
+    // measureDimension gives an angle in radians; a parameter's angle is in degrees (porting guide §5).
+    return isAngle(c.kind) ? { value: (v * 180) / Math.PI, dims: [0, 1, 0] } : { value: v, dims: [1, 0, 0] };
+  };
+}
+
+/** The parameters' values and errors at the end of a replay (reads and replies). */
+export function parameterValues(state: Pick<ReplayState, "parameters" | "sketches">): Evaluated {
+  return evaluateTable(state.parameters, drivenValue(state.sketches, state.parameters));
+}
+
+/** The lookup a step's expressions read through: the table's values, worked out again only when another named driven
+ *  dimension has been measured since. */
+function parameterLookup(ctx: Ctx): Lookup {
+  const driven = drivenValue(ctx.sketches, ctx.parameters);
+  const known = ctx.parameters.driven.map((d) => {
+    const v = driven(d.name);
+    return "error" in v ? "-" : String(v.value);
+  }).join(",");
+  if (!ctx.paramValues || ctx.paramValues.known !== known) ctx.paramValues = { known, ev: evaluateTable(ctx.parameters, driven) };
+  const ev = ctx.paramValues.ev;
+  return (name) => ev.values.get(name) ?? { error: ev.errors.get(name) ?? `unknown parameter \`${name}\`` };
+}
+
+/** A dimension step's decision with its value as its expression comes to now: a value edit records the decided
+ *  constraint with the number of its time, and the step's expression is what the design keeps ("parameters are never
+ *  frozen"). The side it recorded (`flip`) stays; the dimension holds the magnitude. */
+function dimensionValued(step: FoldedStep, params: Record<string, unknown>): Decided {
+  const decided = step.decided!;
+  const d = decided["sketch"] as { primary?: string; constraints?: readonly SketchConstraint[] } | undefined;
+  const v = params["value"];
+  if (step.command !== "sketch.dimension" || typeof step.params["value"] !== "string" || typeof v !== "number" || !d?.primary || !Array.isArray(d.constraints)) return decided;
+  const constraints = d.constraints.map((c) => {
+    if (c.id !== d.primary || !isDimension(c.kind) || !("value" in c.kind)) return c;
+    const value = isAngle(c.kind) ? (Math.abs(v) * Math.PI) / 180 : Math.abs(v);
+    return { ...c, kind: { ...c.kind, value } } as SketchConstraint;
+  });
+  return { ...decided, sketch: { ...d, constraints } };
+}
 /** A topology moved by `m` (a reflection or a placement): the same faces, edges and corners under the same roles, their
  *  points and normals where `m` puts them (the kernel's transform keeps the order of faces). */
 function mirroredTopology(t: Topology, m: Mat34): Topology {
