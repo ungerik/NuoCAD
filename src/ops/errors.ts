@@ -46,12 +46,12 @@ function show(v: unknown): string {
   return clip(text);
 }
 
-function clip(text: string): string {
+export function clip(text: string): string {
   return text.length > SHOW_CHARS ? `${text.slice(0, SHOW_CHARS)}… (${text.length} characters)` : text;
 }
 
 /** What an error's context keeps of an input: the value when its JSON is short, else the clipped text. */
-function preview(v: unknown): unknown {
+export function preview(v: unknown): unknown {
   try {
     const text = JSON.stringify(v);
     if (text !== undefined && text.length <= SHOW_CHARS) return v;

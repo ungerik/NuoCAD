@@ -1772,12 +1772,48 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "component: id, name or 0/\"root\" (session state, appends no log entry)"
+      ],
+      "rejectedModes": [
+        "occurrence and path (placements wait for step A1)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component"
+        ],
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "component id or name (`\"root\"` or `0` for the design)"
+          },
+          "occurrence": {
+            "type": "integer",
+            "description": "not ported yet (placements wait for step A1)"
+          },
+          "path": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "not ported yet (placements wait for step A1)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.activate.parent": {
       "canonicalId": "component.activate.parent",
@@ -1786,12 +1822,18 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "activates the active component's parent (session state, appends no log entry; refused when root is active)"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.break_link": {
       "canonicalId": "component.break_link",
@@ -1856,12 +1898,65 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "name (optional, default Component1, Component2, …)",
+        "parent (optional component id or name, default active component)",
+        "activate (optional boolean, default true)"
+      ],
+      "rejectedModes": [
+        "parent_path and grounded (placements wait for step A1)",
+        "bom_quantity and virtual (BOM properties wait for step L5)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "component name (1..128 characters; default next unused Component<n>)"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "parent component id or name (`\"root\"` or `0` for the design; default active component)"
+          },
+          "parent_path": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "not ported yet (placements wait for step A1)"
+          },
+          "activate": {
+            "type": "boolean",
+            "description": "make the new component active (default true)"
+          },
+          "grounded": {
+            "type": "boolean",
+            "description": "not ported yet (grounding waits for step A1)"
+          },
+          "bom_quantity": {
+            "type": "integer",
+            "description": "not ported yet (BOM properties wait for step L5)"
+          },
+          "virtual": {
+            "type": "boolean",
+            "description": "not ported yet (virtual BOM components wait for step L5)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.cycle_color": {
       "canonicalId": "component.cycle_color",
@@ -1884,12 +1979,38 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "deletes a non-root component with its descendants, bodies, sketches, canvases and features"
+      ],
+      "rejectedModes": [
+        "deleting the root component",
+        "deleting a component from which a body still living outside was transferred"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component"
+        ],
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "non-root component id or name to delete"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.edit_in_place": {
       "canonicalId": "component.edit_in_place",
@@ -1940,12 +2061,33 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "creates one child component per body and moves each body into it as one undo unit"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "1..1000 distinct existing body names"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.hide_history": {
       "canonicalId": "component.hide_history",
@@ -2010,12 +2152,172 @@
       "namespace": "component",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "compact: counts instead of names for bodies, features, sketches and construction",
+        "bodies: with compact, keeps body names while counting the rest"
+      ],
+      "rejectedModes": [
+        "occurrences, active_path and pending_moves (placements wait for step A1)",
+        "link (linked designs wait for step A3)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "compact": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "counts of bodies, features, sketches and construction planes instead of their names (default false)"
+          },
+          "bodies": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "with compact: body names instead of their count (default false)"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the active component id"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the component id (`\"root\"` for the design, or its component.create step id)"
+                },
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "the component's name"
+                },
+                "parent": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "x-kind": "text"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "the parent component's id; null for the design"
+                },
+                "bodies": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  ],
+                  "x-kind": "union"
+                },
+                "features": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  ],
+                  "x-kind": "union"
+                },
+                "sketches": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  ],
+                  "x-kind": "union"
+                },
+                "construction": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "x-kind": "array"
+                    },
+                    {
+                      "type": "integer",
+                      "x-kind": "integer"
+                    }
+                  ],
+                  "x-kind": "union"
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array",
+                  "description": "direct child component ids in creation order"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "parent",
+                "bodies",
+                "features",
+                "sketches",
+                "construction",
+                "children"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "the design (root) and its components"
+          }
+        },
+        "required": [
+          "active",
+          "components"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.metadata": {
       "canonicalId": "component.metadata",
@@ -2066,12 +2368,63 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "transfers one or more existing bodies into a target component"
+      ],
+      "rejectedModes": [
+        "component_path and from_path (placements wait for step A1)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "bodies",
+          "component"
+        ],
+        "properties": {
+          "bodies": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "1..1000 distinct existing body names"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "destination component id or name (`\"root\"` or `0` for the design)"
+          },
+          "component_path": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "not ported yet (placements wait for step A1)"
+          },
+          "from_path": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "not ported yet (placements wait for step A1)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.move_features": {
       "canonicalId": "component.move_features",
@@ -2080,12 +2433,50 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "moves one or more features (by step id or feature name) and their produced bodies to a target component",
+        "refuses moves that would split references across components"
+      ],
+      "rejectedModes": [
+        "moving a recorded body transfer (component.move_bodies)",
+        "moving a feature whose body was transferred via component.move_bodies"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "features"
+        ],
+        "properties": {
+          "features": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "1..1000 feature step ids or names to move"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "destination component id or name (`\"root\"` or `0` for the design; default active component)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.move_sketches": {
       "canonicalId": "component.move_sketches",
@@ -2164,12 +2555,373 @@
       "namespace": "component",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "component: id, name or 0/\"root\" (default active component)",
+        "descendants: include nested child components (default true)"
+      ],
+      "rejectedModes": [
+        "about: inertia tensors wait for material.* and kernel inertia",
+        "material density, mass_g and inertia_g_mm2 (material.* not ported)",
+        "multiple placements and pending moves (occurrences wait for step A1)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text"
+              },
+              {
+                "const": 0,
+                "x-kind": "literal"
+              }
+            ],
+            "x-kind": "union"
+          },
+          "descendants": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "include child components and their descendants (default true)"
+          },
+          "about": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3,
+            "items": false,
+            "x-kind": "point3",
+            "description": "point [x, y, z] in mm for inertia calculation (not ported yet)"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "measured component id"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "component name"
+          },
+          "coordinate_frame": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "always `\"world\"`"
+          },
+          "descendants": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "whether descendant components were included"
+          },
+          "body_count": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "number of bodies measured"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "body name"
+                },
+                "component": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "owning component id"
+                },
+                "closed": {
+                  "type": "boolean",
+                  "x-kind": "flag",
+                  "description": "true for a closed solid, false for an open surface body"
+                },
+                "volume_mm3": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "volume in mm³; null for open bodies"
+                },
+                "area_mm2": {
+                  "type": "number",
+                  "x-kind": "number",
+                  "description": "surface area in mm²"
+                },
+                "center_of_mass": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable",
+                  "description": "centre of mass [x, y, z] in mm; null for open bodies"
+                },
+                "bbox": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "min": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "minimum corner [x, y, z] in mm"
+                    },
+                    "max": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3,
+                      "items": false,
+                      "x-kind": "point3",
+                      "description": "maximum corner [x, y, z] in mm"
+                    }
+                  },
+                  "required": [
+                    "min",
+                    "max"
+                  ],
+                  "x-kind": "object"
+                },
+                "faces": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "face count"
+                },
+                "edges": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "edge count"
+                }
+              },
+              "required": [
+                "name",
+                "component",
+                "closed",
+                "volume_mm3",
+                "area_mm2",
+                "center_of_mass",
+                "bbox",
+                "faces",
+                "edges"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "per-body measurements"
+          },
+          "total": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "open_bodies_skipped": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "number of open bodies excluded from volume and centre-of-mass totals"
+              },
+              "volume_mm3": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "total volume of closed bodies in mm³"
+              },
+              "area_mm2": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "total surface area of all bodies in mm²"
+              },
+              "center_of_mass": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "point3"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "volume-weighted centre of mass of closed bodies in mm; null when volume is zero"
+              },
+              "bbox": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "min": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "minimum corner [x, y, z] in mm"
+                      },
+                      "max": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "point3",
+                        "description": "maximum corner [x, y, z] in mm"
+                      }
+                    },
+                    "required": [
+                      "min",
+                      "max"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable",
+                "description": "bounding box of all bodies; null when empty"
+              },
+              "faces": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "total face count"
+              },
+              "edges": {
+                "type": "integer",
+                "x-kind": "integer",
+                "description": "total edge count"
+              }
+            },
+            "required": [
+              "open_bodies_skipped",
+              "volume_mm3",
+              "area_mm2",
+              "center_of_mass",
+              "bbox",
+              "faces",
+              "edges"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "component",
+          "name",
+          "coordinate_frame",
+          "descendants",
+          "body_count",
+          "bodies",
+          "total"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.relink": {
       "canonicalId": "component.relink",
@@ -2192,12 +2944,42 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "renames the root component or any child component"
+      ],
       "rejectedModes": [],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component",
+          "name"
+        ],
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "const": 0
+              }
+            ],
+            "description": "component id or name (`\"root\"` or `0` for the design)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "new component name (1..128 characters, no control characters)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.replace_with_link": {
       "canonicalId": "component.replace_with_link",

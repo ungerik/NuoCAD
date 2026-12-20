@@ -6,7 +6,7 @@ import type { Body, DisplayTessellation, FaceSurface, GeometryKernel, Topology, 
 import { loadableCommands, loadedParamsError, PilotCadOps, replaySteps, type DisplayBody, type Meta, type OpResult, type OpsOptions, type State } from "../ops/cadops.js";
 import { badParams, disabled, internal, type ErrorBase, type Result } from "../ops/errors.js";
 import { parseLog, serializeLog } from "../log/file.js";
-import type { Entry } from "../log/document.js";
+import { ROOT_COMPONENT, type Entry } from "../log/document.js";
 import { historyOf, isHistory, LogPlayer, type History } from "../ops/player.js";
 import type { SketchSolver } from "../sketch/solver.js";
 import { onRegistered } from "../ops/commands/index.js";
@@ -27,6 +27,8 @@ const NAMING_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.co
 export class RuntimeSession {
   /** Mesh ids the client holds: those of the last committed snapshot sent to it (the client drops the rest). */
   held = new Set<string>();
+  /** This client's active component (session state, isolated from other connected clients). */
+  activeComponent: string = ROOT_COMPONENT;
   constructor(readonly push?: (p: Pushed) => void) {}
 }
 
@@ -136,6 +138,10 @@ export class CadRuntime {
   }
 
   private answer(req: Request, session: RuntimeSession): Response {
+    // Sync this session's active component onto the open document before handling any request,
+    // so concurrent clients (UI + agent) keep independent active components.
+    this._ops.setActiveComponent(session.activeComponent);
+    session.activeComponent = this._ops.activeComponent;
     // A replay is view-only: nothing that changes the construction runs until it ends (the UI refuses first).
     if (this.replay && (req.kind === "mutate" || req.kind === "apply" || req.kind === "preview" || req.kind === "open" || req.kind === "new" || req.kind === "replay.begin")) {
       const error = this.replay.session === session ? disabled(req.kind, "a replay is running", "replay.end") : replayLocked(req.kind);
@@ -159,11 +165,13 @@ export class CadRuntime {
         return { kind: "operation", operation: typeof req.operationId === "string" ? this._ops.getOperation(req.operationId) : { status: "unknown" } };
       case "mutate": {
         const r = this.mutation(req.mutation);
+        session.activeComponent = this._ops.activeComponent;
         const snapshot = this.snapshot(session);
         return r.ok ? { kind: "mutated", ok: true, result: r.value, snapshot } : { kind: "mutated", ok: false, error: r.error, snapshot };
       }
       case "apply": {
         const r = this.mutation(req.mutation);
+        session.activeComponent = this._ops.activeComponent;
         const revision = this._ops.revision;
         return r.ok ? { kind: "applied", ok: true, result: r.value, revision } : { kind: "applied", ok: false, error: r.error, revision };
       }
@@ -216,12 +224,16 @@ export class CadRuntime {
         const ops = PilotCadOps.fromEntries(this.kernel, this.solver, parsed.log.entries.map((r) => r.entry), { ...this.options, assets });
         this._ops = ops;
         this.documents++;
+        this.primary.activeComponent = ROOT_COMPONENT;
+        for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
         session.held.clear();
         return { kind: "opened", ok: true, snapshot: this.snapshot(session), warnings };
       }
       case "new":
         this._ops = new PilotCadOps(this.kernel, this.solver, this.options);
         this.documents++;
+        this.primary.activeComponent = ROOT_COMPONENT;
+        for (const s of this.sessions) s.activeComponent = ROOT_COMPONENT;
         session.held.clear();
         return { kind: "snapshot", snapshot: this.snapshot(session) };
       case "replay.begin": {
@@ -257,6 +269,8 @@ export class CadRuntime {
         const call = growCall(e, req.fraction);
         if (!call) return { kind: "replay.grown", ok: false, error: badParams("replay.grow", "/upTo", "an extrude or fillet entry", e.kind === "op" ? e.command : e.kind) };
         const before = rp.player.at(list!, req.upTo - 1);
+        const stepComp = e.kind === "op" ? (e.component ?? ROOT_COMPONENT) : ROOT_COMPONENT;
+        before.setActiveComponent(stepComp);
         const r = this.guard(() => before.preview((m) => (call.op === "solid.extrude" ? before.solid.extrude(call.params, m) : before.solid.fillet(call.params, m))));
         if (!r.ok) return { kind: "replay.grown", ok: false, error: r.error };
         const { bodies, meshes } = this.views(r.value.bodies, session, false);
@@ -283,6 +297,10 @@ export class CadRuntime {
   /** The committed design as a client draws it. Meshes the client already holds are not sent again. */
   snapshot(session: RuntimeSession = this.primary): Snapshot {
     const shown = this.viewFor(session);
+    if (shown === this._ops) {
+      this._ops.setActiveComponent(session.activeComponent);
+      session.activeComponent = this._ops.activeComponent;
+    }
     const state: State = shown.getState();
     const steps = shown.foldedSteps();
     const sketches = shown.sketches();
@@ -353,7 +371,7 @@ export class CadRuntime {
       const extrude = builtBy.get(b.name);
       const topology = extrude?.bodies?.find((x) => x.name === b.name)?.topology ?? extrude?.topology;
       const { faces, edges, vertices } = this.refsOf(b, mesh, extrude?.stepId, topology, commit);
-      return { name: b.name, step: b.step, meshId: id, faces, edges, vertices };
+      return { name: b.name, step: b.step, meshId: id, faces, edges, vertices, ...(b.component !== undefined ? { component: b.component } : {}) };
     });
     if (commit) session.held = ids;
     return { bodies, meshes };

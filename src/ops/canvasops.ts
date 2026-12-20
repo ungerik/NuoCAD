@@ -23,7 +23,7 @@ import { badParams, type ErrorBase } from "./errors.js";
 import { NAMED_FRAMES, parseFacePlane, resolveFrame } from "./sketchplane.js";
 import type { EntityRef } from "../log/document.js";
 import { CANVAS_ASSET, canvasFrame, MAX_CANVAS_NUMBER, MAX_CANVAS_WIDTH, MIN_CANVAS_WIDTH, originPlaneName, straightenTurn, wrapAngle, type CanvasAnchor, type CanvasState, type ImageFormat } from "./canvas.js";
-import { toLocal } from "../geom/frame.js";
+import { composeFrame, toLocal } from "../geom/frame.js";
 
 export const CANVAS_KEYS = {
   "canvas.insert": ["angle", "at", "center", "flip", "frame", "name", "offset", "opacity", "path", "plane", "resolution", "width"],
@@ -258,7 +258,7 @@ export interface FaceBase {
 /** Upstream place (canvas.insert): the canvas a canvas.insert step makes, or why it makes none. `names` are the
  *  canvases' names before it (for a name the step does not record: a hand-written log). A canvas on a face (`plane:
  *  {face}`) lies on `face`, which replay located; its centre is `center`, else `at`, else the point inside the face. */
-export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, decided: unknown, names: ReadonlySet<string>, face?: FaceBase): CanvasState | { readonly error: string } {
+export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, decided: unknown, names: ReadonlySet<string>, face?: FaceBase, compFrame?: Frame): CanvasState | { readonly error: string } {
   const bad = canvasParamsError("canvas.insert", { ...p, frame: null, resolution: null });
   if (bad) return { error: bad.what };
   // The call names the face it found at the point; a step that records the point (a hand-written log) names none.
@@ -268,7 +268,8 @@ export function placeCanvas(id: string, p: Readonly<Record<string, unknown>>, de
   const onFace = parseFacePlane(p["plane"]) !== null;
   if (onFace && !face) return { error: "a canvas on a face is placed where replay finds the face" };
   const origin = onFace ? null : originPlaneName(p["plane"] ?? "XY");
-  const base = onFace ? face!.frame : origin ? NAMED_FRAMES[origin]! : resolveFrame(p["plane"])!;
+  const localBase = onFace ? face!.frame : origin ? NAMED_FRAMES[origin]! : resolveFrame(p["plane"])!;
+  const base = !onFace && compFrame ? composeFrame(compFrame, localBase) : localBase;
   const frame = canvasFrame(base, origin, typeof p["offset"] === "number" ? p["offset"] : 0);
   const at = point3(p["at"]) ?? (onFace ? face!.at : null);
   const center = point2(p["center"]) ?? (at ? toLocal(frame, at) : [0, 0]);
@@ -369,10 +370,11 @@ export function frameCanvas(c: CanvasState, decided: unknown): string | null {
 
 /** A canvas step run on the canvases (replay): the canvases changed in place, or why the step fails. `turned` is
  *  Straighten's turn (radians). */
-export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonly<Record<string, unknown>>, decided: unknown, canvases: Map<string, CanvasState>, face?: FaceBase): { readonly error: string } | { readonly turned?: number } {
+export function runCanvasStep(command: CanvasCommand, stepId: string, p: Readonly<Record<string, unknown>>, decided: unknown, canvases: Map<string, CanvasState>, face?: FaceBase, component?: string, compFrame?: Frame): { readonly error: string } | { readonly turned?: number } {
   if (command === "canvas.insert") {
-    const placed = placeCanvas(stepId, p, decided, new Set([...canvases.values()].map((c) => c.name)), face);
+    const placed = placeCanvas(stepId, p, decided, new Set([...canvases.values()].map((c) => c.name)), face, compFrame);
     if ("error" in placed) return placed;
+    if (component) placed.component = component;
     canvases.set(stepId, placed);
     return {};
   }

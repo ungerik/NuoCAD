@@ -661,21 +661,21 @@
       "id": "component.activate",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:126",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#activateComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: active component as session state (no log entry); occurrence/path wait for A1"
     },
     {
       "id": "component.activate.parent",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:133",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#activateParentComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: activate parent component (session state, no log entry)"
     },
     {
       "id": "component.break_link",
@@ -721,11 +721,11 @@
       "id": "component.create",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:109",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#createComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: component tree create (id minted by stepId, parent, activate); parent_path/grounded wait for A1, bom_quantity/virtual wait for L5"
     },
     {
       "id": "component.cycle_color",
@@ -741,11 +741,11 @@
       "id": "component.delete",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:215",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#deleteComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: delete non-root component subtree, bodies, sketches, canvases and features"
     },
     {
       "id": "component.edit_in_place",
@@ -781,11 +781,11 @@
       "id": "component.from_bodies",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:121",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#fromBodiesComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: create child component per body and transfer in one undo unit"
     },
     {
       "id": "component.hide_history",
@@ -831,11 +831,11 @@
       "id": "component.list",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:168",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/component.list.ts#componentList",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: component tree read with compact/bodies options; occurrences/active_path wait for A1, link waits for A3"
     },
     {
       "id": "component.metadata",
@@ -871,21 +871,21 @@
       "id": "component.move_bodies",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:228",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#moveBodiesComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: transfer bodies between components; component_path/from_path wait for A1"
     },
     {
       "id": "component.move_features",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:272",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#moveFeaturesComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: move features and produced bodies between components, refusing moves that split references across components"
     },
     {
       "id": "component.move_sketches",
@@ -941,11 +941,11 @@
       "id": "component.properties",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:180",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/component.properties.ts#componentProperties",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: volume, area, centre of mass, bbox and topology counts with descendants toggle; about/mass/inertia wait for material.*"
     },
     {
       "id": "component.relink",
@@ -961,11 +961,11 @@
       "id": "component.rename",
       "kind": "command",
       "source": "crates/engine/src/cmd/component.rs:210",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/cadops.ts#renameComponent",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: C1: rename root or child component"
     },
     {
       "id": "component.replace_with_link",

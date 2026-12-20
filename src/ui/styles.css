@@ -127,7 +127,9 @@ input, select, textarea { font: inherit; }
 .brow .arrow { width: 14px; flex: none; display: flex; justify-content: center; color: var(--text_dim); font-size: 9px; }
 .brow .arrow:hover { color: var(--text); }
 .brow .eye { width: 18px; flex: none; display: flex; justify-content: center; }
-.brow .radio { width: 15px; flex: none; display: flex; justify-content: center; }
+.brow .radio { width: 15px; height: 15px; flex: none; display: flex; align-items: center; justify-content: center; border: none; background: none; padding: 0; cursor: pointer; border-radius: 3px; }
+.brow .radio:hover { background: var(--hover); }
+.brow .radio:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .brow .bicon { width: 21px; flex: none; display: flex; }
 .brow .label { overflow: hidden; text-overflow: ellipsis; }
 .brow.dim .label { color: var(--text_dim); }
