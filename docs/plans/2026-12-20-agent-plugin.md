@@ -3,7 +3,7 @@
 **Status:** started 2026-12-20 at the owner's request ("start with implementation"), after #62 (agent views) landed.
 G1 (packaging, launcher, two skills with tested examples) built 2026-12-20. The owner chose a release tag (decision 1)
 and let AI workflows come first (decision 2) the same day; G2 is the tag. Listings beyond NuoCAD's own marketplace
-wait on decision 3.
+are prepared but not submitted (decision 3).
 
 ## Summary
 
@@ -73,7 +73,7 @@ three manifests carry the same name, version, description and licence; the test 
 | G3 Files on disk | `nuocad-mcp`'s file tool writes exports to a path (`file.save_mesh`, `sketch.export_dxf`), as the app's Save As does, instead of answering the bytes; MCP roots (the client's folders) as the file root where the client sends them, before the launcher's `PWD` guess | G1 | planned |
 | G4 The open tab | nothing in the plugin: V10 makes `nuocad-mcp` relay to a linked tab. The skills then say how to tell which one the agent is in, and `screenshot`'s `source: "viewport"` | agent views V9, V10 | planned |
 | G5 Exchange and hand-off | a `hand-off` skill: properties (`document.metadata.set`), requirements met, exports; STEP when milestone 4 brings it, which is what the other CAD plugins exchange | STEP export (porting guide milestone 4) | planned |
-| G6 Eval and listings | the eval of the agent-interface plan (stage 4: fixed modelling tasks scored against oracle values) run with the plugin installed; then listings beyond NuoCAD's own marketplace, with a lockfile for what the launcher installs if Anthropic's directory is one | G2; decision 3 | planned |
+| G6 Eval and listings | the eval of the agent-interface plan (stage 4: fixed modelling tasks scored against oracle values) run with the plugin installed; then every listing beyond NuoCAD's own marketplace made ready to submit: a lockfile for what the launcher installs (Anthropic's directory), a skills-only, desktop-only variant (OpenAI's directory), the plugin folder's licence and a test suite for `openai/community-plugins`. Nothing is submitted until the owner says so | G2; decision 3 | planned |
 | G7 Knowledge skills | design.md's router skills, one per knowledge domain, once `knowledge/` exists | the knowledge library | planned |
 
 ## Decisions
@@ -86,9 +86,11 @@ Taken by the owner on 2026-12-20:
 2. **AI workflows may come before the hand-testable app.** This lifts the 2026-10-19 gate for agent work: G3 to G6
    need not wait for milestone 5 (human testing).
 
-Open, for the owner:
-
-3. **Which listings, under BSL 1.1.** Checked 2026-12-20 (the owner asked for the check):
+3. **Prepare every listing, list none for now.** The owner decided on 2026-12-20: "we want to have everything
+   prepared for listings, but not list NuoCAD right now". G6 makes each route below ready to submit; no submission,
+   pull request or directory form goes out until the owner asks for that listing. One choice stays open inside it:
+   the licence of the plugin folder for `openai/community-plugins`, option (a) or (b) below, which only matters once
+   that listing is wanted. The licence check of 2026-12-20 (the owner asked for it) found:
    - **NuoCAD's own marketplace** (this repository): no gatekeeper; BSL 1.1 as it is. Built in G1.
    - **`openai/community-plugins`:** the repository is Apache-2.0, and all eight of its plugins are Apache-2.0. A
      contribution comes under OpenAI's CLA: "a perpetual, worldwide, non-exclusive, no-charge, royalty-free,

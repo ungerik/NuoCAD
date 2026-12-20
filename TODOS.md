@@ -299,14 +299,15 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
   the launcher. Left: G2 (the first release tag, so the plugin works without a checkout), G3 (exports written to disk
   by `nuocad-mcp`, MCP roots as the file root), G4 (the open tab, through agent views V10), G5 (a hand-off skill,
-  STEP), G6 (the eval, listings beyond NuoCAD's own marketplace), G7 (knowledge skills).
+  STEP), G6 (the eval; every listing beyond NuoCAD's own marketplace made ready, none submitted), G7 (knowledge skills).
 - **Why:** Coding agents find tools as plugins; the CAD plugins in `openai/community-plugins` (Fusion, NX, Physical
   Engineering) show the shape, and NuoCAD's requirements checked on replay are what they keep beside the design.
 - **Context:** Decided by the owner 2026-12-20: the server reaches users through a first release tag (`v0.1.0`), and
-  AI workflows may come before the hand-testable app, so G3 to G6 need not wait. Open: which listings under BSL 1.1
-  (the plan's decision 3: `openai/community-plugins` takes contributions under OpenAI's CLA and Apache-2.0; Anthropic's
-  directory needs a licence of any kind, exact pins and a lockfile; OpenAI's directory lists local servers as skills
-  only).
+  AI workflows may come before the hand-testable app, so G3 to G6 need not wait; and every listing is prepared but
+  NuoCAD is not listed for now (the plan's decision 3). Preparing means: a lockfile for what the launcher installs
+  (Anthropic's directory needs a licence of any kind, exact pins and a lockfile), a skills-only variant (OpenAI's
+  directory lists local servers as skills only), and for `openai/community-plugins`, which takes contributions under
+  OpenAI's CLA and Apache-2.0, a test suite and the plugin folder's licence, still the owner's choice.
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
