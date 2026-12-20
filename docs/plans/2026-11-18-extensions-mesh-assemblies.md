@@ -206,7 +206,10 @@ section "Exports written to files" below says what was built from them.
     design is saved and a file already beside it stays as it was. Exporting anyway takes an explicit export, with its
     confirm (the app) or `proceed` (an agent), as `docs/design.md` decided 2026-12-18.
 41. **Also save as files leave export records in the design file the same save writes:** the exports are made before
-    the design file is written, so the design does not count as changed right after a save.
+    the design file is written, so the design does not count as changed right after a save. *Amended the same day:* the
+    app's Save makes them after the design file is written (its folder comes from its own menu item, decision 39), so
+    the same Save writes the design file a second time with the records, of the files written only; the MCP server
+    still makes them first.
 
 ## Open, with a recommendation each
 
@@ -885,14 +888,17 @@ NuoCAD's core writes no files: every export is a read that returns the file. Two
   annotations true (`read` stays read-only, `file` is destructive). The read runs without the path; its file is written
   inside the server's root, replacing one there by one rename (upstream's `file.export`). The extension picks the format
   when none is given and must agree with one that is; the solid's name defaults to the file stem. The design's own file
-  and a folder are refused. The export record goes into the open project and reaches the disk at the next `file.save`,
-  as the app's do. `read` with a path is refused, naming the file tool (`src/ops/exportPath.ts`).
+  and a folder are refused. The export record (naming the path from the root) goes into the open project and reaches
+  the disk at the next `file.save`, as the app's do. `read` with a path is refused, naming the file tool (`src/ops/exportPath.ts`).
 - **Also save as** (`also_export`, a design property and a `file.save` param) writes `part.stl`, `part.3mf` or
   `part.step` beside `part.nuocad` at every save (`src/project/alsoExport.ts`): each made by its export read with
   default options at the revision the save wrote, a failure reported and never the save's, none for a design without a
-  body. The MCP server stages each file beside its name and renames it over once the design is written; the app writes
-  them in the folder File > Choose Folder for Also Save As… granted (`src/ui/alsoExport.ts`), then write the design
-  file again with the records. Design Properties has upstream's three checkboxes.
+  body. The MCP server stages each file beside its name and renames it over once the design is written (never over the
+  open design's own file), and runs `file.save` calls one after another, so the later design is the one left on disk.
+  The app's Save writes the design file, then the files in the folder File > Choose Folder for Also Save As… granted
+  (`src/ui/alsoExport.ts`), then the design file again with the records of the files written. A Save that a later
+  Save, or another design's Open, overtook writes nothing more, and none are written during a replay, which shows
+  another design. Design Properties has upstream's three checkboxes.
 
 Left: STEP in Also save as and in the file tool until the STEP export merges (until then a STEP ticked is reported as
 "this build cannot export STEP yet"); upstream's check that an Also save as
