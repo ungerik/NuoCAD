@@ -1,10 +1,12 @@
 # NuoCAD Contributor License Agreement
 
-Version 1.0
+Version 1.1
 
 This agreement is between you (the "Contributor") and Erik Unger (the "Maintainer"), including his
 successors and assigns and any company he controls. It covers every Contribution you submit to
-NuoCAD (https://github.com/ungerik/NuoCAD), starting with the pull request in which you agree to it.
+NuoCAD (https://github.com/ungerik/NuoCAD), including all material in the pull request where
+you agree and any later Contributions. Earlier submissions are covered only if you identify them
+in your acceptance.
 
 You keep the copyright in your Contributions. This agreement gives the Maintainer a licence to
 use them; it does not transfer ownership.
@@ -14,7 +16,8 @@ use them; it does not transfer ownership.
 - **"Contribution"**: any code, documentation, data, artwork or other material that you
   intentionally submit to NuoCAD, by pull request, patch, issue or any other means, for inclusion
   in NuoCAD.
-- **"Submit"**: to send a Contribution to the Maintainer or to the NuoCAD repository in any form.
+  This excludes material you clearly mark as excluded from the Contribution and third-party
+  material you identify as supplied under its own licence. Those terms continue to apply.
 
 ## 2. Copyright licence
 
@@ -28,10 +31,11 @@ under, its Change License, other open source licences, and paid commercial licen
 
 ## 3. Patent licence
 
-You grant the Maintainer, and everyone who receives NuoCAD from the Maintainer, a perpetual,
-worldwide, non-exclusive, royalty-free, irrevocable patent licence to make, have made, use, sell,
-offer for sale, import and otherwise transfer your Contributions, alone or combined with NuoCAD,
-under any patent claims you can license that your Contributions infringe.
+You grant the Maintainer and all recipients of NuoCAD, including downstream recipients, a
+perpetual, worldwide, non-exclusive, royalty-free, irrevocable patent licence to make, have made,
+use, sell, offer for sale, import and otherwise transfer your Contributions. This grant covers
+only claims you can license that would necessarily be infringed by your Contribution alone or
+by its combination with NuoCAD as submitted.
 
 ## 4. Moral rights
 
@@ -42,9 +46,8 @@ Contributions against the Maintainer or anyone who receives NuoCAD from him.
 
 You confirm that:
 
-1. Each Contribution is your original work, or you have the right to submit it under this
-   agreement. If part of it comes from someone else, you say so in the pull request and name its
-   source and licence.
+1. You have authority to grant the rights in this agreement. You identify any third-party
+   material, its source, licence and applicable notices in the pull request or submission.
 2. If your employer or anyone else has rights in what you create, they have allowed you to make
    the Contribution under this agreement, or they have signed a corporate agreement with the
    Maintainer (write to erik@erikunger.com for one).
@@ -62,8 +65,9 @@ any kind.
 
 Put this sentence in the description of your first pull request, or in a comment on it:
 
-> I have read the NuoCAD Contributor License Agreement (CLA.md, version 1.0) and agree to it for
+> I have read the NuoCAD Contributor License Agreement (CLA.md, version 1.1) and agree to it for
 > this and all my future contributions to NuoCAD.
 
-That sentence, posted from your GitHub account, is your agreement. The Maintainer keeps a list of
-contributors who have agreed.
+Post the sentence yourself from your GitHub account. Each contributor agrees separately.
+The Maintainer records your account, the date, the acceptance text, a link to it and the exact
+version of this agreement. Later revisions require separate acceptance to apply to you.

@@ -38,7 +38,9 @@ TARBALL=$(npm pack --silent --pack-destination "$WORK" | tail -1)
 TARBALL="$WORK/$TARBALL"
 LISTING=$(tar -tzf "$TARBALL")
 for want in package/dist/lib/index.js package/dist/lib/ui.js package/dist/lib/worker.js package/dist/lib/sdk.js \
-  package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE; do
+  package/dist/lib/style.css package/dist/types/lib/index.d.ts package/LICENSE package/NOTICE \
+  package/licenses/LGPL-2.1.txt package/licenses/OCCT-LGPL-exception.txt package/licenses/sources.txt \
+  package/CLA.md package/CONTRIBUTING.md; do
   printf '%s\n' "$LISTING" | grep -qx "$want" || { echo "the tarball lacks $want" >&2; exit 1; }
 done
 if printf '%s\n' "$LISTING" | grep -E '^package/(src|tests|scripts|spec)/|\.wasm$' >&2; then

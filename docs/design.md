@@ -153,10 +153,10 @@ Two more, in descending order of novelty:
 - FreeCAD is a source of ideas for functionality and implementation. It is explicitly not a
   port target.
 - **No AGPL dependencies.** NuoCAD ships under the Business Source License 1.1 (free internal
-  use, a commercial licence for products that embed it; `LICENSE`), and its dependencies stay
-  permissive so that the commercial licence can let composed applications be licensed freely. MIT (replicad, three.js, Pi) and LGPL-as-a-separately-loaded-WASM-module
-  (opencascade.js, planegcs) are both fine. AGPL is not, and it rules out reusing Chili3d's
-  application layer. See the sketcher note under Approaches Considered.
+  use and commercial coverage for running NuoCAD as a feature of paid offerings, see `LICENSE`).
+  MIT dependencies (replicad, three.js, Pi) and LGPL peers (replicad-opencascadejs, planegcs)
+  are both fine. The browser distribution includes notices and sources for the LGPL peers.
+  The AGPL rules out reusing Chili3d's application layer. See the sketcher note under Approaches Considered.
 
 ## Premises
 

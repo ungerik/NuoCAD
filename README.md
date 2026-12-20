@@ -57,10 +57,10 @@ NuoCAD is built around three pillars:
   embed and extend with domain-specific commands (`defineCommand`, `registerExtension`). Aviation —
   with Wingwright Studio as the first embedding app and extension suite — is the exemplar
   customization and dogfood domain, not the scope of the core.
-- **Permissive browser-native stack.** TypeScript over `replicad` / OpenCascade WASM
+- **Browser-native stack.** TypeScript over `replicad` / OpenCascade WASM
   (`replicad-opencascadejs`), `@salusoft89/planegcs` (2D constraint solver), React, and Three.js.
-  Permissive dependencies plus LGPL WebAssembly peer modules and no AGPL dependencies, so a commercial
-  licence can grant an embedding product any licence it needs.
+  The LGPL peer packages retain their own terms under both the BSL and commercial licences.
+  See [Notices](#notices) for distribution instructions.
 
 ## Tracking SolidCraft's CAD Vocabulary
 
@@ -195,8 +195,9 @@ reference captures of upstream's app, generators, test and packaging checks), `t
 
 ## Licence & Attribution
 
-NuoCAD is licensed under the [Business Source License 1.1](LICENSE) (SPDX: `BUSL-1.1`). In short: use it
-for free, inside any company of any size, and pay only when you build NuoCAD into something you sell.
+NuoCAD is licensed under the [Business Source License 1.1](LICENSE) (SPDX: `BUSL-1.1`). Companies of any size
+can use it internally for free. A paid product or service needs commercial coverage to run NuoCAD
+as a feature for customers.
 
 ### Can I use NuoCAD for free?
 
@@ -206,29 +207,35 @@ for free, inside any company of any size, and pay only when you build NuoCAD int
 | Install it for your team or your whole company, on your machines or your own servers | Yes |
 | Modify it, extend it with your own commands, and use that version internally | Yes |
 | Connect your own AI agents to it through MCP for internal work | Yes |
-| Evaluate, test, develop against it, or fork it and share your fork | Yes |
-| Use it as an individual, a student, a researcher or a non-profit | Yes |
+| Evaluate, test, develop against it, or share a fork with the BSL attached | Yes |
+| Use it for personal projects, teaching or research | Yes |
 | Use it at a consultancy to deliver designs to your clients | Yes |
-| Build it into a product you sell, e.g. a configurator or a CAD feature in your app | No: needs a commercial licence |
+| Run it as a customer-facing configurator included in a paid subscription | No: needs a commercial licence |
 | Offer it to customers as a paid hosted service or a paid SaaS feature | No: needs a commercial licence |
-| Ship it inside paid software or hardware you distribute to customers | No: needs a commercial licence |
+| Run it as a feature of paid software or hardware on a customer’s device | No: needs a commercial licence |
 
-The exact rule is the Additional Use Grant in [LICENSE](LICENSE): production use is free except a
-"Commercial Embedding", which means offering NuoCAD, or something derived from it or combined with it, to
-third parties as part of a product or service you are paid for.
+The [Additional Use Grant](LICENSE) covers production use. You can redistribute copies under the
+BSL, including modified copies, with the licence conspicuously displayed. Redistribution alone does
+not give recipients permission to run NuoCAD as a feature of a paid offering. If you sell such a
+product, arrange coverage for your customers before deployment.
 
-Each version becomes open source under the Apache License 2.0 four years after it is published.
+Each version becomes available under the Apache License 2.0 four years after its first public
+distribution under the BSL.
 
 ### Commercial licence
 
-A commercial licence covers one product that embeds NuoCAD and is priced by quote, according to the
-product's size. Write to [erik@erikunger.com](mailto:erik@erikunger.com) with what the product does and
-how it uses NuoCAD.
+Commercial licences are quoted per product. Write to [erik@erikunger.com](mailto:erik@erikunger.com)
+with what the product does and how it uses NuoCAD.
 
 Contributions are welcome under the [Contributor License Agreement](CLA.md), which lets the commercial
 licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains it).
 
 ### Notices
+
+For browser distribution, run `bun run build:distribution` (requires network access) and publish
+the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
+is for local testing and omits the source archives. Hosts that bundle the library's peers must
+provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)
 - Files adapted from SolidCraft and upstream assets: [ATTRIBUTION.md](ATTRIBUTION.md)

@@ -30,7 +30,7 @@ scratch() {
   cp -R "$ROOT/demos" "$ROOT/docs" "$ROOT/scripts" "$ROOT/spec" "$ROOT/src" "$ROOT/tests" "$d/"
   ln -s "$ROOT/node_modules" "$d/node_modules"
   cp "$ROOT/README.md" "$ROOT/ATTRIBUTION.md" "$ROOT/CHANGELOG.md" "$ROOT/TODOS.md" "$ROOT/LICENSE" "$ROOT/NOTICE" \
-    "$ROOT/package.json" "$d/"
+    "$ROOT/CLA.md" "$ROOT/CONTRIBUTING.md" "$ROOT/AGENTS.md" "$ROOT/package.json" "$d/"
   printf '%s' "$d"
 }
 

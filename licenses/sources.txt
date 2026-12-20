@@ -1,0 +1,4 @@
+planegcs https://codeload.github.com/Salusoft89/planegcs/tar.gz/9d26baef0b240fe0eef4186d4e5e5e66ec3620b7
+replicad https://codeload.github.com/sgenoud/replicad/tar.gz/5e4ad9bb5a35bb9ae0571e91c25fa1897ba0570c
+opencascade-js https://codeload.github.com/taucad/opencascade.js/tar.gz/341fa789f49ce73db76a0209d89ae518cc64a52d
+occt https://codeload.github.com/Open-Cascade-SAS/OCCT/tar.gz/b8f597c677811d1f9f4d8a97f5ae2825c0353a42

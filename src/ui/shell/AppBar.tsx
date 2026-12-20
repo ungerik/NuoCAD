@@ -72,6 +72,9 @@ export function AppBar() {
     { label: "Keyboard Shortcuts", disabled: NOT_YET },
     // The app's demo gallery: an embedding app without demos shows no such item.
     ...(demos ? [{ label: "Demos…", tip: "Watch how a part is built with each group of features, step by step; your design stays as it is", run: () => openDemos() }] : []),
+    ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
+      ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
+      : []),
     { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD: a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
   ];
   // A second click on the button that opened a menu closes it.

@@ -47,7 +47,10 @@ case "$LANE" in
     stage "type check (tsc)" bun run --silent check
     stage "vitest" bun run --silent test -- --reporter=dot
     # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served.
-    stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null && rm -rf "$out"'
+    stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
+      grep -q "licences.txt" "$out/index.html" &&
+      cat LICENSE NOTICE licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt ATTRIBUTION.md |
+        diff -Bu - "$out/licences.txt" && rm -rf "$out"'
     ;;
 esac
 case "$LANE" in

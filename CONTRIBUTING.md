@@ -9,22 +9,23 @@ Every contributor agrees to the [Contributor License Agreement](CLA.md) (CLA) on
 first pull request is merged. Put this sentence in the pull request description, or in a comment
 on it:
 
-> I have read the NuoCAD Contributor License Agreement (CLA.md, version 1.0) and agree to it for
+> I have read the NuoCAD Contributor License Agreement (CLA.md, version 1.1) and agree to it for
 > this and all my future contributions to NuoCAD.
 
-A pull request without it is not merged.
+Each contributor, including each co-author, posts their own acceptance once. Before merging,
+the maintainer checks the record for each contributor and saves new acceptances as described in
+[section 7](CLA.md#7-how-to-agree). For material first submitted elsewhere, identify that earlier
+submission in your acceptance. Reporting a bug alone requires no CLA.
 
 ### Why there is a CLA
 
-NuoCAD is published under the [Business Source License 1.1](LICENSE): free for internal use and for
-making designs, with a paid commercial licence for building NuoCAD into a product or service that
-is sold. Each version becomes open source under the Apache License 2.0 four years after it is
-published.
+The [Business Source License 1.1](LICENSE) allows internal use and making designs for free.
+Running NuoCAD as a feature of a paid product or service requires commercial coverage.
+Each version converts to Apache License 2.0 four years after its first public distribution
+under the BSL.
 
-The commercial licence only works if the maintainer can license all of NuoCAD's code, including
-yours. Without an agreement you would keep sole rights in your code. It could then only be used
-under the BSL, and a company that pays for a commercial licence would still not be allowed to use
-your part.
+The CLA lets the maintainer include your work in both the public and commercial versions of
+NuoCAD. Third-party material remains subject to its own terms.
 
 ### What the CLA does and does not do
 
@@ -32,9 +33,10 @@ your part.
   own code anywhere else, under any terms.
 - **The maintainer may license your contribution under any terms**: the BSL, the Apache License 2.0
   when a version changes over, other open source licences, and paid commercial licences.
-- **It covers patents** your contribution would otherwise infringe, so users are protected.
-- **You confirm the code is yours to give**: your own work, or material whose source and licence you
-  name. If you write code as part of your job, your employer must allow the contribution. Ask at
+- **The patent grant** covers the claims you can license described in [section 3](CLA.md#3-patent-licence).
+- **You must have authority to grant these rights.** Identify third-party sources, licences and notices.
+  The maintainer checks compatibility before merging. Review AI-assisted work and verify your rights.
+  If your employer has rights in the work, get permission. Ask at
   [erik@erikunger.com](mailto:erik@erikunger.com) for a corporate agreement.
 - **You agree once.** The sentence covers all your future pull requests.
 

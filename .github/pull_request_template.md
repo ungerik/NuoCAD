@@ -8,6 +8,6 @@
 
 ## Contributor License Agreement
 
-<!-- First pull request only: keep the sentence below to agree to CLA.md. See CONTRIBUTING.md for why. -->
-
-I have read the NuoCAD Contributor License Agreement (CLA.md, version 1.0) and agree to it for this and all my future contributions to NuoCAD.
+<!-- Each first-time contributor must personally post the acceptance sentence from CLA.md
+     section 7 here or in a comment. Prior acceptance remains on record. See CONTRIBUTING.md.
+     Identify any third-party material, its source, licence and notices. -->

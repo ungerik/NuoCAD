@@ -12,18 +12,30 @@ Licensed Work:        NuoCAD. The Licensed Work is (c) 2026 Erik Unger. Third-pa
 Additional Use Grant: You may make production use of the Licensed Work, free of
                       charge, except in a Commercial Embedding.
 
-                      A "Commercial Embedding" means offering the Licensed Work,
-                      or a work derived from it or combined with it, to third
-                      parties as part of a product or service for which you
-                      receive payment, including hosting it for third parties to
-                      use and including it in software you distribute to them.
+                      A "Commercial Embedding" is production use of the
+                      Licensed Work, including a modified version, as a
+                      functional component of a product or service offered
+                      to third parties for payment. This includes running
+                      that component on the provider's systems or on a
+                      customer's device, whether priced separately or
+                      bundled with other features.
 
-                      Hosting or using the Licensed Work within your organization
-                      is not a Commercial Embedding. Neither is using it to
-                      create designs, models, drawings or other output, including
-                      output that you sell. Your organization includes all of
-                      your affiliates under common control.
-Change Date:          Four years from the date the Licensed Work is published.
+                      You may use and host the Licensed Work for your
+                      organization's own internal purposes, including those
+                      of affiliates under common control. This permission
+                      does not cover operating a Commercial Embedding as
+                      either the provider or the customer.
+
+                      Creating designs, models, drawings or other output
+                      and selling that output or products made from it do
+                      not by themselves constitute a Commercial Embedding.
+
+                      This grant does not limit the separate rights to copy,
+                      modify, create derivative works, redistribute or make
+                      non-production use granted below.
+Change Date:          Four years after the first publicly available
+                      distribution of each specific version of the Licensed
+                      Work under this License.
 Change License:       Apache License, Version 2.0
 
 For information about alternative licensing arrangements for the Licensed Work,
