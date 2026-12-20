@@ -284,6 +284,10 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
 
 Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
 
+- **NuoCAD's own logo**: an extruded N on the accent-blue tile (`src/ui/assets/brand/logo.svg`), original artwork.
+  It is the favicon, with an Apple touch icon beside it and `favicon.ico` at the site's root (`src/ui/public/`), and it
+  replaces upstream's isometric cube as the mark in the app bar. `scripts/gen-brand-icons.sh` renders the PNG and ICO
+  from the SVG master.
 - **nuocad-bridge allows nuocad.com by default**: `https://nuocad.com` joins the dev and preview servers in the
   bridge's default `allowedOrigins` (`DEFAULT_ORIGINS`), so Agent access and Local compute (Preferences › Compute ›
   Local bridge) work from the live site without a config file. Before, the bridge refused it with a CORS error until

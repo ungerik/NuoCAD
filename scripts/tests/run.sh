@@ -177,7 +177,9 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # Value: protects=the CLI contract of every script (--help never runs the script, a mistyped flag never runs it);
 # fails_when=an entrypoint finds flags by substring or ignores unknown ones; why_new=only the extractor's flags
 # were covered; seam=none; no_claim=the wording of each usage text.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh"; do
+# gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
+# rsvg-convert and magick, so both cases pass on a runner that has neither.
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -1137,8 +1139,12 @@ REL_SHA=0123456789abcdef0123456789abcdef01234567
 # fails_when=OUT is no longer made absolute and tar -C writes it into the stage the trap deletes;
 # why_new=the fixture passed an absolute path only; seam=none; no_claim=the upload itself.
 expect "release: builds the app into one tar, at a path relative to the caller's folder as CI passes it" 0 "release $REL_SHA" -- sh -c "cd '$TMP' && '$S/build-release.sh' $REL_SHA release.tar.gz"
-expect "release: ... holding public/ alone: the app, its notices, its legal pages and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
+# Value: protects=the release carries favicon.ico at the site's root (docs/deploy.md), the icon of the legal pages, which
+# link none; fails_when=src/ui/public/ moves or vite's root changes so the build no longer copies it; why_new=the
+# release checks look only at what index.html loads; seam=none; no_claim=the icon's pixels or that browsers show it.
+expect "release: ... holding public/ alone: the app, its notices, its legal pages, its favicon.ico and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
   ! grep -v '^public/' '$TMP/release.list' && grep -qx 'public/index.html' '$TMP/release.list' &&
+  grep -qx 'public/favicon.ico' '$TMP/release.list' &&
   grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
   grep -qx 'public/legal-notice/index.html' '$TMP/release.list' && grep -qx 'public/privacy/index.html' '$TMP/release.list' &&
   grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
@@ -1150,7 +1156,7 @@ expect "release: ... whose app links nuocad.com's legal notice and privacy polic
   tar -xzf '$TMP/release.tar.gz' -C '$TMP/release' &&
   grep -rqE 'legalNotice:./legal-notice/.,privacy:./privacy/.' '$TMP/release/public/assets'"
 # Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
-# notice, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
+# notice or favicon.ico, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
 # assets/ (either quote) or missing from the build, an index.html with no script, a tar over 100 MB;
 # fails_when=one of its checks goes or no longer fails the script; why_new=the real build passes every check, so no
 # fixture reached their failures; seam=none (a stand-in bunx first on PATH); no_claim=that vite builds such output.
@@ -1165,8 +1171,10 @@ mkdir -p "$out/assets"
 echo '<script type="module" src="/assets/index-0a1b2c3d.js"></script><link rel="license" href="./licences.txt">' > "$out/index.html"
 echo 'export {}' > "$out/assets/index-0a1b2c3d.js"
 printf 'notices\nhttps://github.com/ungerik/NuoCAD/releases/tag/%s\n' "$FAKE_TAG" > "$out/licences.txt"
+echo icon > "$out/favicon.ico"
 case "$FAKE_BUILD" in
   no-notices) rm "$out/licences.txt" ;;
+  no-favicon) rm "$out/favicon.ico" ;;
   no-release) echo notices > "$out/licences.txt" ;;
   link) ln -s index-0a1b2c3d.js "$out/assets/again.js" ;;
   outside) echo '<script src="https://cdn.example.invalid/x.js"></script>' >> "$out/index.html" ;;
@@ -1182,6 +1190,7 @@ fake_release() { env PATH="$TMP/fakebin:$PATH" FAKE_BUILD="$1" FAKE_TAG="$("$S/l
 expect "release: the stand-in build passes every check" 0 "release $REL_SHA" -- fake_release ok
 expect "release: a failed build fails the release" 1 "the build failed" -- fake_release fail
 expect "release: a build without licences.txt is refused" 1 "public/licences.txt is missing" -- fake_release no-notices
+expect "release: a build without favicon.ico is refused" 1 "public/favicon.ico is missing" -- fake_release no-favicon
 expect "release: notices that do not link the source release are refused" 1 "does not link the source archives' release lgpl-sources-" -- fake_release no-release
 expect "release: a link in public/ is refused" 1 "holds something other than files and directories" -- fake_release link
 expect "release: index.html loading a file from outside assets/ is refused" 1 "loads a file from outside the build's assets/" -- fake_release outside
