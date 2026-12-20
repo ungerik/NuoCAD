@@ -342,7 +342,7 @@ describe("pointing", () => {
     const e = fakeEndpoint();
     const r = callToolResult(await callTool(viewTools(e), "view", { id: "view.pick", params: { pixels: [[480, 300], [0, 0]] } }, ctx("s1")));
     expect(e.picks[0]).toMatchObject({ session: "s1", frame: "model" });
-    expect(text(r)).toContain("0: Plate face 2 {step: s1, role: top}, edge 5");
+    expect(text(r)).toContain("0: Plate face {step: s1, role: top}, edge {step: s1, role: top_edge, index: 1}");
     expect(text(r)).toContain("1: nothing");
     expect((r.structuredContent["hits"] as unknown[])[1]).toBeNull();
     const fresh = callToolResult(await callTool(viewTools(e), "view", { id: "view.pick", params: { pixels: [[1, 1]] } }, ctx("fresh")));
@@ -388,9 +388,9 @@ describe("labels on a picture", () => {
       hidden: [],
     });
     expect(r.structured).toMatchObject({ labelled: [{ label: "F1", ref: { step: "s4", role: "top" } }, { label: "l1" }], more: 7 });
-    expect(r.text).toContain("Plate face 3 {step: s4, role: top}");
+    expect(r.text).toContain("Plate face {step: s4, role: top}"); // the ref, not the display index
     expect(r.text).toContain("sketch s9 curve l1");
-    expect(r.text).toContain("unlabelled (no room): Plate face 5");
+    expect(r.text).toContain("unlabelled (no room): Plate face 5"); // no ref: the index
     expect(r.text).toContain(`7 more seen, past the ${MAX_LABELS} labels`);
   });
 });

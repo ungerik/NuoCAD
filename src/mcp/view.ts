@@ -63,6 +63,8 @@ export interface SketchEntityRef {
 export interface PictureEntity {
   readonly kind: "body" | "face" | "edge" | "sketch_point" | "sketch_curve";
   readonly body?: string;
+  /** The face's or edge's index in the body's display mesh, as view.pick and selection.get number them; get_state's
+   *  topology may number edges otherwise, so a command takes the ref. */
   readonly index?: number;
   readonly ref?: Ref | SketchEntityRef;
 }
@@ -338,7 +340,8 @@ const KIND_HEADINGS: Readonly<Record<string, string>> = {
 function entityText(e: PictureEntity): string {
   if (e.kind === "body") return e.body ?? "";
   if (e.ref && "sketch" in e.ref) return `sketch ${e.ref.sketch} ${e.kind === "sketch_point" ? "point" : "curve"} ${e.ref.id}`;
-  return `${e.body} ${e.kind} ${e.index}${e.ref ? ` ${refText(e.ref)}` : ""}`;
+  // The ref, not the index, when there is one: the index is the display's numbering, which get_state's need not share.
+  return `${e.body} ${e.kind} ${e.ref ? refText(e.ref) : e.index}`;
 }
 
 const refText = (r: NonNullable<SelectionItem["ref"]>) => `{step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}`;
@@ -403,7 +406,8 @@ export function userViewNote(u: UserView): string | null {
   if (!u.outside && !u.hidden) return null;
   const n = u.visible + u.outside + u.hidden;
   const parts = [u.outside ? `${u.outside} outside it` : "", u.hidden ? `${u.hidden} behind other bodies or hidden` : ""].filter(Boolean);
-  return `[The user's view: of the ${n} ${n === 1 ? "body" : "bodies"} this change made or changed, ${parts.join(" and ")}${u.visible ? `, ${u.visible} in sight` : ""}. To show the user the work, view.fit with target "user", the refs and a short why.]`;
+  const how = [u.outside ? `view.fit with target "user", the refs and a short why brings what is outside into the user's view` : "", u.hidden ? `what is behind other bodies may show from another side (view.apply with target "user"), or say where it is` : ""].filter(Boolean);
+  return `[The user's view: of the ${n} ${n === 1 ? "body" : "bodies"} this change made or changed, ${parts.join(" and ")}${u.visible ? `, ${u.visible} in sight` : ""}. To show the user the work: ${how.join("; ")}.]`;
 }
 
 async function selectionResult(endpoint: ViewEndpoint): Promise<ToolResult> {
@@ -531,7 +535,9 @@ export function viewTools(endpoint: ViewEndpoint | null): Tool[] {
         if ("structured" in r) return r;
         return guarded("view.pick", async () => {
           const a = await e.pick(r);
-          const lines = a.hits.map((h, i) => `${i}: ${h ? `${h.body}${h.face !== null ? ` face ${h.face}${h.face_ref ? ` ${refText(h.face_ref)}` : ""}` : ""}${h.edge !== undefined ? `, edge ${h.edge}${h.edge_ref ? ` ${refText(h.edge_ref)}` : ""}` : ""}${h.vertex !== undefined ? `, corner ${h.vertex}${h.vertex_ref ? ` ${refText(h.vertex_ref)}` : ""}` : ""} at [${h.point.map((v) => round(v)).join(", ")}]` : "nothing"}`);
+          // The ref, not the index, when there is one (entityText says why).
+          const named = (index: number, ref: Ref | undefined) => (ref ? refText(ref) : String(index));
+          const lines = a.hits.map((h, i) => `${i}: ${h ? `${h.body}${h.face !== null ? ` face ${named(h.face, h.face_ref)}` : ""}${h.edge !== undefined ? `, edge ${named(h.edge, h.edge_ref)}` : ""}${h.vertex !== undefined ? `, corner ${named(h.vertex, h.vertex_ref)}` : ""} at [${h.point.map((v) => round(v)).join(", ")}]` : "nothing"}`);
           return { structured: a, text: lines.join("\n") };
         });
       },
