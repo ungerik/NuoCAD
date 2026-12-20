@@ -4753,7 +4753,7 @@ function boundaryLoopSurface(frame: Frame, sides: readonly { readonly chain: Seg
       }
       for (const c of curves) loop.push(...c.edges);
     }
-    let face = planarFill(loop, temps);
+    let face = planarFill(loop, temps, true);
     if (!face) throw new KernelFailure("boundary", "the curves do not close one flat loop: list them in loop order", summary);
     // Facing along the sketch's normal, as a patch of the sketch's regions does.
     const flat = cast(face as never) as unknown as ReplicadFace;
@@ -4883,7 +4883,7 @@ function boundaryNetworkSurface(u: readonly NetworkCurve[], v: readonly NetworkC
       const innerPoint = inner.find((c) => c.point);
       if (innerPoint) throw new KernelFailure("boundary", `${innerPoint.label} is a point: only an outer curve may collapse to one`, summary);
       const boundaryEdges = outer.flatMap((c) => c.edges);
-      let flat: Occ | null = outer.some((c) => c.point) ? null : planarFill(boundaryEdges, temps);
+      let flat: Occ | null = outer.some((c) => c.point) ? null : planarFill(boundaryEdges, temps, true);
       if (flat && inner.length) {
         const plane = cast(flat as never) as unknown as ReplicadFace;
         wrappers.push(plane);
@@ -7052,12 +7052,17 @@ function closedLoop(ends: readonly (readonly [Vec3, Vec3])[]): number[] | null {
   return dist(at, ends[0]![0]) < tol ? order : null;
 }
 
-/** The plane a loop of edges (in loop order) lies in, filled: one flat face, or null when the loop is not planar. */
-function planarFill(edges: readonly Occ[], temps: Occ[]): Occ | null {
+/** The plane a loop of edges lies in, filled: one flat face, or null when the loop is not planar. `valid` also refuses
+ *  a face OCCT's checker finds broken (a boundary patch's loop that still does not close); a blend reads a folded loop's
+ *  face itself, by its area. */
+function planarFill(edges: readonly Occ[], temps: Occ[], valid = false): Occ | null {
   const o = occ();
   const wire = new o.BRepBuilderAPI_MakeWire();
   temps.push(wire);
-  for (const e of edges) {
+  // Added end to end: MakeWire skips an edge that does not meet the wire so far, and the next one that does sets it done
+  // again, so a side of several edges given against the loop would leave a hole in it (the final review of the surfaces
+  // slices: a two-curve boundary 262.5 mm² for 250, an edge short).
+  for (const e of chainedEdges(edges)) {
     const edge = o.TopoDS.Edge(e);
     temps.push(edge);
     wire.Add(edge);
@@ -7070,7 +7075,42 @@ function planarFill(edges: readonly Occ[], temps: Occ[]): Occ | null {
   if (!face.IsDone()) return null;
   const f = face.Face();
   temps.push(f);
-  return f;
+  if (!valid) return f;
+  // A loop that still does not close makes no face: an open wire's fill is no valid face.
+  const check = cast(f as never) as unknown as Shape3D;
+  try {
+    return validShape(check) ? f : null;
+  } finally {
+    free(check as never);
+  }
+}
+
+/** `edges` in the order they meet end to end, each next the one whose end lies nearest the chain's free end, from the
+ *  first; the way each runs is MakeWire's to settle. */
+function chainedEdges(edges: readonly Occ[]): Occ[] {
+  const ends = edges.map((e) => {
+    const w = cast(e as never) as unknown as ReplicadEdge;
+    try {
+      return [tuple(w.pointAt(0)), tuple(w.pointAt(1))] as const;
+    } finally {
+      free(w);
+    }
+  });
+  if (edges.length < 3) return [...edges];
+  const left = edges.map((_, k) => k).slice(1);
+  const order = [0];
+  let at = ends[0]![1];
+  while (left.length) {
+    let best = 0, bestD = Infinity, bestFar: Vec3 = at;
+    left.forEach((k, i) => {
+      const [p, q] = ends[k]!;
+      const dp = dist(p, at), dq = dist(q, at);
+      if (Math.min(dp, dq) < bestD) (bestD = Math.min(dp, dq)), (best = i), (bestFar = dp <= dq ? q : p);
+    });
+    order.push(left.splice(best, 1)[0]!);
+    at = bestFar;
+  }
+  return order.map((k) => edges[k]!);
 }
 
 /** Points a crowned fill passes through (upstream fill_loop's crown): on a 5 × 5 grid over the loop's box in the plane
@@ -7389,12 +7429,27 @@ interface ExtendContext {
 
 /** Sewn faces as a surface body: one shell as it is, several a compound of shells. */
 function sheetOf(sewn: Occ, temps: Occ[]): Shape3D {
+  const o = occ();
   const shells = explore(sewn, "TopAbs_SHELL");
   temps.push(...shells);
-  if (shells.length) return cast(compoundOf(shells, temps) as never) as unknown as Shape3D;
-  const faces = explore(sewn, "TopAbs_FACE");
-  temps.push(...faces);
-  return shellOf(faces);
+  // A face sewing left on its own comes back loose, outside every shell (a body of two separate sheets, one of them
+  // extended): it stays, a sheet of its own, as in closedShellsSolid.
+  const loose: Occ[] = [];
+  const ex = new o.TopExp_Explorer(sewn, o.TopAbs_ShapeEnum.TopAbs_FACE, o.TopAbs_ShapeEnum.TopAbs_SHELL);
+  try {
+    for (; ex.More(); ex.Next()) loose.push(ex.Current());
+  } finally {
+    ex.delete();
+  }
+  temps.push(...loose);
+  if (!shells.length) return shellOf(loose);
+  const pieces = [...shells];
+  for (const f of loose) {
+    const shell = shellOf([f]);
+    temps.push(shell as unknown as Occ);
+    pieces.push(shell.wrapped as unknown as Occ);
+  }
+  return cast(compoundOf(pieces, temps) as never) as unknown as Shape3D;
 }
 
 type Side = "u-" | "u+" | "v-" | "v+";
@@ -7443,10 +7498,18 @@ function uvSide(face: Occ, edge: Occ): Side | null {
   const box = uvBox(face);
   const uv = edgeUV(face, edge);
   const eu = 1e-6 * Math.max(1, box.UMax - box.UMin), ev = 1e-6 * Math.max(1, box.VMax - box.VMin);
-  if (uv.every(([u]) => Math.abs(u - box.UMin) < eu)) return "u-";
-  if (uv.every(([u]) => Math.abs(u - box.UMax) < eu)) return "u+";
-  if (uv.every(([, v]) => Math.abs(v - box.VMin) < ev)) return "v-";
-  if (uv.every(([, v]) => Math.abs(v - box.VMax) < ev)) return "v+";
+  // The whole side, end to end: an edge along part of it (a trapezoid's short side) is a trimmed edge, as upstream
+  // reads it (surface_extend.rs); grown as a side it would grow the whole side.
+  // A closed edge (a cylinder's rim) runs round the period, whose samples the box brings back to its start.
+  const ce = cast(edge as never) as unknown as ReplicadEdge;
+  const closed = dist(tuple(ce.pointAt(0)), tuple(ce.pointAt(1))) < 1e-6;
+  free(ce);
+  const spans = (w: number[], lo: number, hi: number, e: number) => closed || (Math.min(...w) - lo < e && hi - Math.max(...w) < e);
+  const us = uv.map(([u]) => u), vs = uv.map(([, v]) => v);
+  if (us.every((u) => Math.abs(u - box.UMin) < eu) && spans(vs, box.VMin, box.VMax, ev)) return "u-";
+  if (us.every((u) => Math.abs(u - box.UMax) < eu) && spans(vs, box.VMin, box.VMax, ev)) return "u+";
+  if (vs.every((v) => Math.abs(v - box.VMin) < ev) && spans(us, box.UMin, box.UMax, eu)) return "v-";
+  if (vs.every((v) => Math.abs(v - box.VMax) < ev) && spans(us, box.UMin, box.UMax, eu)) return "v+";
   return null;
 }
 
@@ -7743,7 +7806,12 @@ function taylorStrip(face: Occ, surface: Occ, pk: Pick, side: Side, order: numbe
   const fixed = { "u-": box.UMin, "u+": box.UMax, "v-": box.VMin, "v+": box.VMax }[side];
   const along = edgeUV(face, pk.edge, 17).map(([u, v]) => (across ? v : u)).sort((a, b) => a - b);
   const columns = 17;
-  const lo = along[0]!, hi = along[along.length - 1]!;
+  // A closed edge (a cylinder's rim) runs the face's whole box: its first and last samples are one point and one
+  // parameter, so the samples' extremes would leave out the last of the 16 spans between them.
+  const e = cast(pk.edge as never) as unknown as ReplicadEdge;
+  const closedEdge = dist(tuple(e.pointAt(0)), tuple(e.pointAt(1))) <= ctx.tol;
+  free(e);
+  const [lo, hi] = closedEdge ? (across ? [box.VMin, box.VMax] : [box.UMin, box.UMax]) : [along[0]!, along[along.length - 1]!];
   const at = (w: number) => (across ? derivatives(surface, fixed, w) : derivatives(surface, w, fixed));
   const mid = at((lo + hi) / 2);
   const first = (d: ReturnType<typeof derivatives>): Vec3 => scale3(across ? d.du : d.dv, sign);

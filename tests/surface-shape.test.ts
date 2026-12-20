@@ -380,6 +380,21 @@ describe("surface.boundary", () => {
     expectClose(m.bbox.min[2], 0, 1e-3);
   });
 
+  // Value: protects=a flat network whose far u-curve and near v-curve are each two sketch lines drawn the natural way
+  // (against the loop) fills the whole 10 × 10 square; fails_when=the loop's edges go to MakeWire in each curve's own
+  // order, MakeWire skips the one that does not meet the wire yet, and the patch comes out an edge short (the final
+  // review of the surfaces slices); why_new=review fix; seam=planarFill (chainedEdges, the validity check).
+  it("fills a flat network whose sides are several curves drawn against the loop", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const s = lines(ops, "XY", [[[0, 0], [10, 0]], [[0, 10], [5, 10]], [[5, 10], [10, 10]], [[0, 0], [0, 4]], [[0, 4], [0, 10]], [[10, 0], [10, 10]]]);
+    const [a, b1, b2, c1, c2, d] = s.curves as [string, string, string, string, string, string];
+    const made = must(ops.surface.boundary({ u: [{ sketch: s.sketch, curves: [a] }, { sketch: s.sketch, curves: [b1, b2] }], v: [{ sketch: s.sketch, curves: [c1, c2] }, { sketch: s.sketch, curves: [d] }], name: "Square" }, meta(ops, "the square")));
+    expect(made.faces!.map((f) => f.role)).toEqual(["boundary"]);
+    const m = measures(ops, "Square");
+    expectClose(m.area_mm2, 100, 1e-6);
+    expect(m.edges).toBe(6);
+  });
+
   // Value: protects=upstream's a_network_takes_curves_from_several_sketches: u-curves alone loft, one named by sketch and
   // one a bare id of the last sketch, the strip between a ground line and one 10 across and 5 up is 10·√125;
   // fails_when=a bare id reads the wrong sketch; why_new=T4; seam=ReplicadKernel.boundaryNetwork (ThruSections).

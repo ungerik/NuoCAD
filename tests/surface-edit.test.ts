@@ -180,6 +180,56 @@ describe("surface.untrim", () => {
   });
 });
 
+describe("surface.extend: the final review's cases", () => {
+  // Value: protects=an extension of one sheet of a body of two separate sheets keeps the other; fails_when=the sewn
+  // result's loose face (the sheet that sewed to nothing) is dropped and the body loses a sheet, 200 → 150 mm²
+  // reported ok; why_new=review fix; seam=sheetOf.
+  it("keeps the other sheet of a two-sheet body", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Two" }, meta(ops, "two squares")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [10, 10] }, meta(ops, "one")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [20, 0], p1: [30, 10] }, meta(ops, "two")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const pair = must(ops.surface.patch({ profiles: [0, 1], name: "Pair" }, meta(ops, "both"))).feature;
+    expectClose(area(ops, "Pair"), 200, 1e-9);
+    must(ops.surface.extend({ edges: [edgeAt(ops, pair, [10, 5, 0])], distance: 5, mode: "law" }, meta(ops, "one sheet out")));
+    expectClose(area(ops, "Pair"), 250, 1e-6);
+    expect(measures(ops, "Pair").faces).toBe(3);
+  });
+
+  // Value: protects=a tangent or curvature extension of a cylinder's whole rim goes all the way round; fails_when=the
+  // strip spans the rim's samples' extremes, 15/16 of the period, and leaves a gap (1551.15 mm² for 1570.80);
+  // why_new=review fix; seam=taylorStrip (a closed edge's whole box).
+  it("goes all the way round a closed rim in modes tangent and curvature", () => {
+    for (const mode of ["tangent", "curvature"] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY", name: "C" }, meta(ops, "a circle")));
+      const c = must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "r 10")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const t = must(ops.surface.extrude({ curves: [...c.created!.curves!], distance: 20, name: "Cyl" }, meta(ops, "the wall"))).feature;
+      must(ops.surface.extend({ edges: [edgeAt(ops, t, [-10, 0, 20])], distance: 5, mode }, meta(ops, "the rim up")));
+      expectClose(area(ops, "Cyl"), 2 * Math.PI * 10 * 25, 1e-5);
+    }
+  });
+
+  // Value: protects=a natural extension of an edge along part of a side of its face's parameter box is a trimmed edge's
+  // (upstream surface_extend.rs): the trapezoid's 5 mm side moves out 2 mm and the sides beside it lengthen to meet it
+  // (84 mm²), a whole side grows by its length (95 mm²); fails_when=the part side grows the whole box side, 10 mm past
+  // the edge (95 for 84); why_new=review fix; seam=uvSide (the whole side, or a closed edge).
+  it("grows an edge along part of a side as a trimmed edge", () => {
+    for (const [at, want] of [[[0, 2.5, 0], 84], [[10, 5, 0], 95]] as const) {
+      const ops = new PilotCadOps(kernel, solver);
+      must(ops.sketch.create({ plane: "XY", name: "T" }, meta(ops, "a trapezoid")));
+      must(ops.sketch.line({ points: [[0, 0], [10, 0], [10, 10], [0, 5], [0, 0]] }, meta(ops, "its sides")));
+      must(ops.sketch.finish({}, meta(ops, "done")));
+      const t = must(ops.surface.patch({ profiles: [0], name: "Trap" }, meta(ops, "the patch"))).feature;
+      expectClose(area(ops, "Trap"), 75, 1e-9);
+      must(ops.surface.extend({ edges: [edgeAt(ops, t, [...at])], distance: 2 }, meta(ops, "one side out")));
+      expectClose(area(ops, "Trap"), want, 1e-9);
+    }
+  });
+});
+
 describe("surface.extend", () => {
   /** The 10 × 10 square on XY and its edge x = 10. */
   function square(): { ops: PilotCadOps; edge: EntityRef } {
