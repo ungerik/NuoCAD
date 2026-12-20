@@ -93,7 +93,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   filter set for text, hatching, dimension clutter, colours and layers.
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
-  (`solid.combine` and the extrude's join, cut and intersect), fillet, emboss on flat faces and
+  (`solid.combine` and the extrude's join, cut and intersect), fillet, holes (`solid.hole`: simple,
+  drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
+  threads, and sketch-point placement), emboss on flat faces and
   cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, and mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body).
@@ -124,7 +126,7 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
 
 Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 
-- **Broader 3D solid and surface modelling**: revolve, loft, sweep, hole, chamfer, shell,
+- **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
 - **Components, assemblies, parameters & mesh primitives**: component hierarchy, mirrored

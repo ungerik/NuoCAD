@@ -184,6 +184,10 @@ An engrave (`solid.engrave`, 2026-12-13) cuts as an extrude's cut does: the groo
 the tool's solid of revolution leaves where a curve starts, ends or turns a sharp corner are named by that place
 (`l1.start:wall`, `l1.end:floor`; where two curves meet, the first one's end; `s1.p2:wall` at a sharp joint inside a
 spline).
+A hole (`solid.hole`, 2026-12-18) cuts through `GeometryKernel.boolean("cut")` with a single revolved tool per hole
+site: its faces are `<makerStep>:<holeStep>:<piece>` (`bore`, `floor`, `tip`, `cbore`, `cbore:floor`, `csink`,
+`csink:wall`, `top`), or `<makerStep>:<holeStep>:point:<pointId>:<piece>` for multi-point sketch holes, so downstream
+sketches (e.g. on a counterbore floor) and fillets (e.g. on a rim edge) follow stable roles.
 The guide, §6, has the vocabulary and the open points (cap roles, blend faces).
 
 ## 5. Batch
@@ -234,15 +238,16 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-18 with `--dry-run`
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-19 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 560 tools (554 catalogue
-+ 6 non-catalogue), 96 params schemas, 458 of 554 fell
-back to a draft from the params doc (789 params were opaque and carry only a description; every draft
-validates as JSON Schema), 641,844 bytes of serialised tool definitions (637,288 earlier the same day, before the
-clearance, interference and requirement schemas and upstream's intended contacts came in; 637,816 before
-`engine.script_types` and `model.select` were classed read-only and `file.export_face_dxf` file-io; 636,876 earlier the
-same day, before the `sketch.dimension` `far` row schema; 635,826 at the pin move, before the b01cd951 ports' longer
-profiles and `inspect.measure` descriptions; 635,168 the same day before the
++ 6 non-catalogue), 97 params schemas, 457 of 554 fell
+back to a draft from the params doc (765 params were opaque and carry only a description; every draft
+validates as JSON Schema), 643,460 bytes of serialised tool definitions (641,844 on 2026-12-18 before `solid.hole`'s
+authored schema; 637,288 earlier that day, before the clearance, interference and requirement schemas and upstream's
+intended contacts came in; 637,816 before `engine.script_types` and `model.select` were classed read-only and
+`file.export_face_dxf` file-io; 636,876 earlier that day, before the `sketch.dimension` `far` row schema; 635,826
+at the pin move, before the b01cd951 ports' longer profiles and `inspect.measure` descriptions; 635,168 the same day
+before the
 `document.metadata*` schemas joined this pin; 619,044 at `0d753a90` with them; 617,425 on 2026-12-16 at `0d753a90`, before
 this pin's 10 new in-scope ids and its longer params docs; 616,693 on 2026-12-14, before `surface.extrude`
 and `surface.thicken` had authored schemas; 616,552 that day before emboss round a cylinder wall; 613,656 before the extrude extents (`through_all`, `to`, `distance2`, `taper`); 608,563 before `canvas.decal`

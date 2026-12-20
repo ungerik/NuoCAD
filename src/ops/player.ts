@@ -84,6 +84,8 @@ export interface Fingerprint {
   /** The design properties (metadata.ts), when the design has any: the metadata object as saved. Absent without them, so
    *  a golden file of a design without them reads as before. */
   readonly metadata?: Readonly<Record<string, unknown>>;
+  /** Cosmetic tapped threads recorded on live bodies (solid.hole). Absent without them. */
+  readonly threads?: readonly { readonly step: string; readonly body: string; readonly designation: string; readonly drill_diameter: number; readonly start: number; readonly end: number; readonly hand: string; readonly class?: string }[];
 }
 
 export function fingerprint(ops: PilotCadOps): Fingerprint {
@@ -106,6 +108,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     ...(s.canvases.length ? { canvases: s.canvases.map((c) => ({ id: c.id, name: c.name, asset: c.asset, visible: c.visible, locked: c.locked, anchored: c.anchored, corners: c.corners.flat() })) } : {}),
     ...(s.metadata ? { metadata: s.metadata } : {}),
     ...(s.requirements ? { requirements: s.requirements } : {}),
+    ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}) })) } : {}),
   };
 }
 
@@ -146,6 +149,7 @@ export function compareFingerprints(want: Fingerprint, got: Fingerprint, tol: To
   exact("sketches", want.sketches, got.sketches);
   exact("design properties", want.metadata ?? {}, got.metadata ?? {});
   exact("requirements", want.requirements ?? {}, got.requirements ?? {});
+  exact("threads", want.threads ?? [], got.threads ?? []);
   const shown = (f: Fingerprint) => (f.canvases ?? []).map(({ corners: _c, ...rest }) => (void _c, rest));
   exact("canvases", shown(want), shown(got));
   for (const w of want.canvases ?? []) {

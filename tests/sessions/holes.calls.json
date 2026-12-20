@@ -1,0 +1,25 @@
+{
+  "description": "Holes (K4 of extensions-mesh-assemblies, upstream solid.hole at b01cd951): a 100 x 50 x 20 mounting plate; a blind 118 deg drilled hole; an ISO 273 M5 normal clearance hole with an ISO 4762 socket-head counterbore; an M4 close clearance hole with an ISO 10642 countersunk head; a cosmetic M8-6H blind tapped hole (tabulated tap drill, thread recorded and not modelled), amended to M10, undone and redone; a face sketch placing two through-all counterbores at standalone points; refusals for modeled: true, an unknown key and a counterbore deeper than the plate; body rename keeping cosmetic thread tracking.",
+  "calls": [
+    { "intent": "the plate sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "100 x 50 outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [100, 50] } } },
+    { "intent": "finish plate sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "extrude 20 mm plate", "call": { "op": "solid.extrude", "params": { "distance": 20, "name": "Plate" } } },
+    { "intent": "blind 6 mm drilled hole", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 25, 20], "diameter": 6, "depth": 10, "tip_angle": 118 } } },
+    { "intent": "M5 ISO 273 clearance hole with ISO 4762 counterbore", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [35, 25, 20], "clearance": "M5", "head": "ISO 4762" } } },
+    { "intent": "M4 close clearance hole with ISO 10642 countersink", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [55, 25, 20], "clearance": "M4", "fit": "close", "head": "ISO 10642" } } },
+    { "intent": "M8-6H cosmetic blind tapped hole", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [75, 25, 20], "thread": "M8", "thread_class": "6H", "depth": 12, "tip_angle": 118 } } },
+    { "intent": "amend tapped hole to M10", "call": { "op": "amend", "stepId": "$7", "params": { "thread": "M10" } } },
+    { "intent": "undo M10 back to M8", "call": { "op": "undo" } },
+    { "intent": "redo back to M10", "call": { "op": "redo" } },
+    { "intent": "sketch on top face for bolt pattern", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$3", "role": "top" } }, "name": "BoltPattern" } } },
+    { "intent": "first mount point", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [90, 12] } } },
+    { "intent": "second mount point", "call": { "op": "sketch.edit", "command": "sketch.point", "params": { "point": [90, 38] } } },
+    { "intent": "finish bolt pattern sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "through-all counterbores at both sketch points", "call": { "op": "execute", "id": "solid.hole", "params": { "sketch": "$11", "diameter": 5, "type": "counterbore", "cb_diameter": 9, "cb_depth": 4 } } },
+    { "intent": "refuse modeled thread", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "thread": "M6", "modeled": true, "depth": 10 } } },
+    { "intent": "refuse unknown key", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "diameter": 5, "dpeth": 8 } } },
+    { "intent": "refuse through-all counterbore deeper than plate", "refused": "BadParams", "call": { "op": "execute", "id": "solid.hole", "params": { "position": [15, 10, 20], "diameter": 5, "type": "counterbore", "cb_diameter": 10, "cb_depth": 22 } } },
+    { "intent": "rename plate", "call": { "op": "amend", "stepId": "$3", "params": { "name": "MountingPlate" } } }
+  ]
+}

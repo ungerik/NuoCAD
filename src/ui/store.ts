@@ -160,6 +160,53 @@ export type Dialog =
       readonly editing?: string;
     }
   | {
+      /** Hole (dialogs.rs Kind::Hole, dialogs_hole.rs): Placement (Point on Face or From Sketch), Hole Type (Simple,
+       *  Counterbore, Countersink), Hole Tap Type (Simple, Clearance with ISO 273 size/fit/screw head, Tapped with
+       *  thread size/class/hand/depth), Extents (Distance, To Object, All), and Drill Point (Flat or Angle). */
+      readonly kind: "hole";
+      readonly placement: "point" | "sketch";
+      readonly position: readonly [number, number, number] | null;
+      readonly positionLabel: string | null;
+      readonly sketch: string | null;
+      readonly points: readonly string[];
+      readonly flip: boolean;
+      readonly holeType: "simple" | "counterbore" | "countersink";
+      readonly tapType: "simple" | "clearance" | "tapped";
+      readonly extent: "distance" | "to" | "all";
+      readonly angled: boolean;
+      readonly diameter: string;
+      readonly depth: string;
+      readonly to: {
+        readonly ref:
+          | { readonly face: { readonly step: string; readonly role: string } }
+          | { readonly vertex: { readonly step: string; readonly role: string } }
+          | { readonly point: readonly [number, number, number] };
+        readonly label: string;
+      } | null;
+      readonly pickTo?: boolean;
+      readonly tipAngle: string;
+      readonly cbDiameter: string;
+      readonly cbDepth: string;
+      readonly csDiameter: string;
+      readonly csAngle: string;
+      readonly headClearance: string;
+      readonly clearanceSize: string;
+      readonly clearanceFit: "close" | "normal" | "loose";
+      readonly head: "" | "ISO 4762" | "ISO 7380-1" | "ISO 10642";
+      readonly headGap: string;
+      readonly thread: string;
+      readonly threadClass: string;
+      readonly threadFullDepth: boolean;
+      readonly threadDepth: string;
+      readonly hand: "right" | "left";
+      /** API-authored placement/series fields preserved on Edit Hole until the user changes placement or thread. */
+      readonly fromPosition?: true | undefined;
+      readonly direction?: readonly [number, number, number] | undefined;
+      readonly single?: true | undefined;
+      readonly series?: string | undefined;
+      readonly editing?: string;
+    }
+  | {
       /** Combine (dialogs.rs Kind::Combine): Target Body, Tool Bodies, Operation (Join, Cut, Intersect) and Keep Tools;
        *  `active` is the input a body pick goes to. */
       readonly kind: "combine";

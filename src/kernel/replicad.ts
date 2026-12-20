@@ -1267,9 +1267,18 @@ export class ReplicadKernel implements GeometryKernel {
             const d = sub(p, axisAt), a = dot(d, axisDir), r = Math.hypot(...add(d, axisDir, -a));
             return [axis.origin[0] + along[0] * a + perp[0] * r, axis.origin[1] + along[1] * a + perp[1] * r];
           };
+          const revolved = section.segments.filter((s) => segmentSamples(s).some((q) => Math.abs(sideOf(q)) > tol));
+          const candidates = revolved.length ? revolved : section.segments;
           raw = faces.map((f, index) => {
             const cap = caps.find(([, c]) => (c as OcShape).IsSame(f.wrapped));
-            const role = cap ? cap[0] : `side:${nearestSegment(section.segments, back(tuple(f.pointOnSurface(0.5, 0.5)))).curveId}`;
+            let role: string;
+            if (cap) {
+              role = cap[0];
+            } else {
+              const inside = strictInsidePoint(f);
+              const sample2d = inside ? back(inside) : revolvedFacePoint2d(f, back);
+              role = `side:${nearestSegment(candidates, sample2d).curveId}`;
+            }
             return { index, role, center: tuple(f.center), normal: tuple(f.normalAt()) };
           });
           for (const [, c] of caps) (c as OcShape).delete?.();
@@ -1887,9 +1896,8 @@ function free(...xs: unknown[]): void {
   for (const x of xs) (x as { delete?: () => void } | null | undefined)?.delete?.();
 }
 
-/** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
- *  (the middle of a plate with a hole lies in the hole). */
-function insidePoint(f: ReplicadFace): Vec3 {
+/** A point verified to lie on face `f`, or null when every fixed UV sample misses (e.g. a narrow planar annulus). */
+function strictInsidePoint(f: ReplicadFace): Vec3 | null {
   const samples: [number, number][] = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25], [0.1, 0.1], [0.9, 0.9], [0.1, 0.9], [0.9, 0.1], [0.5, 0.05], [0.05, 0.5], [0.5, 0.95], [0.95, 0.5]];
   for (const [u, v] of samples) {
     const p = tuple(f.pointOnSurface(u, v));
@@ -1898,7 +1906,39 @@ function insidePoint(f: ReplicadFace): Vec3 {
     free(...found);
     if (found.length) return p;
   }
-  return tuple(f.center);
+  return null;
+}
+
+/** A 2D point in the revolved section plane for a face whose fixed UV samples missed (such as a narrow planar annulus
+ *  `cbore:floor`): average the unique edge midpoints/endpoints mapped back into the section plane, which lands at the
+ *  exact midpoint of the generating segment regardless of annulus width. */
+function revolvedFacePoint2d(f: ReplicadFace, back: (p: Vec3) => Vec2): Vec2 {
+  const edges = f.edges;
+  try {
+    const pts: Vec2[] = [];
+    const addUnique = (q: Vec2) => {
+      if (!pts.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6)) pts.push(q);
+    };
+    for (const e of edges) {
+      addUnique(back(tuple(e.pointAt(0.5))));
+      addUnique(back(tuple(e.startPoint)));
+      addUnique(back(tuple(e.endPoint)));
+    }
+    if (pts.length) {
+      let sx = 0, sy = 0;
+      for (const [x, y] of pts) (sx += x), (sy += y);
+      return [sx / pts.length, sy / pts.length];
+    }
+  } finally {
+    free(...edges);
+  }
+  return back(tuple(f.center));
+}
+
+/** A point on face `f`: the middle of its parameter range, or the first of a few other samples that lies on the face
+ *  (the middle of a plate with a hole lies in the hole). */
+function insidePoint(f: ReplicadFace): Vec3 {
+  return strictInsidePoint(f) ?? tuple(f.center);
 }
 
 /** The distinct corner points of a shape: its edges' ends. */

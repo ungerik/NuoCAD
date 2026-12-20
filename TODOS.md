@@ -40,8 +40,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
   the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
-  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); step 1 of the
-  workshop-plate slice (`solid.hole`; waits for the decision below); the extrude extents above; M2 (`MeshBody`,
+  the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
+  2026-12-18 with both face-point and sketch-point placement); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL
   and 3MF (2026-12-16). Left from its review: the Save As Mesh dialog meshes every body again when only the format,
   units or Files change (keep the print meshes per body and chord while it is open, and stop a per-body run the dialog
@@ -72,9 +72,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   **Waiting for an owner decision:**
   - ~~Follow upstream's shell redesign (#2016) or not~~: decided 2026-12-07, follow it now ("Upstream's shell
     redesign" below).
-  - Whether `solid.hole` takes sketch points as positions from its first step (the slice plan's "Decide first"):
-    yes makes step 1 larger and matches upstream's dialog; no lands face and position only, and adding sketch points
-    later is additive.
+  - ~~Whether `solid.hole` takes sketch points as positions from its first step~~: done in K4 (2026-12-18), `solid.hole`
+    takes both face points (`position`) and sketch points (`sketch` + optional `points`, `flip`, `single`).
   - Where the weekly sync runs, laptop or CI ("Sandbox the upstream build in the weekly sync").
   - Two from the `54dafd85` pin move ("Upstream changes found at 54dafd85"): finishing an open sketch implicitly
     (#19654), and whether to port Pierce (#24515). Point merging (#20489) was decided 2026-12-13, follow upstream,
@@ -100,7 +99,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) can start; M4 (mesh export) is done for STL and 3MF (2026-12-16). **C1 (components) goes first among what is open** (owner, 2026-12-01, decision 24): components are the base of assemblies (A1 to A3 wait for it) and of extensions (an extension step that makes a part owns a component; E3's open part and E4 wait for it). It waits for nothing. Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; L6 (`sketch.sweep`, planar linkage motion check) is done (2026-12-18), the rest is not built.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) can start; M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components) goes first among what is open** (owner, 2026-12-01, decision 24): components are the base of assemblies (A1 to A3 wait for it) and of extensions (an extension step that makes a part owns a component; E3's open part and E4 wait for it). It waits for nothing. Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L1 to L5 remain.
+- **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `modeled: true` and `ease_out` (waiting on `solid.thread`), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`). Expression strings for hole dimensions wait on parameters (P1).
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
 - **Cons:** Schema 2 of the log, a public SDK and a UI interface, while the UI still follows upstream.

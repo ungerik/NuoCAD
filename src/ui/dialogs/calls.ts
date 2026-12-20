@@ -6,6 +6,8 @@ import { parseAngle, parseLength } from "../sketch/snap";
 import type { Dialog, ExtrudeTo } from "../store";
 import { pickKey, type ProfilePick } from "../../sketch/profiles";
 import { V_ANGLE_MAX, V_ANGLE_MIN } from "../../ops/engrave";
+import { clearanceDiameter, clearanceSizeName, HEAD_GAP_MM, headCounterbore, headCountersink, headStandard, MIN_HOLE_ANGLE_DEG, normalizeFit, screwHeadDimensions } from "../../ops/hole";
+import { parseTappedThread } from "../../ops/threads";
 
 export function extrudeCall(d: Extract<Dialog, { kind: "extrude" }>): OpCall | string {
   const extent = d.extent ?? "distance";
@@ -189,6 +191,302 @@ export function engraveCall(d: Extract<Dialog, { kind: "engrave" }>): OpCall | s
   if (d.editing) return { op: "amend", stepId: d.editing, params: { curves: null, face: null, ...params } };
   if (!d.sketch) return "select curves: finish a sketch with the lines to engrave first";
   return { op: "execute", id: "solid.engrave", params: { sketch: d.sketch, ...params } };
+}
+
+export type HoleDialogState = Extract<Dialog, { kind: "hole" }>;
+
+/** Default state for a fresh Hole dialog (upstream dialogs.rs hole_defaults). */
+export function newHoleDialog(overrides: Partial<Omit<HoleDialogState, "kind">> = {}): HoleDialogState {
+  return {
+    kind: "hole",
+    placement: "point",
+    position: null,
+    positionLabel: null,
+    sketch: null,
+    points: [],
+    flip: false,
+    holeType: "simple",
+    tapType: "simple",
+    extent: "distance",
+    angled: true,
+    diameter: "10 mm",
+    depth: "15 mm",
+    to: null,
+    tipAngle: "118 deg",
+    cbDiameter: "16 mm",
+    cbDepth: "5 mm",
+    csDiameter: "16 mm",
+    csAngle: "90 deg",
+    headClearance: "",
+    clearanceSize: "M5",
+    clearanceFit: "normal",
+    head: "",
+    headGap: `${HEAD_GAP_MM} mm`,
+    thread: "M8",
+    threadClass: "6H",
+    threadFullDepth: true,
+    threadDepth: "10 mm",
+    hand: "right",
+    ...overrides,
+  };
+}
+
+/** Populate Edit Hole from a stored `solid.hole` step's params. */
+export function holeDialogFromParams(stepId: string, p: Record<string, unknown>): HoleDialogState {
+  const num = (v: unknown, unit: string, fallback: string) => (typeof v === "number" ? `${v} ${unit}` : fallback);
+  const useSketch = typeof p["sketch"] === "string";
+  const posArr = Array.isArray(p["position"]) && p["position"].length === 3 ? (p["position"] as [number, number, number]) : null;
+  const rawClearance = typeof p["clearance"] === "string" ? p["clearance"] : "";
+  const rawThread = typeof p["thread"] === "string" ? p["thread"] : "";
+  const tapType: HoleDialogState["tapType"] = rawThread ? "tapped" : rawClearance ? "clearance" : "simple";
+  const fit = typeof p["fit"] === "string" ? (normalizeFit(p["fit"]) ?? "normal") : "normal";
+  const rawHead = typeof p["head"] === "string" ? (headStandard(p["head"]) ?? "") : "";
+  const rawType = typeof p["type"] === "string" ? p["type"] : "";
+  const holeType: HoleDialogState["holeType"] =
+    rawType === "counterbore" || (rawHead === "ISO 4762" || rawHead === "ISO 7380-1")
+      ? "counterbore"
+      : rawType === "countersink" || rawHead === "ISO 10642"
+        ? "countersink"
+        : "simple";
+  const toRaw = p["to"] as
+    | { face?: { step?: unknown; role?: unknown }; vertex?: { step?: unknown; role?: unknown }; point?: unknown }
+    | undefined;
+  const toPt = Array.isArray(toRaw?.point) && toRaw.point.length === 3 && toRaw.point.every((x) => typeof x === "number")
+    ? (toRaw.point as [number, number, number])
+    : null;
+  const to: HoleDialogState["to"] =
+    toRaw?.face && typeof toRaw.face.step === "string" && typeof toRaw.face.role === "string"
+      ? { ref: { face: { step: toRaw.face.step, role: toRaw.face.role } }, label: toRaw.face.role }
+      : toRaw?.vertex && typeof toRaw.vertex.step === "string" && typeof toRaw.vertex.role === "string"
+        ? { ref: { vertex: { step: toRaw.vertex.step, role: toRaw.vertex.role } }, label: toRaw.vertex.role }
+        : toPt
+          ? { ref: { point: toPt }, label: `(${toPt.map((c) => Number(c.toFixed(2))).join(", ")})` }
+          : null;
+  const extent: HoleDialogState["extent"] = to || p["to"] !== undefined ? "to" : typeof p["depth"] === "number" ? "distance" : "all";
+  const clearanceSize = rawClearance ? (clearanceSizeName(rawClearance) ?? rawClearance) : "M5";
+  const gapVal = typeof p["head_gap"] === "number" && Number.isFinite(p["head_gap"]) && p["head_gap"] >= 0 ? p["head_gap"] : HEAD_GAP_MM;
+  const parsedT = rawThread ? parseTappedThread(rawThread) : null;
+  const defaultDia =
+    tapType === "clearance"
+      ? (clearanceDiameter(clearanceSize, fit) ?? 5.5)
+      : tapType === "tapped" && parsedT?.ok
+        ? parsedT.thread.tapDrill
+        : 10;
+  const cbAuto = rawHead === "ISO 4762" || rawHead === "ISO 7380-1" ? headCounterbore(rawHead, clearanceSize, gapVal) : null;
+  const csAuto = rawHead === "ISO 10642" ? headCountersink(rawHead, clearanceSize, gapVal) : null;
+  const tipVal = typeof p["tip_angle"] === "number" ? p["tip_angle"] : undefined;
+  const angled = tipVal !== undefined ? tipVal < 180 : rawType === "drilled";
+  const dirRaw = p["direction"];
+  const direction: readonly [number, number, number] | undefined =
+    Array.isArray(dirRaw) && dirRaw.length === 3 && dirRaw.every((x) => typeof x === "number" && Number.isFinite(x))
+      ? [dirRaw[0]!, dirRaw[1]!, dirRaw[2]!]
+      : dirRaw && typeof dirRaw === "object" && !Array.isArray(dirRaw) &&
+          typeof (dirRaw as Record<string, unknown>)["x"] === "number" &&
+          typeof (dirRaw as Record<string, unknown>)["y"] === "number" &&
+          typeof (dirRaw as Record<string, unknown>)["z"] === "number"
+        ? [(dirRaw as { x: number; y: number; z: number }).x, (dirRaw as { x: number; y: number; z: number }).y, (dirRaw as { x: number; y: number; z: number }).z]
+        : undefined;
+  const fromPosition = p["from_position"] === true ? true : undefined;
+  const single = p["single"] === true ? true : undefined;
+  const series = typeof p["series"] === "string" && p["series"].trim() ? p["series"].trim() : undefined;
+  return newHoleDialog({
+    placement: useSketch ? "sketch" : "point",
+    position: posArr,
+    positionLabel: posArr ? `(${posArr.map((c) => Number(c.toFixed(2))).join(", ")})` : null,
+    sketch: useSketch ? String(p["sketch"]) : null,
+    points: Array.isArray(p["points"]) ? p["points"].map(String) : [],
+    flip: p["flip"] === true,
+    holeType,
+    tapType,
+    extent,
+    angled,
+    diameter: num(p["diameter"], "mm", `${defaultDia} mm`),
+    depth: num(p["depth"], "mm", "15 mm"),
+    to,
+    tipAngle: num(tipVal !== undefined && tipVal < 180 ? tipVal : undefined, "deg", "118 deg"),
+    cbDiameter: num(p["cb_diameter"], "mm", cbAuto ? `${cbAuto[0]} mm` : "16 mm"),
+    cbDepth: num(p["cb_depth"], "mm", cbAuto ? `${cbAuto[1]} mm` : "5 mm"),
+    csDiameter: num(p["cs_diameter"], "mm", csAuto !== null ? `${csAuto} mm` : "16 mm"),
+    csAngle: num(p["cs_angle"], "deg", "90 deg"),
+    headClearance: typeof p["head_clearance"] === "number" && p["head_clearance"] > 0 ? `${p["head_clearance"]} mm` : "",
+    clearanceSize,
+    clearanceFit: fit,
+    head: rawHead,
+    headGap: num(p["head_gap"], "mm", `${HEAD_GAP_MM} mm`),
+    thread: rawThread || "M8",
+    threadClass: typeof p["thread_class"] === "string" ? p["thread_class"] : "",
+    threadFullDepth: typeof p["thread_depth"] !== "number",
+    threadDepth: num(p["thread_depth"], "mm", "10 mm"),
+    hand: p["hand"] === "left" ? "left" : "right",
+    ...(fromPosition ? { fromPosition } : {}),
+    ...(direction ? { direction } : {}),
+    ...(single ? { single } : {}),
+    ...(series ? { series } : {}),
+    editing: stepId,
+  });
+}
+
+/** The Hole dialog's call (upstream dialogs.rs Hole apply): simple, counterbore or countersink, with Simple, Clearance
+ *  (ISO 273 + optional screw head recess) or Tapped (cosmetic) sizing, placed on a face point or at sketch points. */
+export function holeCall(
+  d: HoleDialogState,
+  shown: readonly string[] | null = null,
+  sketchFaceBody: string | null = null,
+): OpCall | string {
+  const params: Record<string, unknown> = {};
+  if (d.placement === "sketch") {
+    if (!d.sketch) return "select a finished sketch with hole points";
+    params["sketch"] = d.sketch;
+    if (d.points.length) params["points"] = [...d.points];
+    if (d.single) {
+      params["single"] = true;
+      if (d.direction) params["direction"] = [...d.direction];
+    } else if (d.flip) {
+      params["flip"] = true;
+    }
+  } else {
+    if (!d.position) return "select a point on a face in the viewport";
+    params["position"] = [...d.position];
+    if (d.fromPosition) params["from_position"] = true;
+    if (d.direction) params["direction"] = [...d.direction];
+  }
+
+  // Sizing: Simple, Clearance (ISO 273 + optional screw head), or Tapped (cosmetic)
+  let headMatches = false;
+  let headCbAuto: readonly [number, number] | null = null;
+  let headCsAuto: number | null = null;
+
+  if (d.tapType === "clearance") {
+    const size = d.clearanceSize.trim();
+    const tableDia = clearanceDiameter(size, d.clearanceFit);
+    if (tableDia === null) return `Clearance size \`${size}\` is not in ISO 273 (M1.6 to M64)`;
+    params["clearance"] = size;
+    params["fit"] = d.clearanceFit;
+    const dia = parseLength(d.diameter);
+    if (dia === null || dia <= 0) return "Diameter must be a positive length such as 5.5 or 5.5 mm";
+    if (Math.abs(dia - tableDia) > 1e-6) params["diameter"] = dia;
+
+    if (d.head) {
+      const wantType = d.head === "ISO 10642" ? "countersink" : "counterbore";
+      if (wantType === d.holeType) {
+        const dim = screwHeadDimensions(d.head, size);
+        if (!dim.ok) return dim.error;
+        headMatches = true;
+        params["head"] = d.head;
+        const gap = d.headGap.trim() ? parseLength(d.headGap) : HEAD_GAP_MM;
+        if (gap === null || gap < 0) return "Head gap must be a non-negative length such as 0.5 mm";
+        if (Math.abs(gap - HEAD_GAP_MM) > 1e-6) params["head_gap"] = gap;
+        if (wantType === "counterbore") headCbAuto = headCounterbore(d.head, size, gap);
+        else headCsAuto = headCountersink(d.head, size, gap);
+      }
+    }
+  } else if (d.tapType === "tapped") {
+    const t = d.thread.trim();
+    const parsed = parseTappedThread(t);
+    if (!parsed.ok) return parsed.error;
+    params["thread"] = t;
+    if (d.series) params["series"] = d.series;
+    if (d.threadClass.trim()) params["thread_class"] = d.threadClass.trim();
+    if (d.hand === "left") params["hand"] = "left";
+    if (!d.threadFullDepth) {
+      const td = parseLength(d.threadDepth);
+      if (td === null || td <= 0) return "Thread depth must be a positive length such as 10 mm";
+      params["thread_depth"] = td;
+    }
+    const dia = parseLength(d.diameter);
+    if (dia === null || dia <= 0) return "Drill diameter must be a positive length";
+    if (Math.abs(dia - parsed.thread.tapDrill) > 1e-6) params["diameter"] = dia;
+  } else {
+    const dia = parseLength(d.diameter);
+    if (dia === null || dia <= 0) return "Diameter must be a positive length such as 10 or 10 mm";
+    params["diameter"] = dia;
+  }
+
+  // Hole Type & Recess
+  if (d.holeType === "counterbore") {
+    params["type"] = "counterbore";
+    const cbDia = parseLength(d.cbDiameter);
+    const cbDep = parseLength(d.cbDepth);
+    if (cbDia === null || cbDia <= 0) return "Counterbore diameter must be a positive length";
+    if (cbDep === null || cbDep <= 0) return "Counterbore depth must be a positive length";
+    if (!headMatches || !headCbAuto || Math.abs(cbDia - headCbAuto[0]) > 1e-6) params["cb_diameter"] = cbDia;
+    if (!headMatches || !headCbAuto || Math.abs(cbDep - headCbAuto[1]) > 1e-6) params["cb_depth"] = cbDep;
+  } else if (d.holeType === "countersink") {
+    params["type"] = "countersink";
+    const csDia = parseLength(d.csDiameter);
+    const csAng = parseAngle(d.csAngle);
+    if (csDia === null || csDia <= 0) return "Countersink diameter must be a positive length";
+    if (csAng === null || csAng <= MIN_HOLE_ANGLE_DEG || csAng >= 180) return `Countersink angle must be more than ${MIN_HOLE_ANGLE_DEG} and less than 180 deg`;
+    if (!headMatches || headCsAuto === null || Math.abs(csDia - headCsAuto) > 1e-6) params["cs_diameter"] = csDia;
+    if (!headMatches || Math.abs(csAng - 90) > 1e-6) params["cs_angle"] = csAng;
+    if (d.headClearance.trim()) {
+      const hc = parseLength(d.headClearance);
+      if (hc === null || hc < 0) return "Head clearance must be a non-negative length";
+      if (hc > 0) params["head_clearance"] = hc;
+    }
+  } else {
+    params["type"] = "simple";
+  }
+
+  // Extent & Drill Point
+  if (d.extent === "distance") {
+    const dep = parseLength(d.depth);
+    if (dep === null || dep <= 0) return "Depth must be a positive length such as 15 or 15 mm";
+    params["depth"] = dep;
+  } else if (d.extent === "to") {
+    if (!d.to) return "select the To face or corner in the viewport";
+    params["to"] = d.to.ref;
+  }
+  if (d.extent !== "all" && d.angled) {
+    const ang = parseAngle(d.tipAngle);
+    if (ang === null || ang <= MIN_HOLE_ANGLE_DEG || ang > 180) return `Drill tip angle must be more than ${MIN_HOLE_ANGLE_DEG} and at most 180 deg`;
+    params["tip_angle"] = ang;
+  }
+
+  if (d.editing) {
+    const cleared: Record<string, unknown> = {
+      position: null,
+      from_position: null,
+      sketch: null,
+      points: null,
+      flip: null,
+      single: null,
+      direction: null,
+      diameter: null,
+      clearance: null,
+      fit: null,
+      head: null,
+      head_gap: null,
+      depth: null,
+      to: null,
+      type: null,
+      tip_angle: null,
+      cb_diameter: null,
+      cb_depth: null,
+      cs_diameter: null,
+      cs_angle: null,
+      head_clearance: null,
+      thread: null,
+      series: null,
+      thread_class: null,
+      thread_depth: null,
+      hand: null,
+      ...params,
+    };
+    return { op: "amend", stepId: d.editing, params: cleared };
+  }
+  if (shown) {
+    if (!shown.length) return NO_SHOWN_BODY;
+    if (d.placement === "point") {
+      params["targets"] = [...shown];
+    } else if (sketchFaceBody) {
+      if (!shown.includes(sketchFaceBody)) return NO_SHOWN_BODY;
+      // Visible face-sketch host body: let replay target that single visible host body rather than widening to all shown.
+    } else {
+      params["targets"] = [...shown];
+    }
+  }
+  return { op: "execute", id: "solid.hole", params };
 }
 
 /** Region picks as the commands take them. */
