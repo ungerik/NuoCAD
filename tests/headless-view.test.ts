@@ -1,0 +1,154 @@
+// The picture drawn without a browser (src/view/render.ts and src/view/font.ts, docs/plans/2026-12-18-agent-views.md
+// step V4): the same labels the tab's WebGL picture gets for the same design and camera (a plate, a pin beside it and
+// a guide line, the design the V3 live check used), picks at a label's pixel that land on its entity, bodies the user
+// hid left out, and the label font's pills.
+
+import { beforeAll, describe, expect, it } from "vitest";
+import { decodeOwnPng, encodePng } from "../src/project/png.js";
+import { recordCalls } from "../src/runtime/record.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
+import tokens from "../src/ui/generated/theme-tokens.json";
+import { DEFAULT_CAMERA } from "../src/ui/viewport/camera.js";
+import { labelAnswer, pickPixels } from "../src/view/answers.js";
+import { turned } from "../src/view/cameras.js";
+import { textWidth, writeLabel, type Box, type Rgba } from "../src/view/font.js";
+import { screenFor } from "../src/view/project.js";
+import { renderScene } from "../src/view/render.js";
+import { sceneBounds, sceneOfSnapshot, type ViewScene } from "../src/view/scene.js";
+import type { LabelKind } from "../src/mcp/view.js";
+import type { Snapshot } from "../src/runtime/protocol.js";
+import { kernel, solver } from "./support.js";
+
+const W = 960, H = 600;
+
+function design(): Snapshot {
+  const r = recordCalls(kernel, solver, {
+    description: "plate, pin and a guide line",
+    calls: [
+      { intent: "plate sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "plate outline", call: { op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+      { intent: "plate", call: { op: "solid.extrude", params: { distance: 12, name: "Plate" } } },
+      { intent: "pin sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "pin outline", call: { op: "sketch.edit", command: "sketch.circle.center", params: { center: [60, 15], radius: 6 } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+      { intent: "pin", call: { op: "solid.extrude", params: { distance: 30, name: "Pin" } } },
+      { intent: "guide sketch", call: { op: "sketch.create", params: { plane: "XY" } } },
+      { intent: "guide line", call: { op: "sketch.edit", command: "sketch.line", params: { points: [[-20, -10], [80, -10]] } } },
+      { intent: "finish", call: { op: "sketch.finish", params: {} } },
+    ],
+  });
+  if (!r.ok) throw new Error(r.what);
+  const opened = new CadRuntime(kernel, solver).handle({ kind: "open", log: r.log });
+  if (opened.kind !== "opened" || !opened.ok) throw new Error("the design did not open");
+  return opened.snapshot;
+}
+
+let snapshot: Snapshot;
+beforeAll(() => {
+  snapshot = design();
+});
+
+/** The picture from a standard view with `labels` written on it, as a headless view.render draws it. */
+function picture(s: ViewScene, name: "iso" | "top", labels: LabelKind, perspective = false) {
+  const c = turned({ ...DEFAULT_CAMERA, ...(perspective ? { perspective: true, fov: 0.7 } : {}) }, name, W / H, sceneBounds(s));
+  const pic = renderScene(s, c, W, H, labels === "sketch" ? null : labels);
+  const screen = screenFor(c, W, H);
+  const taken: Box[] = [];
+  const answer = labelAnswer(labels, s, pic.pixels, screen, (tag, at) => writeLabel(pic.img, tag, at, taken));
+  return { ...pic, screen, answer };
+}
+
+const pixel = (img: Rgba, x: number, y: number) => [...img.data.subarray(4 * (y * img.width + x), 4 * (y * img.width + x) + 3)];
+const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+describe("a picture drawn without a browser", () => {
+  let s: ViewScene;
+  beforeAll(() => {
+    s = sceneOfSnapshot(snapshot);
+  });
+
+  it("numbers the faces seen from iso as the tab does, and a pick at a label's pixel lands on its face", () => {
+    const { answer, screen } = picture(s, "iso", "faces");
+    expect(answer.labelled.map((l) => [l.label, l.body, l.index])).toEqual([
+      ["F1", "Plate", 5],
+      ["F2", "Pin", 0],
+      ["F3", "Plate", 0],
+      ["F4", "Plate", 1],
+      ["F5", "Pin", 2],
+    ]);
+    expect(answer.unlabelled).toEqual([]);
+    const hits = pickPixels(answer.labelled.map((l) => l.pixel), screen, s, sceneBounds(s));
+    expect(hits.map((h) => h && [h.body, h.face])).toEqual(answer.labelled.map((l) => [l.body, l.index]));
+  });
+
+  it("labels the edges in sight and none of the plate's back corner", () => {
+    const { answer } = picture(s, "iso", "edges");
+    expect(answer.labelled).toHaveLength(11);
+    const plate = answer.labelled.filter((l) => l.body === "Plate").map((l) => l.index);
+    // Edges 4, 7 and 8 meet at the corner turned away from the iso camera; edge 10 shows a single pixel past the plate.
+    for (const back of [4, 7, 8, 10]) expect(plate).not.toContain(back);
+    expect(answer.labelled.filter((l) => l.body === "Pin").map((l) => l.index).sort()).toEqual([0, 1, 2]);
+  });
+
+  it("draws the background, the bodies and the sketch line in the theme's colours", () => {
+    const { img, answer, screen } = picture(s, "top", "sketch");
+    expect(answer.labelled.map((l) => [l.label, l.kind])).toEqual([["l1", "sketch_curve"]]);
+    expect(pixel(img, 2, 2)).toEqual(hex(tokens.dark.viewport_top));
+    // The guide line is y = -10, below the plate: a column through it, away from its label, crosses the line's colour.
+    const line = answer.labelled[0]!.pixel;
+    const column = Array.from({ length: 9 }, (_, k) => pixel(img, Math.round(line[0]) - 200, Math.round(line[1]) - 4 + k));
+    expect(column.some((p) => p.every((v, i) => Math.abs(v - hex(tokens.dark.sketch_fixed)[i]!) < 40))).toBe(true);
+    // The plate's top seen from above is a grey lit by the key light: brighter than the background, never coloured.
+    const at = screen.toPixel([20, 15, 12])!;
+    const top = pixel(img, Math.round(at.x), Math.round(at.y));
+    expect(Math.max(...top) - Math.min(...top)).toBeLessThan(16);
+    expect(top[0]!).toBeGreaterThan(hex(tokens.dark.viewport_top)[0]! + 40);
+  });
+
+  it("draws in perspective too, and encodes as a PNG the size asked for", () => {
+    const { img, answer } = picture(s, "iso", "bodies", true);
+    expect(answer.labelled.map((l) => l.label).sort()).toEqual(["Pin", "Plate"]);
+    const png = decodeOwnPng(encodePng(img.data, img.width, img.height));
+    expect([png.width, png.height]).toEqual([W, H]);
+  });
+
+  it("leaves out a body the user hid", () => {
+    const hidden = sceneOfSnapshot(snapshot, new Set(["Pin"]));
+    const { answer } = picture(hidden, "iso", "bodies");
+    expect(answer.labelled.map((l) => l.label)).toEqual(["Plate"]);
+  });
+});
+
+describe("the label font", () => {
+  const blank = (w = 120, h = 40): Rgba => ({ data: new Uint8Array(w * h * 4), width: w, height: h });
+  const lit = (img: Rgba) => {
+    const on: number[] = [];
+    for (let k = 0; k < img.width * img.height; k++) if (img.data[4 * k] === 255) on.push(k);
+    return on;
+  };
+
+  it("refuses a pill over one already written and keeps a pill inside the picture", () => {
+    const img = blank(), taken: Box[] = [];
+    expect(writeLabel(img, "F1", [20, 20], taken)).toBe(true);
+    expect(writeLabel(img, "F2", [30, 22], taken)).toBe(false);
+    expect(taken).toHaveLength(1);
+    expect(writeLabel(img, "E12", [119, 39], taken)).toBe(true);
+    const last = taken[1]!;
+    expect(last.x + last.w).toBeLessThanOrEqual(img.width);
+    expect(last.y + last.h).toBeLessThanOrEqual(img.height);
+    expect(last.w).toBe(textWidth("E12") + 10);
+  });
+
+  it("tells l from 1 and I, and draws a character outside ASCII as ?", () => {
+    const drawn = (text: string) => {
+      const img = blank();
+      writeLabel(img, text, [60, 20], []);
+      return lit(img);
+    };
+    expect(drawn("l")).not.toEqual(drawn("1"));
+    expect(drawn("l")).not.toEqual(drawn("I"));
+    expect(drawn("é")).toEqual(drawn("?"));
+    expect(drawn(" ")).toEqual([]);
+  });
+});
