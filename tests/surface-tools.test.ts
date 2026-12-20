@@ -142,6 +142,23 @@ describe("surface.unstitch and surface.reverse_normal", () => {
     expectClose(m.volume_mm3!, 1000, 1e-6);
   });
 
+  // Value: protects=an edge an unstitch opens is named on each side by its own face, so a pick of the rest's edge edits
+  // the rest; fails_when=both bodies carry the source's name for the cut edge and the edit lands on the taken body (the
+  // pass 3 review's blocker: Piece grew by 50 mm², Tube stayed); why_new=review fix; seam=unstitch's carried edges.
+  it("names the edges it opens apart on each body, so an edit of the rest's edge changes the rest", () => {
+    const { ops, tube: t } = tube();
+    const un = must(ops.surface.unstitch({ body: "Tube", faces: [{ step: t, role: "side:l1" }], name: "Piece" }, meta(ops, "one wall out")));
+    const parts = step(ops, un.feature).bodies!;
+    const roles = (name: string) => parts.find((b) => b.name === name)!.topology.edges.map((e) => e.role);
+    expect(roles("Tube").filter((r) => roles("Piece").includes(r))).toEqual([]);
+    expect(roles("Tube")).toEqual(expect.arrayContaining(["open:side:l2", "open:side:l4"]));
+    // The edges that were open in the tube keep their names, on the body that has them now.
+    expect(roles("Piece")).toEqual(expect.arrayContaining(["bottom|side:l1", "side:l1|top"]));
+    must(ops.surface.extend({ edges: [{ step: un.feature, role: "open:side:l2" }], distance: 5 }, meta(ops, "the rest's cut edge out")));
+    expectClose(measures(ops, "Tube").area_mm2, 350, 1e-6);
+    expectClose(measures(ops, "Piece").area_mm2, 100, 1e-9);
+  });
+
   // Value: protects=an unstitch that names no faces takes every face, and a solid comes apart into surfaces; fails_when=
   // the source body stays beside its pieces, or the pieces are one shell; why_new=upstream's default (every face);
   // seam=Outcome changes (the source removed).

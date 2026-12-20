@@ -947,6 +947,13 @@ export class ReplicadKernel implements GeometryKernel {
       if (all.length < 2) throw new KernelFailure("unstitch", "the body has one face: nothing to unstitch", summary);
       const chosen = pickedFaces(all.length, faces, "unstitch", summary);
       const trace = tracesOf(source);
+      // Only an edge already open in the body keeps its name. An edge the unstitch opens (between a face taken and a face
+      // left, or two faces taken) is named open:<face> on each side, so no edge name is on both bodies: a pick of the
+      // rest's edge would otherwise land on the taken body, the first of the step's bodies holding that name.
+      const sourceOpen = freeEdgeShapes(shape.wrapped as unknown as Occ);
+      const openMids = sourceOpen.map(edgeMid);
+      freeAll(sourceOpen);
+      const carried = trace.edges.filter((e) => openMids.some((m) => dist(m, e.mid) < EPS));
       // Each face taken out a sheet of its own, the sheets one body.
       // A copy of each face, so the sheets share no edge: each has its own open boundary, as upstream's bodies do.
       const sheets = chosen.map((k) => {
@@ -958,13 +965,13 @@ export class ReplicadKernel implements GeometryKernel {
       });
       const takenShape = cast(compoundOf(sheets, temps) as never) as unknown as Shape3D;
       made.push(takenShape);
-      const taken = { body: { __brand: "Body", shape: takenShape } as ReplicadBody as Body, topology: carriedTopology(takenShape, chosen.map((k) => trace.faces[k]!), trace.edges, 1e-6) };
+      const taken = { body: { __brand: "Body", shape: takenShape } as ReplicadBody as Body, topology: carriedTopology(takenShape, chosen.map((k) => trace.faces[k]!), carried, 1e-6) };
       const left = all.map((_, k) => k).filter((k) => !chosen.includes(k));
       let rest: { body: Body; topology: Topology } | null = null;
       if (left.length) {
         const restShape = shellOf(left.map((k) => all[k]!));
         made.push(restShape);
-        rest = { body: { __brand: "Body", shape: restShape } as ReplicadBody, topology: carriedTopology(restShape, left.map((k) => trace.faces[k]!), trace.edges, 1e-6) };
+        rest = { body: { __brand: "Body", shape: restShape } as ReplicadBody, topology: carriedTopology(restShape, left.map((k) => trace.faces[k]!), carried, 1e-6) };
       }
       return { taken, rest };
     } catch (e) {

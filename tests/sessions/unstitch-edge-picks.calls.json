@@ -1,0 +1,15 @@
+{
+  "description": "An edge an unstitch opens is named apart on each body (pass 3 review of the surfaces plan's slices T1–T5): a 10 mm square tube, its first wall unstitched into Piece, then the rest's cut edge (open:side:l2, beside the taken wall) extended 5 mm. The extension grows Tube, not Piece: before the fix both bodies held the cut edge as side:l1|side:l2 and the pick landed on Piece. Then the extension undone and redone.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "S" } } },
+    { "intent": "a 10 mm square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [10, 10] } } },
+    { "intent": "done sketching", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "four walls 10 mm up: an open tube", "call": { "op": "execute", "id": "surface.extrude", "params": { "sketch": "$0", "distance": 10, "name": "Tube" } } },
+    { "intent": "the first wall out into a body of its own", "call": { "op": "execute", "id": "surface.unstitch", "params": { "body": "Tube", "faces": [{ "step": "$3", "role": "side:l1" }], "name": "Piece" } } },
+    { "intent": "the rest's cut edge beside the taken wall, 5 mm out", "call": { "op": "execute", "id": "surface.extend", "params": { "edges": [{ "step": "$4", "role": "open:side:l2" }], "distance": 5 } } },
+    { "intent": "Tube's three walls, the second 5 mm wider (the golden file holds the areas: Tube 350 mm², Piece 100 mm²)", "read": "inspect.measure", "params": { "body": "Tube" }, "expect": { "bodies": [{ "name": "Tube", "measures": { "faces": 3 } }] } },
+    { "intent": "Piece is still one 10 × 10 wall", "read": "inspect.measure", "params": { "body": "Piece" }, "expect": { "bodies": [{ "name": "Piece", "measures": { "faces": 1 } }] } },
+    { "intent": "the extension undone", "call": { "op": "undo" } },
+    { "intent": "and done again", "call": { "op": "redo" } }
+  ]
+}

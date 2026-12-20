@@ -2139,7 +2139,9 @@ export class Replayer {
           return this.buildBodies(step, ctx, key, [body.name, other.name], () => {
             const a = this.kernel.trim(named(body), cutWith(other), keepOf(keep));
             const b = this.kernel.trim(named(other), cutWith(body), keepOf(keepWith));
-            if (!stitch) return { changes: [{ name: body.name, maker: body.maker, ...a }, { name: other.name, maker: other.maker, ...b }], primary: body.name };
+            // Each piece's roles qualified by its body's maker, as a stitch's are: two sheets of the same shape (two walls)
+            // would otherwise both hold side:l1 and trim:side:l1, and a pick of the second would edit the first.
+            if (!stitch) return { changes: [{ name: body.name, maker: body.maker, body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { name: other.name, maker: other.maker, body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }], primary: body.name };
             // Sewn into the body, `with` gone into it (upstream: refused where the pieces share no edge).
             const sewn = this.kernel.stitch([{ body: a.body, topology: qualifiedTopology(ctx, body.maker, a.topology) }, { body: b.body, topology: qualifiedTopology(ctx, other.maker, b.topology) }], 0);
             const before = this.kernel.openEdges(a.body) + this.kernel.openEdges(b.body);

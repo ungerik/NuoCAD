@@ -90,6 +90,26 @@ describe("surface.trim", () => {
     expectClose(area(ops, "Floor"), 100 + bent, 1e-9);
   });
 
+  // Value: protects=two sheets of the same shape trimmed by each other, not stitched, name their faces and edges apart
+  // (each by its body's maker, as a stitch does), so a pick on the second edits the second; fails_when=both hold
+  // trim:side:l1 and the extension of B's cut edge grows A; why_new=review fix (pass 3 found it beside the unstitch
+  // blocker); seam=qualifiedTopology on the mutual trim's pieces.
+  it("names two like walls trimmed by each other apart, so an edit of the second's edge changes the second", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    wall(ops, "A", [[-15, 0], [15, 0]]);
+    wall(ops, "B", [[0, -15], [0, 15]]);
+    const cut = must(ops.surface.trim({ body: "A", with: "B", keep: [10, 0, 0], keep_with: [0, 10, 0] }, meta(ops, "each other")));
+    const parts = ops.getState().steps.find((s) => s.stepId === cut.feature)!.bodies!;
+    const roles = (name: string) => parts.find((b) => b.name === name)!.topology;
+    const a = roles("A"), b = roles("B");
+    expect([...a.faces, ...a.edges].map((x) => x.role).filter((r) => [...b.faces, ...b.edges].some((x) => x.role === r))).toEqual([]);
+    const bCut = b.edges.find((e) => e.role.endsWith(":trim:side:l1"))!;
+    expectClose(area(ops, "A"), 300, 1e-9);
+    must(ops.surface.extend({ edges: [{ step: cut.feature, role: bCut.role }], distance: 5 }, meta(ops, "B's cut edge out")));
+    expectClose(area(ops, "A"), 300, 1e-9);
+    expectClose(area(ops, "B"), 400, 1e-9);
+  });
+
   // Value: protects=a plane through a curved sheet, and sketch curves swept along the sketch's normal, keeping several
   // regions; fails_when=the slanted cut is measured wrong or a region beside the kept ones survives; why_new=T2;
   // seam=trimCutter (plane, curves).
