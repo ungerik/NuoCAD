@@ -46,11 +46,15 @@ case "$LANE" in
   unit|all)
     stage "type check (tsc)" bun run --silent check
     stage "vitest" bun run --silent test -- --reporter=dot
-    # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served.
+    # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served. Its licences.txt is the
+    # notices as they are, then the link to the source archives' GitHub release (vite.config.ts, scripts/lgpl-sources.sh).
     stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
       grep -q "licences.txt" "$out/index.html" &&
+      sed "/^Source archives (the libraries above/,\$d" "$out/licences.txt" > "$out/notices.txt" &&
       cat LICENSE NOTICE licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt ATTRIBUTION.md |
-        diff -Bu - "$out/licences.txt" && rm -rf "$out"'
+        diff -Bu - "$out/notices.txt" &&
+      grep -qx "https://github.com/ungerik/NuoCAD/releases/tag/$(scripts/lgpl-sources.sh tag)" "$out/licences.txt" &&
+      { ! grep -rqF "/legal-notice/" "$out/assets" || { echo "a plain build links nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } && rm -rf "$out"'
     ;;
 esac
 case "$LANE" in

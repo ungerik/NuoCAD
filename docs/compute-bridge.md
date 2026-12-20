@@ -168,7 +168,7 @@ running, stops the programs it started (only those), and exits.
   `Access-Control-Allow-Origin`, so the page sees only a CORS failure: the bridge's terminal names the refused origin
   and says to add it to `allowedOrigins` (a refused Host is named there too). The default list is the app's dev and
   preview servers (`http://localhost:5173`, `http://127.0.0.1:5173`, ports 4173 too); add the hosted app's origin in
-  the config. A request with no `Origin` comes from a local program, not a web page; it still needs the token.
+  the config (`https://nuocad.com` for nuocad.com, docs/deploy.md). A request with no `Origin` comes from a local program, not a web page; it still needs the token.
   Preflights are answered for allowed origins, with `Access-Control-Allow-Private-Network: true` for browsers that
   send the older Private Network Access preflight.
 - **Pairing.** The bridge prints a code (8 characters, `XXXX-XXXX`, no 0/O or 1/I) valid for `pairingCodeMinutes`

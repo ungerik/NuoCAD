@@ -168,6 +168,19 @@ describe("Help › Demos… in the mounted app", () => {
     row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await until(() => document.querySelector(".demos") === null);
     expect(demos.useDemos.getState().open).toBe(false);
+    // Value: protects=behind the About window, modal too, Ctrl+S saves nothing and V records no note; fails_when=the file or
+    // voice key forgets About, so a key pressed while reading it overwrites the design file or opens the microphone;
+    // why_new=ui-about.test.ts mounts no app keys; seam=none; no_claim=Ctrl+O and Ctrl+N, guarded by the same line.
+    const about = await import("../src/ui/about.js");
+    about.openAbout();
+    await until(() => document.querySelector('[role="dialog"][aria-label="About NuoCAD"]') !== null);
+    const close = document.querySelector<HTMLElement>('[role="dialog"][aria-label="About NuoCAD"] button')!;
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }));
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", bubbles: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect([saves, useVoice.getState().recording]).toEqual([[], null]);
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await until(() => document.querySelector('[role="dialog"][aria-label="About NuoCAD"]') === null);
     file.setFileIO(null);
 
     // The link opens it too, and goes once the design has a step.

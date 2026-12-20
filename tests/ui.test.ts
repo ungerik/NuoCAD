@@ -5,6 +5,7 @@
 // mutation queue and live preview, the sketch tools, dialog, menu and key handling (with stand-in DOM objects), and
 // viewport picking.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -50,7 +51,7 @@ import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
-import viteConfig from "../vite.config.js";
+import viteConfig, { lgplSources } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 
@@ -275,6 +276,25 @@ describe("vite.config.ts", () => {
     // dist/app, beside the package build's dist/lib and dist/types (docs/library.md), which the app build's
     // emptyOutDir would otherwise delete.
     expect(c.build?.outDir).toBe("../../dist/app");
+  });
+
+  // Value: protects=licences.txt names one download per archive of licenses/sources.txt at the release whose tag is
+  // lgpl-sources-<12 hex of its sha256>, the names CI uploads; fails_when=a name is parsed from the wrong field, a blank
+  // line yields a link, or the tag hash changes; why_new=test.sh checks the tag line only; seam=none; no_claim=the release exists.
+  it("links one source archive per line of sources.txt at the release its hash names", () => {
+    const text = "planegcs 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
+    const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
+    const base = "https://github.com/ungerik/NuoCAD/releases";
+    const lines = lgplSources(text).split("\n");
+    expect(lines.filter((l) => l.includes(base))).toEqual([
+      `${base}/tag/${tag}`,
+      `  ${base}/download/${tag}/planegcs.tar.gz`,
+      `  ${base}/download/${tag}/occt.tar.gz`,
+    ]);
+    // The real list: every archive it pins gets its link.
+    const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
+    const names = [...lgplSources(real).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
+    expect(names).toEqual(["planegcs", "replicad", "opencascade-js", "occt"]);
   });
 });
 
