@@ -1,12 +1,14 @@
 // sketch.export_dxf, a read (upstream crates/engine/src/cmd/sketch_import.rs export_dxf at 578451de; noundo there):
 // a sketch as DXF text, with no log entry. NuoCAD's core writes no files, so `path` is refused and the app saves the
-// text (right-click the sketch in the timeline › Export DXF…). The params are checked as upstream checks them; null
+// text (right-click the sketch in the timeline › Export DXF…); a host that writes files takes `path` through its `file`
+// tool (src/ops/exportPath.ts). The params are checked as upstream checks them; null
 // is absent.
 
 import type { SketchModel } from "../sketch/model.js";
 import { DXF_UNITS, DxfProfileError, DxfRangeError, sketchDxf, type DxfExport, type DxfOptions, type DxfUnits } from "../sketch/dxf.js";
 import { badParams, disabled, fail, ok, type ErrorBase, type Result } from "./errors.js";
 import type { StepStatus } from "./replay.js";
+import { pathRefused } from "./exportPath.js";
 
 export const EXPORT_DXF_KEYS = ["sketch", "units", "layer", "layers", "join", "path", "proceed"] as const;
 
@@ -17,7 +19,8 @@ export interface ExportDxfParams {
   readonly layer?: string | null;
   readonly layers?: string | null;
   readonly join?: boolean | null;
-  readonly path?: null;
+  /** Refused by the read (exportPath.ts): a host's file tool writes the file. */
+  readonly path?: string | null;
   /** true: export although a requirement is not met (after asking the user). */
   readonly proceed?: boolean | null;
 }
@@ -44,7 +47,7 @@ export function exportDxfOptions(params: Record<string, unknown>): Result<DxfOpt
   const join = given("join");
   if (join !== undefined && typeof join !== "boolean") return fail(badParams(ID, "/join", "true or false", join));
   const path = given("path");
-  if (path !== undefined) return fail(badParams(ID, "/path", "absent: NuoCAD's core writes no files; the DXF text is returned, and the app saves it (right-click the sketch in the timeline › Export DXF…)", path));
+  if (path !== undefined) return fail(typeof path === "string" ? pathRefused(ID, path) : badParams(ID, "/path", "absent or null: a file to write goes to the host's `file` tool", path));
   const proceed = given("proceed");
   if (proceed !== undefined && typeof proceed !== "boolean") return fail(badParams(ID, "/proceed", "true or false: true exports although a requirement is not met", proceed));
   const sketch = given("sketch");

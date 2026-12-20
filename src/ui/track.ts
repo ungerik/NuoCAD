@@ -8,7 +8,7 @@
 // entry) and the revisions it spans, so it is refused against another log. Deleting it loses nothing of the design.
 
 import { MODEL_RANGE_MM } from "../sketch/model";
-import { DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
+import { ALSO_EXPORT, DESIGN_KEYS, MAX_TOTAL_BYTES } from "../ops/metadata";
 import { useStore, type Dialog, type Sel } from "./store";
 import { activeSketch } from "./sketch/tools";
 import { drawingLineType, onDrawingLineType } from "./sketch/lineType";
@@ -378,7 +378,7 @@ function dialogShapeOk(d: unknown): boolean {
 
 function appliedShapeOk(a: unknown): boolean {
   // A text property has no length limit of its own (metadata.ts): the whole metadata object's bound caps each one.
-  return obj(a) && Object.entries(a).every(([k, v]) => DESIGN_KEYS.some((r) => r.name === k) && typeof v === "string" && v.length <= MAX_TOTAL_BYTES);
+  return obj(a) && Object.entries(a).every(([k, v]) => (DESIGN_KEYS.some((r) => r.name === k) || k === ALSO_EXPORT) && typeof v === "string" && v.length <= MAX_TOTAL_BYTES);
 }
 
 /** Longest value a replay card shows of a property the window applied: its first line, cut (a licence is pages long). */
@@ -387,7 +387,7 @@ const CARD_CHARS = 80;
 /** The rows a replay card lists for what the Design Properties window applied: each changed property by its label, its
  *  text's first line cut to CARD_CHARS, or "(removed)". */
 export function appliedFields(applied: Readonly<Record<string, string>>): [string, string][] {
-  return DESIGN_KEYS.flatMap((k) => {
+  return [...DESIGN_KEYS, { name: ALSO_EXPORT, label: "Also save as" }].flatMap((k) => {
     if (!Object.hasOwn(applied, k.name)) return [];
     const text = applied[k.name]!;
     const lines = text.split(/\r?\n/);
@@ -418,9 +418,10 @@ export function stateAt(events: readonly TrackEvent[], rev: number): Partial<{ [
 /** Records the session as it happens: started once the app has connected, paused while a replay plays (the player moves
  *  the camera then, not the person). */
 
-/** The messages of the file commands (src/ui/file.ts, src/ui/video.ts) and of a replay that would not begin (a watched
- *  file's refusal quotes its lines): they can name other files on this machine. */
-export const FILE_MESSAGE = /^(Open|Save|Watch Recording|Export Video|Replay)\b/;
+/** The messages of the file commands (src/ui/file.ts, src/ui/video.ts, Also save as's "Saved …; …" and "Also save as: …")
+ *  and of a replay that would not begin (a watched file's refusal quotes its lines): they can name other files and
+ *  folders on this machine. */
+export const FILE_MESSAGE = /^(Open|Save|Saved|Also save as|Watch Recording|Export Video|Replay)\b/;
 
 export class TrackRecorder {
   private events: TrackEvent[] = [];

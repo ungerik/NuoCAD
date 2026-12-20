@@ -47,7 +47,9 @@ NuoCAD is built around three pillars:
 - **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
-  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
+  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
+  writes them to a `path`; Also save as writes STL and 3MF beside the design file at every save, in the app into the
+  folder granted with File › Choose Folder for Also Save As…). Each file saved adds a record to
   `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
   file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
   `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
