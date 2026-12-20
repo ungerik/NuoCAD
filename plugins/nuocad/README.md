@@ -38,8 +38,7 @@ Start a new session afterwards. The skills appear as `nuocad:design-part` and `n
 
 ## Running it from a checkout
 
-To run NuoCAD's development version instead of the release (or before a release exists), point the plugin at a
-checkout. Set this in the environment the harness starts in:
+To run NuoCAD's development version instead of the release, point the plugin at a checkout. Set this in the environment the harness starts in:
 
 ```sh
 git clone https://github.com/ungerik/NuoCAD && cd NuoCAD && bun install --frozen-lockfile

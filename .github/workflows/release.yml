@@ -3,9 +3,8 @@ name: release
 # On a version tag (vX.Y.Z, equal to package.json's version): the full check lane, the package check (the tarball
 # installed into a fresh npm project with only Node, docs/library.md), and the tarball attached to the tag's GitHub
 # release, which an embedding app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
-# No version has been tagged yet.
-# A manual run (workflow_dispatch) checks the package of the branch or tag it is started on and never publishes: until
-# the first tag it is the only way the package check runs in CI.
+# The first tag was v0.1.0 (2026-12-20).
+# A manual run (workflow_dispatch) checks the package of the branch or tag it is started on and never publishes.
 on:
   push:
     tags: ["v*.*.*"]

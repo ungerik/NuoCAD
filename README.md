@@ -182,8 +182,8 @@ For embedding `nuocad` in a host app, registering extensions, or connecting an A
 
 To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
 `/plugin install nuocad --marketplace ungerik/NuoCAD`, in Codex `codex plugin marketplace add ungerik/NuoCAD` and then
-`codex plugin add nuocad@nuocad`. Until the first release, the plugin needs `NUOCAD_MCP` pointing at a checkout
-([plugins/nuocad/README.md](plugins/nuocad/README.md)).
+`codex plugin add nuocad@nuocad`. The plugin runs NuoCAD's latest release; to run a checkout instead, see
+[plugins/nuocad/README.md](plugins/nuocad/README.md).
 
 ### Tool Versions
 

@@ -15,7 +15,9 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
 - **Its server is `nuocad-mcp`**, started by a launcher (`bin/nuocad-mcp.mjs`): `NUOCAD_MCP` when set (a checkout's
   `src/lib/nuocad-mcp.ts` runs under bun), else the release of the plugin's version through npx, with the MCP SDK
   beside it. Files are opened and saved in `NUOCAD_WORKSPACE`, else the folder the harness started in, never in the
-  plugin's own folder. No version is tagged yet, so until the first release the plugin needs `NUOCAD_MCP`.
+  plugin's own folder. With `v0.1.0` released, the plugin runs without a checkout: the launcher's npx command was
+  checked against the release tarball with an empty npm cache (NuoCAD's dependencies installed, a box built and
+  measured).
 - **Two skills, `design-part` and `verify-design`**, each with a worked example that `tests/agent-plugin.test.ts`
   runs call by call through the launcher: a filleted plate whose holes sit on a sketch on its top face and follow it
   when the plate is made thicker, and a clearance requirement that fails after a change and stops the mesh export.
@@ -195,6 +197,12 @@ by later steps.
   `tests/ui-step-import.test.ts`, sessions
   `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's
   assets.
+
+## v0.1.0 (2026-12-20): the first release
+
+The tag is on `3ee6a2a4` (#62). Everything below this heading is in it; the entries above came after. Its GitHub
+release carries `nuocad-0.1.0.tgz`, the package an embedding app installs by URL (`docs/library.md`) and the server the
+agent plugin runs (`plugins/nuocad/`).
 
 ## Unreleased: the package's type declarations check again (2026-12-20)
 
