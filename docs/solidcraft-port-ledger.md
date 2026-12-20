@@ -579,7 +579,7 @@ _none_
 | `view.origin_axes_across_view` | command | `crates/engine/src/cmd/view_navigation.rs:203` | – | not_started | – | unresolved |  |
 | `view.pan_mode` | command | `crates/engine/src/cmd/view_navigation.rs:109` | – | not_started | – | unresolved |  |
 | `view.perspective` | command | `crates/engine/src/cmd/view_navigation.rs:205` | – | not_started | – | unresolved |  |
-| `view.pick` | command | `crates/engine/src/cmd/view_pick.rs:21` | `src/mcp/view.ts` | ported | `b01cd9515700` | unresolved | b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds a highlight command of its own and face, edge and sketch labels (60 a picture) beside it. |
+| `view.pick` | command | `crates/engine/src/cmd/view_pick.rs:21` | `src/mcp/view.ts` | ported | `b01cd9515700` | unresolved | b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds view.highlight and face, edge and sketch labels (60 a picture) beside it. |
 | `view.plane_size` | command | `crates/engine/src/cmd/browser.rs:124` | – | not_started | – | unresolved |  |
 | `view.rename` | command | `crates/engine/src/cmd/browser.rs:131` | – | not_started | – | unresolved |  |
 | `view.reset_home` | command | `crates/engine/src/cmd/browser.rs:146` | – | not_started | – | unresolved |  |

@@ -42,6 +42,12 @@ bun scripts/project.ts record tests/sessions/<name>.calls.json   # writes <name>
 Recording runs on a fixed clock, so the same calls give the same file; the test records every calls file again and
 fails when the log differs, which catches a change in what a step decides when it lands (a snap, an id, a region).
 
+**From an agent's session.** The MCP debug window (`docs/compute-bridge.md`, "MCP debug window") exports a session as
+a calls file (Download calls file, or `GET /debug/calls-file`): its changes as calls, its reads and pictures as reads
+with `expect` from the replies, step ids as `$<n>`. It leaves out what reads the app rather than the design
+(`get_state`, `get_history`, the selection, the user's view), file and external commands, and a batch whose steps name
+each other. Save it as `<name>.calls.json` here and record it as below.
+
 **By hand in the app.** `bun run dev`, build the design, File › Save into `tests/sessions/<name>.nuocad`, then
 
 ```sh

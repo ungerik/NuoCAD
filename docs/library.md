@@ -32,7 +32,7 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers` ("An MCP server of your own"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `headlessViewEndpoint` ("An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad` ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, or `"light"`; the user's choice in Preferences wins) and `preferences` (where the user's settings are kept, below) | yes |
@@ -289,7 +289,8 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   [--tools read,execute,…]`. It opens the file in a headless runtime (without one it starts an empty design) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
   another `.nuocad` or `.jsonl` path) and `doc.open` opens another, both only inside the design file's directory (else
-  the working directory). It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
+  the working directory), and with `screenshot` and `view`, their pictures drawn in software ("Pictures without a
+  browser" above); `--tools` names those two as well. It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
   `npm install` line and exits 1. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
 
 ## Building and checking the package
@@ -300,7 +301,7 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 - `scripts/package-check.sh` (network): packs the tarball and refuses one that carries sources, tests, `.wasm` files
   or a source map embedding its sources, installs it into a fresh npm project with only Node, builds the plate of
   `tests/sessions/plate.nuocad` there and checks its volume, builds a box through `nuocad/mcp`, measures the plate
-through `nuocad-mcp` with an MCP client, type-checks a host against the declarations under
+  and takes a labelled screenshot of it (drawn in software) through `nuocad-mcp` with an MCP client, type-checks a host against the declarations under
   `moduleResolution` bundler and nodenext, and bundles a host page with Vite, checking both `.wasm` files are emitted.
   The release workflow runs it on every tag, and a manual run of that workflow (`workflow_dispatch`) checks the
   package of a branch without publishing; `scripts/test.sh` does not run it, since it needs the network.

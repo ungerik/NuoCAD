@@ -39,7 +39,8 @@ NuoCAD is built around three pillars:
 - **One command registry, compact MCP surface.** Commands are defined once with typed, semantic
   schemas and reached by agents through a small set of generic MCP tools (`read`, `execute`,
   `batch`, `list_commands`, `describe_command`, `get_state`, `get_history`, `get_operation`,
-  `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers). Mutations
+  `amend`, `retract`, `resolve`, plus host-supplied `file` and `external` handlers, and `screenshot` and `view`
+  for pictures, cameras, picks and the user's selection). Mutations
   return structured measurements, before/after geometry diffs (`changed`), and diagnostic `notices`
   (open ends, under-constrained sketches, distorted profiles, broken downstream steps) rather than a
   silent `ok`.
@@ -118,6 +119,12 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`nuocad/worker`), extension SDK (`nuocad/sdk`), mountable UI (`nuocad/ui`), framework-agnostic
   MCP tools/resources (`nuocad/mcp`), Node MCP server over stdio or Streamable HTTP
   (`nuocad/mcp/server`), and the `nuocad-mcp` CLI.
+- **Agent views** (`src/mcp/view.ts`, `src/ui/agent/`, `src/view/`, `src/bridge/`,
+  [docs/plans/2026-12-18-agent-views.md](docs/plans/2026-12-18-agent-views.md)): a local agent (Claude Code, Codex)
+  works in the open tab through `nuocad-bridge` (Preferences › Compute › Agent access); `screenshot` and `view` give
+  it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
+  user's selection; `nuocad-mcp` draws the same pictures in software without a browser; the bridge's MCP debug window
+  shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, and recorded
   `.nuocad` sessions checked against golden files on every run.
@@ -176,7 +183,7 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
-| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, config, a local vLLM, subprocess adapters |
+| [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
 | [docs/solidcraft-port-ledger.md](docs/solidcraft-port-ledger.md) | Current upstream pin and status of every tracked port unit |
 | [docs/solidcraft-investigation.md](docs/solidcraft-investigation.md) | Source-level findings and legal analysis behind the SolidCraft port |
@@ -187,7 +194,8 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 | [TODOS.md](TODOS.md) | Active backlog, parallel workstreams, and deferred items |
 
 Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
-`ui`, `image`, `compute`, `bridge`, and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
+`ui`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
+and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), and `parts/` (home of upcoming engineering knowledge units).
 

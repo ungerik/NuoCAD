@@ -271,7 +271,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   canvas (an offscreen view with its own camera, so the agent looks without moving the user's view, and moves it only
   to show its work); upstream's `screenshot` with labels
   for bodies, faces, edges and sketch entities; upstream's `view.*` commands, `selection.get` and `agent_cursor`;
-  `view.highlight`; a headless renderer grown from `src/runtime/thumbnail.ts`; label tables as test oracles; a session
+  `view.highlight`; a headless software renderer (`src/view/`, beside `src/runtime/thumbnail.ts`); label tables as test oracles; a session
   in the debug window exported as a calls file for `tests/sessions/`; the sketch-plane picture of the plan-scans entry
   and `compare_picture`; Electron last.
 - **Why:** An agent cannot see the design or know what the user has selected, and nobody can see what an agent was

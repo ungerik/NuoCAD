@@ -482,7 +482,8 @@ V0–V4, in `TODOS.md`): the label table beside the picture, the ring on a label
 a typed camera or a session's camera copied.
 
 **V3 built 2026-12-20:** in `src/mcp/view.ts`, the tab's side in `src/ui/agent/` (`view.ts`, `selection.ts`,
-`refs.ts`, `pick.ts`, `labels.ts`, `userView.ts`, `marks.ts`) and `src/ui/viewport/AgentMarks.tsx`:
+`userView.ts`, `marks.ts`; its `refs.ts`, `pick.ts` and `labels.ts` moved to `src/view/` in V4) and
+`src/ui/viewport/AgentMarks.tsx`:
 - **The selection:** `selection.get` (a `view` command, and `read` takes it), the `nuocad://selection` resource with
   its change events through the bridge, and the block every reply carries while something is selected.
 - **Moving a camera:** `view.apply`, `view.fit` (refs or the whole design) and `view.home`, with `target` and `why`.
@@ -550,7 +551,8 @@ Choices of the build, departing from the text above:
 - **Labels may differ where they crowd:** the font's pills are not the tab's, so a label that collides in one may not
   in the other; the parity test (V5) measures it.
 - **Out of `src/ui/`:** the orbit camera's maths moved to `src/view/orbit.ts` (`ui/viewport/camera.ts` keeps the
-  user's camera controller and re-exports them) and the sketch geometry to `src/sketch/geom.ts`; the picture's
+  user's camera controller and re-exports them), the sketch geometry to `src/sketch/geom.ts`, the refs, picks and
+  labels to `src/view/refs.ts`, `pick.ts` and `labels.ts`, and the per-session cameras to `src/view/cameras.ts`; the picture's
   colours are copied into `src/view/palette.ts`, held equal to the theme by a test. So `nuocad-mcp` and
   `nuocad/mcp/server` load nothing of the app; `nuocad/mcp` stays the tools layer alone, without the endpoint.
 - **Export leaves out** what reads the app rather than the design (`get_state`, `get_history`, the command list, the

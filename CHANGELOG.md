@@ -17,7 +17,8 @@ Not a port iteration, so the solidcraft pin is unchanged. Step V4 of `docs/plans
   {"labelled": [...]}}` checks which entities a view shows, like any read; `expect` names steps by `$<n>` as params
   do. `tests/sessions/agent-views` is the first.
 - **The MCP debug window exports a calls file:** an agent's session as calls and reads for `tests/sessions/`, its step
-  ids as references and its pictures' label tables as `expect`, ready for `bun scripts/project.ts record`.
+  ids as references, each picture with the camera it was taken from and its label table as `expect`, a pick with
+  what each pixel met, ready for `bun scripts/project.ts record`.
 
 ## Unreleased: the agent points at the design (2026-12-20)
 
@@ -30,8 +31,9 @@ of their own.
   reference a command takes; `selection.get` gives it as JSON, and the `nuocad://selection` resource tells a
   subscribed agent when it changes.
 - **`view.apply`, `view.fit` and `view.home`** turn the agent's own camera, or with `target: "user"` the user's view,
-  to show the user the work: the view glides there, the Agent chip says why, and the agent waits while the user is
-  dragging. Preferences › Compute › "Let the agent move my view to show its work" turns that off.
+  to show the user the work: the view glides there and the Agent chip says why; while the user is dragging the view,
+  such a move is refused with the new error code `Busy` (call again in a moment). Preferences › Compute › "Let the
+  agent move my view to show its work" turns that off (refused as `Disabled`).
 - **`view.pick`** says what pixels of the agent's last picture, of the user's view, or rays in space meet: the body,
   face, edge or corner with its reference, the point and the normal.
 - **`view.highlight`** lights faces, edges, bodies or sketches in the agent's purple with a short note beside them,
@@ -82,8 +84,10 @@ GATE-LOCAL-BRIDGE (`scripts/gates/local-bridge/README.md`) chose the link betwee
 - **`nuocad-bridge` relays MCP:** `/mcp` (Streamable HTTP, with a client credential kept in the state directory) and
   the tab's link (`/v1/tab/requests`, `/v1/tab/answers`, `/v1/tab/events`). `nuocad-bridge --mcp-setup` prints the
   commands that add it to Claude Code and Codex. Without a tab the tools are still listed and every call answers
-  `Unavailable`; a request the tab leaves unanswered for 60 s answers `Unavailable` with its side effects unknown.
-  Without the optional MCP SDK the bridge runs compute only.
+  `Unavailable`; a request the tab leaves unanswered for 60 s answers `Unavailable` with its side effects unknown,
+  and a tool list the tab is slow to send answers from the kept list after 5 s, before the agent's client gives up.
+  `nuocad-bridge --unpair` ends a linked tab's link at the next request. Without the optional MCP SDK the bridge runs
+  compute only.
 - **`src/mcp/dispatch.ts`:** MCP's tool and resource requests answered from tools and resources as values, without the
   SDK; `nuocad/mcp/server` answers through it too.
 - **Preferences › Compute's notes** with inline code flow as text again instead of breaking into columns.

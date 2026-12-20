@@ -5655,7 +5655,7 @@
       "status": "ported",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds a highlight command of its own and face, edge and sketch labels (60 a picture) beside it."
+      "notes": "b01cd9515700: Agent views V3: upstream's fields per pixel or ray. Differs: hits the display meshes, not exact geometry (indices are the display mesh's); adds the edge or corner passed through and a ref (step id and role) that survives renames; before any picture it is refused Disabled. NuoCAD adds view.highlight and face, edge and sketch labels (60 a picture) beside it."
     },
     {
       "id": "view.plane_size",

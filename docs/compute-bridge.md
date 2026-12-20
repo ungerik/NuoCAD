@@ -3,7 +3,9 @@
 NuoCAD calls software too heavy for the browser through one interface, `ComputeHost` (`src/compute/`). The first
 task is `svg.vectorize`: a canvas's picture drawn as an SVG by the `baidu/Unlimited-SVG` model, then inserted with
 the Insert SVG dialog, placed on the picture. Wingwright's aerodynamics (`aero.*`, an AeroSandbox runner in Python)
-come later through the same interface. The plan is `docs/plans/2026-12-13-plan-scans.md`, P6.
+come later through the same interface. The plan is `docs/plans/2026-12-13-plan-scans.md`, P6. The same `nuocad-bridge`
+also relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access, and serves an MCP debug window
+("MCP relay" and "MCP debug window" below; `docs/plans/2026-12-18-agent-views.md`).
 
 ```
  app (browser)                                   elsewhere
@@ -233,16 +235,17 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
   first.
 - **Unpairing** (`nuocad-bridge --unpair`) reaches a tab already linked at the next request: the relay ends its link
   instead of sending the request, the agent gets `Unavailable` with `sideEffects: "none"`, and the tab, connecting
-  again, is told to pair.
+  again, is told to pair. A call the tab was running at that moment cannot post its answer (the token is refused) and
+  answers `Unavailable` with its side effects unknown when its 60 s pass, or at the next request.
 - **Sessions.** At most 64 agent sessions; the least recently used is closed past that (Claude Code never ends its
   own).
 - **The MCP SDK** is an optional peer: a bridge without it runs compute jobs and says at start that MCP is off.
 
 | Request (the tab's link, with the pairing token) | Answer |
 |---|---|
-| `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId}`, then `request` `{id, method, params}` for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
-| `POST /v1/tab/answers` `{tabId, id, result}` or `{tabId, id, error: {code?, message}}` | `{ok: true}`; 409 when no such request waits for this tab |
-| `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands"}` | `{ok: true}`: an agent that subscribed to a resource is told it changed; a new command list tells every agent the tools changed |
+| `GET /v1/tab/requests[?takeover=1]` | server-sent events: `hello` `{tabId}`, then `request` `{id, method, params, session?}` (`session`: the agent's MCP session, so each keeps a camera of its own) for each forwarded MCP request (`tools/list`, `tools/call`, `resources/list`, `resources/templates/list`, `resources/read`); `refused` or `unlinked` `{reason}` when another tab holds or takes the link |
+| `POST /v1/tab/answers` `{tabId, id, result, revision?: {before, after}}` or `{tabId, id, error: {code?, message}}` | `{ok: true}`; 409 when no such request waits for this tab; 413 past `maxRequestBytes` |
+| `POST /v1/tab/events` `{tabId, changed: "revision" \| "commands" \| "selection"}` | `{ok: true}`; 409 when this tab does not hold the link: an agent that subscribed to a resource is told it changed (the user's selection: `nuocad://selection`); a new command list tells every agent the tools changed |
 
 `GET /v1/health` gains `mcp: {available, linked, sessions}` for a paired caller.
 
@@ -282,11 +285,11 @@ runs under `Content-Security-Policy: default-src 'none'; script-src 'self'; …`
 | `GET /debug`, `/debug/page.js`, `/debug/page.css` | the page |
 | `POST /debug/session` `{code}` | `{token}`, the debug token; 401 for a code used already or expired |
 | `POST /v1/debug/link` (the pairing token) | `{url}`: `http://127.0.0.1:<port>/debug#code=…`, good once within a minute |
-| `GET /debug/events` (the debug token, as every row below) | server-sent events: `hello` `{relay, sessions, calls}` (the calls kept, as summaries), then `call` (a summary, when a call starts and when it ends), `session` (opened, named by its client, closed), `status` `{linked, sessions}`, `changed` `{what}` |
+| `GET /debug/events` (the debug token, as every row below) | server-sent events: `hello` `{version, relay: {available, linked, sessions, problem?}, sessions, calls}` (the calls kept, as summaries), then `call` (a summary, when a call starts and when it ends), `session` (opened, named by its client, closed), `status` `{linked, sessions}`, `changed` `{what}` |
 | `GET /debug/calls/<seq>` | the call: arguments, reply (pictures by index), error, revision, time |
-| `GET /debug/calls/<seq>/pictures/<i>` | a picture's bytes |
+| `GET /debug/calls/<seq>/pictures/<i>` | a picture's bytes, under its image type; 404 once dropped past the 64 MB cap |
 | `POST /debug/look` `{view?, camera?, source?, width?, height?, labels?, grid?, axes?}` | `{at, result}`: `screenshot`'s reply from the window's own camera; other keys are dropped; 503 without the relay |
-| `GET /debug/agent-view` | `{linked, instructions, tools: {from, list}, reads: {get_state, get_history, list_commands}}`, each read `{result}` or `{unavailable}` |
+| `GET /debug/agent-view` | `{available: true, at, linked, instructions, tools: {from, list}, reads: {get_state, get_history, list_commands}}`, each read `{result}` or `{unavailable}`; `{available: false, problem}` without the relay |
 | `GET /debug/transcript[?session=<id>]` | the JSON transcript, as a download |
 | `GET /debug/calls-file[?session=<id>]` | the calls as a calls file for `tests/sessions/`, as a download |
 

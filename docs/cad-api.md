@@ -286,6 +286,11 @@ upstream at `b01cd951`):
   ported): a command of the `view` tool, which `read` also answers: the user's selection as upstream's items, 64 at most; also the
   `nuocad://selection` resource with change events, and a "Selected in NuoCAD right now" block on replies (upstream's
   `reply_block`). An agent reads the selection and cannot set it.
+- `view` (built 2026-12-20, V2 and V3; NuoCAD's own tool, `{id, params}`): `view.state`, `view.render` and
+  `view.highlight` (NuoCAD's own), `view.apply`, `view.fit`, `view.home` and `view.pick` (upstream's commands, ledger
+  rows ported; a move turns the agent's own camera, with `target: "user"` the user's view), and `selection.get`. They
+  are not registry commands, so `list_commands` does not list them; the tool is not read-only, since a move with
+  `target: "user"` changes the user's view.
 - `compare_picture` and `agent_cursor`: not built (V5 and a later round of the plan).
 
 ## 7. Seams
