@@ -1,0 +1,83 @@
+{
+  "name": "fillet-dialog",
+  "size": [
+    1280,
+    800
+  ],
+  "start": "empty",
+  "steps": [
+    {
+      "execute": "solid.box",
+      "params": {
+        "length": 40,
+        "width": 30,
+        "height": 20,
+        "body_name": "Block"
+      },
+      "note": "a 40 x 30 x 20 block"
+    },
+    {
+      "camera": {
+        "yaw": -0.6,
+        "pitch": 0.5,
+        "fit": true
+      }
+    },
+    {
+      "click": "toolbar:solid.fillet",
+      "note": "Fillet from the MODEL toolbar"
+    },
+    {
+      "record": "start",
+      "file": "fillet-pick.mp4",
+      "fps": 10
+    },
+    {
+      "click": {
+        "world": [
+          20,
+          0,
+          20
+        ]
+      },
+      "note": "pick the top front edge"
+    },
+    {
+      "wait": 1.0
+    },
+    {
+      "record": "stop",
+      "gif_width": 800
+    },
+    {
+      "still": "01-dialog-edge-picked.png",
+      "note": "the Fillet dialog with one edge picked and its preview"
+    },
+    {
+      "text": "3",
+      "note": "a 3 mm radius into the focused Radius box"
+    },
+    {
+      "key": "Enter",
+      "note": "confirm: the fillet is made"
+    },
+    {
+      "camera": {
+        "target": [
+          20,
+          15,
+          10
+        ],
+        "distance": 110
+      },
+      "note": "centred on the block for the render (fit frames for the window's panels)"
+    },
+    {
+      "render": "02-model.png",
+      "width": 1600,
+      "height": 1000,
+      "grid": false,
+      "note": "the filleted block alone"
+    }
+  ]
+}

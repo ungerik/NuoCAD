@@ -942,5 +942,115 @@ expect "project: evidence of a file no record names exits 1" 1 "no record: not e
 expect "project: evidence of a file it cannot read is usage" 2 "cannot read" -- bun "$S/project.ts" evidence "$P/exported.nuocad" "$P/missing.stl"
 expect "project: evidence of a design without records says so" 0 "no export records" -- bun "$S/project.ts" evidence "$ROOT/tests/sessions/plate.nuocad"
 
+# --- solidcraft-capture.py against a fake app (scripts/tests/fake-solidcraft-app.py; no cargo) --------------
+# Value: protects=every shot action reaches the app as the control protocol request it names, a failing step exits 1
+# with a failed-step still and capture.json, a crashed launch exits 3, the app gets its own folders and never the
+# user's, --live and --keep-open leave a session that ctl and close drive and close quits; fails_when=an action is
+# renamed or sends the wrong method, the token handshake or the exit codes break, or close leaves the app running;
+# why_new=/ship coverage of the capture script; seam=scripts/solidcraft-capture.py with --app;
+# no_claim=upstream's real app, its pictures, the cargo build (the skill's Look step checks those by eye).
+CAP="$S/solidcraft-capture.py"
+FAKE_APP="$HERE/fake-solidcraft-app.py"
+C="$TMP/capture"
+mkdir -p "$C"
+export FAKE_APP_LOG="$C/app.jsonl"
+# The apps' own folders (tempfile.mkdtemp) land here, so the fixtures can see that none are left behind.
+OLD_TMPDIR=${TMPDIR:-}
+export TMPDIR="$C/tmp"
+mkdir -p "$TMPDIR"
+cat > "$C/all.json" <<'EOF'
+{"name": "all", "size": [64, 40], "start": "sample", "steps": [
+  {"execute": "solid.box", "params": {"length": 1, "width": 1, "height": 1}},
+  {"batch": [{"command": "solid.box", "params": {}}]},
+  {"start": "solid.fillet"},
+  {"click": "toolbar:solid.fillet"},
+  {"click": {"world": [1, 2, 3]}, "double": true},
+  {"drag": ["tab:MODEL", [10, 10]]},
+  {"text": "3"}, {"key": "Enter"},
+  {"camera": {"yaw": 0.5}},
+  {"wait": 0.05}, {"settle": 5},
+  {"still": "s.png"}, {"still": "c.png", "crop": [0, 0, 32, 20]},
+  {"render": "r.png", "width": 50, "height": 30},
+  {"replay": {"seconds": 0.3, "orbit": 0.5, "hold": 0}},
+  {"orbit": {"angle": 0.1, "seconds": 0.2}},
+  {"control": "ui.set", "params": {"showGrid": false}}
+]}
+EOF
+cat > "$C/check.py" <<'EOF'
+import json, sys
+what, path = sys.argv[1], sys.argv[2]
+if what == "manifest":
+    m = json.load(open(path))
+    assert m["files"] == ["s.png", "c.png", "r.png"] and m["failed"] is None and m["version"] == "0.0.0-fake", m
+elif what == "crop":
+    head = open(path, "rb").read(24)
+    assert int.from_bytes(head[16:20], "big") == 64, head
+elif what == "methods":
+    ms = [json.loads(l).get("method") for l in open(path)]
+    for m in ["engine.execute", "engine.batch", "ui.start", "ui.click", "ui.at", "ui.drag", "ui.text", "ui.key",
+              "ui.camera", "ui.screenshot", "ui.render", "ui.set", "app.quit"]:
+        assert m in ms, m
+    assert "ui.agent_cursor" not in ms
+elif what == "replay":
+    rs = [json.loads(l)["params"]["params"] for l in open(path)
+          if json.loads(l).get("params", {}).get("command") == "timeline.roll_to"]
+    assert rs[1] == {"position": 0} and rs[-1] == {}, rs
+elif what == "env":
+    a = json.loads(open(path).readline())
+    e = a["env"]
+    assert "--sample" in a["argv"] and "solidcraft-app-" in e["SOLIDCRAFT_SETTINGS_DIR"], a
+    assert e["SOLIDCRAFT_UPDATE_CHECK"] == "0" and e["SOLIDCRAFT_NO_TELEMETRY"] == "1", a
+elif what == "failed":
+    m = json.load(open(path))
+    assert m["failed"]["index"] == 0 and m["files"] == ["failed-step-1.png"], m
+elif what == "pid":
+    print(json.load(open(path))["pid"])
+EOF
+expect "capture: --help exits 0" 0 "usage:" -- python3 "$CAP" --help
+expect "capture: an unknown subcommand is usage" 2 "invalid choice" -- python3 "$CAP" bogus
+expect "capture: a shot runs every action against the fake app" 0 "file(s) in" -- python3 "$CAP" shot "$C/all.json" --app "$FAKE_APP" --out "$C/all"
+expect "capture: ... capture.json lists the stills and the render, no failure" 0 "" -- python3 -I "$C/check.py" manifest "$C/all/capture.json"
+expect "capture: ... a crop is in points: half of the 128-pixel still is 64 pixels" 0 "" -- python3 -I "$C/check.py" crop "$C/all/c.png"
+expect "capture: ... each action sent its method" 0 "" -- python3 -I "$C/check.py" methods "$FAKE_APP_LOG"
+expect "capture: ... replay rolled the timeline to 0, then to the end" 0 "" -- python3 -I "$C/check.py" replay "$FAKE_APP_LOG"
+expect "capture: ... the app got its own settings folder, update checks off, and --sample" 0 "" -- python3 -I "$C/check.py" env "$FAKE_APP_LOG"
+printf '{"steps": [{"execute": "solid.box", "text": "x"}]}\n' > "$C/two.json"
+expect "capture: a step with two actions fails" 1 "needs exactly one of" -- python3 "$CAP" shot "$C/two.json" --app "$FAKE_APP" --out "$C/two"
+printf '{"steps": [{"batch": [{"command": "solid.box"}, {"command": "fail"}]}]}\n' > "$C/batch.json"
+expect "capture: a failed batch step names its index" 1 "engine.batch failed at step 1 (fail)" -- python3 "$CAP" shot "$C/batch.json" --app "$FAKE_APP" --out "$C/batch"
+expect "capture: ... and leaves a failed-step still and capture.json" 0 "" -- python3 -I "$C/check.py" failed "$C/batch/capture.json"
+printf '{"steps": [{"click": "toolbar:nope"}]}\n' > "$C/handle.json"
+expect "capture: a handle that is not drawn names similar ones" 1 "similar: \['toolbar:solid.fillet'\]" -- python3 "$CAP" shot "$C/handle.json" --app "$FAKE_APP" --out "$C/handle"
+printf '{"steps": [{"execute": "fail"}]}\n' > "$C/exec.json"
+expect "capture: a refused command fails the shot" 1 "the fake app refuses this command" -- python3 "$CAP" shot "$C/exec.json" --app "$FAKE_APP" --out "$C/exec"
+printf '{"steps": [{"record": "stop"}]}\n' > "$C/stop.json"
+expect "capture: record stop without a start fails" 1 'record "stop" without a "start"' -- python3 "$CAP" shot "$C/stop.json" --app "$FAKE_APP" --out "$C/stop"
+expect "capture: an app that exits at launch is an environment error" 3 "the app exited (7)" -- env FAKE_APP_EXIT=1 python3 "$CAP" shot "$C/exec.json" --app "$FAKE_APP" --out "$C/crash"
+expect "capture: ... no app folder is left behind by the shots so far" 0 "" -- sh -c "test -z \"\$(ls '$TMPDIR')\""
+expect "capture: a revision the upstream checkout lacks is an environment error" 3 "is not a commit in" -- python3 "$CAP" build --repo "$FAKE" --rev deadbeef
+printf '{"size": [64, 40], "steps": [{"execute": "solid.box"}]}\n' > "$C/live.json"
+: > "$FAKE_APP_LOG"
+expect "capture: --live leaves the app open" 0 "the app stays open" -- python3 "$CAP" shot "$C/live.json" --app "$FAKE_APP" --out "$C/live" --live 0
+expect "capture: ... with the agent cursor on" 0 "" -- grep -q '"ui.agent_cursor"' "$FAKE_APP_LOG"
+expect "capture: ... ctl reaches the open app" 0 '"version": "0.0.0-fake"' -- python3 "$CAP" ctl "$C/live" control.capabilities
+expect "capture: ... ctl passes an app's refusal on as exit 1" 1 "unknown method" -- python3 "$CAP" ctl "$C/live" ui.bogus '{}'
+LIVE_PID=$(python3 -I "$C/check.py" pid "$C/live/session.json")
+expect "capture: ... close quits it" 0 "" -- python3 "$CAP" close "$C/live"
+expect "capture: ... and its process is gone" 0 "" -- sh -c "sleep 0.5; ! kill -0 $LIVE_PID 2>/dev/null"
+expect "capture: ... and so are its folders" 0 "" -- sh -c "test -z \"\$(ls '$TMPDIR')\""
+expect "capture: open prints a session folder" 0 "solidcraft-app-" -- python3 "$CAP" open --app "$FAKE_APP"
+OPENED=$(ls -d "$TMPDIR"/solidcraft-app-*)
+expect "capture: ... that close quits and removes" 0 "" -- sh -c "python3 '$CAP' close '$OPENED' && test ! -e '$OPENED'"
+expect "capture: ctl without a session is an environment error" 3 "no session.json" -- python3 "$CAP" ctl "$C/live" ui.inspect
+if command -v ffmpeg >/dev/null; then
+  printf '{"size": [64, 40], "steps": [{"record": "start", "file": "c.mp4", "fps": 20}, {"wait": 0.4}, {"record": "stop", "gif_width": 32}]}\n' > "$C/rec.json"
+  expect "capture: a clip is an MP4 and a GIF" 0 "c.gif" -- python3 "$CAP" shot "$C/rec.json" --app "$FAKE_APP" --out "$C/rec"
+  expect "capture: ... the frames folder is gone afterwards" 0 "" -- test ! -e "$C/rec/.frames"
+else
+  printf '  skip capture: clip fixtures (no ffmpeg)\n' >&2
+fi
+unset FAKE_APP_LOG
+if [ -n "$OLD_TMPDIR" ]; then export TMPDIR="$OLD_TMPDIR"; else unset TMPDIR; fi
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL" >&2
 [ "$FAIL" -eq 0 ]
