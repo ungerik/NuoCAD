@@ -1332,7 +1332,8 @@ file's order, and a reference to one records the file it was picked on, so the i
 conflict (`src/ops/sources.ts`). When the import's file changes (a linked file updated or relinked, or the import
 amended to another file), its faces are matched by geometry, one to one, and each reference to a face found again is
 rebound by a `resolution` written in the same unit, so replay never decides it again. A clearance requirement's face
-operands, which take no resolutions, record their file too and are amended to the matched faces in that unit. A face
+operands, which take no resolutions, record their file too and are amended to the matched faces in that unit (an
+amend the weakening guard lets through only from the matching). A face
 not found again, or matched ambiguously, leaves the reference a conflict, answered by a pick. A face found again but
 moved was matched within tolerance, so it rebinds as the table above's silent row (not *suspect*, a move beyond
 tolerance and a conflict); the update's report lists every reference rebound to it.

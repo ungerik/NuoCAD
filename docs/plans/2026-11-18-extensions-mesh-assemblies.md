@@ -942,12 +942,14 @@ its bytes in the assets, which are content-addressed. So a link is two things th
   amend of an X2 import does.
 - **The link is a value of the import step:** `link: { file, relative? }`. `file` is the outside file's absolute path
   as the host read it (upstream stores the same). `relative` is the same file relative to the project file's folder,
-  written when the design has a project file and the linked file lies in that folder or below it. A host looks for the
-  file at `relative` against the project file's folder first, then at `file`, so a project folder moved as a whole
-  keeps its links, and a Save As into another folder still finds each file at its absolute path. Nothing in the log is
+  written when the design has a project file and the linked file lies in that folder or below it. A host looks at both
+  places: `relative` against the project file's folder, and `file`. Where only one holds a file, that is the link's
+  file, so a project folder moved as a whole keeps its links and a Save As into another folder still finds each file at
+  its absolute path. Where both hold files and their bytes differ, the link is `ambiguous`: `component.links` names both,
+  the badge shows Changed, and Update Links leaves it alone until a Relink picks one. Nothing in the log is
   written again on Save As: the log is append-only, and an amend there would let undo bring back a path meant for the
-  old folder. The app in a browser knows no path: it writes the file's name as `file` and keeps the file's handle in
-  the browser ("In the browser").
+  old folder. The app in a browser knows no path: it writes the file's name as `file` and a new random `handle` id,
+  and keeps the file's handle in the browser under that id ("In the browser").
 - **The MCP server reads only below its root** (`nodeStepReader` in `src/mcp/files.ts`, confined to the folder the
   server was started for, symbolic links followed). A link whose file lies outside that root is in `component.links`
   as `state: "not_allowed"` and in Update Links' `failed`; a design opened by a server started for another folder sees
@@ -965,9 +967,9 @@ its bytes in the assets, which are content-addressed. So a link is two things th
 | Command | Runs in | What it does |
 |---|---|---|
 | `file.insert_step` `link` | the core, with the host filling the record | as above |
-| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `file` as stored, `asset`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, or `needs_permission` in a browser) and `reason`, as upstream's |
+| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `file` as stored, `asset`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, `ambiguous` with both paths, or `needs_permission` in a browser) and `reason`, as upstream's |
 | `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again); each changed one is added as an asset. Then one call of `component.apply_link_update` with every changed import. Answers upstream's fields and the `report` below |
-| `component.apply_link_update` | the core | `updates: [{step, path, link?}]`, assets the host already added: matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
+| `component.apply_link_update` | the core | `updates: [{step, path, link?}]`, assets the host already added: first checks the assets the log keeps plus every new one together against the project's limits and refuses the whole update, naming the size it would reach, before writing anything (`asset.add` checks each asset alone, and an asset no entry names is not saved); then matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
 | `component.relink` | the host | another file for a STEP link (decision 57; upstream refuses): `link` changes and, when the bytes differ, `path` with it, through `component.apply_link_update`, so it is matched as an update is |
 | `component.break_link` | the core | an amend that removes `link`; the bodies, their faces and every reference stay, with upstream's notice that a STEP file has no history |
 
@@ -992,11 +994,13 @@ and answers most of those conflicts itself:
   through the kernel (the old asset is still in the design, since the log names it), decides, and writes its decisions
   as values, so the builder stays a pure function of them and a later unrelated amend (Break Link, a rename) builds the
   same bodies.
-- **What it writes on the import: `bodies`,** a map from each generated step's local to the solid it takes in the
-  current file and its name, `{"body-1": {solid: 3, name: "Bracket"}, …}`, and `next`, the next free local number. The
-  builder generates one `file.import_body` per entry instead of one per place in the file; an import without `bodies`
-  (every X2 import) builds as today, `body-<k>` from place `k`, and gets its map on its first update. `body_index`, a
-  place in the file, is amended in the same amend to the matched body's new place.
+- **What it writes on the import: `bodies`,** a map from a local to a body of the current file, for every body the
+  file holds (`{"body-1": {solid: 3, name: "Bracket"}, …}`), and `next`, the next free local number. `body_index`
+  stays what it is, a filter: the builder generates one `file.import_body` per entry of the map, or only the entry at
+  `body_index`'s place, so amending `body_index` alone or clearing it works as today. An import without `bodies`
+  (every X2 import) builds as today, `body-<k>` from place `k`, and gets its map on its first update. An update that
+  changes `path` alone amends `body_index` to the matched body's new place; one that sends `body_index` with `path`
+  takes it as given, a place in the new file.
 - **Bodies first.** A new body matches an old one by the file's solid name when exactly one old and one new body carry
   it; otherwise by geometry, each pair one to one and the best candidate clearly ahead of the second:
   - a solid: volume, area, centre of mass and bounding box within tolerance;
@@ -1018,13 +1022,16 @@ and answers most of those conflicts itself:
   3. **Ambiguous or not found:** no match. A face split into two or two faces merged into one are not found.
   - The match is a map from each old role to its new one (`f7` → `f3`). An edge follows when both its faces matched,
     the old body had exactly one edge between them and the new body has exactly one: `f7|f9` becomes `f12|f3`, its
-    faces sorted as the kernel names them (`namedTopology`, `src/kernel/replicad.ts`). An edge with a `#2` sibling, an
-    `edge:<k>` with one face, and a corner with a sibling of the same faces do not follow; references to them stay
-    conflicts.
-- **Rebinds, recorded in the same unit.** For each reference a step holds now (its current `decided.sources`) that the
-  new file makes stale, the phase starts from the reference's effective binding: the role an earlier resolution
-  rebound it to, if one did, else its own. It matches that role in the file the binding was picked on (its sources name
-  the asset, kept in the design), so a reference left unresolved two revisions ago is matched from its own file, not
+    faces sorted as the kernel names them (`namedTopology`, `src/kernel/replicad.ts`). An edge with a `#2` sibling
+    and a corner with a sibling of the same faces do not follow; references to them stay conflicts. An `edge:<k>` (an
+    edge with one face) cannot be picked (`numberedRole` refuses it) but may stand in a log written by hand; it does
+    not follow either.
+- **Rebinds, recorded in the same unit.** The references a step holds now are read from its params (the references
+  its command names, as `stepRefs` in `src/ops/links.ts` reads them). For each, the phase takes the effective binding:
+  the role an earlier resolution rebound it to, with that resolution's sources, if one did; else its own, with the
+  step's `decided.sources`. A reference first made to a modelled body and rebound to an imported one is found this way,
+  its sources only in the resolution. Where the new file makes the binding stale, the phase matches its role in the
+  file the binding was picked on (its sources name the asset, kept in the design), so a reference left unresolved two revisions ago is matched from its own file, not
   the last one. A match appends a `resolution` under the reference's original conflict key (the latest on the path
   wins, so it replaces an earlier rebind) with the new role and the new file's sources. Replay and opening never match:
   they apply the resolutions as any other, so one log gives one binding everywhere, and one undo takes the update and
@@ -1033,7 +1040,8 @@ and answers most of those conflicts itself:
 - **References a step no longer holds are not checked.** Today a rebind's recorded sources are checked even after the
   step stopped using that reference (a sketch amended from an imported face to `XY` keeps its old resolution in the
   log, and `staleReference`'s second loop in `src/ops/replay.ts` reads it). A3a checks a resolution only while its
-  conflict key belongs to a reference the step holds, so an update raises no conflict about a face no longer used.
+  conflict key belongs to a reference the step's params hold, so an update raises no conflict about a face no longer
+  used, and a reference rebound onto an imported body is still checked.
 - **A moved face is rebound and reported.** It was matched within the moved tier's tolerance, so it is the binding
   diff's silent rebind, not its `suspect` row (a move beyond tolerance, a conflict; `docs/design.md` "Binding diff").
   The resolution carries `match: "moved"` as a field of the entry beside `sources`, not inside `decided`: a
@@ -1043,8 +1051,11 @@ and answers most of those conflicts itself:
   too, but today record no sources (`withSources` takes only `op` and `amend` entries), and requirements have no
   resolutions (`src/ops/requirements.ts`). A3a records sources for them, so a requirement on a file that changed is
   in conflict and never measured against another face. The phase amends a requirement whose faces all matched to the
-  new roles in the same unit, an amend that changes no limit and so is not a weakening; one with a face not matched
-  stays in conflict until the user picks or retracts it.
+  new roles in the same unit, recording each role's old and new name and the new file's sources (also for a face whose
+  role stayed). Today any change of `a_faces`, `b_faces` or `along` is a weakening (`loosens`,
+  `src/ops/requirements.ts`) and is refused without a reason; A3a makes one exception: an amend from the matching
+  phase that changes only face roles, each to the face matched for it, is not a weakening. The same change sent by
+  anyone else still is. A requirement with a face not matched stays in conflict until the user picks or retracts it.
 - **A canvas on an imported face** is rebound like a sketch. Today a canvas's conflict is taken for an edge
   (`referenceKind`, `src/ops/links.ts`, falls back to `edge` for `canvas.insert`), so a face rebind of it is refused;
   A3a names it a face.
@@ -1088,7 +1099,8 @@ and answers most of those conflicts itself:
 
 Recommended, not put to the owner: the app reads a linked file again only through a file handle the browser keeps.
 Chromium's File System Access API gives one with Insert STEP's picker (`src/ui/file.ts` uses it for Open and Save);
-it is kept in IndexedDB under the design and the import step. Reading it needs the user's permission, which
+it is kept in IndexedDB under the link's `handle` id, which each insert and Relink writes anew, so undoing a Relink
+brings back the record that names the handle before it. Reading it needs the user's permission, which
 Chromium asks for when a handle is first read after the page loaded; the app asks on Update Links, never on open, so
 links not yet granted are Unchecked until then. In a browser without the API (Firefox, Safari) the badge is Unchecked
 and Update Links asks the user to pick the file. The MCP server reads paths directly, below its root ("Where a link
@@ -1106,8 +1118,8 @@ Outlined, not planned in full: the open points below are A3b's own planning.
   assets a design uses and the missing-asset check on open know only canvases and STEP imports
   (`src/ops/cadops.ts`, `src/runtime/runtime.ts`): A3b adds project files to all three.
 - References into a linked design name its step ids behind the link's placement path (A2). A step id it minted stays,
-  so a reference to a body or to a role of its own modelling survives an update; a step gone in the new version
-  orphans the references into it. A role of an imported body inside the linked design does not stay: that design's
+  so a reference to a body or to a role of its own modelling survives an update while that role still resolves; a role
+  the new version no longer has, or a step gone, leaves the references into it conflicts, as in any design. A role of an imported body inside the linked design does not stay: that design's
   own STEP import may read another file, its step id kept and `f7` meaning another face. Its own resolutions fix only
   its own references. So a reference from the host into an imported body of a linked design records the inner
   import's file in its sources, as A3a's references do, and an update of the linked design matches it as A3a matches;
@@ -1569,11 +1581,12 @@ external commands in the one registry, and the change report of its steps.
   transform in the log.
 - Twin fins placed off-centre and mirrored across the centre plane land on opposite sides at the
   same offset as a hand-placed pair.
-- A STEP file is inserted linked, with a sketch on one of its faces, a fillet on one of its edges, a pocket on a
-  third face and a clearance requirement on a fourth. The file is revised: its faces reordered, the hole the fillet
-  rounds moved, the pocket's face removed. Update Links keeps the sketch on its face, the fillet on its edge and the
-  requirement on its face, reports the moved face, makes the pocket a conflict resolved by a pick, and undoes as one.
-  A second revision updates the same references again (A3a).
+- A STEP file is inserted linked into a design that has a second body. On the imported body: a sketch on one face, a
+  fillet on one edge, a second sketch on a third face with a pocket cut from it, and a clearance requirement between a
+  fourth face and the second body. The file is revised: its faces reordered, the hole the fillet rounds moved, the
+  third face removed. Update Links keeps the first sketch on its face, the fillet on its edge and the requirement on
+  its face, and reports the moved face; the second sketch is a conflict resolved by a pick, its pocket skipped until
+  then; one undo takes it all back. A second revision updates the same references again (A3a).
 - The linked file is moved to another folder: the design opens and builds from its copy, the link shows Missing, and
   Relink to the file's new place reads it in again (A3a).
 - One landing-gear design is linked into two aircraft with different leg lengths, and a change to the gear design
