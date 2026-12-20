@@ -177,7 +177,9 @@ expect "count-tool-tokens: the key never appears in that output" 1 "" -- grep -q
 # Value: protects=the CLI contract of every script (--help never runs the script, a mistyped flag never runs it);
 # fails_when=an entrypoint finds flags by substring or ignores unknown ones; why_new=only the extractor's flags
 # were covered; seam=none; no_claim=the wording of each usage text.
-for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh"; do
+# gen-brand-icons.sh writes the committed icons when it runs, and checks its arguments before it looks for
+# rsvg-convert and magick, so both cases pass on a runner that has neither.
+for s in "$S/solidcraft-extract.sh" "$S/solidcraft-sync.sh" "$S/check-port-docs.sh" "$S/test.sh" "bun $S/gen-catalogue.ts" "bun $S/gen-ledger-units.ts" "bun $S/count-tool-tokens.ts" "bun $S/lib/validate-batch.ts" "bun $S/lib/validate-ledger.ts" "python3 -I $S/lib/catalogue_diff.py" "python3 -I $S/lib/parse_feature_kinds.py" "python3 -I $S/lib/sync_git_sections.py" "bun $S/ledger.ts" "$S/plugin-runtime-lock.sh" "$S/listing-openai-zip.sh" "$S/listing-community-plugins.sh" "$S/gen-brand-icons.sh"; do
   name=${s##*/}
   # shellcheck disable=SC2086
   expect "$name: --help exits 0" 0 "usage" -- $s --help
@@ -1137,8 +1139,12 @@ REL_SHA=0123456789abcdef0123456789abcdef01234567
 # fails_when=OUT is no longer made absolute and tar -C writes it into the stage the trap deletes;
 # why_new=the fixture passed an absolute path only; seam=none; no_claim=the upload itself.
 expect "release: builds the app into one tar, at a path relative to the caller's folder as CI passes it" 0 "release $REL_SHA" -- sh -c "cd '$TMP' && '$S/build-release.sh' $REL_SHA release.tar.gz"
-expect "release: ... holding public/ alone: the app, its notices, its legal pages and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
+# Value: protects=the release carries favicon.ico at the site's root (docs/deploy.md), the icon of the legal pages, which
+# link none; fails_when=src/ui/public/ moves or vite's root changes so the build no longer copies it; why_new=the
+# release checks look only at what index.html loads; seam=none; no_claim=the icon's pixels or that browsers show it.
+expect "release: ... holding public/ alone: the app, its notices, its legal pages, its favicon.ico and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
   ! grep -v '^public/' '$TMP/release.list' && grep -qx 'public/index.html' '$TMP/release.list' &&
+  grep -qx 'public/favicon.ico' '$TMP/release.list' &&
   grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
   grep -qx 'public/legal-notice/index.html' '$TMP/release.list' && grep -qx 'public/privacy/index.html' '$TMP/release.list' &&
   grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
