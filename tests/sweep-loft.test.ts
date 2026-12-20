@@ -146,7 +146,7 @@ describe("solid.sweep", () => {
     });
     expect(refusal(ops.solid.sweep({ sketch: d.id, path_sketch: apart.id, path: apart.curves }, meta(ops, "apart")))).toMatch(/one chain/);
     const tight = sketch(ops, "Tight", "XY", (o) => must(o.sketch.arcCenterPoint({ center: [0, 0.5], start: [0, 0], sweep: 90 }, meta(o, "a tight bend"))));
-    refusal(ops.solid.sweep({ sketch: d.id, path_sketch: tight.id, path: tight.curves }, meta(ops, "too tight")));
+    expect(refusal(ops.solid.sweep({ sketch: d.id, path_sketch: tight.id, path: tight.curves }, meta(ops, "too tight")))).toMatch(/bends tighter .* the sweep would cross itself/);
     expect(ops.getState().steps.filter((s) => s.command === "solid.sweep")).toHaveLength(0);
   });
 });
@@ -258,7 +258,7 @@ describe("solid.loft", () => {
     expect(refusal(call({ sections: [{ sketch: s0.id }, { sketch: tip.id, point: tip.points[0], tip: "tangent" }] }))).toMatch(/tangent/);
     expect(refusal(call({ sections: [{ sketch: s0.id }, { face: [0, 0, 0] }] }))).toMatch(/not ported/);
     expect(refusal(call({ sections: [{ sketch: s0.id }, { sketch: tip.id, point: "nope" }] }))).toMatch(/point of sketch/);
-    refusal(call({ sections: [{ sketch: s0.id }, { sketch: two.id }] }));
+    expect(refusal(call({ sections: [{ sketch: s0.id }, { sketch: two.id }] }))).toMatch(/section 1: .* has 2 profiles: pick one/);
     expect(ops.getState().steps.filter((s) => s.command === "solid.loft")).toHaveLength(0);
     // A join onto a block below: one body.
     const base = sketch(ops, "Base", at(-5), (o) => must(o.sketch.rectangleTwoPoint({ p0: [-5, -5], p1: [5, 5] }, meta(o, "base"))));
@@ -266,6 +266,33 @@ describe("solid.loft", () => {
     must(ops.solid.loft({ sections, operation: "join" }, meta(ops, "the frustum on it")));
     expectClose(volume(ops, "Base"), 500 + (10 / 3) * 175, 1e-6);
     expect(must(ops.inspect.measure({})).bodies.map((b) => b.name)).toEqual(["Base"]);
+  });
+});
+
+describe("a loft's picks in the log", () => {
+  // Value: protects=a loft section that picks a profile by index keeps the region it picked when an earlier edit makes
+  // another region of its sketch larger (profiles are numbered by area), as an extrude's pick does; fails_when=the loft
+  // moves to the region that now has the index, its volume and box change; why_new=pre-landing review of T3 (found by the
+  // red team, the extrude beside it stayed); seam=CadOps.loftDecision, Replayer.loftStep, loftChain.
+  it("keeps the region a section picked by index after an earlier region grows", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const bottom = must(ops.sketch.create({ plane: "XY", name: "Bottom" }, meta(ops, "two squares"))).feature;
+    const small = must(ops.sketch.rectangleTwoPoint({ p0: [-1, -1], p1: [1, 1] }, meta(ops, "A, 2 × 2")));
+    must(ops.sketch.rectangleTwoPoint({ p0: [10, -3], p1: [16, 3] }, meta(ops, "B, 6 × 6")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const top = sketch(ops, "Top", at(10), (o) => must(o.sketch.rectangleTwoPoint({ p0: [12, -1], p1: [14, 1] }, meta(o, "the top"))));
+    // Index 0 is the larger region, B, when the lofts land.
+    must(ops.solid.loft({ sections: [{ sketch: bottom, profiles: [0] }, { sketch: top.id }], name: "L" }, meta(ops, "B lofted up")));
+    must(ops.surface.loft({ sections: [{ sketch: bottom, profiles: [0] }, { sketch: top.id }], name: "S" }, meta(ops, "B's skin")));
+    const frustum = (10 / 3) * (36 + 4 + 12);
+    expectClose(volume(ops, "L"), frustum, 1e-6);
+    const skin = area(ops, "S");
+    must(ops.amend(small.feature, { p0: [-5, -5], p1: [5, 5] }, meta(ops, "A grows past B")));
+    expectClose(volume(ops, "L"), frustum, 1e-6);
+    expect(must(ops.inspect.measure({ body: "L" })).bodies[0]!.measures.bbox.min[0]).toBeCloseTo(10, 6);
+    expectClose(area(ops, "S"), skin, 1e-6);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expectClose(must(fresh.inspect.measure({ body: "L" })).bodies[0]!.measures.volume_mm3!, frustum, 1e-6);
   });
 });
 
@@ -290,7 +317,7 @@ describe("surface.loft", () => {
     must(ops.surface.loft({ sections: [{ sketch: r0.id }, { sketch: r1.id }], name: "Funnel" }, meta(ops, "a funnel")));
     expectClose(area(ops, "Funnel"), 3 * π * Math.sqrt(101), 1e-6);
     expect(measures(ops, "Funnel").volume_mm3 ?? null).toBeNull();
-    refusal(ops.surface.loft({ sections: [{ sketch: a.id, curves: a.curves }, { sketch: r1.id }] }, meta(ops, "open and closed")));
+    expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id, curves: a.curves }, { sketch: r1.id }] }, meta(ops, "open and closed")))).toMatch(/all open or all closed/);
     expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id }, { sketch: b.id }], crown: [0, 0] } as never, meta(ops, "crown")))).toMatch(/crown/);
     expect(refusal(ops.surface.loft({ sections: [{ sketch: a.id }, { body: "Sheet", edges: [] }] } as never, meta(ops, "edges")))).toMatch(/not ported/);
   });

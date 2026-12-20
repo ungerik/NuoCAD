@@ -2653,9 +2653,13 @@ export class Replayer {
     const bad = loftParamsError(step.command as "solid.loft" | "surface.loft", p);
     if (bad) return fail(`${bad[0].slice(1)} must be ${bad[1]}`);
     const sections: { sketch: SketchState; param: LoftSectionParam }[] = [];
-    for (const param of loftSections(p)!) {
-      const sketch = this.otherSketch(step, ctx, ownComp, param.sketch, "section");
+    // A section's index and point picks build the regions they named when the step landed (CadOps.loftDecision).
+    const recorded = step.decided?.["section_profiles"];
+    for (const [i, given] of loftSections(p)!.entries()) {
+      const sketch = this.otherSketch(step, ctx, ownComp, given.sketch, "section");
       if ("result" in sketch) return sketch;
+      const picks = Array.isArray(recorded) ? recorded[i] : undefined;
+      const param = picks && "profiles" in given ? { ...given, profiles: picks } : given;
       sections.push({ sketch, param });
     }
     const reads = [sections.map((s) => [s.param, ctx.stepHash.get(s.sketch.stepId) ?? ""])];

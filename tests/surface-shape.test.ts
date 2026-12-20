@@ -512,6 +512,28 @@ describe("surface.fillet", () => {
   // renames); fails_when=the step reads the body by its old name, an amend of a side looks the bodies up at the head of
   // the log (B is sewn into A there), or an amend lands a step that fails; why_new=T4, the 2026-12-20 pre-landing
   // review; seam=PilotCadOps.amend and replay's surface tool.
+  // Value: protects=an amend moves a surface fillet between trim none (a body of its own, named) and both (the rounds
+  // sewn into the surfaces, no name) and back, the name following the trim as an extrude's follows its operation;
+  // fails_when=either amend is refused (each refusal sent the caller to the other), or the way back records no name and
+  // replay names the body afresh each run; why_new=pre-landing review of T4 (red team); seam=CadOps.cornerAmendName.
+  it("follows an amend of trim none to both and back", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    sheet(ops, "XY", "A", [-10, -10], [10, 10]);
+    sheet(ops, "XZ", "B", [-10, -10], [10, 10]);
+    const sides = { a: { body: "A", point: [0, 5, 0] }, b: { body: "B", point: [0, 0, 5] }, radius: 2 };
+    const step = must(ops.surface.fillet({ ...sides, trim: "none", name: "R" } as never, meta(ops, "the round alone"))).feature;
+    expect(bodyNames(ops).sort()).toEqual(["A", "B", "R"]);
+    must(ops.amend(step, { trim: "both" }, meta(ops, "sewn in")));
+    expect(bodyNames(ops)).toEqual(["A"]);
+    must(ops.amend(step, { trim: "none" }, meta(ops, "alone again")));
+    expect(typeof (ops.entries().at(-1)!.entry as { params: Record<string, unknown> }).params["name"]).toBe("string");
+    const named = ops.getState().steps.find((s) => s.stepId === step)!;
+    expect(bodyNames(ops)).toHaveLength(3);
+    const fresh = replayLog(kernel, solver, ops.entries().map((e) => e.entry));
+    expect(bodyNames(fresh).sort()).toEqual(bodyNames(ops).sort());
+    expect(named.status).toBe("ok");
+  });
+
   it("follows an amend of the radius and a rename of its body", () => {
     const ops = new PilotCadOps(kernel, solver);
     const a = sheet(ops, "XY", "A", [-10, -10], [10, 10]);

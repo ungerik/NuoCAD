@@ -1478,7 +1478,7 @@ export class PilotCadOps implements CadOps {
         if (!named.ok) return named;
         const p: Record<string, unknown> = { sections: params.sections, ...(named.value !== undefined ? { name: named.value } : {}) };
         for (const k of ["operation", "targets", "touching"] as const) if (params[k] !== undefined) p[k] = params[k];
-        return this.landTried(id, p, meta, composeDecided(undefined, this.targetsDecision(p)));
+        return this.landTried(id, p, meta, withSectionProfiles(composeDecided(undefined, this.targetsDecision(p)), this.loftDecision(p)));
       }),
     fillet: (params: { edges: EntityRef[] | { all: string }; radius: Expr }, meta: Meta): Result<OpResult> =>
       this.mutate("solid.fillet", params, meta, () => this.expressed("solid.fillet", params, meta, (params, meta) => {
@@ -1810,7 +1810,7 @@ export class PilotCadOps implements CadOps {
         if (taken.has(name)) return fail(badParams(id, "/name", `a name no other body uses (taken: ${[...taken].join(", ")})`, name));
         const p: Record<string, unknown> = { sections: params.sections, name };
         for (const k of ["faced", "stays_surface"] as const) if (params[k] !== undefined) p[k] = params[k];
-        return this.landTried(id, p, meta, undefined);
+        return this.landTried(id, p, meta, withSectionProfiles(undefined, this.loftDecision(p)));
       }),
     /**
      * Upstream surface.thicken: the surface body grown into a solid along its faces' normals by `thickness` (negative:
@@ -4779,6 +4779,7 @@ export class PilotCadOps implements CadOps {
           params = next;
         }
         if (["solid.extrude", "solid.pipe", "solid.sweep", "solid.revolve", "solid.loft", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
+        if (target.value.command === "surface.fillet" || target.value.command === "surface.chamfer") params = this.cornerAmendName(stepId, params);
         const bad = this.amendError(target.value.command, stepId, params);
         if (bad) return fail(bad);
         // A surface tool's faces or edges are recorded by role, as the call records them.
@@ -6292,7 +6293,8 @@ export class PilotCadOps implements CadOps {
       }
       case "solid.loft": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        return composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        const targets = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        return withSectionProfiles(targets, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       }
       case "solid.revolve": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
@@ -6317,7 +6319,7 @@ export class PilotCadOps implements CadOps {
         return composeDecided(undefined, changed("targets") ? this.targetsMakersDecision(merged, kept) : step.decided?.["targets"]);
       }
       case "surface.loft":
-        return undefined;
+        return withSectionProfiles(undefined, changed("sections") ? this.loftDecision(merged) : (step.decided?.["section_profiles"] as (ProfilePick[] | null)[] | undefined));
       case "surface.extrude":
       case "surface.revolve":
       case "surface.sweep": {
@@ -6441,6 +6443,22 @@ export class PilotCadOps implements CadOps {
     const sketch = this.state.sketches.get(String(params["sketch"]));
     const profiles = sketch ? (params["profiles"] === undefined ? NESTED : (acrossReferences(sketch.model, params["profiles"]) ?? profileDecision(sketch.model, params["profiles"]))) : undefined;
     return profiles ? { profiles } : undefined;
+  }
+
+  /** What each loft section's index and point picks mean now (as an extrude's, profileDecision), for its entry: one per
+   *  section, null where a section picks by curves, by a sketch point or not at all (its one profile, read on replay).
+   *  Profiles are numbered by area, so after an earlier amend the same index could name another region. */
+  private loftDecision(params: Record<string, unknown>): (ProfilePick[] | null)[] | undefined {
+    const sections = params["sections"];
+    if (!Array.isArray(sections)) return undefined;
+    const picks = sections.map((raw): ProfilePick[] | null => {
+      const section = raw as { sketch?: unknown; profiles?: unknown } | null;
+      if (section === null || typeof section !== "object" || section.profiles === undefined) return null;
+      const sketch = this.state.sketches.get(String(section.sketch));
+      if (!sketch) return null;
+      return acrossReferences(sketch.model, section.profiles) ?? profileDecision(sketch.model, section.profiles) ?? null;
+    });
+    return picks.some((x) => x !== null) ? picks : undefined;
   }
 
   /**
@@ -6587,7 +6605,8 @@ export class PilotCadOps implements CadOps {
       const refused = this.sketchError(sketch, "surface.patch", comp) ?? this.profilePicksError("amend", sketch, merged["profiles"]);
       if (refused) return refused;
     }
-    if (params["name"] === null && !["surface.reverse_normal", "surface.fair", "surface.match", "surface.stitch", "surface.trim", "surface.extend", "surface.untrim"].includes(command)) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
+    const cornerUnnamed = (command === "surface.fillet" || command === "surface.chamfer") && (merged["trim"] ?? "both") !== "none";
+    if (params["name"] === null && !cornerUnnamed && !["surface.reverse_normal", "surface.fair", "surface.match", "surface.stitch", "surface.trim", "surface.extend", "surface.untrim"].includes(command)) return badParams("amend", "/name", "a non-empty string (a body keeps a name)", null);
     if (changed("name") && typeof params["name"] === "string" && this.namesHeld(stepId).has(params["name"])) return badParams("amend", "/name", "a name no other body uses", params["name"]);
     return null;
   }
@@ -7798,6 +7817,17 @@ export class PilotCadOps implements CadOps {
     return params;
   }
 
+  /** A surface fillet's or chamfer's name follows its trim, as an extrude's follows its operation: only trim none makes a
+   *  body to name, so an amend away from none drops the name, and one to none that names none gets a fresh one. */
+  private cornerAmendName(stepId: string, params: Record<string, unknown>): Record<string, unknown> {
+    if (params === null || typeof params !== "object" || Array.isArray(params) || "name" in params || !("trim" in params)) return params;
+    const current = this.folded.steps.find((s) => s.stepId === stepId)?.params ?? {};
+    const trim = params["trim"] ?? "both";
+    if (trim !== "none" && current["name"] !== undefined) return { ...params, name: null };
+    if (trim === "none" && current["name"] === undefined) return { ...params, name: this.freshBodyName() };
+    return params;
+  }
+
   /** `BodyN` with the smallest N no held name and no logged op has used (a retracted extrude may come back). */
   private freshBodyName(): string {
     const used = this.namesHeld();
@@ -8069,6 +8099,11 @@ function withSplitsSeen(decided: Decided | undefined, seen: readonly CurveSplit[
 }
 
 /** An extrude's decision from its two parts (the regions it builds, the bodies it targets), or undefined when it has none. */
+/** A loft's decision with the picks each section's profiles meant when the step landed (CadOps.loftDecision). */
+function withSectionProfiles(decided: Decided | undefined, picks: readonly (ProfilePick[] | null)[] | undefined): Decided | undefined {
+  return picks === undefined ? decided : { ...(decided ?? {}), section_profiles: picks };
+}
+
 function composeDecided(profiles: unknown, targets: unknown): Decided | undefined {
   if (profiles === undefined && targets === undefined) return undefined;
   return { ...(profiles !== undefined ? { profiles } : {}), ...(targets !== undefined ? { targets } : {}) };

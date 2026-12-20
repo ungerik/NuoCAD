@@ -113,5 +113,7 @@ describe("a surface tool on an imported face", () => {
     expectClose(Math.hypot(...moved), 2, 1e-6);
     const fresh = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
     expectClose(must(fresh.inspect.measure({ body: "Dome" })).bodies[0]!.measures.area_mm2, measures(ops, "Dome").area_mm2, 1e-9);
+    const freshTube = PilotCadOps.fromEntries(kernel, solver, tube.ops.entries().map((e) => e.entry), { assets: tube.ops.assets });
+    expectClose(must(freshTube.inspect.measure({ body: "Shifted" })).bodies[0]!.measures.area_mm2, 100, 1e-6);
   });
 });
