@@ -12,7 +12,7 @@ import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFil
 import type { ToolContext } from "./context.js";
 import type { CommandHandler, ImageReader } from "./tools.js";
 import { MAX_CANVAS_BYTES, tooLarge } from "../ops/canvas.js";
-import { MAX_STEP_BYTES } from "../ops/assets.js";
+import { MAX_MESH_BYTES, MAX_STEP_BYTES } from "../ops/assets.js";
 import { errorText } from "../util/error.js";
 
 export interface FileHandlersOptions {
@@ -115,11 +115,15 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // Checked after the await, right before the write, so the directory is the one written in.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
-    // The images the canvases show and the STEP files the imports read go beside the log: a bare log cannot carry them.
+    // The images the canvases show and the STEP and mesh files the imports read go beside the log: a bare log cannot
+    // carry them.
     const assets = Object.entries(r.assets ?? {});
     if (ext === ".jsonl" && assets.length) {
       const step = assets.filter(([name]) => name.endsWith(".step")).length;
-      const what = step === assets.length ? "imports STEP files" : step ? "shows images and imports STEP files" : "shows images (its canvases' assets)";
+      const mesh = assets.filter(([name]) => /\.(stl|obj|ply|3mf|gltf|glb)$/u.test(name)).length;
+      const images = assets.length - step - mesh;
+      const imports = [step ? "STEP" : "", mesh ? "mesh" : ""].filter(Boolean).join(" and ");
+      const what = !images ? `imports ${imports} files` : imports ? `shows images and imports ${imports} files` : "shows images (its canvases' assets)";
       return refuse(`${given}: the design ${what}, which a bare log cannot hold: save it as a project (.nuocad)`, "/path", given);
     }
     const files = new Map(current.project?.files ?? []);
@@ -192,6 +196,12 @@ export function nodeImageReader(options: { readonly root: string }): ImageReader
  *  server puts its bytes in the design's assets and the command names the asset. */
 export function nodeStepReader(options: { readonly root: string }): ImageReader {
   return nodeFileReader(options.root, MAX_STEP_BYTES, "a STEP file", (size) => `the file has ${size} bytes, more than the ${MAX_STEP_BYTES} a design keeps`, "give a smaller STEP file; nothing was changed");
+}
+
+/** Reads a mesh file (STL, OBJ, PLY, 3MF, glTF, GLB) for file.insert_mesh, confined to `root` as the file handlers are
+ *  (nuocadTools' `meshFiles`): the server puts its bytes in the design's assets and the command names the asset. */
+export function nodeMeshReader(options: { readonly root: string }): ImageReader {
+  return nodeFileReader(options.root, MAX_MESH_BYTES, "a mesh file", (size) => `the file has ${size} bytes, more than the ${MAX_MESH_BYTES} a design keeps`, "give a smaller mesh file; nothing was changed");
 }
 
 /** Reads a file inside `root` (symbolic links followed) of at most `max` bytes. */

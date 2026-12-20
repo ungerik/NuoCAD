@@ -3,9 +3,9 @@
 // steps, so those are folded into the sketch.create step's item. A sketch shows by its name, as upstream's rows show
 // a feature's stored name (browser.rs, timeline.rs: `feature.name`): the one its sketch.create step was given (a traced
 // "Canvas1 sketch", a renamed one), else Sketch<n> by its place among the sketches, as the core names it
-// (cadops.ts inspectOf). References never go by this name: they hold the sketch's step id. A STEP import is one row too:
-// its file.insert_step, which generated a file.import_body step per body and the component holding them, all folded into
-// it, so Delete retracts the import as a whole (a generated step refuses an amend or a retract of its own).
+// (cadops.ts inspectOf). References never go by this name: they hold the sketch's step id. A STEP or mesh import is one
+// row too: its file.insert_step (file.insert_mesh), which generated a file.import_body (file.import_mesh) step per body
+// and the component holding them, all folded into it, so Delete retracts the import as a whole (a generated step refuses an amend or a retract of its own).
 
 import type { StepStatus } from "../../ops/replay";
 import type { Snapshot } from "../../runtime/protocol";
@@ -22,9 +22,9 @@ export interface FeatureItem {
 }
 
 /** Timeline icons by command (timeline.rs:40-115 by FeatureKind). */
-const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave", "solid.hole": "hole", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken", "file.import_body": "import", "file.insert_step": "import" };
+const ICON: Record<string, string> = { "sketch.create": "sketch", "solid.extrude": "extrude", "solid.fillet": "fillet", "solid.combine": "combine", "solid.emboss": "emboss", "solid.engrave": "engrave", "solid.hole": "hole", "surface.extrude": "surface_extrude", "surface.thicken": "surface_thicken", "file.import_body": "import", "file.insert_step": "import", "file.import_mesh": "import", "file.insert_mesh": "import", "mesh.convert": "import" };
 /** Feature names by command: upstream's type names (document.rs type_name), numbered per kind. */
-const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "solid.hole": "Hole", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken", "file.import_body": "Import", "file.insert_step": "Import" };
+const KIND: Record<string, string> = { "sketch.create": "Sketch", "solid.extrude": "Extrude", "solid.fillet": "Fillet", "solid.combine": "Combine", "solid.emboss": "Emboss", "solid.engrave": "Engrave", "solid.hole": "Hole", "surface.extrude": "SurfaceExtrude", "surface.thicken": "Thicken", "file.import_body": "Import", "file.insert_step": "Import", "file.import_mesh": "Mesh", "file.insert_mesh": "Mesh", "mesh.convert": "MeshConvert" };
 
 /** The browser's Features folder: the features other than sketches, which have their own folder (browser/features.rs,
  *  upstream #3584); the folder is shown only when there are any. */
@@ -68,7 +68,7 @@ export function featureList(snap: Snapshot): FeatureItem[] {
     // generated is.
     let worst: StepStatus = st?.status ?? "ok";
     let error = st?.error;
-    if (s.command === "sketch.create" || s.command === "file.insert_step") {
+    if (s.command === "sketch.create" || s.command === "file.insert_step" || s.command === "file.insert_mesh") {
       for (const own of snap.steps) {
         const folded = s.command === "sketch.create" ? own.params["sketch"] === s.stepId && !(own.command in ICON) : own.owner === s.stepId;
         if (!folded || own.retracted) continue;

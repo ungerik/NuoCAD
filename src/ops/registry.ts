@@ -11,6 +11,8 @@ import type { Replayer, ReplayState } from "./replay.js";
 import { array, integer, openObject, optional, string, text, type ObjectSchema, type Schema } from "./schema.js";
 import type { StepUp } from "../kernel/types.js";
 import type { StepText } from "./step.js";
+import type { MeshFormat, MeshImportOptions, MeshUnit } from "../mesh/import.js";
+import type { MeshKind } from "../mesh/trimesh.js";
 
 export type Effects = "read-only" | "mutating" | "file-io" | "external";
 
@@ -23,7 +25,7 @@ export interface ReadContext {
   readonly head: number;
   /** The active component (session state; "root" for the design, or a component's stepId). */
   readonly activeComponent: string;
-  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "stepText" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
+  readonly replayer: Pick<Replayer, "profiles" | "determined" | "freedoms" | "measure" | "printMesh" | "stepText" | "meshFile" | "meshSolid" | "solveSketch" | "distanceBetween" | "overlapOf" | "overlapMesh" | "pairKnown" | "facesNamedAt" | "gapAlong" | "faceIndexOn" | "faceNormal">;
 }
 
 export interface CommandDef<P = unknown, R = unknown> {
@@ -80,6 +82,22 @@ export interface BuildContext {
   /** NuoCAD's own builders only (file.insert_step; an extension's builder sees it absent): what the STEP asset `asset`
    *  holds, read once per file (the file is fixed by its hash, so the same values still give the same steps). */
   readonly stepFile?: (asset: string, up: StepUp) => StepFileInfo | { readonly error: ErrorBase };
+  /** NuoCAD's own builders only (file.insert_mesh): the meshes of the mesh asset `asset` as imported with `options`, done
+   *  once per file and options (the file is fixed by its hash). */
+  readonly meshFile?: (asset: string, options: MeshImportOptions) => MeshFileInfo | { readonly error: ErrorBase };
+}
+
+/** What a builder reads of a mesh asset (BuildContext.meshFile): the unit and up axis the import took (the file's own
+ *  where the values name none), each mesh the weld left (its place in the file, its name in the file, empty where the
+ *  file names none, and what it came in as), the import's warnings, and the body names the design uses outside the
+ *  builder's own step. */
+export interface MeshFileInfo {
+  readonly format: MeshFormat;
+  readonly unit: MeshUnit;
+  readonly up: "y" | "z";
+  readonly meshes: readonly { readonly index: number; readonly name: string; readonly kind: MeshKind; readonly triangles: number }[];
+  readonly warnings: readonly string[];
+  readonly taken: ReadonlySet<string>;
 }
 
 /** What a builder reads of a STEP asset (BuildContext.stepFile): how many solids and surface bodies the kernel made of

@@ -8,6 +8,7 @@
 
 import type { ResolutionChoice } from "../log/document.js";
 import { badParams, unknownCommand, type ErrorBase, type Result } from "../ops/errors.js";
+import { sha256Bytes } from "../util/sha256.js";
 import { matchesCommand, nearestId } from "../ops/ids.js";
 import type { CommandSummary, OpCall } from "../runtime/protocol.js";
 import type { BatchStep } from "../ops/cadops.js";
@@ -48,10 +49,19 @@ export type CommandHandler = (params: Record<string, unknown>, ctx: ToolContext)
  *  why not. */
 export type ImageReader = (path: string) => Promise<{ readonly bytes: Uint8Array } | { readonly error: ErrorBase }>;
 
-/** A canvas image's or a STEP file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts STEP_ASSET
- *  have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already in the design and goes
- *  through as it is. */
-const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg|step)$/;
+/** A canvas image's, a STEP file's or a mesh file's asset name, as src/ops/canvas.ts CANVAS_ASSET and src/ops/assets.ts
+ *  STEP_ASSET and MESH_ASSET have them (repeated here: src/lib/mcp.ts loads no op layer): a path in this form is already
+ *  in the design and goes through as it is. */
+const ASSET_PATH = /^assets\/[0-9a-f]{64}\.(png|jpg|step|stl|obj|ply|3mf|gltf|glb)$/;
+/** The formats of a mesh asset (src/mesh/read/types.ts MESH_FORMATS, repeated for the same reason). */
+const MESH_ASSET_FORMATS: ReadonlySet<string> = new Set(["stl", "obj", "ply", "3mf", "gltf", "glb"]);
+/** The commands whose `path` names a mesh file (file.insert_mesh): a file path given there is read (options.meshFiles),
+ *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */
+export const MESH_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_mesh"]);
+/** The reads whose `input` names an STL file (file.stl_to_step): a file path given there is read (options.meshFiles) into
+ *  the design's assets for the read and let go again after it, and the file's name becomes `name` when the call gives
+ *  none, as upstream names the STEP file's product after its file. */
+export const STL_INPUT_COMMANDS: ReadonlySet<string> = new Set(["file.stl_to_step"]);
 /** The commands whose `path` names a STEP file (file.insert_step): a file path given there is read (options.stepFiles),
  *  and the file's name becomes the import's `name` when the call gives none, as upstream names it after the file. */
 export const STEP_PATH_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
@@ -84,6 +94,9 @@ export interface NuocadToolsOptions {
   /** Reads the STEP file a file.insert_step names by a file path (nodeStepReader in files.ts), as `images` reads a canvas
    *  image. Without it, `path` must name a STEP asset already in the design. */
   readonly stepFiles?: ImageReader;
+  /** Reads the mesh file a file.insert_mesh names by a file path (nodeMeshReader in files.ts), as `images` reads a canvas
+   *  image. Without it, `path` must name a mesh asset already in the design. */
+  readonly meshFiles?: ImageReader;
 }
 
 const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -165,23 +178,37 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
    *  after the file when the params give no name. Other params come back as they are; `added` names the asset put in
    *  (dropped again when the call is refused). */
   const withImageAsset = async (ctx: ToolContext, id: unknown, params: Record<string, unknown>, pointer: string, nameFromFile = true): Promise<Result<{ params: Record<string, unknown>; added: string | null }>> => {
-    const file = params["path"];
+    const stl = typeof id === "string" && STL_INPUT_COMMANDS.has(id);
+    const key = stl ? "input" : "path";
+    const file = params[key];
     const step = typeof id === "string" && STEP_PATH_COMMANDS.has(id);
-    const reader = step ? options.stepFiles : options.images;
-    if (typeof id !== "string" || !(IMAGE_PATH_COMMANDS.has(id) || step) || !reader || typeof file !== "string" || !file || ASSET_PATH.test(file)) return { ok: true, value: { params, added: null } };
+    const mesh = typeof id === "string" && (MESH_PATH_COMMANDS.has(id) || stl);
+    const reader = step ? options.stepFiles : mesh ? options.meshFiles : options.images;
+    if (typeof id !== "string" || !(IMAGE_PATH_COMMANDS.has(id) || step || mesh) || !reader || typeof file !== "string" || !file || ASSET_PATH.test(file)) return { ok: true, value: { params, added: null } };
     const read = await reader(file);
     if ("error" in read) return { ok: false, error: { ...read.error, context: { ...read.error.context, pointer } } };
+    // Upstream names the import after the file: its name without the folders and the extension, cut to the 200
+    // characters a name holds.
+    const stem = file.split(/[\\/]/u).at(-1)!.replace(/\.[^.]*$/u, "").slice(0, 200).trim();
+    const named = (asset: string): Record<string, unknown> => ({ ...params, [key]: asset, ...((step || mesh) && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}) });
+    // A read leaves the design as it found it: an STL the design holds already is used as it is, not put in and let go.
+    const held = stl ? `assets/${sha256Bytes(read.bytes)}.stl` : null;
+    if (held) {
+      const has = await ctx.request({ kind: "asset", name: held });
+      if (has.kind === "asset" && has.ok) return { ok: true, value: { params: named(held), added: null } };
+    }
     const r = await ctx.request({ kind: "asset.add", bytes: read.bytes });
-    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : "an image the runtime takes", file) };
+    if (r.kind !== "asset.added") return { ok: false, error: r.kind === "failed" ? r.error : badParams(nameOf("execute"), pointer, step ? "a STEP file the runtime takes" : mesh ? "a mesh file the runtime takes" : "an image the runtime takes", file) };
     if (!r.ok) return { ok: false, error: { ...r.error, what: `${file}: ${r.error.what}`, context: { ...r.error.context, pointer } } };
     if (step && r.asset.format !== "step") {
       await dropAssets(ctx, [r.asset.asset]);
       return { ok: false, error: badParams(nameOf("execute"), pointer, "a STEP file (ISO 10303-21 text)", file) };
     }
-    // Upstream names the import after the file: its name without the folders and the extension, cut to the 200
-    // characters a name holds.
-    const stem = file.split(/[\\/]/u).at(-1)!.replace(/\.[^.]*$/u, "").slice(0, 200).trim();
-    return { ok: true, value: { params: { ...params, path: r.asset.asset, ...(step && nameFromFile && params["name"] === undefined && stem ? { name: stem } : {}) }, added: r.asset.asset } };
+    if (stl ? r.asset.format !== "stl" : mesh && !MESH_ASSET_FORMATS.has(r.asset.format)) {
+      await dropAssets(ctx, [r.asset.asset]);
+      return { ok: false, error: badParams(nameOf(stl ? "read" : "execute"), pointer, stl ? "an STL (.stl) file" : "a mesh file: STL, OBJ, PLY, 3MF, glTF or GLB", file) };
+    }
+    return { ok: true, value: { params: named(r.asset.asset), added: r.asset.asset } };
   };
   /** Lets the assets a refused call put in go again (the runtime keeps any a log entry names), so refused files, up to
    *  256 MiB each, do not pile up in memory. */
@@ -249,7 +276,11 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (bad) return refusal(bad);
         const params = paramsOf(nameOf("read"), args);
         if (!params.ok) return refusal(params.error);
-        const r = await ctx.read(args["id"] as string, params.value);
+        // An STL file file.stl_to_step converts is the design's only for the read: let go again after it.
+        const withAsset = await withImageAsset(ctx, args["id"], params.value, "/params/input");
+        if (!withAsset.ok) return refusal(withAsset.error);
+        const r = await ctx.read(args["id"] as string, withAsset.value.params);
+        if (withAsset.value.added) await ctx.request({ kind: "asset.drop", name: withAsset.value.added, afterRead: true });
         return r.ok ? answer(r.value) : refusal(r.error);
       },
     },
@@ -426,7 +457,7 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (isError(meta)) return refusal(meta);
         // A new `path` of a canvas.insert step (a decal's too) or a file.insert_step may name a file, as in execute.
         let command: string | undefined;
-        if (typeof params.value["path"] === "string" && (options.images || options.stepFiles)) {
+        if (typeof params.value["path"] === "string" && (options.images || options.stepFiles || options.meshFiles)) {
           const state = await ctx.state();
           command = state.ok ? state.value.steps.find((s) => s.stepId === args["step_id"])?.command : undefined;
         }

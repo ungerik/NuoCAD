@@ -130,9 +130,13 @@ export class ProjectBoundsError extends Error {
 }
 
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
- *  parts are deflated, assets stored as they are (an image is compressed already) but a STEP file, which is text.
+ *  parts are deflated, assets stored as they are (an image, a 3MF is compressed already) but a STEP file and an STL, OBJ,
+ *  PLY or glTF mesh, which deflate well (a binary STL repeats each corner in every triangle it is part of).
  *  Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in total, the
  *  file itself): several large STEP files may each be within them and together not. */
+/** The assets a project file deflates: text and uncompressed binary files. */
+const DEFLATED_ASSET = /\.(step|stl|obj|ply|gltf|glb)$/;
+
 export function writeProject(project: Project): Uint8Array {
   const enc = new TextEncoder();
   const mtime = new Date(1980, 0, 1);
@@ -141,7 +145,7 @@ export function writeProject(project: Project): Uint8Array {
   parts[LOG] = [enc.encode(project.log), { level: 6, mtime }];
   for (const name of [...project.files.keys()].sort()) {
     if (name === MANIFEST || name === LOG) continue;
-    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") && !name.endsWith(".step") ? 0 : 6, mtime }];
+    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") && !DEFLATED_ASSET.test(name) ? 0 : 6, mtime }];
   }
   const entries = Object.entries(parts);
   if (entries.length > MAX_ENTRIES) throw new ProjectBoundsError(`the project would have ${entries.length} parts, more than the ${MAX_ENTRIES} a project may hold`);

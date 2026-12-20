@@ -103,7 +103,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product) and STEP import
   (`file.insert_step`: each solid of the file a body in a component of its own, the file kept as a design asset, its
-  faces and edges usable by later steps).
+  faces and edges usable by later steps), mesh bodies (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh
+  bodies, the file kept as a design asset; `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files
+  carry them as AP242 tessellated geometry both ways; `file.stl_to_step` converts an STL file).
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;

@@ -1,13 +1,14 @@
 // A design's assets (docs/solidcraft-porting-guide.md §3: imported assets are immutable and referenced by content hash):
 // binaries the log names by `assets/<sha256>.<ext>`, kept beside the log and saved with it in the project file
-// (src/project/container.ts). The core reads no files: the app and the MCP server put an image's or a STEP file's bytes in
-// (add), and a canvas.insert or file.insert_step names the asset it got. Each asset is held once, however often it is
+// (src/project/container.ts). The core reads no files: the app and the MCP server put an image's, a STEP file's or a mesh
+// file's bytes in (add), and a canvas.insert, file.insert_step or file.insert_mesh names the asset it got. Each asset is held once, however often it is
 // added or named. A design whose log names no asset is saved as its log alone, as before.
 
 import { badParams, type ErrorBase, type Result } from "./errors.js";
 import { sha256Bytes } from "../util/sha256.js";
 import { canvasImage, type ImageFormat } from "./canvas.js";
 import { MAX_TOTAL_BYTES } from "../project/container.js";
+import { sniffMeshFormat, type MeshFormat } from "../mesh/import.js";
 
 /** An asset's name as the project file stores it (container.ts reads and hash-checks it). */
 export const ASSET_NAME = /^assets\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/;
@@ -29,8 +30,33 @@ export interface StepAsset {
   readonly bytes: number;
 }
 
-/** An asset as asset.add answers: an image (a canvas's) or a STEP file (file.insert_step's). */
-export type Asset = ImageAsset | StepAsset;
+/** What a mesh asset is: its name, its format (by its bytes, sniffMeshFormat) and its size in bytes. */
+export interface MeshAsset {
+  readonly asset: string;
+  readonly format: MeshFormat;
+  readonly bytes: number;
+}
+
+/** An asset as asset.add answers: an image (a canvas's), a STEP file (file.insert_step's) or a mesh file
+ *  (file.insert_mesh's). */
+export type Asset = ImageAsset | StepAsset | MeshAsset;
+
+/** The largest mesh file the design takes as an asset, as for a STEP file. */
+export const MAX_MESH_BYTES = 256 * 1024 * 1024;
+
+/** A mesh asset's name: `assets/<sha256>.<format>`, the format its bytes are in. */
+export const MESH_ASSET = /^assets\/[0-9a-f]{64}\.(stl|obj|ply|3mf|gltf|glb)$/;
+
+/** The format of the mesh asset `name` (its extension), or null for a name that is no mesh asset's. */
+export function meshAssetFormat(name: string): MeshFormat | null {
+  const m = MESH_ASSET.exec(name);
+  return m ? (m[1] as MeshFormat) : null;
+}
+
+/** Whether `bytes` begin as a PNG or a JPEG does: an image, checked as a canvas image (addImage). */
+function isImageFile(bytes: Uint8Array): boolean {
+  return (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) || (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff);
+}
 
 /** The largest STEP file the design takes as an asset (it is kept beside the log and saved in the project file). */
 export const MAX_STEP_BYTES = 256 * 1024 * 1024;
@@ -67,12 +93,14 @@ export class AssetStore {
     return { ok: true, value: info };
   }
 
-  /** An image's or a STEP file's bytes in (asset.add): a STEP file (ISO 10303-21 text, isStepFile) as a STEP asset,
-   *  anything else checked as a canvas image (addImage). `kept` names the assets a save keeps now (the ones the log
+  /** An image's, a STEP file's or a mesh file's bytes in (asset.add): a STEP file (ISO 10303-21 text, isStepFile) as a
+   *  STEP asset, a PNG or JPEG checked as a canvas image (addImage), a file of a mesh format (sniffMeshFormat) as a mesh
+   *  asset, anything else refused as a canvas image. `kept` names the assets a save keeps now (the ones the log
    *  names): one that would take them past what a project file holds (MAX_TOTAL_BYTES) is refused and not kept. */
   add(bytes: unknown, kept: Iterable<string> = []): Result<Asset> {
     const before = this.held.size;
-    const r = bytes instanceof Uint8Array && isStepFile(bytes) ? this.addStep(bytes) : this.addImage(bytes);
+    const mesh = bytes instanceof Uint8Array && !isStepFile(bytes) && !isImageFile(bytes) ? sniffMeshFormat(bytes) : null;
+    const r: Result<Asset> = bytes instanceof Uint8Array && isStepFile(bytes) ? this.addStep(bytes) : mesh ? this.addMesh(bytes, mesh) : this.addImage(bytes);
     if (!r.ok) return r;
     let total = this.held.get(r.value.asset)!.length;
     for (const name of new Set(kept)) if (name !== r.value.asset) total += this.held.get(name)?.length ?? 0;
@@ -94,6 +122,21 @@ export class AssetStore {
     const asset = `assets/${sha256Bytes(bytes)}.step`;
     if (!this.held.has(asset)) this.held.set(asset, copyOf(bytes));
     return { ok: true, value: { asset, format: "step", bytes: bytes.length } };
+  }
+
+  /** A mesh file's bytes in, as the format its bytes are in (sniffMeshFormat), its size capped (MAX_MESH_BYTES): its
+   *  name. What it holds is read when a step names it. */
+  addMesh(bytes: unknown, format: MeshFormat): Result<MeshAsset> {
+    if (!(bytes instanceof Uint8Array)) return { ok: false, error: badParams("asset.add", "/bytes", "the mesh file's bytes (a Uint8Array)", typeof bytes) };
+    if (bytes.length > MAX_MESH_BYTES) return { ok: false, error: imageRefused(`the mesh file has ${bytes.length} bytes, more than the ${MAX_MESH_BYTES} a design keeps`) };
+    const asset = `assets/${sha256Bytes(bytes)}.${format}`;
+    if (!this.held.has(asset)) this.held.set(asset, copyOf(bytes));
+    return { ok: true, value: { asset, format, bytes: bytes.length } };
+  }
+
+  /** A mesh asset's bytes as the store holds them (not a copy: the caller only reads them), or undefined. */
+  meshBytes(name: string): Uint8Array | undefined {
+    return MESH_ASSET.test(name) ? this.held.get(name) : undefined;
   }
 
   /** A STEP asset's bytes as the store holds them (not a copy: the caller only reads them), or undefined. */
@@ -157,7 +200,7 @@ export class AssetStore {
 }
 
 function imageRefused(why: string): ErrorBase {
-  return { code: "BadParams", what: `asset.add: ${why}`, recovery: "give another image or STEP file; nothing was changed", sideEffects: "none", context: { id: "asset.add", pointer: "/bytes", reason: why } };
+  return { code: "BadParams", what: `asset.add: ${why}`, recovery: "give another image, STEP file or mesh file; nothing was changed", sideEffects: "none", context: { id: "asset.add", pointer: "/bytes", reason: why } };
 }
 
 /** The bytes in an array of their own: a Node Buffer's slice() is a view of the caller's memory, so the caller changing

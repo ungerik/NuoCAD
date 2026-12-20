@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+// Insert Mesh and Convert Mesh in the app (src/ui/meshImport.ts, src/ui/meshPick.ts; steps M3 and M5 of
+// docs/plans/2026-11-18-extensions-mesh-assemblies.md): the file picker, the dialog's unit, gap and preview, the import
+// as one feature in the timeline, and Convert Mesh from the command search on the mesh body selected or alone.
+
+import { afterEach, describe, expect, it } from "vitest";
+import { setFileIO } from "../src/ui/file";
+import { forgetMeshFile, insertMesh, insertMeshParams, insertMeshPreview, landInsertMesh, type InsertMeshState } from "../src/ui/meshImport";
+import { write3mf } from "../src/ops/threemf";
+import { disabledReason, start } from "../src/ui/actions";
+import { useStore } from "../src/ui/store";
+import { featureList } from "../src/ui/shell/features";
+import { stlBinary } from "../src/ops/stl";
+import { weldMesh } from "../src/mesh/trimesh";
+import { connected } from "./ui-support";
+
+afterEach(() => setFileIO(null));
+
+/** A cube of side `s` as 12 triangles facing out, every triangle with its own three points. */
+function cubeSoup(s = 10): number[] {
+  const c = (i: number): number[] => [i & 1 ? s : 0, i & 2 ? s : 0, i & 4 ? s : 0];
+  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  const positions: number[] = [];
+  for (const [a, b, cc, d] of quads) positions.push(...c(a!), ...c(b!), ...c(cc!), ...c(a!), ...c(cc!), ...c(d!));
+  return positions;
+}
+
+function cubeStl(s = 10): Uint8Array {
+  const c = (i: number): number[] => [i & 1 ? s : 0, i & 2 ? s : 0, i & 4 ? s : 0];
+  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  const positions: number[] = [];
+  for (const [a, b, cc, d] of quads) positions.push(...c(a!), ...c(b!), ...c(cc!), ...c(a!), ...c(cc!), ...c(d!));
+  return stlBinary([weldMesh(positions, Array.from({ length: positions.length / 3 }, (_, i) => i), 0)], "Cube").bytes;
+}
+
+describe("Insert Mesh in the app", () => {
+  // Value: protects=a person inserts an STL: the dialog opens on the picked file, asks for the unit an STL does not
+  // state before it previews, previews the mesh's kind and triangles, and Insert lands one Mesh feature named after
+  // the file, whose body Convert Mesh then turns into a solid from the command search; fails_when=the dialog lands an
+  // STL without a unit, the preview disagrees with the import, the timeline lists the generated step, or Convert Mesh
+  // is offered with no mesh body to take; why_new=steps M3 and M5; seam=insertMesh, landInsertMesh, disabledReason and
+  // start("mesh.convert"); no_claim=the dialog's drawing.
+  it("inserts an STL through the dialog and converts it from the command search", async () => {
+    await connected();
+    expect(disabledReason("mesh.convert")).toContain("select a mesh body");
+    const bytes = cubeStl();
+    setFileIO({ pick: async () => ({ name: "Bracket.stl", bytes }), save: async () => null, confirm: () => true });
+    await insertMesh();
+    const d = useStore.getState().dialog as InsertMeshState;
+    expect(d).toMatchObject({ kind: "insertMesh", file: "Bracket.stl", format: "stl", units: "" });
+    expect(insertMeshPreview(d)).toMatchObject({ error: expect.stringContaining("Units") });
+    const chosen: InsertMeshState = { ...d, units: "cm" };
+    expect(insertMeshPreview(chosen)).toMatchObject({ meshes: [{ kind: "body", triangles: 12 }] });
+    await landInsertMesh(chosen);
+    const snap = useStore.getState().snapshot!;
+    expect(snap.state.bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3 ?? 0)])).toEqual([["Bracket", 1_000_000]]);
+    expect(featureList(snap).map((f) => [f.command, f.name])).toEqual([["file.insert_mesh", "Mesh1"]]);
+    // Convert Mesh takes the only mesh body of the active component; the import's component is the active one to be.
+    const component = snap.state.components!.find((c) => c.name === "Bracket")!.id;
+    await useStore.getState().mutate({ op: "execute", id: "component.activate", params: { component } }, "work in the import");
+    expect(disabledReason("mesh.convert")).toBeNull();
+    await start("mesh.convert");
+    const after = useStore.getState().snapshot!;
+    expect(after.bodies.find((b) => b.name === "Bracket")!.mesh).toBeUndefined();
+    expect(featureList(after).map((f) => f.name)).toEqual(["Mesh1", "MeshConvert1"]);
+    expect(disabledReason("mesh.convert")).toContain("select a mesh body");
+  });
+
+  // Value: protects=a picked file the dialog cannot take says why in the status line and opens no dialog: bytes of no
+  // mesh format (a binary STL cut short, which no longer sniffs as one) and a mesh format that fails to read (a PLY of
+  // points only, refused as a point cloud); fails_when=the dialog opens on a file the import would refuse, the
+  // MeshReadError escapes as a crash, or the message drops the file's name; why_new=the happy path never reaches
+  // insertMesh's two early returns; seam=insertMesh; no_claim=the dialog's drawing.
+  it("opens no dialog for a file of no mesh format or one that fails to read", async () => {
+    await connected();
+    const pick = async (name: string, bytes: Uint8Array) => {
+      useStore.setState({ status: null });
+      setFileIO({ pick: async () => ({ name, bytes }), save: async () => null, confirm: () => true });
+      await insertMesh();
+      return useStore.getState();
+    };
+    const whole = cubeStl();
+    const cut = await pick("Cut.stl", whole.subarray(0, whole.length - 20));
+    expect(cut.dialog).toBeNull();
+    expect(cut.status).toMatchObject({ error: true, text: "Insert Mesh: Cut.stl is not a mesh file this reads (STL, OBJ, PLY, 3MF, glTF, GLB)" });
+    const points = new TextEncoder().encode("ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n1 0 0\n0 1 0\n");
+    const cloud = await pick("Scan.ply", points);
+    expect(cloud.dialog).toBeNull();
+    expect(cloud.status).toMatchObject({ error: true, text: "Insert Mesh: Scan.ply: the PLY file has no faces: it is a point cloud, not a mesh" });
+    expect(useStore.getState().snapshot!.steps).toEqual([]);
+  });
+
+  // Value: protects=the gap field takes a distance from 0 to 10 mm and nothing else, in the params and the preview, and
+  // a unit that puts the mesh out of range shows the import's MeshReadError in the preview instead of throwing;
+  // fails_when=a gap of 11, -1 or text reaches file.insert_mesh, or the preview throws on a mesh it cannot scale;
+  // why_new=the happy path only sends gap 0; seam=insertMeshParams, insertMeshPreview; no_claim=the dialog's drawing.
+  it("refuses a gap outside 0 to 10 mm and previews a unit that puts the mesh out of range as an error", async () => {
+    await connected();
+    setFileIO({ pick: async () => ({ name: "Huge.stl", bytes: cubeStl(1e8) }), save: async () => null, confirm: () => true });
+    await insertMesh();
+    const d = { ...(useStore.getState().dialog as InsertMeshState), units: "mm" as const };
+    expect(insertMeshParams({ ...d, gap: "10" }, "assets/x.stl")).toMatchObject({ name: "Huge", params: { path: "assets/x.stl", name: "Huge", gap: 10, units: "mm" } });
+    for (const gap of ["11", "-1", "", "wide", "10.001"]) {
+      expect(insertMeshParams({ ...d, gap }, "assets/x.stl"), gap).toEqual({ error: "Gap: a distance in mm from 0 to 10" });
+      expect(insertMeshPreview({ ...d, gap }), gap).toEqual({ error: "Gap: a distance in mm from 0 to 10" });
+    }
+    expect(insertMeshPreview(d)).toMatchObject({ meshes: [{ kind: "body", triangles: 12 }] });
+    // An STL names no mesh, so the message says "the mesh".
+    expect(insertMeshPreview({ ...d, units: "ft" })).toMatchObject({ format: "stl", error: "the mesh is out of range at this unit" });
+  });
+
+  // Value: protects=OK on fields the import refuses keeps the dialog open with the refusal and lets go of the file's
+  // bytes it put in the design's assets: a gap out of range (refused before the call) and a unit that puts the mesh
+  // out of range (file.insert_mesh refused by the runtime, its "file.insert_mesh: " prefix dropped); fails_when=the
+  // dialog closes on a refusal, the error is lost, or the asset stays in memory with no step naming it; why_new=the
+  // happy path never reaches landInsertMesh's refusal branches; seam=landInsertMesh, the store's dropAsset, the
+  // runtime's asset.drop.
+  it("keeps the dialog open on a refused insert and drops the asset it added", async () => {
+    const rt = await connected();
+    const bytes = cubeStl(1e8);
+    setFileIO({ pick: async () => ({ name: "Huge.stl", bytes }), save: async () => null, confirm: () => true });
+    await insertMesh();
+    const d = useStore.getState().dialog as InsertMeshState;
+    const dropped: string[] = [];
+    const real = useStore.getState().dropAsset;
+    useStore.setState({ dropAsset: async (name: string) => (dropped.push(name), real(name)) });
+    try {
+      await landInsertMesh({ ...d, units: "mm", gap: "11" });
+      expect(useStore.getState()).toMatchObject({ dialog: { kind: "insertMesh", file: "Huge.stl" }, dialogError: "Gap: a distance in mm from 0 to 10" });
+      await landInsertMesh({ ...d, units: "ft", gap: "0" });
+      const s = useStore.getState();
+      expect(s.dialog).toMatchObject({ kind: "insertMesh", file: "Huge.stl" });
+      expect(s.dialogError).toMatch(/^\/path must be a mesh file that imports: the mesh is out of range at this unit, got "assets\/[0-9a-f]{64}\.stl"$/u);
+      expect(s.dialogError).not.toMatch(/^file\.insert_mesh: /);
+    } finally {
+      useStore.setState({ dropAsset: real });
+    }
+    expect(dropped).toHaveLength(2);
+    expect(dropped[0]).toMatch(/^assets\/[0-9a-f]{64}\.stl$/u);
+    expect(dropped[1]).toBe(dropped[0]);
+    expect(rt.handle({ kind: "asset", name: dropped[0]! })).toMatchObject({ kind: "asset", ok: false });
+    expect(useStore.getState().snapshot!.steps).toEqual([]);
+  });
+});
+
+describe("Insert Mesh of a file that states its unit", () => {
+  // Value: protects=decision 42 in the dialog: a 3MF's stated unit is the default, and choosing another overrides it
+  // for a file whose writer got it wrong (the command allows it); the file read for the preview goes when the dialog
+  // closes; fails_when=the dialog drops the chosen unit for a 3MF, or keeps the decoded file after a cancel;
+  // why_new=Codex's review of the branch; seam=insertMeshParams, insertMeshPreview, forgetMeshFile; no_claim=the
+  // dialog's drawing.
+  it("takes the 3MF's unit by default and another when chosen", async () => {
+    await connected();
+    const bytes = write3mf([{ name: "Lid", mesh: weldMesh(cubeSoup(), Array.from({ length: 36 }, (_, i) => i), 0) }], "mm").bytes;
+    setFileIO({ pick: async () => ({ name: "Lid.3mf", bytes }), save: async () => null, confirm: () => true });
+    await insertMesh();
+    const d = useStore.getState().dialog as InsertMeshState;
+    expect(d).toMatchObject({ format: "3mf", statedUnit: "mm", units: "" });
+    expect(insertMeshParams(d, "assets/x.3mf")).toMatchObject({ params: { gap: 0 } });
+    expect((insertMeshParams(d, "assets/x.3mf") as { params: Record<string, unknown> }).params["units"]).toBeUndefined();
+    expect(insertMeshPreview(d)).toMatchObject({ unit: "mm", meshes: [{ size: [10, 10, 10] }] });
+    const inches: InsertMeshState = { ...d, units: "in" };
+    expect(insertMeshParams(inches, "assets/x.3mf")).toMatchObject({ params: { units: "in" } });
+    expect(insertMeshPreview(inches)).toMatchObject({ unit: "in", meshes: [{ size: [254, 254, 254] }] });
+    await landInsertMesh(inches);
+    expect(useStore.getState().snapshot!.state.bodies.map((b) => [b.name, Math.round(b.measures.volume_mm3 ?? 0)])).toEqual([["Lid", 16_387_064]]);
+    forgetMeshFile();
+  });
+});
