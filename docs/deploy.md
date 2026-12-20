@@ -58,9 +58,10 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
   switch can still load them.
 - No cross-origin isolation headers are needed, and nothing is loaded from another site. The app reaches another
   address only when the visitor turns it on: Agent access and the Local bridge (nuocad-bridge on `127.0.0.1`), or a
-  Hugging Face Space or Endpoint for Vectorize (Preferences › Compute). For Agent access and the Local bridge, the
-  visitor's nuocad-bridge must list `https://nuocad.com` in `allowedOrigins`: its default list holds only the dev and
-  preview servers, so it refuses nuocad.com until then (docs/compute-bridge.md, "Security model").
+  Hugging Face Space or Endpoint for Vectorize (Preferences › Compute). nuocad-bridge allows `https://nuocad.com` by
+  default, so Agent access and the Local bridge work from the live site with no config file. The bridge still asks
+  for its pairing code and token (docs/compute-bridge.md, "Security model"). A config file that sets its own
+  `allowedOrigins` must list `https://nuocad.com` too.
 
 ## The source archives
 
