@@ -100,13 +100,17 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
   trim/break/extend/offset/fillet/chamfer/mirror/move/patterns, reference geometry (project,
   intersect, include 3D, break link, sketch on face), DXF export, and SVG and DXF import with a
-  filter set for text, hatching, dimension clutter, colours and layers.
+  filter set for text, hatching, dimension clutter, colours and layers. 3D sketch curves
+  ([docs/plans/2026-12-18-3d-sketches.md](docs/plans/2026-12-18-3d-sketches.md)): 3D points, lines, arcs and fit and
+  control point splines off the sketch plane (`sketch.create3d`, `sketch.options` `sketch_3d`), and Move/Copy off the
+  plane (`sketch.move` `spatial` and `z`, the 3D Manipulator in the Move/Copy dialog).
 - **3D B-Rep kernel seam** (`src/kernel/`): OpenCascade WASM via `replicad` with extrude (including
   an interactive canvas arrow manipulator, taper, Through All, Two Sides and To Object), booleans
   (`solid.combine` and the extrude's join, cut and intersect), fillet, holes (`solid.hole`: simple,
   drilled, counterbore, countersink, ISO 273 clearance with screw-head recesses, cosmetic tapped
   threads, and sketch-point placement), emboss on flat faces and
-  cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves),
+  cylinder walls, NuoCAD's own `solid.engrave` (V, ball and flat tools along sketch curves), pipes and sweeps
+  along planar and 3D sketch curves (`solid.pipe`, `solid.sweep`, with their Pipe and Sweep dialogs),
   semantic face/edge/corner role naming, exact measurements, display/print tessellation, mesh
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
@@ -174,7 +178,7 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
-- **Feature demos**: six scripted demos that together show every construction command but the plan-scan ones (SVG and
+- **Feature demos**: nine scripted demos that together show every construction command but the plan-scan ones (SVG and
   DXF import, canvases, emboss, engrave; their demo is still to come), watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in

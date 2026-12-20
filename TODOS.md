@@ -693,7 +693,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     `docs/plans/2026-12-18-3d-sketches.md`).
   - **UI leftovers:** V on a feature row or canvas is caught by the voice-note listener's default V key (owner
     question: leave it, let V through when features or canvases are selected, or move the voice-note default); each
-    sketch's grid choice lasts for the session only (upstream saves it with `sketch.options`, which NuoCAD lacks);
+    sketch's grid choice is saved with `sketch.options` `grid` since step W1 of the 3D sketches plan (done 2026-12-20);
     upstream's red tint for cut faces in previews; the construction-window half of e82b91ef5b.
   - **Scroll wheel in the browser (0efc31d7, #16464, ported 2026-12-20):** no agent reaches the setting, because no
     preference has an MCP route yet (upstream's `ui.prefs` control); it only decides how a person's wheel moves the
