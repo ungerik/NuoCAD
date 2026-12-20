@@ -791,11 +791,11 @@
       "id": "component.break_link",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:164",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/component.links.ts#componentBreakLink",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A3a: an amend of the import that removes its link record; the bodies, their faces and every reference stay, with upstream's notice that a STEP file has no history. A component that holds no link is refused at /component. Answers upstream's BreakLinkResult fields."
     },
     {
       "id": "component.capture_position",
@@ -931,11 +931,11 @@
       "id": "component.links",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:209",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/component.links.ts#componentLinks",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A3a of docs/plans/2026-11-18-extensions-mesh-assemblies.md (decisions 54 to 57): a core read listing each linked import (component, name, step, path, file, relative?, handle?, importer {format: step}); the host adds found, changed (the file's SHA-256 against the asset's name), state (missing, unreadable, not_allowed, ambiguous with paths, needs_permission in a browser) and reason, as upstream's answer. Links are STEP files only (A3b brings designs). Tests: tests/link-update.test.ts; sessions step-link-update, step-link-clearance."
     },
     {
       "id": "component.list",
@@ -1061,11 +1061,11 @@
       "id": "component.relink",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:132",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/component.links.ts#componentRelink",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A3a: the host's (file-io). Upstream refuses relink for a STEP link (\"break the link and insert the new file\"); NuoCAD departs (decision 57): the link record changes and, when the bytes differ from the copy's, the new file is matched as an update is. Not ported: configuration, parameters, names, occurrence, structure, flexible (linked designs, A3b)."
     },
     {
       "id": "component.rename",
@@ -1161,11 +1161,11 @@
       "id": "component.update_links",
       "kind": "command",
       "source": "crates/engine/src/cmd/component_link.rs:117",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/commands/component.links.ts#componentUpdateLinks",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: A3a: the host's (file-io; src/mcp/links.ts in the MCP server, the app's Update Links). component or components or every link; a file whose SHA-256 is its copy's is unchanged without being parsed (upstream parses again); a file not found or not readable is in failed (\"keeps its bodies: <reason>\") and the others go on; the changed ones go in as assets and through one component.apply_link_update. Departs from upstream (decision 55): bodies and faces are matched by geometry, not bound by their place in the file, and a reference found again is rebound in the same undo unit; the answer adds report per file (decision 56). Not ported: linked_bodies, allow_failing_features (linked designs, A3b)."
     },
     {
       "id": "construct.axis",
@@ -1745,7 +1745,7 @@
       "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: X2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: path (a STEP asset of the design, assets/<sha256>.step, kept beside the log and saved in the project), name?, up? (z|y: a Y-up file turned a quarter turn about X), body_index? (zero-based, the kernel's order: solids, then surface bodies), flatten?. Owner decisions 2026-12-20: one body per solid (each a file.import_body step, NuoCAD's own, owned and locked by the import, as an extension step's), in a component of the import's own named by name (default Import; the app and the MCP server give the file's name); imported faces named f1, f2... in the file's order, edges and corners by their faces, and later steps may reference them. Names as upstream names: auto (a solid's own name, else the one product's, else the import's name, made unique with ' 2'). An amend rebuilds by difference (a new name renames the component); a retract takes the import's steps and component. Adapt: the core reads no files (the runtime's asset.add puts the bytes in; the MCP server reads a file path, nodeStepReader); OCCT's STEPControl_Reader reads the file, so no IGES, FreeCAD or Rhino files, no PMI (colours as AP3 below). Product data (2026-12-20, NuoCAD's own): the import's component takes the file's top product's part number (PRODUCT.id unless empty or the name), description and revision (the formation's id) as part properties, read from the text; a later component.metadata.set wins; an assembly's placed products are not the top. Assemblies (A1, 2026-12-20): products become nested components (component.create), a part placed several times one component with an occurrence.copy per further placement, its bodies once in their part's frame (file.import_body frame: part); flatten: true (and body_index) keeps it flat. No STEPCAFControl_Reader in the binding: the tree is read from the text (src/ops/stepAssembly.ts) and checked against OCCT's placed bodies; a tree it cannot follow comes in flat with a warning. Occurrence names are NuoCAD's (<component>:<n>), not the file's; no rigid group (component.unlock not ported). Not ported: names other than auto, folder, split_to_files and its options, overwrite, structure, matrix and tolerance (wired once both A1 and P1's expressions are on main), envelope, link (a copy is always kept), history, reader, exporter, pmi. Tests: tests/step-import.test.ts, tests/step-assembly.test.ts, sessions tests/sessions/step-import and step-assembly; b01cd9515700: 2026-12-20 (extensions plan AP3): colours as crates/kernel-solidcore/src/step_in/mod.rs (STYLED_ITEM and OVER_RIDING_STYLED_ITEM, find_colour, find_transparency, dress_with) and crates/doc/src/appearance.rs (Look::imported, unnamed_colour, display_look_with_look, imported_face_colors): a body's and each face's colour, opacity and name, the first style of an item winning, shown as a fallback outside the chain (a body or component look hides the body colour, a body look the face colours too) and carried through later steps by face role, in an assembly's parts as in a flat import. Adapt: read from the file's text beside OCCT's reader (decision 59: no STEPCAFControl_Reader in the binding); a face by its place in its solid's shells, none when the reader's face count differs; complex instances not read. Tests: tests/step-colours.test.ts, session tests/sessions/step-colours; b01cd9515700: P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md (decision 49): body_index takes an expression over the design's parameters, as every builder step's numbers do (a whole number: a fraction is refused), kept as text in the step and evaluated on replay, so a parameter change rebuilds the import (refused whole when the import's build refuses the new value). matrix stays refused until A1 (decision 53). Tests: tests/step-import.test.ts; b01cd9515700: decision 53 of docs/plans/2026-11-18-extensions-mesh-assemblies.md (2026-12-20, once A1 and P1 were both on main): matrix and tolerance ported, superseding the two notes above that left them out. matrix (12 or 16 numbers, flat or as rows, after up) places the import's own component in the active component, checked rigid within tolerance (default 1e-9, at most 1e-3) and stored made orthonormal; its translation entries take length expressions, kept as text, and a rotation entry given as text is refused, as component_matrix::with_exprs reads it. A parameter change moves the import (NuoCAD amends the component's placing entry where upstream records an ExpressedMove), unless the placement is grounded (the design's first part is, by default) or was moved since; an amend that states the matrix places it there. tolerance takes an expression too, as every NuoCAD builder number does. Not ported: the reply's transform. Tests: tests/step-import.test.ts, session tests/sessions/step-import-placed"
+      "notes": "b01cd9515700: X2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md: path (a STEP asset of the design, assets/<sha256>.step, kept beside the log and saved in the project), name?, up? (z|y: a Y-up file turned a quarter turn about X), body_index? (zero-based, the kernel's order: solids, then surface bodies), flatten?. Owner decisions 2026-12-20: one body per solid (each a file.import_body step, NuoCAD's own, owned and locked by the import, as an extension step's), in a component of the import's own named by name (default Import; the app and the MCP server give the file's name); imported faces named f1, f2... in the file's order, edges and corners by their faces, and later steps may reference them. Names as upstream names: auto (a solid's own name, else the one product's, else the import's name, made unique with ' 2'). An amend rebuilds by difference (a new name renames the component); a retract takes the import's steps and component. Adapt: the core reads no files (the runtime's asset.add puts the bytes in; the MCP server reads a file path, nodeStepReader); OCCT's STEPControl_Reader reads the file, so no IGES, FreeCAD or Rhino files, no PMI (colours as AP3 below). Product data (2026-12-20, NuoCAD's own): the import's component takes the file's top product's part number (PRODUCT.id unless empty or the name), description and revision (the formation's id) as part properties, read from the text; a later component.metadata.set wins; an assembly's placed products are not the top. Assemblies (A1, 2026-12-20): products become nested components (component.create), a part placed several times one component with an occurrence.copy per further placement, its bodies once in their part's frame (file.import_body frame: part); flatten: true (and body_index) keeps it flat. No STEPCAFControl_Reader in the binding: the tree is read from the text (src/ops/stepAssembly.ts) and checked against OCCT's placed bodies; a tree it cannot follow comes in flat with a warning. Occurrence names are NuoCAD's (<component>:<n>), not the file's; no rigid group (component.unlock not ported). Not ported: names other than auto, folder, split_to_files and its options, overwrite, structure, matrix and tolerance (wired once both A1 and P1's expressions are on main), envelope, link (a copy is always kept), history, reader, exporter, pmi. Tests: tests/step-import.test.ts, tests/step-assembly.test.ts, sessions tests/sessions/step-import and step-assembly; b01cd9515700: 2026-12-20 (extensions plan AP3): colours as crates/kernel-solidcore/src/step_in/mod.rs (STYLED_ITEM and OVER_RIDING_STYLED_ITEM, find_colour, find_transparency, dress_with) and crates/doc/src/appearance.rs (Look::imported, unnamed_colour, display_look_with_look, imported_face_colors): a body's and each face's colour, opacity and name, the first style of an item winning, shown as a fallback outside the chain (a body or component look hides the body colour, a body look the face colours too) and carried through later steps by face role, in an assembly's parts as in a flat import. Adapt: read from the file's text beside OCCT's reader (decision 59: no STEPCAFControl_Reader in the binding); a face by its place in its solid's shells, none when the reader's face count differs; complex instances not read. Tests: tests/step-colours.test.ts, session tests/sessions/step-colours; b01cd9515700: P1 of docs/plans/2026-11-18-extensions-mesh-assemblies.md (decision 49): body_index takes an expression over the design's parameters, as every builder step's numbers do (a whole number: a fraction is refused), kept as text in the step and evaluated on replay, so a parameter change rebuilds the import (refused whole when the import's build refuses the new value). matrix stays refused until A1 (decision 53). Tests: tests/step-import.test.ts; b01cd9515700: decision 53 of docs/plans/2026-11-18-extensions-mesh-assemblies.md (2026-12-20, once A1 and P1 were both on main): matrix and tolerance ported, superseding the two notes above that left them out. matrix (12 or 16 numbers, flat or as rows, after up) places the import's own component in the active component, checked rigid within tolerance (default 1e-9, at most 1e-3) and stored made orthonormal; its translation entries take length expressions, kept as text, and a rotation entry given as text is refused, as component_matrix::with_exprs reads it. A parameter change moves the import (NuoCAD amends the component's placing entry where upstream records an ExpressedMove), unless the placement is grounded (the design's first part is, by default) or was moved since; an amend that states the matrix places it there. tolerance takes an expression too, as every NuoCAD builder number does. Not ported: the reply's transform. Tests: tests/step-import.test.ts, session tests/sessions/step-import-placed; b01cd9515700: A3a (linked STEP files): link ported. Upstream's link: true is the caller's; a host turns it into a record {file, relative?, handle?} (the MCP server for a path it read, the app for a file handle), and the core refuses link: true no host turned into one. The import's values gain the matching's maps (bodies [{local, solid, name?, part?}], parts [{local, product}], uses [{local, usage}], next), so a matched body, part or placement keeps its step id across a changed file; an amend of path goes through component.apply_link_update's matching (NuoCAD's own, decision 55)."
     },
     {
       "id": "file.new",

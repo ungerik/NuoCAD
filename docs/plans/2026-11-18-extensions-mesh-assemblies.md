@@ -5,7 +5,7 @@ this plan builds on its project file and log loader. Studio's side was read at `
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
 `file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, P1 (parameters and expressions) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
-A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57), not built.
+A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57); A3a built 2026-12-20 ("A3a as built"), A3b not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -901,7 +901,8 @@ move's `translate`/`origin` as typed), which old logs simply lack.
 
 ### Linked files (A3)
 
-Planned 2026-12-20 (decisions 54 to 57); nothing of it is built. A link is a component whose content comes from a file
+Planned 2026-12-20 (decisions 54 to 57); A3a (linked STEP files) built 2026-12-20, as "A3a as built" below records, and
+A3b (linked designs) not built. A link is a component whose content comes from a file
 outside the design and is read again when that file changes. There are two kinds, built as two steps:
 
 - **A linked STEP file (A3a):** upstream's `file.insert_step` with `link: true`, on top of STEP import (X2).
@@ -1107,7 +1108,9 @@ and answers most of those conflicts itself:
 - **The kernel** gives each face of a read its descriptor beside the topology: surface type (plane, cylinder, cone,
   sphere, torus, B-spline, other), area, centroid, normal, and the axis and radius of a surface of revolution.
 - **Cost.** Candidates are pruned by surface type and a spatial grid; a body of a few thousand faces should match in
-  well under a second [estimated, not measured]. A3a measures it on its largest fixture.
+  well under a second [estimated, not measured]. A3a measures it on its largest fixture. *(Measured 2026-12-20: 4000
+  faces of a body moved as a whole, every face on the moved tier, match in 43 ms, 750 ms without the grid; a denser
+  body, each face within reach of several others, in 0.35 s against 5.1 s. `tests/link-update.test.ts`.)*
 
 #### What Update Links shows (decision 56)
 
@@ -1152,6 +1155,50 @@ Chromium asks for when a handle is first read after the page loaded; the app ask
 links not yet granted are Unchecked until then. In a browser without the API (Firefox, Safari) the badge is Unchecked
 and Update Links asks the user to pick the file. The MCP server reads paths directly, below its root ("Where a link
 lives").
+
+#### A3a as built (2026-12-20)
+
+What the build settled that the plan above left open, and where it departs from the wording above:
+
+- **The maps are lists.** The schema has no record type, so `bodies` is `[{local, solid, name?, part?}]`, `parts`
+  `[{local, product}]` and `uses` `[{local, usage}]`, beside `next`; each local appears once (`check` refuses a
+  repeat). A body's `name` is the name the matching kept; a body new to the file takes a name clear of the names the
+  matched bodies keep.
+- **The bands** (`MATCH`, `src/ops/linkMatch.ts`), set by the fixtures in `tests/link-update.test.ts`: two bodies alike
+  within 0.25 of each measure (positions as a fraction of the old body's diagonal); "clearly ahead" is a second
+  candidate scoring at least 1.5 times the best plus 0.05; the exact tier is 1e-6 of the diagonal (at least 1e-7 mm) for
+  centroids, 1e-6 for areas and radii and 1e-6 rad for normals; the moved tier is a centroid within 0.02 of the
+  diagonal, a normal or axis within 10°, an area within 0.5 and a radius within 0.25 of the old face's, with at least
+  half of the neighbours that matched already agreeing; a placement is found again within 0.05 of the whole file's
+  diagonal of where it stood.
+- **The one body of its kind left** on both sides, after names and geometry, is the same body changed: its faces are
+  then matched on their own tiers, which take no face that is not clearly the one. A box that grew keeps its step; the
+  faces that moved too far are conflicts.
+- **Candidates come from a grid** by surface type and place, a cell as wide as the tier's reach (the measured cost
+  above).
+- **Placements:** only further placements (`occurrence.copy`) are matched and reported; a part's first placement is its
+  `component.create`, which goes with the part. A revised file that lists a part's placements in another order does not
+  move which one is the part's own.
+- **What does not follow:** a reference by index (`{step, index}`, not a role), an edge with a `#2` sibling, an
+  `edge:<k>`, and a bare face role when two changed imports lie behind it (a role qualified by its import, `<import>:f6`,
+  follows through that import). Each stays a conflict, as on `main`.
+- **An amend of `path`** of a `file.insert_step` goes through the same matching, the amend's other values passed with it
+  (so it is matched as Update Links is). One whose `body_index` or `flatten` is an expression (P1) is rebuilt as an X2
+  amend, its references conflicts, as the matching needs the numbers before replay.
+- **Resolutions of references a step no longer holds** drop out of the fold when the step is amended (a resolution
+  whose reference the step's params did not hold just before the amend), not only out of `staleReference`'s check: an
+  old resolution would otherwise come back to life when a later amend picks the same face again.
+- **One update logs as plain amends do.** The first import's rebuild takes the call's own `operationId`; the others,
+  the rebinds and the requirement amends get the unit's next ones.
+- **Clearances:** the matching's amend of a requirement records each face's role before and after
+  (`decided.matched`, also for a face whose role stayed). A requirement amend anyone sends that names a face records
+  the file the face is picked on now (a requirement has no resolutions to do it), and stays a weakening asked why
+  (`loosens`, upstream's rule for `a_faces`).
+- **The report** names parts, placements and bodies by name (a body by the name it has in the design, a placement as
+  `<component> (<step>)`); `conflicts` holds the steps and requirements whose references into the import the update
+  could not carry.
+- **The MCP server** writes `relative` against its root, the design's folder, and reads links only below it
+  (`nodeLinkFiles`, `src/mcp/files.ts`; `linkHandlers`, `src/mcp/links.ts`).
 
 #### Linked designs (A3b)
 

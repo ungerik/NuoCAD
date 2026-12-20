@@ -4,6 +4,40 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A3a (linked STEP
+files)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 54 to 57, section "Linked files (A3)", what
+the build settled in "A3a as built"). Upstream: `crates/engine/src/cmd/component_link.rs`,
+`crates/engine/src/schema/component_link.rs`, `crates/engine/src/cmd/file.rs` (`add_step`).
+
+- **A link is a value of the import (`file.insert_step` `link`):** `{file, relative?, handle?}`, written by the host
+  that read the file; the copy the design builds from stays the asset `assets/<sha256>.step`, so a design opens and
+  builds the same with the file or without it. The MCP server links every STEP file it reads by path (`relative`
+  against its root); the core refuses a bare `link: true`.
+- **Commands:** `component.links` (a read; the MCP server adds found, changed, state and reason), `component.update_links`
+  and `component.relink` (the host's: they read the files, add the changed ones as assets and make one
+  `component.apply_link_update`), `component.apply_link_update` (NuoCAD's own, the core's matching and one undo unit)
+  and `component.break_link` (drops the record, keeps every body and reference, with upstream's notice). Relink of a
+  STEP link works (upstream refuses it, decision 57).
+- **Matching a changed file (decision 55; upstream binds a linked face by its place in the file):** parts by name, part
+  number, then the bodies they hold; placements by name, then where they stood; bodies by solid name, then geometry
+  (volume, area, centre of mass and box for a solid; area, face count and box for a surface body; triangles, area and
+  box for a mesh), then the one body of its kind left; faces in an exact tier and a moved tier, one to one and clearly
+  ahead, candidates from a grid by type and place (4000 moved faces match in 43 ms). A matched part, placement or body
+  keeps its step id, a placement the user moved stays where they moved it, and each reference found again is rebound in
+  the same unit (`match: "moved"` on a resolution to a face that moved within tolerance). An amend of an import's
+  `path` goes through the same matching. What is not found stays a conflict to pick, as before.
+- **The report (decision 56):** per file, parts and placements kept, new, gone and user-moved; bodies kept, new and
+  gone; faces kept, moved, new and gone; the part properties the file changed and whether the user's value hides them;
+  the steps and requirements left in conflict; each reference rebound to a moved face.
+- **Clearances and looks on imported faces:** a requirement records the file each of its faces was picked on, is a
+  conflict when its import reads another one (it was measured against whatever face held the role), and is amended by
+  an update that matched all its faces. A look on an imported face follows its face as any reference does.
+- **References a step no longer holds:** a resolution of a reference the step had stopped holding is no longer checked
+  against a changed file, and drops out of the fold when the step is amended, so it cannot come back to life.
+- **Sessions:** `step-link-update`, `step-link-clearance`; `step-import-changed-file`, `step-import-swapped-names` and
+  `step-product-data` recorded again, as a changed file now keeps the references the matching finds.
 ## Unreleased: an agent starts without the app and moves into it (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V10 of `docs/plans/2026-12-18-agent-views.md`, after
