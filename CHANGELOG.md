@@ -4,13 +4,13 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: references across components (step A2 without placements, and the STEP case), ported from b01cd951 (2026-12-20)
+## Unreleased: references across components (step A2, with its frame mapping, and the STEP case), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin, unchanged). The part of step **A2
-(references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` that needs no placements
-(decisions 61 to 63). The frame mapping, the occurrence path and the resolved transforms are not built: A1
-(occurrences, #80) landed without them, so a reference into a component placed away from its parent's origin reads its
-geometry where it was modelled (`TODOS.md`). The STEP case is built on X1 and X2.
+(references across components)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` (decisions 61 to 63), with
+the frame mapping upstream has at the pin: a reference into a component placed away from its parent's origin reads
+its geometry where the placement puts it (the plan's "Frames, as upstream at `b01cd951`", built after A1, #80). The
+STEP case is built on X1 and X2.
 
 - **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
   corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
@@ -30,6 +30,24 @@ geometry where it was modelled (`TODOS.md`). The STEP case is built on X1 and X2
   the components that still use the kept steps. The count is taken again on every replay, so retracting the last user,
   or deleting its component, lets the kept steps go. **Departs from upstream,** whose `component_removal` refuses a delete that would strand a
   body moved out of the tree or consumed outside it; those cases now keep steps by the same rule.
+- **Frames, as upstream** (`src/ops/frames.ts`, `src/ops/replay.ts`, `src/ops/occurrences.ts`): a component's world
+  transform is the one of its first placement in document order, through its parents' first placements
+  (`componentWorld`, upstream `component_world`). A read across components maps the source's geometry into the
+  reader's frame by `inv(W(reader))·W(source)`, so a root bracket on a moved motor's face stands on it and follows every
+  later move. A frame is recorded at the pick where upstream records one: `placement` on a sketch on another
+  component's face made by a component other than the root and the source (a parent reading its child included),
+  `placements` on projections of another component's sketch (body geometry stays live), `to_placement` on an extrude's
+  To pick, and `profile_frame` on an extrude or surface extrude of another component's sketch made below the two
+  components' common parent; replay maps from the recorded frame (`inv(recorded)·live`), so a clip in a placed holder
+  stays where it was made when the motor moves. A write moves its tools into the target's frame
+  (`inv(W(target))·W(tool)`). Memo keys carry the transforms (quantised as upstream's `hash_placement`), and replay runs
+  again while a mirrored placement moved, bounded as upstream. A face, edge or plane may carry `path`, the occurrence
+  ids from the root down, to name one placement of a component placed more than once (refused on an extrude's To object
+  and a constraint operand). `solid.combine` fails as a step consuming a tool whose component is placed more than once,
+  with upstream's reason (`keep_tools` succeeds); the app's Fillet looks at every body and Combine counts first
+  placements only. **Left** (`TODOS.md`): upstream's `author_path` (NuoCAD takes the reader's first placement), and a
+  canvas face picked by a point and a hole's direction inferred at a point, which still look only at their own
+  component's bodies.
 - **The STEP case:** a part modelled in the root on an imported motor's faces (`f6`) and edges (`f1|f2`) builds without
   activating the import's component first, and follows an amend of the import that keeps its file (`up`, `name`); an
   amend to another file asks for the faces again (X2's per-file sources) and the part follows once they are picked.
@@ -39,12 +57,14 @@ geometry where it was modelled (`TODOS.md`). The STEP case is built on X1 and X2
   its bodies but not add one (refused, naming the body: undo the delete first). The app's Delete on that
   component sends `component.delete` (it retracted the import, which left the part a conflict); `ownerOfComponent` is
   gone. The delete is still refused where an owner also generated steps outside the tree.
-- **Tests:** `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
+- **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
+  and repeated placements, each recorded frame, `path`, the combine refusal), `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
   motor, a root fillet on the motor, a projected face, the delete's kept steps, warning, undo and cold replay, a later
   delete of the last user's component releasing them, a face emboss moved to a third component),
   `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
   refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
-  `tests/sessions/cross-component` and `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
+  `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping) and
+  `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
   its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
   activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.
 - **Fixed after review of #78:** a join from a component with no body on a sketch on another component's face named a
