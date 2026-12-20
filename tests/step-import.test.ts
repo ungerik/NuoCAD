@@ -17,14 +17,18 @@ import { execFileSync } from "node:child_process";
 import { MAX_GENERATED_STEPS, PilotCadOps } from "../src/ops/cadops.js";
 import { AssetStore } from "../src/ops/assets.js";
 import { DocumentLog, refOfConflictKey } from "../src/log/document.js";
-import { MAX_GENERATED_STEPS_IMPORT } from "../src/ops/step.js";
+import { serializeLog } from "../src/log/file.js";
+import { MAX_GENERATED_STEPS_IMPORT, readStepText } from "../src/ops/step.js";
+import { addLine, addPoint, emptySketch } from "../src/sketch/model.js";
+import { findProfiles } from "../src/sketch/profiles.js";
+import { getOC } from "replicad";
 import { entityRefsIn, importsBehind, importSource, parseSources, type SourceLookup, sourcesFor, staleSource } from "../src/ops/sources.js";
 import { STEP_PATH_COMMANDS } from "../src/mcp/tools.js";
 import { BUILDER_RESULT, defineCommand } from "../src/ops/registry.js";
 import { REGISTRY } from "../src/ops/commands/index.js";
 import { object, validate } from "../src/ops/schema.js";
-import { CadRuntime } from "../src/runtime/runtime.js";
-import { assetsOf, newProject, readDesignFile, writeProject } from "../src/project/container.js";
+import { CadRuntime, type RuntimeSession } from "../src/runtime/runtime.js";
+import { assetsOf, MAX_PART_BYTES, newProject, ProjectBoundsError, readDesignFile, writeProject, type ProjectBounds } from "../src/project/container.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const cleanups: (() => void)[] = [];
@@ -47,6 +51,20 @@ function png(w: number, h: number): Uint8Array {
   for (const v of [w, h]) b.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
   b.push(8, 6, 0, 0, 0, 0, 0, 0, 0);
   return new Uint8Array(b);
+}
+
+/** An image a canvas takes (png's signature and IHDR) followed by `bytes` bytes that do not deflate (seeded by `seed`),
+ *  as a photo's compressed data does not. */
+function noisyPng(bytes: number, seed: number): Uint8Array {
+  const head = png(16, 16);
+  const out = new Uint8Array(head.length + bytes);
+  out.set(head);
+  let x = (seed + 1) * 2654435761;
+  for (let i = head.length; i < out.length; i++) {
+    x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+    out[i] = x >>> 24;
+  }
+  return out;
 }
 
 /** A design holding `step` as an asset, and the asset's name. */
@@ -546,6 +564,87 @@ describe("file.insert_step", () => {
     expect(Math.round(ops.getState().bodies.find((b) => b.name === "Box")!.measures.volume_mm3!)).toBe(24000);
   });
 
+  // Value: protects=the reader pairs each solid with its entity by a hash of its shape, one IsPartner check per solid,
+  // each body still named after its own solid; fails_when=stepEntities compares every shape the file's entities make
+  // with every solid again (N(N+1)/2 calls into WASM, 2,001,000 for a 2000-solid file), or the hash misses a solid
+  // the reader placed or turned and it loses its name; why_new=the final read-only review of PR #66 (quadratic name
+  // matching in stepEntities); seam=ReplicadKernel.readStep's stepEntities and partnerHash, counted on the OCCT
+  // prototype; no_claim=the time a read takes (measured, not tested: it depends on the machine).
+  it("pairs each solid with its entity in one IsPartner check per solid", () => {
+    const sketch = emptySketch();
+    const corners = [[0, 0], [8, 0], [8, 8], [0, 8]].map((p) => addPoint(sketch, p as [number, number]).id);
+    corners.forEach((p, k) => addLine(sketch, p, corners[(k + 1) % 4]!));
+    const profiles = findProfiles(sketch).profiles;
+    const count = 60;
+    const bodies = Array.from({ length: count }, (_, k) => ({
+      name: `B${k}`,
+      body: kernel.extrude(profiles, { origin: [(k % 10) * 10, Math.floor(k / 10) * 10, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, { type: "distance", distance: 5, direction: "positive" }).body,
+    }));
+    const text = kernel.writeStep("Grid", bodies);
+    const partner = vi.spyOn((getOC() as unknown as { TopoDS_Shape: { prototype: { IsPartner(x: unknown): boolean } } }).TopoDS_Shape.prototype, "IsPartner");
+    let read: ReturnType<typeof kernel.readStep>;
+    let checks: number;
+    try {
+      read = kernel.readStep(new TextEncoder().encode(text), "z");
+      checks = partner.mock.calls.length;
+    } finally {
+      partner.mockRestore();
+    }
+    // Each body named after its own solid, the grid in the order it was written; one check per solid (the old loop
+    // made 1830 here).
+    const named = readStepText(new TextEncoder().encode(text)).named;
+    expect(read.shapes.map((x) => named.get(x.entity!))).toEqual(bodies.map((b) => b.name));
+    expect(checks).toBe(count);
+  });
+
+  // Value: protects=a solid an assembly places by a transform keeps its own name: the reader's placed solid and the
+  // entity's bare one hash alike; fails_when=partnerHash hashes the shape with its location, so each placed solid finds
+  // no entity and takes the fallback name; why_new=the grid test's solids sit unplaced in one part; seam=none (XCAF
+  // writes the assembly, file.insert_step reads it); no_claim=a reversed instance (orientation) and one part placed twice.
+  it("names each solid an assembly places after its own entity", () => {
+    // OCCT's own XCAF calls, which the kernel does not wrap: the test writes the assembly as another CAD system would.
+    const o = getOC() as unknown as Record<string, any>;
+    const sketch = emptySketch();
+    const corners = [[0, 0], [8, 0], [8, 8], [0, 8]].map((p) => addPoint(sketch, p as [number, number]).id);
+    corners.forEach((p, k) => addLine(sketch, p, corners[(k + 1) % 4]!));
+    const profiles = findProfiles(sketch).profiles;
+    const frame = { origin: [0, 0, 0] as [number, number, number], xDir: [1, 0, 0] as [number, number, number], yDir: [0, 1, 0] as [number, number, number], normal: [0, 0, 1] as [number, number, number] };
+    // Two parts, Short (8 × 8 × 5, 320 mm³) and Tall (8 × 8 × 9, 576 mm³), each placed in the assembly by a translation.
+    const parts = [["Short", 5], ["Tall", 9]] as const;
+    const text = (t: string) => new o.TCollection_ExtendedString(t, true);
+    const doc = new o.TDocStd_Document(text("XmlOcaf"));
+    const tool = o.XCAFDoc_DocumentTool.ShapeTool(doc.Main());
+    const assembly = tool.NewShape();
+    o.TDataStd_Name.Set(assembly, text("Rig"));
+    parts.forEach(([name, distance], k) => {
+      const solid = (kernel.extrude(profiles, frame, { type: "distance", distance, direction: "positive" }).body as unknown as { shape: { wrapped: unknown } }).shape.wrapped;
+      const builder = new o.TopoDS_Builder();
+      const part = new o.TopoDS_Compound();
+      builder.MakeCompound(part);
+      builder.Add(part, solid);
+      const label = tool.AddShape(part, false, false);
+      o.TDataStd_Name.Set(label, text(`${name} part`));
+      o.TDataStd_Name.Set(tool.AddSubShape(label, solid), text(name));
+      const move = new o.gp_Trsf();
+      move.SetTranslation(new o.gp_Vec(30 * (k + 1), 15 * k, 0));
+      tool.AddComponent(assembly, label, new o.TopLoc_Location(move));
+    });
+    tool.UpdateAssemblies();
+    const file = "/nuocad-test-assembly.step";
+    const writer = new o.STEPCAFControl_Writer(new o.XSControl_WorkSession(), false);
+    writer.SetNameMode(true);
+    o.Interface_Static.SetIVal("write.step.schema", 5);
+    o.Interface_Static.SetIVal("write.stepcaf.subshapes.name", 1);
+    expect(writer.Perform(doc, file, new o.Message_ProgressRange())).toBe(true);
+    const step = new TextDecoder().decode(o.FS.readFile(file) as Uint8Array);
+    o.FS.unlink(file);
+    // The file places its parts: each solid comes back where the assembly put it, not where its part holds it.
+    expect(step).toContain("NEXT_ASSEMBLY_USAGE_OCCURRENCE");
+    const { ops, asset } = withAsset(step);
+    must(ops.execute("file.insert_step", { path: asset }, meta(ops, "the rig")));
+    expect(bodies(ops).sort()).toEqual([["Short", 320], ["Tall", 576]]);
+  });
+
   // Value: protects=an import while a sketch is being edited is refused, file.import_body as Disabled and file.insert_step
   // as a whole unit, landing nothing and leaving the sketch open (the app disables Insert STEP then; an agent may still
   // call it); fails_when=the import lands its component or a body in the middle of the sketch session, or closes the
@@ -775,6 +874,101 @@ describe("the MCP server's STEP files", () => {
   });
 });
 
+describe("an agent and the app sharing one runtime", () => {
+  // Value: protects=an agent's refused call lets go only of its own add: a STEP file the app put in the same runtime
+  // and has not yet imported stays, so the app's import lands; fails_when=the MCP server's dropAssets takes the app's
+  // file and its file.insert_step finds no STEP file; why_new=the final read-only review of PR #66 (two clients can drop
+  // each other's asset); seam=withImageAsset's added asset over the runtime's asset.add and asset.drop; no_claim=the
+  // app's Insert STEP itself (src/ui/stepFile.ts, the same requests).
+  it("keeps the app's file when the agent's call with the same file is refused", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-shared-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const step = twoBoxesStep();
+    fs.writeFileSync(path.join(dir, "Shared.step"), step);
+    const ctx = toolContext(await loadCadRuntime());
+    const tools = nuocadTools({ stepFiles: nodeStepReader({ root: dir }) });
+    const revision = async () => ((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision;
+    // The app puts the file in, as Insert STEP does, and has not yet sent its import.
+    const app = await ctx.request({ kind: "asset.add", bytes: new TextEncoder().encode(step) });
+    expect(app).toMatchObject({ kind: "asset.added", ok: true });
+    const asset = (app as { asset: { asset: string } }).asset.asset;
+    // The agent imports the same file asking for a body it does not have: refused, and it lets go of its own add.
+    const agent = await callTool(tools, "execute", { id: "file.insert_step", params: { path: "Shared.step", body_index: 9 }, intent: "a body past the file's", expected_revision: await revision() }, ctx);
+    expect(agent.structured).toMatchObject({ error: { code: "BadParams" } });
+    expect(await ctx.request({ kind: "asset", name: asset })).toMatchObject({ kind: "asset", ok: true });
+    const landed = await callTool(tools, "execute", { id: "file.insert_step", params: { path: asset, name: "Shared" }, intent: "the app's import", expected_revision: await revision() }, ctx);
+    expect(landed.structured).toMatchObject({ created_bodies: ["Box", "Peg"] });
+  });
+
+  // Value: protects=a client that disconnects mid-call (an agent's port closed between its asset.add and its step or
+  // asset.drop) leaves no add counted, so the files it added do not count toward what later adds may take; a file its
+  // step names stays; fails_when=CadRuntime.disconnect forgets the session but not its adds, and the app's later imports
+  // are refused as if the gone agent's file would be saved; why_new=the ship review of this branch (Red Team, pass 2);
+  // seam=none (the runtime's asset.add, asset.drop and disconnect); no_claim=a connected client that never names or
+  // lets go of a file (it counts until the design closes).
+  it("lets go of a disconnected client's adds", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const agent = rt.connect();
+    const [gone, named] = ["Gone", "Named"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
+    // The app's requests come without a session (the runtime's primary one).
+    const added = (bytes: Uint8Array, session?: RuntimeSession) => (rt.handle({ kind: "asset.add", bytes }, session) as { asset: { asset: string } }).asset.asset;
+    const a = added(gone!, agent);
+    const b = added(named!, agent);
+    must(rt.ops.execute("file.insert_step", { path: b }, meta(rt.ops, "the agent's import")));
+    // The app adds the same file the agent did; then the agent's port closes before its step.
+    expect(added(gone!)).toBe(a);
+    rt.disconnect(agent);
+    expect([rt.ops.assets.has(a), rt.ops.assets.has(b)]).toEqual([true, true]);
+    // The app's call is refused and it lets go: its was the only add left, so the file goes; the named one stays.
+    expect(rt.handle({ kind: "asset.drop", name: a })).toEqual({ kind: "asset.dropped", dropped: true });
+    expect([rt.ops.assets.has(a), rt.ops.assets.has(b)]).toEqual([false, true]);
+  });
+
+  // Value: protects=a client lets go only of its own adds in the open design: an agent whose call is refused after
+  // Open or New took its design away does not take the file the app has just added to the new one; fails_when=asset.drop
+  // releases a count the dropping client does not hold, the file goes, and the app's step finds no asset; why_new=the
+  // ship review of this branch (adversarial pass); seam=none (the runtime's asset.add, new and asset.drop);
+  // no_claim=two adds of one client (counted once each, as above).
+  it("lets a client drop only its own add of a file in the open design", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const agent = rt.connect();
+    const bytes = new TextEncoder().encode(twoBoxesStep());
+    const add = (session?: RuntimeSession) => (rt.handle({ kind: "asset.add", bytes }, session) as { asset: { asset: string } }).asset.asset;
+    const x = add(agent);
+    expect(rt.handle({ kind: "new" })).toMatchObject({ kind: "snapshot" });
+    expect(add()).toBe(x); // the app, in the new design
+    expect(rt.handle({ kind: "asset.drop", name: x }, agent)).toEqual({ kind: "asset.dropped", dropped: false });
+    expect(rt.ops.assets.has(x)).toBe(true);
+    // The agent's disconnect leaves it too; the app's own drop lets it go.
+    rt.disconnect(agent);
+    expect(rt.ops.assets.has(x)).toBe(true);
+    expect(rt.handle({ kind: "asset.drop", name: x })).toEqual({ kind: "asset.dropped", dropped: true });
+  });
+
+  // Value: protects=a refused batch that put one file in twice (two steps naming it) lets go of both adds, so the file
+  // leaves the runtime; fails_when=the batch lets go of each name once (its list deduplicated) and the counted second add
+  // keeps a refused file of up to 256 MiB until the design closes; why_new=the other tests add a file once per call;
+  // seam=none (the batch tool over the runtime's asset.add and asset.drop); no_claim=a batch whose steps land.
+  it("lets go of every add a refused batch made of one file", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-batch-"));
+    cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const step = twoBoxesStep("Twice");
+    fs.writeFileSync(path.join(dir, "Twice.step"), step);
+    const asset = `assets/${createHash("sha256").update(step).digest("hex")}.step`;
+    const ctx = toolContext(await loadCadRuntime());
+    const tools = nuocadTools({ stepFiles: nodeStepReader({ root: dir }) });
+    const revision = ((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision;
+    const steps = [
+      { id: "file.insert_step", params: { path: "Twice.step", name: "First" } },
+      { id: "file.insert_step", params: { path: "Twice.step", body_index: 9, name: "Second" } },
+    ];
+    const r = await callTool(tools, "batch", { steps, intent: "the file twice, the second past its bodies", expected_revision: revision }, ctx);
+    expect(r.structured).toMatchObject({ error: { code: "BadParams" } });
+    expect(((await callTool(tools, "get_state", {}, ctx)).structured as { revision: number }).revision).toBe(revision);
+    expect(await ctx.request({ kind: "asset", name: asset })).toMatchObject({ kind: "asset", ok: false });
+  });
+});
+
 describe("the MCP server's confined reads", () => {
   // Value: protects=a file the server reads is read through one descriptor, inside its root, at most the cap: a link
   // out of the root, a directory, a FIFO (which must not hold the server) and a file past the cap are refused, a file
@@ -837,6 +1031,129 @@ describe("asset.drop", () => {
     expect(ops.dropAsset(spare)).toBe(false);
   });
 
+  // Value: protects=two clients of one runtime (the app and an agent) that add the same file each let go of their own
+  // add only: the file stays until both have, whichever added first; fails_when=one client's refused call drops the
+  // file the other added and has not yet named, whose file.insert_step then finds no STEP file; why_new=the final
+  // read-only review of PR #66 (two clients can drop each other's asset); seam=AssetStore.add and release through
+  // PilotCadOps.dropAsset; no_claim=an add whose caller neither names the asset nor lets it go (it stays, unsaved, until
+  // the design closes).
+  it("keeps a file another client added until that client lets go too", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const bytes = new TextEncoder().encode(twoBoxesStep());
+    const agent = must(ops.addAsset(bytes)).asset;
+    const app = must(ops.addAsset(bytes)).asset;
+    expect(app).toBe(agent);
+    // The agent's call was refused and it lets go: the app's import still finds the file.
+    expect(ops.dropAsset(agent)).toBe(false);
+    expect(ops.assets.has(app)).toBe(true);
+    expect(must(ops.execute("file.insert_step", { path: app }, meta(ops, "the app's import"))).created_bodies).toEqual(["Box", "Peg"]);
+    // Both clients refused: the file goes with the second let-go, not the first.
+    const other = new TextEncoder().encode(twoBoxesStep("Other"));
+    const spare = must(ops.addAsset(other)).asset;
+    must(ops.addAsset(other));
+    expect(ops.dropAsset(spare)).toBe(false);
+    expect(ops.dropAsset(spare)).toBe(true);
+    expect(ops.assets.has(spare)).toBe(false);
+    // The app's import lands first, then the agent's call is refused: the file its step names stays.
+    const third = new TextEncoder().encode(twoBoxesStep("Third"));
+    const named = must(ops.addAsset(third)).asset;
+    must(ops.addAsset(third));
+    must(ops.execute("file.insert_step", { path: named }, meta(ops, "the app's second import")));
+    expect(ops.dropAsset(named)).toBe(false);
+    expect(ops.assets.has(named)).toBe(true);
+  });
+
+  // Value: protects=files added for steps not yet landed (a batch's earlier steps, another client's call) count toward
+  // what a save will write, so two adds that each fit but together do not are not both taken; fails_when=add counts only
+  // the files the log names, a batch of two large imports lands, and every later save refuses the design; why_new=the
+  // ship review of this branch (Red Team); seam=AssetStore.saveRefusal with the add counts; no_claim=an add whose
+  // caller neither names the asset nor lets it go, which counts until the design closes.
+  it("counts the files other adds hold for steps not yet landed", () => {
+    const [a, b] = ["A", "B"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
+    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: Math.round(a!.length * 1.5), file: MAX_PART_BYTES }) });
+    const first = must(ops.addAsset(a!)).asset;
+    expect(ops.addAsset(b!)).toMatchObject({ ok: false, error: { what: expect.stringContaining("with this file") } });
+    // Once the first add is let go, the second file fits.
+    expect(ops.dropAsset(first)).toBe(true);
+    must(ops.addAsset(b!));
+  });
+
+  // Value: protects=asset.add and Save check one bound: a file is refused exactly when a save of the design with it
+  // would be (the log counted; images stored as they are, STEP files deflated as the zip deflates them), so no import is
+  // taken that every later save refuses, and none refused that a save would write; fails_when=add counts the raw STEP
+  // bytes against the file's bound (refusing what deflates to fit), or leaves out the zip's bound and the log (taking
+  // images a save then refuses); why_new=the final read-only review of PR #66 (asset.add checks a different bound than
+  // save does); seam=AssetStore.saveRefusal with container.ts partsRefusal and fileRefusal; no_claim=session tracks,
+  // evidence and voice notes, which the runtime does not hold (a save may still refuse a design they take past it).
+  it("refuses a file exactly when a save of the design with it would be refused", () => {
+    const step = new TextEncoder().encode(twoBoxesStep("A"));
+    // The project file may be one and a half STEP files: three STEP files deflate to well under it.
+    const bounds: ProjectBounds = { total: step.length * 20, file: Math.round(step.length * 1.5) };
+    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore(bounds) });
+    // What a save writes now, with `extra` beside the files the log names: whether it writes it, and how many bytes.
+    const save = (extra?: readonly [string, Uint8Array]): number | null => {
+      const files = ops.assets.pick(ops.assetNames());
+      if (extra) files.set(extra[0], extra[1]);
+      try {
+        return writeProject({ ...newProject(serializeLog(ops.entries(), new Date(0).toISOString())), files }, bounds).length;
+      } catch (e) {
+        if (e instanceof ProjectBoundsError) return null;
+        throw e;
+      }
+    };
+    for (const name of ["A", "B", "C"]) {
+      const a = must(ops.addAsset(new TextEncoder().encode(twoBoxesStep(name)))).asset;
+      must(ops.execute("file.insert_step", { path: a, name }, meta(ops, `the file ${name}`)));
+    }
+    expect(ops.assetNames().reduce((sum, n) => sum + ops.assets.get(n)!.length, 0)).toBeGreaterThan(bounds.file);
+    expect(save()).not.toBeNull();
+    // Images are stored as they are: each adds its bytes to the file, until the next would take it past its bound. Each
+    // answer is a save's of the design as it is when the image is added.
+    let refusal: ReturnType<PilotCadOps["addAsset"]> | null = null;
+    for (let k = 0; k < 10 && !refusal; k++) {
+      const image = noisyPng(Math.round(step.length * 0.2), k);
+      const name = `assets/${createHash("sha256").update(image).digest("hex")}.png`;
+      const saved = save([name, image]);
+      const added = ops.addAsset(image);
+      expect(added.ok, `image ${k}: a save writes ${saved ?? "nothing"}, the file's bound is ${bounds.file}`).toBe(saved !== null);
+      if (!added.ok) refusal = added;
+      else must(ops.execute("canvas.insert", { path: added.value.asset, plane: "XY" }, meta(ops, `image ${k}`)));
+    }
+    expect(refusal).toMatchObject({ ok: false, error: { code: "BadParams", what: expect.stringContaining("the project file would be at least") } });
+    // To the byte: an image that fills the file to its bound is taken, one a byte larger is refused. An image's part
+    // takes its bytes and its name twice with 76 bytes of headers.
+    const room = bounds.file - save()! - (76 + 2 * "assets/".length + 2 * (64 + ".png".length));
+    const head = png(16, 16).length;
+    expect(ops.addAsset(noisyPng(room - head + 1, 100)).ok).toBe(false);
+    const fits = noisyPng(room - head, 101);
+    expect(save([`assets/${createHash("sha256").update(fits).digest("hex")}.png`, fits])).toBe(bounds.file);
+    expect(ops.addAsset(fits).ok).toBe(true);
+  });
+
+  // Value: protects=a STEP file that does not compress is refused exactly when a save would refuse it, the quick
+  // estimate that skips the deflate never under the bytes fflate writes; fails_when=the estimate assumes 65,535-byte
+  // stored blocks (fflate ends a block after about 7,000 literals, 5 bytes each) and a file one save refuses is taken;
+  // why_new=the ship coverage audit of this branch found it; the test above adds images, which are stored;
+  // seam=AssetStore bounds; no_claim=session tracks and notes, which the runtime does not hold.
+  it("refuses a STEP file that does not compress exactly when a save would", () => {
+    const head = new TextEncoder().encode("ISO-10303-21;\n");
+    const step = new Uint8Array(head.length + 1_000_000);
+    step.set(head);
+    let x = 12345;
+    for (let i = head.length; i < step.length; i++) {
+      x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      step[i] = x >>> 24;
+    }
+    const name = `assets/${createHash("sha256").update(step).digest("hex")}.step`;
+    const log = serializeLog([], new Date(0).toISOString());
+    // What a save of an empty design holding the file writes.
+    const saved = writeProject({ ...newProject(log), files: new Map([[name, step]]) }).length;
+    for (const file of [saved - 1, saved]) {
+      const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: MAX_PART_BYTES, file }) });
+      expect(ops.addAsset(step).ok, `the file's bound is ${file}, a save writes ${saved}`).toBe(file >= saved);
+    }
+  });
+
   // Value: protects=a design never takes on more files than its project file can hold: the files its log names (an
   // import amended away included) and the new one are counted, a file refused is not kept, and one already kept costs
   // nothing again; fails_when=repeated large imports leave a design no save can write, its error advising a retract that
@@ -844,7 +1161,7 @@ describe("asset.drop", () => {
   // PilotCadOps.addAsset; no_claim=the real 512 MiB bound, given smaller here.
   it("refuses a file that would take the kept files past what a project holds", () => {
     const files = ["A", "B", "C"].map((n) => new TextEncoder().encode(twoBoxesStep(n)));
-    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore(Math.round(files[0]!.length * 2.5)) });
+    const ops = new PilotCadOps(kernel, solver, { assets: new AssetStore({ total: Math.round(files[0]!.length * 2.5), file: MAX_PART_BYTES }) });
     const a = must(ops.addAsset(files[0]!)).asset;
     const r = must(ops.execute("file.insert_step", { path: a }, meta(ops, "the first file")));
     const b = must(ops.addAsset(files[1]!)).asset;

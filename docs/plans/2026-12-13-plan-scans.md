@@ -165,7 +165,8 @@ adapters) and the Electron path. Where the build differs from the above:
 - **CORS** does not block the browser: the Endpoints proxy and `*.hf.space` both allow any origin with
   `Authorization`. A host that does not is reported as a network error that suggests the bridge.
 - **The bridge** listens on design.md's port 8765 (`/mcp` answers 501 until the relay is built), allows the dev and
-  preview origins by default (the hosted origin is added in its config: there is none yet), and keeps paired tokens
+  preview origins by default (the hosted origin was then added in its config, there being none yet; since 2026-12-20 the
+  default list holds `https://nuocad.com` too, docs/compute-bridge.md), and keeps paired tokens
   as SHA-256 hashes in `~/.config/nuocad/bridge-tokens.json`. `aero.*` runs only through the bridge's subprocess
   adapters; the cloud providers refuse it.
 - **No new log command.** The log records the `sketch.create` and `sketch.insert_svg` that Insert SVG's OK makes,

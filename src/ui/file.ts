@@ -4,7 +4,8 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { assetsOf, newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import type { WorkerWrite } from "../project/worker";
 import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
@@ -43,6 +44,9 @@ export interface FileIO {
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
    *  the page itself. */
   read?(bytes: Uint8Array): Promise<DesignRead>;
+  /** Writes a project file's bytes (writeProject, the same bytes) somewhere that does not freeze the page, throwing its
+   *  ProjectBoundsError; without it, Save writes on the page itself. */
+  write?(project: Project): Promise<Uint8Array>;
 }
 
 let io: FileIO | null = null;
@@ -75,6 +79,13 @@ function fileIO(): FileIO {
 function readPicked(bytes: Uint8Array): Promise<DesignRead> {
   const io = fileIO();
   return io.read ? io.read(bytes) : Promise.resolve(readDesignFile(bytes));
+}
+
+/** A design's project file, written where the IO writes it (the browser's: a worker, as a STEP file deflates for
+ *  seconds). Throws writeProject's ProjectBoundsError. */
+function writeOff(project: Project): Promise<Uint8Array> {
+  const io = fileIO();
+  return io.write ? io.write(project) : Promise.resolve().then(() => writeProject(project));
 }
 
 /** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
@@ -128,7 +139,7 @@ export async function saveDesign(as = false): Promise<boolean> {
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
   let written: { name: string; handle: unknown } | null;
   try {
-    written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, writeProject(project), as ? null : doc.handle);
+    written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, await writeOff(project), as ? null : doc.handle);
   } catch (e) {
     return s.say(`Save: ${errorText(e)}`, true), false;
   }
@@ -158,7 +169,7 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
   let written: { name: string; handle: unknown } | null;
   try {
-    written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, writeProject(project), null);
+    written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, await writeOff(project), null);
   } catch (e) {
     return s.say(`Save a Copy: ${errorText(e)}`, true), false;
   }
@@ -340,24 +351,49 @@ function browserIO(): FileIO {
       return globalThis.prompt(text);
     },
     read(bytes) {
-      return new Promise((resolve) => {
-        // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
-        // A worker the page may not start (a CSP without worker-src throws here) reads on the page too.
-        let worker: Worker;
-        try {
-          worker = new Worker(new URL("../project/read-worker.ts", import.meta.url), { type: "module" });
-        } catch {
-          return resolve(readDesignFile(bytes));
-        }
-        const done = (r: DesignRead) => {
-          worker.terminate();
-          resolve(r);
-        };
-        worker.onmessage = (e: MessageEvent) => done(e.data as DesignRead);
-        // An answer that cannot be deserialized would otherwise leave Open waiting for good.
-        worker.onerror = worker.onmessageerror = () => done(readDesignFile(bytes));
-        worker.postMessage(bytes);
-      });
+      // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
+      return inWorker(bytes, (r) => r as DesignRead, () => readDesignFile(bytes));
+    },
+    async write(project) {
+      // The project is copied too, for the same reason; the bytes written come back handed over.
+      const r = await inWorker<WorkerWrite | Uint8Array>({ write: project }, (m) => m as WorkerWrite, () => writeProject(project));
+      if (r instanceof Uint8Array) return r;
+      if (!r.ok) throw new ProjectBoundsError(r.bounds);
+      return r.bytes;
     },
   };
+}
+
+/** Sends `message` to a project worker (src/project/worker.ts) and answers what it posts back, read by `answer`; the
+ *  worker ends once it has answered. Where the page may not start one (a CSP without worker-src throws here), the
+ *  message cannot be sent (a project too large to copy throws a DataCloneError), the worker does not load, or its
+ *  answer cannot be deserialized, `onPage` does the work on the page instead (and what it throws, the answer throws). */
+function inWorker<T>(message: unknown, answer: (data: unknown) => T, onPage: () => T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const here = () => {
+      try {
+        resolve(onPage());
+      } catch (e) {
+        reject(e);
+      }
+    };
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("../project/worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      return here();
+    }
+    const done = (then: () => void) => {
+      worker.terminate();
+      then();
+    };
+    worker.onmessage = (e: MessageEvent) => done(() => resolve(answer(e.data)));
+    // An answer that cannot be deserialized would otherwise leave Open or Save waiting for good.
+    worker.onerror = worker.onmessageerror = () => done(here);
+    try {
+      worker.postMessage(message);
+    } catch {
+      done(here);
+    }
+  });
 }

@@ -13,7 +13,7 @@
 // hash that does not match are refused; everything is read in memory, nothing is extracted to disk. The zip's central
 // directory is read here (fflate only inflates), so every bound is checked before a byte is expanded.
 
-import { Inflate, zipSync, type Zippable } from "fflate";
+import { deflateSync, Inflate, zipSync, type Zippable } from "fflate";
 import { crc32 } from "../util/crc32.js";
 import { sha256Bytes } from "../util/sha256.js";
 
@@ -129,11 +129,79 @@ export class ProjectBoundsError extends Error {
   readonly code = PROJECT_CODES.bounds;
 }
 
+/** How writeProject writes a part: deflated at level 6, or stored as it is (an image asset, compressed already; a STEP
+ *  file is text and is deflated). */
+export function partLevel(name: string): 0 | 6 {
+  return name.startsWith("assets/") && !name.endsWith(".step") ? 0 : 6;
+}
+
+/** The bytes a part's data takes in the project file as writeProject writes it (partLevel; fflate's zipSync deflates
+ *  each part on its own with the same options), headers apart. Exact, and as costly as the deflate. */
+export function partZipBytes(name: string, bytes: Uint8Array): number {
+  return partLevel(name) === 0 ? bytes.length : deflateSync(bytes, { level: 6 }).length;
+}
+
+/** The most bytes a part's data can take in the project file: fflate's own bound, the buffer its deflate writes into
+ *  (it ends a block after about 7,000 literals, and a block that does not shorten its input costs 5 bytes more). */
+export function partZipBytesAtMost(bytes: number): number {
+  return bytes + 5 * (1 + Math.ceil(bytes / 7000));
+}
+
+/** The bytes a project file of parts with these names takes besides the parts' data: each part's local header (30 bytes)
+ *  and central directory record (46), its name in both, and the directory's end (22). fflate's zipSync writes no extra
+ *  field and no comment for writeProject's parts. */
+export function zipFramingBytes(names: readonly string[]): number {
+  const enc = new TextEncoder();
+  return 22 + names.reduce((sum, n) => sum + 76 + 2 * enc.encode(n).length, 0);
+}
+
+/** The parts every project file holds before its files, as writeProject writes them for a design with this log: the
+ *  manifest (the least one; a project opened from a file may carry more in it) and the log. */
+export function baseParts(log: string): [string, Uint8Array][] {
+  const enc = new TextEncoder();
+  return [
+    [MANIFEST, enc.encode(JSON.stringify({ format: PROJECT_FORMAT }) + "\n")],
+    [LOG, enc.encode(log)],
+  ];
+}
+
+/** Bounds a project's parts are checked against (writeProject, and AssetStore.add before a save: one bound for both); a
+ *  test gives smaller ones. */
+export interface ProjectBounds {
+  /** The most bytes the parts may hold together, expanded (MAX_TOTAL_BYTES). */
+  readonly total: number;
+  /** The most bytes the project file itself may be (MAX_PART_BYTES). */
+  readonly file: number;
+}
+
+export const PROJECT_BOUNDS: ProjectBounds = { total: MAX_TOTAL_BYTES, file: MAX_PART_BYTES };
+
+/** What a refusal past the total or the file's bound advises: the files a design keeps cannot be let go by a retract. */
+const KEEPS_EVERY_FILE = "a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own";
+
+/** Why parts of these sizes are past the bounds readProject keeps before any is zipped (entries, a part, the parts in
+ *  total), or null: writeProject's check, and AssetStore.add's with the parts it knows of. */
+export function partsRefusal(parts: readonly (readonly [string, number])[], bounds: ProjectBounds = PROJECT_BOUNDS): string | null {
+  if (parts.length > MAX_ENTRIES) return `the project would have ${parts.length} parts, more than the ${MAX_ENTRIES} a project may hold`;
+  let total = 0;
+  for (const [name, bytes] of parts) {
+    if (bytes > MAX_PART_BYTES) return `${name} is ${bytes} bytes, more than the ${MAX_PART_BYTES} a part may be`;
+    total += bytes;
+  }
+  return total > bounds.total ? `the project's parts are ${total} bytes together, more than the ${bounds.total} a project may hold: ${KEEPS_EVERY_FILE}` : null;
+}
+
+/** Why a project file of `bytes` (at least, `atLeast`) is past what readProject reads, or null. */
+export function fileRefusal(bytes: number, bounds: ProjectBounds = PROJECT_BOUNDS, atLeast = false): string | null {
+  return bytes > bounds.file ? `the project file would be ${atLeast ? "at least " : ""}${bytes} bytes, more than the ${bounds.file} a project may be: ${KEEPS_EVERY_FILE}` : null;
+}
+
 /** The project as zip bytes. Byte for byte the same for the same project (entries sorted, a fixed time); the JSON
- *  parts are deflated, assets stored as they are (an image is compressed already) but a STEP file, which is text.
- *  Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in total, the
- *  file itself): several large STEP files may each be within them and together not. */
-export function writeProject(project: Project): Uint8Array {
+ *  parts are deflated, assets stored as they are (an image is compressed already) but a STEP file, which is text
+ *  (partLevel). Throws ProjectBoundsError for a project past the bounds readProject keeps (entries, a part, the parts in
+ *  total, the file itself): several large STEP files may each be within them and together not. `bounds`: a test gives
+ *  smaller ones. */
+export function writeProject(project: Project, bounds: ProjectBounds = PROJECT_BOUNDS): Uint8Array {
   const enc = new TextEncoder();
   const mtime = new Date(1980, 0, 1);
   const parts: Zippable = {};
@@ -141,18 +209,14 @@ export function writeProject(project: Project): Uint8Array {
   parts[LOG] = [enc.encode(project.log), { level: 6, mtime }];
   for (const name of [...project.files.keys()].sort()) {
     if (name === MANIFEST || name === LOG) continue;
-    parts[name] = [project.files.get(name)!, { level: name.startsWith("assets/") && !name.endsWith(".step") ? 0 : 6, mtime }];
+    parts[name] = [project.files.get(name)!, { level: partLevel(name), mtime }];
   }
-  const entries = Object.entries(parts);
-  if (entries.length > MAX_ENTRIES) throw new ProjectBoundsError(`the project would have ${entries.length} parts, more than the ${MAX_ENTRIES} a project may hold`);
-  let total = 0;
-  for (const [name, [bytes]] of entries as [string, [Uint8Array, unknown]][]) {
-    if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`${name} is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a part may be`);
-    total += bytes.length;
-  }
-  if (total > MAX_TOTAL_BYTES) throw new ProjectBoundsError(`the project's parts are ${total} bytes together, more than the ${MAX_TOTAL_BYTES} a project may hold: a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own`);
+  const sizes = (Object.entries(parts) as [string, [Uint8Array, unknown]][]).map(([name, [bytes]]) => [name, bytes.length] as const);
+  const refused = partsRefusal(sizes, bounds);
+  if (refused) throw new ProjectBoundsError(refused);
   const zip = zipSync(parts);
-  if (zip.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the project file would be ${zip.length} bytes, more than the ${MAX_PART_BYTES} a project may be: a design keeps every file its log names, imports undone, deleted or amended to another file included, so a large import goes into a design of its own`);
+  const tooLarge = fileRefusal(zip.length, bounds);
+  if (tooLarge) throw new ProjectBoundsError(tooLarge);
   return zip;
 }
 

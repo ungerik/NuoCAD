@@ -298,7 +298,7 @@ replay bar in place of the timeline (`src/ui/shell/ReplayBar.tsx`).
   sketch that opens and onto the bodies a step makes or changes; Export Video plays the replay from the start and
   records the viewport, the pointer and the captions as WebM, or MP4 where the browser records no WebM (`src/ui/video.ts`,
   MediaRecorder, at most 1920 px wide and 30 minutes long).
-- After review: Open and Watch Recording read the file in a worker (`src/project/read-worker.ts`), and on the page
+- After review: Open and Watch Recording read the file in a worker (`src/project/worker.ts`), and on the page
   where no worker starts; Save says when the file carries the sitting's session track, and File › Save a Copy Without
   Sessions… writes a copy with the same log and no `sessions/` files, for sharing; the messages of the file commands
   and of a replay that would not begin stay out of the track (they can name other files); Export Video says the video

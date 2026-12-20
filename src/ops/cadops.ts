@@ -26,6 +26,7 @@ import type { SavedMesh, SaveMeshParams } from "./commands/file.save_mesh.js";
 import type { ExportStepParams, ExportedStep } from "./commands/file.export_step.js";
 import type { MeasuredBodies, MeasuredCount, MeasureParams } from "./commands/inspect.measure.js";
 import type { DxfExport } from "../sketch/dxf.js";
+import { serializeLog } from "../log/file.js";
 import { conflictKey, DocumentLog, MAX_ID_CHARS, MAX_INTENT_CHARS, mintStepId, ROOT_COMPONENT, type Decided, type Entry, type EntityRef, type Folded, type FoldedStep, type LogEntry, type Owned, type ResolutionChoice } from "../log/document.js";
 import { MAX_TAPER_DEG, MIN_LENGTH_MM, type Body, type Frame, type GeometryKernel, type Measures, type StepUp, type Topology, type Vec2 } from "../kernel/types.js";
 import { isAngle, isDimension, MODEL_RANGE_MM, resolvePoint, type CurveSplit, type SketchConstraint, type SketchCurve, type SketchModel } from "../sketch/model.js";
@@ -2256,9 +2257,10 @@ export class PilotCadOps implements CadOps {
 
   /** An image's or a STEP file's bytes into the design's assets (assets.ts), an image checked as a canvas image: the
    *  asset's name for canvas.insert's or file.insert_step's `path`, its format and size. Not a step: an asset no step
-   *  names is not saved. One that would take the files a save keeps past what a project file holds is refused. */
+   *  names is not saved. One a save of the design would refuse (past what a project file holds, the log counted) is
+   *  refused. */
   addAsset(bytes: Uint8Array): Result<Asset> {
-    return this.assets.add(bytes, this.assetNames());
+    return this.assets.add(bytes, this.assetNames(), serializeLog(this.entries(), new Date(0).toISOString()));
   }
 
   /** The canvases as the viewport draws them (canvas.ts CanvasView), anchors read against the sketches as solved now. */
@@ -2269,10 +2271,12 @@ export class PilotCadOps implements CadOps {
     });
   }
 
-  /** Lets an asset go that no log entry names (one added for a call that was refused): its bytes leave the store and
-   *  the replayer's cache. Whether it went; an asset an entry names, undone ones included, stays (a redo reads it). */
+  /** Lets go of an asset a caller added for a call that was refused: its bytes leave the store and the replayer's cache
+   *  once no log entry names it and no other add of it is outstanding. Whether it went; an asset an entry names, undone
+   *  ones included, stays (a redo reads it), and so does one another client of the runtime added and has not yet named
+   *  in a step or let go (AssetStore.release). */
   dropAsset(name: string): boolean {
-    if (typeof name !== "string" || this.assetNames().includes(name)) return false;
+    if (typeof name !== "string" || !this.assets.release(name) || this.assetNames().includes(name)) return false;
     this.replayer.forgetStepFile(name);
     return this.assets.drop(name);
   }

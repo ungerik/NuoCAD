@@ -1,0 +1,16 @@
+{
+  "name": "nuocad",
+  "owner": { "name": "Erik Unger", "url": "https://github.com/ungerik" },
+  "metadata": { "description": "NuoCAD's plugin for agents: parametric CAD over MCP, with requirements checked on every replay." },
+  "plugins": [
+    {
+      "name": "nuocad",
+      "description": "Design parts in NuoCAD, a parametric CAD whose history replays: sketch, constrain, extrude and fillet through MCP, look at the result, and record clearance requirements that are checked again after every change.",
+      "version": "0.1.0",
+      "author": { "name": "Erik Unger", "url": "https://github.com/ungerik" },
+      "source": "./plugins/nuocad",
+      "category": "development",
+      "homepage": "https://github.com/ungerik/NuoCAD/tree/main/plugins/nuocad"
+    }
+  ]
+}
