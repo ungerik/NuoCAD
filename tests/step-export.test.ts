@@ -5,15 +5,18 @@
 import { describe, expect, it } from "vitest";
 import { joinWrappedStrings } from "../src/kernel/replicad.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
-import { headerLine, placeholderName, readStepString, readStepText, stepBodyNames, stepString, withStepHeader } from "../src/ops/step.js";
+import { headerLine, placeholderName, readStepString, readStepText, stepBodyNames, stepPartProperties, stepString, withProductData, withStepHeader } from "../src/ops/step.js";
 import { importName, stepExportBodies } from "../src/ui/stepFile.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
+/** The clock the designs here are made at: 2026-12-20T09:48:18Z, the time stamp their exports carry. */
+const AT = () => Date.UTC(2026, 11, 20, 9, 48, 18);
+
 /** A design of two boxes: Box (40 × 30 × 20) and Peg (10 × 10 × 20 beside it). */
 function twoBoxes(): PilotCadOps {
-  const ops = new PilotCadOps(kernel, solver);
+  const ops = new PilotCadOps(kernel, solver, { now: AT });
   box(ops);
   box(ops, { p0: [50, 0], p1: [60, 10], name: "Peg" });
   return ops;
@@ -56,8 +59,8 @@ describe("STEP strings", () => {
       "ENDSEC;",
       "END-ISO-10303-21;",
     ].join("\n");
-    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin", "After comments"], named: new Map([[12, "Second; (one)"], [5, "First"], [7, "Skin"], [20, "After comments"]]), products: ["Widget"], system: "Some CAD 2.1" });
-    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], named: new Map(), products: [], system: null });
+    expect(readStepText(bytes(text))).toEqual({ solidNames: ["First", "Second; (one)"], shellNames: ["Skin", "After comments"], named: new Map([[12, "Second; (one)"], [5, "First"], [7, "Skin"], [20, "After comments"]]), products: ["Widget"], system: "Some CAD 2.1", root: { id: "W-1", name: "Widget", description: "", revision: "" } });
+    expect(readStepText(bytes("hello"))).toEqual({ solidNames: [], shellNames: [], named: new Map(), products: [], system: null, root: null });
   });
 
   // Value: protects=upstream's `names: auto`: a solid's own name where it says something, else the one product's, else
@@ -67,7 +70,7 @@ describe("STEP strings", () => {
   it("names imported bodies as upstream's names: auto does", () => {
     for (const p of ["", "12", "Open CASCADE STEP translator 7.8 1", "Solid1", "body", "Part 3"]) expect(placeholderName(p), p).toBe(true);
     for (const p of ["Bracket", "Pin 6 mm", "Gehäuse"]) expect(placeholderName(p), p).toBe(false);
-    const text = { solidNames: ["Bracket", "Solid2"], shellNames: [], named: new Map([[5, "Bracket"], [9, "Solid2"]]), products: ["Widget"], system: null };
+    const text = { solidNames: ["Bracket", "Solid2"], shellNames: [], named: new Map([[5, "Bracket"], [9, "Solid2"]]), products: ["Widget"], system: null, root: null };
     // Paired by entity, in the kernel's order whatever the numbers are.
     expect(stepBodyNames(text, [9, 5], "Import", new Set(["Bracket"]))).toEqual(["Widget", "Bracket 2"]);
     // A body the reader names no entity for: the product names it.
@@ -76,17 +79,18 @@ describe("STEP strings", () => {
     expect(stepBodyNames({ ...text, named: new Map(), products: ["A", "B"] }, [null], "Import", new Set())).toEqual(["Import"]);
     // A name longer than a body's may be is cut to 190 units, room for " 2".
     const long = "x".repeat(300);
-    const [cut, again] = stepBodyNames({ solidNames: [long, long], shellNames: [], named: new Map([[1, long], [2, long]]), products: [], system: null }, [1, 2], "Import", new Set());
+    const [cut, again] = stepBodyNames({ solidNames: [long, long], shellNames: [], named: new Map([[1, long], [2, long]]), products: [], system: null, root: null }, [1, 2], "Import", new Set());
     expect([cut!.length, again]).toEqual([190, `${"x".repeat(190)} 2`]);
   });
 });
 
 describe("file.export_step", () => {
   // Value: protects=the export's header as upstream writes it (file name, author, organization, NuoCAD as the
-  // preprocessor and system, an empty time stamp, the description), AP242 in millimetres, each body a named solid of
-  // one product named after the file, the text pure ASCII, and the same design giving the same bytes; fails_when=OCCT's
-  // header (its time stamp, "Open CASCADE") stays, a name reaches the file as UTF-8, the schema falls back to AP214, a
-  // body's name is lost, or a time stamp makes two exports differ; why_new=the STEP port is new;
+  // preprocessor and system, the description) with NuoCAD's time stamp (the UTC time of the head's log entry, owner
+  // 2026-12-20), AP242 in millimetres, each body a named solid of one product named after the file, the text pure ASCII,
+  // and the same design giving the same bytes; fails_when=OCCT's header (its time stamp, "Open CASCADE") stays, a name
+  // reaches the file as UTF-8, the schema falls back to AP214, a body's name is lost, or the export's own clock time
+  // makes two exports differ; why_new=the STEP port is new;
   // seam=file.export_step over ReplicadKernel.writeStep and withStepHeader; no_claim=how other CAD reads the file.
   it("writes upstream's header and each body as a named solid", () => {
     const ops = twoBoxes();
@@ -94,7 +98,7 @@ describe("file.export_step", () => {
     const ex = must(ops.file.exportStep({ name: "Bracket" }));
     expect(ex).toMatchObject({ format: "Step", name: "Bracket", encoding: "text", bodies: [{ name: "Box", solid: true }, { name: "Peg", solid: true }], warnings: [] });
     expect(ex.bytes).toBe(bytes(ex.data).length);
-    expect(ex.data).toMatch(/^ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION\(\('A test bracket'\),'2;1'\);\nFILE_NAME\('Bracket\.step','',\('J\\X2\\00F6\\X0\\rg \\X2\\00DC\\X0\\nger'\),\('Acme'\),'NuoCAD','NuoCAD',''\);\nFILE_SCHEMA/);
+    expect(ex.data).toMatch(/^ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION\(\('A test bracket'\),'2;1'\);\nFILE_NAME\('Bracket\.step','2026-12-20T09:48:18Z',\('J\\X2\\00F6\\X0\\rg \\X2\\00DC\\X0\\nger'\),\('Acme'\),'NuoCAD','NuoCAD',''\);\nFILE_SCHEMA/);
     expect(ex.data).toContain("AP242_MANAGED_MODEL_BASED_3D_ENGINEERING");
     expect(ex.data).toContain("MANIFOLD_SOLID_BREP('Box'");
     expect(ex.data).toContain("MANIFOLD_SOLID_BREP('Peg'");
@@ -118,7 +122,7 @@ describe("file.export_step", () => {
     const ops = twoBoxes();
     const all = must(ops.file.exportStep());
     expect(all.name).toBe("design");
-    expect(all.data).toContain("FILE_NAME('design.step','',(''),(''),'NuoCAD','NuoCAD','');");
+    expect(all.data).toContain("FILE_NAME('design.step','2026-12-20T09:48:18Z',(''),(''),'NuoCAD','NuoCAD','');");
     expect(all.data).toContain("FILE_DESCRIPTION(('NuoCAD model'),'2;1');");
     const one = must(ops.file.exportStep({ bodies: ["Peg"] }));
     expect([one.name, one.bodies]).toEqual(["Peg", [{ name: "Peg", solid: true }]]);
@@ -200,5 +204,82 @@ describe("the app's STEP menu items", () => {
     expect(stepExportBodies([], all)).toEqual(["Box", "Peg"]);
     expect(stepExportBodies([{ kind: "face", body: "Peg", index: 2 }, { kind: "edge", body: "Peg", index: 0 }, { kind: "origin" }], all)).toEqual(["Peg"]);
     expect([importName("Gear Box.step"), importName("part.v2.STP"), importName(".step")]).toEqual(["Gear Box", "part.v2", "Import"]);
+  });
+});
+
+describe("STEP product data (owner, 2026-12-20)", () => {
+  // Value: protects=NuoCAD's product data in an export: PRODUCT.id the part number, PRODUCT.name the name (`name`, else
+  // the design's project), PRODUCT.description the description, PRODUCT_DEFINITION_FORMATION.id the revision, encoded as
+  // ISO 10303-21 strings, and read back by readStepText; without a part number the product's id is its name, as OCCT
+  // writes it; fails_when=a property lands in the wrong field, a quote or umlaut breaks the file, the project is ignored,
+  // or a design without properties writes something other than OCCT's product; why_new=upstream writes a product's name
+  // alone (step_out.rs at b01cd951), the owner chose the mapping on 2026-12-20; seam=file.export_step over
+  // withProductData; no_claim=what another CAD system shows.
+  it("writes the design's part number, project, description and revision into the product", () => {
+    const ops = twoBoxes();
+    expect(readStepText(bytes(must(ops.file.exportStep()).data)).root).toEqual({ id: "design", name: "design", description: "", revision: "" });
+    must(ops.document.metadataSet({ values: { part_number: "ASM-9 'Ü'", project: "Gearbox", description: "Two-stage\nreducer", revision: "C" } }, meta(ops, "the design's properties")));
+    const ex = must(ops.file.exportStep());
+    expect(ex.name).toBe("Gearbox");
+    expect(ex.data).toContain("PRODUCT('ASM-9 ''\\X2\\00DC\\X0\\''','Gearbox','Two-stage reducer',(");
+    expect(ex.data).toMatch(/PRODUCT_DEFINITION_FORMATION\('C','',#\d+\)/);
+    expect(readStepText(bytes(ex.data)).root).toEqual({ id: "ASM-9 'Ü'", name: "Gearbox", description: "Two-stage reducer", revision: "C" });
+    // `name` still names the product; the part number goes with it.
+    expect(readStepText(bytes(must(ops.file.exportStep({ name: "Box only", bodies: ["Box"] })).data)).root).toMatchObject({ id: "ASM-9 'Ü'", name: "Box only" });
+    // The kernel reads the rewritten file as before.
+    expect(kernel.readStep(bytes(ex.data), "z").shapes).toHaveLength(2);
+    // OCCT trims the name it writes and escapes its line breaks: the product keeps its data all the same.
+    expect(readStepText(bytes(must(ops.file.exportStep({ name: "  padded  " })).data)).root).toMatchObject({ id: "ASM-9 'Ü'", revision: "C" });
+    must(ops.document.metadataSet({ values: { project: "Gear\nbox" } }, meta(ops, "a project of two lines")));
+    expect(readStepText(bytes(must(ops.file.exportStep()).data)).root).toMatchObject({ id: "ASM-9 'Ü'", description: "Two-stage reducer", revision: "C" });
+  });
+
+  // Value: protects=an export whose bodies all lie in one component is that component's product: its name, part number,
+  // description and revision (component.metadata.set), not the design's; bodies of several components are the design's
+  // product; fails_when=a part exported alone carries the assembly's number, or a mixed export carries one part's;
+  // why_new=components (C1) and part properties (L5) give each part its own data; seam=file.export_step's choice of the
+  // product's owner; no_claim=one product per component (assemblies wait for A1).
+  it("writes a component's part properties when every body is in it", () => {
+    const ops = twoBoxes();
+    const c = must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket"))).component!;
+    box(ops, { p0: [80, 0], p1: [90, 10], name: "Tab" });
+    must(ops.component.metadataSet({ component: c, part_number: "BR-20", description: "Bent bracket", revision: "A" }, meta(ops, "its properties")));
+    must(ops.document.metadataSet({ values: { part_number: "ASM-1", project: "Rig" } }, meta(ops, "the design's")));
+    expect(readStepText(bytes(must(ops.file.exportStep({ bodies: ["Tab"] })).data)).root).toEqual({ id: "BR-20", name: "Bracket", description: "Bent bracket", revision: "A" });
+    expect(readStepText(bytes(must(ops.file.exportStep({ bodies: ["Box", "Tab"] })).data)).root).toEqual({ id: "ASM-1", name: "Rig", description: "", revision: "" });
+  });
+
+  // Value: protects=the reader's top product (the one product no NEXT_ASSEMBLY_USAGE_OCCURRENCE places, its formation's id
+  // the revision; none when two are unplaced) and the import's mapping to part properties: a part number that repeats the
+  // name is none, a revision of None or ANY is none, a number alone is a part number; withProductData touches the named
+  // product alone; fails_when=a placed part's number is taken for the assembly's, an exporter's filler becomes a property,
+  // or a numeric part number is dropped as a placeholder; why_new=STEP import fills the import's part properties (owner,
+  // 2026-12-20); seam=readStepText root, stepPartProperties, withProductData; no_claim=the import step (step-import tests).
+  it("reads the top product of an assembly, and maps it to part properties", () => {
+    const asm = [
+      "ISO-10303-21;", "HEADER;", "ENDSEC;", "DATA;",
+      "#1=PRODUCT('100234','Gearbox','Two stages',(#9));",
+      "#2=PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('B','',#1,.MADE.);",
+      "#3=PRODUCT_DEFINITION('design','',#2,#8);",
+      "#4=PRODUCT('Shaft','Shaft','',(#9));",
+      "#5=PRODUCT_DEFINITION_FORMATION('None','',#4);",
+      "#6=PRODUCT_DEFINITION('design','',#5,#8);",
+      "#7=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','Shaft:1','',#3,#6,$);",
+      "ENDSEC;", "END-ISO-10303-21;",
+    ].join("\n");
+    const root = readStepText(bytes(asm)).root;
+    expect(root).toEqual({ id: "100234", name: "Gearbox", description: "Two stages", revision: "B" });
+    expect(stepPartProperties(root)).toEqual({ part_number: "100234", description: "Two stages", revision: "B" });
+    // Without the placement both products are tops: none is the file's.
+    expect(readStepText(bytes(asm.replace(/#7=.*\n/u, ""))).root).toBeNull();
+    expect(stepPartProperties({ id: "Shaft", name: "Shaft", description: "Shaft", revision: "ANY" })).toEqual({});
+    expect(stepPartProperties({ id: "N/A", name: "x", description: "None", revision: "" })).toEqual({});
+    expect(stepPartProperties(null)).toEqual({});
+    // Only the named product is rewritten, and only its own formation.
+    const out = withProductData(asm, { name: "Shaft", partNumber: "SH-1", description: null, revision: "2" });
+    expect(out).toContain("#4=PRODUCT('SH-1','Shaft','',(#9));");
+    expect(out).toContain("#5=PRODUCT_DEFINITION_FORMATION('2','',#4);");
+    expect(out).toContain("#1=PRODUCT('100234','Gearbox','Two stages',(#9));");
+    expect(out).toContain("#2=PRODUCT_DEFINITION_FORMATION_WITH_SPECIFIED_SOURCE('B','',#1,.MADE.);");
   });
 });

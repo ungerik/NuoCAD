@@ -11,6 +11,8 @@ import type { Frame } from "../kernel/types.js";
 import { IDENTITY_FRAME } from "../geom/frame.js";
 import { MAX_ID_CHARS, ROOT_COMPONENT } from "../log/document.js";
 import { clip, preview, type ErrorBase } from "./errors.js";
+import { BOM_QUANTITY } from "./metadata.js";
+import { amount, COMPONENT_METADATA_KEYS, componentMetadataParamsError } from "./partprops.js";
 
 export { ROOT_COMPONENT };
 
@@ -31,6 +33,11 @@ export interface ComponentState {
   name: string;
   readonly parent: string;
   readonly frame: Frame;
+  /** Its part properties (partprops.ts): part number, description, revision, material, finish, bom_type, bom_quantity,
+   *  virtual and other tools' keys, as the steps on the path leave them, keys sorted. */
+  metadata: Record<string, unknown>;
+  /** Its free properties, `{name: text}`, sorted. */
+  properties: Record<string, string>;
 }
 
 /** Public view of a component in `State` and snapshots. */
@@ -38,6 +45,22 @@ export interface ComponentView {
   readonly id: string;
   readonly name: string;
   readonly parent: string;
+  /** Its part properties (step L5), when it has any. */
+  readonly metadata?: Readonly<Record<string, unknown>>;
+  /** Its free properties, when it has any. */
+  readonly properties?: Readonly<Record<string, string>>;
+}
+
+/** A component as `State` and snapshots show it: its part properties and free properties only when it has any, so a
+ *  state without them reads as before L5. */
+export function componentView(c: Readonly<ComponentState>): ComponentView {
+  return {
+    id: c.id,
+    name: c.name,
+    parent: c.parent,
+    ...(Object.keys(c.metadata).length ? { metadata: structuredClone(c.metadata) } : {}),
+    ...(Object.keys(c.properties).length ? { properties: { ...c.properties } } : {}),
+  };
 }
 
 /** The mutating component commands C1 ports, with the keys each accepts. */
@@ -50,6 +73,7 @@ export const COMPONENT_KEYS = {
   "component.from_bodies": ["bodies"],
   "component.move_features": ["features", "component"],
   "component.move_bodies": ["bodies", "component", "component_path", "from_path"],
+  "component.metadata.set": COMPONENT_METADATA_KEYS,
 } as const;
 export type ComponentCommand = keyof typeof COMPONENT_KEYS;
 
@@ -58,9 +82,9 @@ export function isComponentCommand(id: string): id is ComponentCommand {
 }
 
 /** Component commands that replay executes as log entries (activate and from_bodies do not land as ops of their own). */
-export type LoggedComponentCommand = "component.create" | "component.rename" | "component.delete" | "component.move_features" | "component.move_bodies";
+export type LoggedComponentCommand = "component.create" | "component.rename" | "component.delete" | "component.move_features" | "component.move_bodies" | "component.metadata.set";
 
-const LOGGED: ReadonlySet<string> = new Set(["component.create", "component.rename", "component.delete", "component.move_features", "component.move_bodies"]);
+const LOGGED: ReadonlySet<string> = new Set(["component.create", "component.rename", "component.delete", "component.move_features", "component.move_bodies", "component.metadata.set"]);
 
 export function isLoggedComponentCommand(id: string): id is LoggedComponentCommand {
   return LOGGED.has(id);
@@ -95,7 +119,7 @@ export function componentRefKey(value: unknown): string | null {
 }
 
 /** Component commands that cannot be amended (undo or retract instead). */
-export const NON_AMENDABLE_COMPONENT_COMMANDS: ReadonlySet<string> = new Set(["component.delete", "component.move_features", "component.move_bodies"]);
+export const NON_AMENDABLE_COMPONENT_COMMANDS: ReadonlySet<string> = new Set(["component.delete", "component.move_features", "component.move_bodies", "component.metadata.set"]);
 
 /** Resolve a component id or name (`0`, `"0"`, `"root"` case-insensitive, step id, or unique name; upstream `Document::resolve_component`). */
 export function resolveComponent(
@@ -199,8 +223,13 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       }
       if (p["parent_path"] !== undefined) return componentRefused(id, "/parent_path", "`parent_path` is not ported yet: placements wait for occurrences (step A1)", p["parent_path"]);
       if (p["grounded"] !== undefined) return componentRefused(id, "/grounded", "`grounded` is not ported yet: grounding waits for occurrences (step A1)", p["grounded"]);
-      if (p["bom_quantity"] !== undefined) return componentRefused(id, "/bom_quantity", "`bom_quantity` is not ported yet: BOM properties wait for step L5", p["bom_quantity"]);
-      if (p["virtual"] !== undefined) return componentRefused(id, "/virtual", "`virtual` is not ported yet: virtual BOM components wait for step L5", p["virtual"]);
+      if (p["bom_quantity"] !== undefined && p["bom_quantity"] !== null) {
+        if (typeof p["bom_quantity"] !== "string") return componentRefused(id, "/bom_quantity", `\`${BOM_QUANTITY}\` is an expression, as text`, p["bom_quantity"]);
+        const a = amount(p["bom_quantity"]);
+        if ("error" in a) return componentRefused(id, "/bom_quantity", `\`${BOM_QUANTITY}\`: ${a.error}`, p["bom_quantity"]);
+      }
+      if (p["virtual"] !== undefined && typeof p["virtual"] !== "boolean") return componentRefused(id, "/virtual", "`virtual` must be true or false", p["virtual"]);
+      if (p["virtual"] === true && p["activate"] === true) return componentRefused(id, "/activate", "a virtual component can't be the active component", p["activate"]);
       return null;
     }
     case "component.activate": {
@@ -232,6 +261,8 @@ export function componentParamsError(id: ComponentCommand, p: Readonly<Record<st
       if (p["from_path"] !== undefined) return componentRefused(id, "/from_path", "`from_path` is not ported yet: placements wait for occurrences (step A1)", p["from_path"]);
       return null;
     }
+    case "component.metadata.set":
+      return componentMetadataParamsError(p);
     case "component.move_features": {
       const features = p["features"];
       if (!Array.isArray(features) || features.some((x) => typeof x !== "string" || !x.trim() || x.length > MAX_ID_CHARS)) {

@@ -171,9 +171,9 @@ describe("read(id, params)", () => {
       const empty = untimed(ops.read(d.id, {}));
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
-      // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap have
-      // required params: each refuses {} as absent.
-      if (d.id !== "sketch.drawing_bounds" && d.id !== "file.save_mesh" && d.id !== "file.export_step" && d.id !== "inspect.gap" && d.id !== "sketch.sweep") must(empty);
+      // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap /
+      // component.metadata (its component, required upstream) have required params: each refuses {} as absent.
+      if (!["sketch.drawing_bounds", "file.save_mesh", "file.export_step", "inspect.gap", "sketch.sweep", "component.metadata"].includes(d.id)) must(empty);
     }
   });
 });

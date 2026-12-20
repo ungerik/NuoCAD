@@ -32,9 +32,10 @@ afterEach(() => {
   for (const c of cleanups.splice(0).reverse()) c();
 });
 
-/** A STEP file of two boxes, Box (40 × 30 × 20, 24000 mm³) and Peg (10 × 10 × 20, 2000 mm³), as NuoCAD exports it. */
+/** A STEP file of two boxes, Box (40 × 30 × 20, 24000 mm³) and Peg (10 × 10 × 20, 2000 mm³), as NuoCAD exports it: made
+ *  at a fixed time, so the header's time stamp (the head's log time) and the file's hash are the same on every call. */
 function twoBoxesStep(product = "Fixture"): string {
-  const src = new PilotCadOps(kernel, solver);
+  const src = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
   box(src);
   box(src, { p0: [50, 0], p1: [60, 10], name: "Peg" });
   return must(src.file.exportStep({ name: product })).data;
@@ -395,6 +396,32 @@ describe("file.insert_step", () => {
     expect(bodiesOf(must(ops.amend(r.feature, { body_index: null }, meta(ops, "every body again"))))).toEqual([["Peg"], []]);
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Box", "Peg"]);
     expect(bodiesOf(must(ops.retract(r.feature, meta(ops, "take the import away"))))).toEqual([[], ["Box", "Peg"]]);
+  });
+
+  // Value: protects=an import's component takes the file's top product data as part properties (owner, 2026-12-20): the
+  // part number (PRODUCT.id), description and revision (the formation's id), so a NuoCAD export comes back with them; a
+  // component.metadata.set after the import changes them and survives a reload; an amend to a file without them takes
+  // the file's values away, the user's own change staying; fails_when=the properties land on the design, a part number
+  // equal to the name is taken, the user's change is overwritten on replay, or an amend keeps the old file's data;
+  // why_new=STEP product data (owner, 2026-12-20); seam=Replayer.importPartProperties at the file.insert_step step;
+  // no_claim=an assembly's parts (they come in flat until A1).
+  it("gives the import's component the file's part number, description and revision", () => {
+    const src = new PilotCadOps(kernel, solver);
+    box(src);
+    must(src.document.metadataSet({ values: { part_number: "FX-7", description: "Welding fixture", revision: "D" } }, meta(src, "its properties")));
+    const { ops, asset } = withAsset(must(src.file.exportStep({ name: "Fixture" })).data);
+    const r = must(ops.execute("file.insert_step", { path: asset }, meta(ops, "bring it in")));
+    const part = () => must(ops.component.metadata({ component: r.component! }));
+    expect(part()).toMatchObject({ part_number: "FX-7", description: "Welding fixture", revision: "D" });
+    expect(must(ops.document.metadata()).properties).toMatchObject({ part_number: null, description: null, revision: null });
+    must(ops.component.metadataSet({ component: r.component!, revision: "E" }, meta(ops, "our own revision")));
+    expect(part()).toMatchObject({ part_number: "FX-7", revision: "E" });
+    const reloaded = PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry), { assets: ops.assets });
+    expect(must(reloaded.component.metadata({ component: r.component! }))).toMatchObject({ part_number: "FX-7", description: "Welding fixture", revision: "E" });
+    // A file without product data: the file's values go, the revision set after the import stays.
+    const plain = must(ops.addAsset(new TextEncoder().encode(twoBoxesStep("Plain")))).asset;
+    must(ops.amend(r.feature, { path: plain }, meta(ops, "another file")));
+    expect(part()).toMatchObject({ part_number: null, description: null, revision: "E" });
   });
 
   // Value: protects=an import amended to a revised file whose bodies trade names (Box and Peg listed the other way round)

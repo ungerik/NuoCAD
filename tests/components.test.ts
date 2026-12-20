@@ -228,10 +228,10 @@ describe("component.create, activate, activate.parent, list, rename, delete", ()
     expect(ops.getState().bodies.map((b) => b.name)).toEqual(["KeepMe", "ParentBody", "ChildBody"]);
   });
 
-  it("refuses unported occurrence/BOM keys with clear messages", () => {
+  it("refuses unported occurrence keys with clear messages", () => {
     const ops = new PilotCadOps(kernel, solver);
     expect(refused(ops.component.create({ name: "A", grounded: true }, meta(ops, "grounded")), "BadParams").what).toMatch(/step A1/);
-    expect(refused(ops.component.create({ name: "A", bom_quantity: 2 }, meta(ops, "bom")), "BadParams").what).toMatch(/step L5/);
+    expect(refused(ops.component.create({ name: "A", bom_quantity: 2 }, meta(ops, "bom")), "BadParams").what).toMatch(/is an expression, as text/);
     expect(refused(ops.component.activate({ component: "root", occurrence: 1 }, meta(ops, "occ")), "BadParams").what).toMatch(/step A1/);
   });
 });

@@ -47,9 +47,10 @@ import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
-import { applyMetadataStep, isMetadataCommand, type Metadata } from "./metadata.js";
+import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
+import { applyComponentMetadataStep } from "./partprops.js";
 import { canonical } from "../util/json.js";
-import { readStepText, type StepText } from "./step.js";
+import { readStepText, stepPartProperties, type StepProduct, type StepText } from "./step.js";
 import { parseSources, recordedSources, type RefSource, sourceText, staleSource } from "./sources.js";
 import { errorText } from "../util/error.js";
 import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
@@ -81,6 +82,8 @@ const DISPLAY_CACHE_LIMIT = 50;
 export const OWNER_COMMANDS: ReadonlySet<string> = new Set(["file.insert_step"]);
 /** STEP files whose bodies the replayer keeps read (stepFile). */
 const STEP_READS_LIMIT = 8;
+/** STEP files whose top product the replayer keeps (stepRoot): a few strings each. */
+const STEP_ROOTS_LIMIT = 1024;
 /** A step's error text is cut to this many characters (describe). */
 const ERROR_CHARS = 400;
 
@@ -326,11 +329,36 @@ export class Replayer {
   /** What the kernel read of a STEP file, by asset name and which way up: the file is fixed by its hash, so it is read once
    *  (a small cache: each entry holds every body of the file). */
   private readonly stepReads = new Map<string, StepFileRead | { readonly error: string }>();
+  /** Each STEP asset's top product (step.ts StepText.root), read from its text alone: a few strings a file, kept apart
+   *  from stepReads so an import's part properties never make the kernel read a file again. */
+  private readonly stepRoots = new Map<string, StepProduct | null>();
 
   constructor(
     private readonly kernel: GeometryKernel,
     private readonly solver: SketchSolver,
   ) {}
+
+  /** A STEP import's component takes the part number, description and revision of the file's top product (owner,
+   *  2026-12-20; step.ts stepPartProperties), as the import's step lands, so a component.metadata.set after it changes
+   *  them and an amend to another file reads them again. A value part properties refuse (too long) is left out. */
+  private importPartProperties(step: FoldedStep, ctx: Ctx): void {
+    const own = step.decided?.["component"];
+    const c = typeof own === "string" ? ctx.components.get(own) : undefined;
+    const path = step.params["path"];
+    if (!c || typeof path !== "string") return;
+    for (const [key, value] of Object.entries(stepPartProperties(this.stepRoot(path)))) applyComponentMetadataStep({ component: own, [key]: value }, c);
+  }
+
+  /** The top product of the STEP asset `name` (stepRoots), or null when the design holds no such asset. */
+  private stepRoot(name: string): StepProduct | null {
+    if (this.stepRoots.has(name)) return this.stepRoots.get(name)!;
+    const bytes = this.assetBytes(name);
+    if (!bytes) return null;
+    const root = readStepText(bytes).root;
+    this.stepRoots.set(name, root);
+    while (this.stepRoots.size > STEP_ROOTS_LIMIT) this.stepRoots.delete(this.stepRoots.keys().next().value!);
+    return root;
+  }
 
   /** Where file.import_body steps read their STEP files: the design's assets (cadops passes its AssetStore). */
   useAssets(bytes: (name: string) => Uint8Array | undefined): void {
@@ -369,6 +397,7 @@ export class Replayer {
   /** Forgets what was read of the STEP asset `name` (dropped from the design's assets). */
   forgetStepFile(name: string): void {
     for (const key of [...this.stepReads.keys()]) if (key.startsWith(`${name}\u0000`)) this.stepReads.delete(key);
+    this.stepRoots.delete(name);
   }
 
   /** The kernel with its body reads cached, made on first use (a test may construct the ops before its kernel loads). */
@@ -525,7 +554,8 @@ export class Replayer {
         const parent = typeof p["parent"] === "string" && p["parent"] !== ROOT_COMPONENT ? [p["parent"]] : [];
         return withComp(parent);
       }
-      case "component.rename": {
+      case "component.rename":
+      case "component.metadata.set": {
         const c = typeof p["component"] === "string" && p["component"] !== ROOT_COMPONENT ? [p["component"]] : [];
         return withComp(c);
       }
@@ -792,7 +822,11 @@ export class Replayer {
         const raw = typeof p["name"] === "string" ? p["name"].trim() : "";
         const name = raw ? raw : freshComponentName(ctx.components);
         const frame = composeFrame(componentFrame(ctx.components, parent), IDENTITY_FRAME);
-        ctx.components.set(step.stepId, { id: step.stepId, name, parent, frame });
+        // The part properties a create takes (upstream's create sets them as component.metadata.set would).
+        const metadata: Record<string, unknown> = {};
+        if (typeof p["bom_quantity"] === "string" && p["bom_quantity"] !== "") metadata[BOM_QUANTITY] = p["bom_quantity"];
+        if (p["virtual"] === true) metadata[VIRTUAL] = true;
+        ctx.components.set(step.stepId, { id: step.stepId, name, parent, frame, metadata, properties: {} });
         ctx.stepComponent.set(step.stepId, parent);
         return { result: { ...base, status: "ok", componentResult: { kind: "create", component: step.stepId, name, parent }, memoHit: false } };
       }
@@ -808,6 +842,15 @@ export class Replayer {
           c.name = parsed.name;
         }
         return { result: { ...base, status: "ok", componentResult: { kind: "rename", component: comp, name: parsed.name }, memoHit: false } };
+      }
+      case "component.metadata.set": {
+        // A component's part properties (partprops.ts): the design's are document.metadata.set's.
+        const comp = typeof p["component"] === "string" ? p["component"] : "";
+        if (comp === ROOT_COMPONENT) return stepFailed(base, "the root is the design: its properties are document.metadata.set's");
+        const c = ctx.components.get(comp);
+        if (!c) return stepFailed(base, `no component ${comp}`);
+        const error = applyComponentMetadataStep(p, c);
+        return error === null ? { result: { ...base, status: "ok", memoHit: false } } : stepFailed(base, error);
       }
       case "component.delete": {
         const target = typeof p["component"] === "string" ? p["component"] : "";
@@ -1000,7 +1043,10 @@ export class Replayer {
     // An extension step builds nothing itself: the steps its builder generated are ordinary steps of the log, which
     // replay builds as any step, so a design opens the same with or without the extension (extensions plan, "Extension
     // steps in the log"). Opening never runs a builder. NuoCAD's own owner steps (file.insert_step) are such steps too.
-    if (step.command.includes("/") || OWNER_COMMANDS.has(step.command)) return { result: { ...base, status: "ok", memoHit: false } };
+    if (step.command.includes("/") || OWNER_COMMANDS.has(step.command)) {
+      if (step.command === "file.insert_step") this.importPartProperties(step, ctx);
+      return { result: { ...base, status: "ok", memoHit: false } };
+    }
     // A design property step changes the metadata (metadata.ts) and builds no geometry: nothing waits for it, and it reads
     // nothing a memo keys. The whole object's limits are a call's: a step a retract of an earlier one leaves past them still
     // applies, as a property step has no row in the timeline to amend or delete (metadata.ts header).

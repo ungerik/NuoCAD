@@ -2,7 +2,7 @@
   "title": "Components",
   "group": "Components",
   "order": 8,
-  "description": "A three-part mounting assembly organized into components: a base plate in the design root, a LeftBracket component built directly inside it, a RightBracket component populated by moving features together, a CentrePin turned into its own component from a body, a temporary component renamed and cleaned up with delete, and a body transferred between components.",
+  "description": "A three-part mounting assembly organized into components: a base plate in the design root, a LeftBracket component built directly inside it, a RightBracket component populated by moving features together, a CentrePin turned into its own component from a body, a temporary component renamed and cleaned up with delete, a body transferred between components, and part properties for the bill of materials: the two brackets as one part number and the pin as a purchased part.",
   "calls": [
     { "intent": "rename the design to MountingAssembly", "say": "Rename the root component so the assembly has a clear name in the browser.", "call": { "op": "execute", "id": "component.rename", "params": { "component": "root", "name": "MountingAssembly" } } },
     { "intent": "sketch the base plate on XY", "say": "Start the base plate in the root component with a sketch on XY.", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "BaseSketch" } } },
@@ -30,6 +30,9 @@
     { "intent": "move CentrePin to Holder", "say": "Move Bodies transfers CentrePin into Holder.", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["CentrePin"], "component": "Holder" } } },
     { "intent": "move CentrePin back to its own component", "say": "Transfer CentrePin back to its CentrePin component.", "call": { "op": "execute", "id": "component.move_bodies", "params": { "bodies": ["CentrePin"], "component": "CentrePin" } } },
     { "intent": "activate root before removing Holder", "say": "Activate the root component.", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
-    { "intent": "delete the empty Holder component", "say": "Delete Component removes the unused Holder component, leaving the three-part assembly clean.", "call": { "op": "execute", "id": "component.delete", "params": { "component": "Holder" } } }
+    { "intent": "delete the empty Holder component", "say": "Delete Component removes the unused Holder component, leaving the three-part assembly clean.", "call": { "op": "execute", "id": "component.delete", "params": { "component": "Holder" } } },
+    { "intent": "number both brackets as one part", "say": "Part Properties: both brackets are the same machined part, so they share part number BR-20; the bill of materials counts it twice.", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "LeftBracket", "part_number": "BR-20", "description": "Bracket wall, 12 x 28", "revision": "A" } } },
+    { "intent": "number the right bracket", "say": "The right bracket gets the same part number and description.", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "RightBracket", "part_number": "BR-20", "description": "Bracket wall, 12 x 28", "revision": "A" } } },
+    { "intent": "mark the centre pin as bought", "say": "The centre pin is a stock dowel: its bill of materials type is purchased, with the catalogue number as its part number.", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "CentrePin", "part_number": "ISO 2338 12m6x22", "bom_type": "purchased" } } }
   ]
 }

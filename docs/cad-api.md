@@ -11,7 +11,7 @@ produced or kept by `scripts/gen-catalogue.ts`; the method → tool table is
 
 One catalogue is the source of truth. Its *type* is `CatalogueEntry` in the generated file; its
 *data* is upstream's registry (`docs/generated/solidcraft-commands.json`, 1181 commands at the pin)
-filtered by the ledger's `scope` block (554 ids), with the overlay on top. From it are derived:
+filtered by the ledger's `scope` block (555 ids), with the overlay on top. From it are derived:
 
 - the `CommandId` union and `COMMAND_CATALOGUE` constant (generated);
 - the `CadOps` namespaces: one per upstream namespace with an in-scope id, twenty-six (`sketch`,
@@ -243,11 +243,13 @@ told less than the truth: `readOnlyHint` for `read-only`, `destructiveHint` for 
 Clients that cannot hold ~180 tools get a configured subset plus `execute`: `mcp-profiles.json`
 maps a profile name to tool ids and is selected per client. The server is not built in this plan.
 
-**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-19 with `--dry-run`
-at the `b01cd951` pin (no API key was available in the implementation session): 560 tools (554 catalogue
-+ 6 non-catalogue), 97 params schemas, 457 of 554 fell
-back to a draft from the params doc (765 params were opaque and carry only a description; every draft
-validates as JSON Schema), 643,460 bytes of serialised tool definitions (641,844 on 2026-12-18 before `solid.hole`'s
+**Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
+at the `b01cd951` pin (no API key was available in the implementation session): 561 tools (555 catalogue
++ 6 non-catalogue), 112 params schemas, 443 of 555 fell
+back to a draft from the params doc (742 params were opaque and carry only a description; every draft
+validates as JSON Schema), 647,128 bytes of serialised tool definitions (643,460 on 2026-12-19, before the bill of
+materials (`assembly.bom`, `component.metadata`, `component.metadata.set`), STEP export and import and the registry
+schemas since; 641,844 on 2026-12-18 before `solid.hole`'s
 authored schema; 637,288 earlier that day, before the clearance, interference and requirement schemas and upstream's
 intended contacts came in; 637,816 before `engine.script_types` and `model.select` were classed read-only and
 `file.export_face_dxf` file-io; 636,876 earlier that day, before the `sketch.dimension` `far` row schema; 635,826

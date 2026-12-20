@@ -26,7 +26,7 @@ export const documentMetadata = defineCommand({
     properties: object(Object.fromEntries(DESIGN_KEYS.map((k) => [k.name, nullable(string(), `${k.label}: its text, or null when it has none`)])), "each of NuoCAD's design properties, in the Design Properties window's order"),
   }),
   supported: ["no params: the whole design's properties"],
-  rejected: ["a component's part properties (component.metadata: components are not ported)"],
+  rejected: ["a component's part properties (component.metadata reads them)"],
   read: (_p, doc) => {
     const m = doc.state.metadata;
     return { ok: true, value: { metadata: structuredClone(m) as Record<string, unknown>, properties: properties(m) as Record<string, string | null> } };
