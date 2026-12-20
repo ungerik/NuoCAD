@@ -5387,8 +5387,9 @@ export class PilotCadOps implements CadOps {
     }
     // A clearance's faces, once the steps they name are rebuilt: a requirement has no resolutions, so the update amends
     // it, all of its faces on a changed file matched or none (the others stay a conflict to pick again). The amend sends
-    // the faces it holds and records the file each was matched to; it loosens nothing it was not already, so it is not
-    // asked why (amendRequirement's weaken).
+    // the faces it holds and records the file each was matched to. It changes only face roles, each to the face matched
+    // for it, so it is no weakening and is not asked why (amendRequirement's `loosens`); the same change sent by anyone
+    // else still is.
     const look = this.sourceLookup();
     const amends: Entry[] = [];
     for (const req of this.folded.requirements ?? []) {
@@ -5396,6 +5397,7 @@ export class PilotCadOps implements CadOps {
       const own = new Map(recordedSources(req).map((x) => [`${x.step}\u0000${x.role ?? `#${x.index}`}`, x]));
       if (!own.size) continue;
       const roles = new Map<string, string>();
+      const matched: { step: string; from: string; to: string }[] = [];
       const turned: { step: string; from: string; to: string; tops: string[] }[] = [];
       let whole = true;
       for (const ref of entityRefsIn(req.params)) {
@@ -5416,6 +5418,7 @@ export class PilotCadOps implements CadOps {
           break;
         }
         roles.set(key, mapped.role);
+        matched.push({ step: ref.step, from: ref.role!, to: mapped.role });
         if (mapped.moved) turned.push({ step: req.stepId, from: ref.role!, to: mapped.role, tops: [...matches.keys()].map((imp) => importOf.get(imp)!) });
       }
       if (!whole || !roles.size) continue;
@@ -5429,7 +5432,8 @@ export class PilotCadOps implements CadOps {
       const params = Object.fromEntries((["a_faces", "b_faces", "along"] as const).filter((k) => req.params[k] !== undefined && req.params[k] !== null).map((k) => [k, moveRefs(req.params[k])]));
       const d = req.decided as Record<string, unknown> | undefined;
       const makers = Object.fromEntries((["a", "b"] as const).filter((k) => typeof d?.[k] === "string").map((k) => [k, d![k]]));
-      amends.push({ kind: "amend", stepId: req.stepId, params: json(params), ...(Object.keys(makers).length ? { decided: makers as Decided } : {}), ...this.entryMeta(next()) });
+      // `matched`: each face's role before and after, also one that stayed, so the history shows what the update moved.
+      amends.push({ kind: "amend", stepId: req.stepId, params: json(params), decided: { ...makers, matched: json(matched) } as Decided, ...this.entryMeta(next()) });
       for (const t of turned) for (const top of t.tops) moved.set(top, [...(moved.get(top) ?? []), { step: t.step, from: t.from, to: t.to }]);
     }
     if (amends.length) {
