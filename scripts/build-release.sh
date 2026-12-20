@@ -22,7 +22,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 . "$HERE/lib/errors.sh"
 
 USAGE="usage: scripts/build-release.sh <40-char commit sha> <out.tar.gz>"
-case "${1:-}" in -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 [ $# -eq 2 ] || usage_fail "$USAGE"
 SHA=$1 OUT=$2
 printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a full commit sha: $SHA"
