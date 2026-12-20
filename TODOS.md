@@ -171,6 +171,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - A dimension whose expression comes to a negative value keeps the side its step recorded: a value edit typed negative
     flips, an expression changing sign later does not (replay.ts `dimensionValued`), S-M.
   - `ops.parameters.preview` runs no extension builder, so extension steps keep what they generated in a preview, S-M.
+  - A read that looks up another step's values in `doc.folded` gets an extension or registry step's expression as its
+    text (`evaluatedView` in `src/ops/cadops.ts` evaluates only the hand-written tools' fields, `HAND_FIELDS`), so a
+    read multiplying them, like `docs/library.md`'s `my.parts/area`, comes to NaN. Giving reads numbers there must keep
+    the texts the parameters' own reads (`parameters.users`) find their readers by, S-M.
   - The Parameters window's missing parts (upstream `params_dialog.rs`): the Named / Dimensions / Key parameters
     views, groups shown and edited (`parameters.group.*` are calls only), sorting and filtering, held changes with Apply
     and Cancel, sliders, the dependency graph, and completion under the expression boxes (`parameters.complete` is

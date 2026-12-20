@@ -121,6 +121,14 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
   `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
   both ways; `file.stl_to_step` converts an STL file).
+- **Parameters and expressions** (`src/ops/expr.ts`, `src/ops/parameters.ts`, `src/ops/exprFields.ts`; step P1 of
+  [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
+  design's user and text parameters (`parameters.*` and `expr.evaluate`: add, change, rename, delete, groups,
+  favourites, import and export as text), each change a log step that replay applies before any other step, so a
+  change re-evaluates every step that reads it; expressions with units and functions, or a definition such as
+  `w = 80`, in the extrude's, fillet's, hole's, thicken's and sketch dimension's values, in extension steps and in the
+  registry's reads; a rename that rewrites every value reading the name; and the Parameters window (SOLID › CONFIGURE ›
+  Change Parameters, File › Change Parameters…).
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
   component tree with an active component; a component placed once or several times (`occurrence.copy`, `.move`,
@@ -171,15 +179,16 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
-- **Assemblies, part libraries, parameters & mesh primitives**: references across components,
-  part libraries, linked STEP files and linked designs, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+- **Assemblies, part libraries & mesh primitives**: references across components,
+  part libraries, linked STEP files and linked designs with parameter values, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
   all mutating commands into `src/ops/commands/` with postconditions and richer agent inspection
   ([docs/plans/2026-11-21-agent-interface.md](docs/plans/2026-11-21-agent-interface.md)).
 - **Feature demos**: nine scripted demos that together show every construction command but the plan-scan ones (SVG and
-  DXF import, canvases, emboss, engrave; their demo is still to come), watched in the app and then
+  DXF import, canvases, emboss, engrave; their demo is still to come) and the parameters (their demo is still to come too),
+  watched in the app and then
   taken over as an editable design, each also a regression test that replays it fast and compares a picture of the
   finished part ("Feature demos" in
   [docs/plans/2026-11-18-construction-replay.md](docs/plans/2026-11-18-construction-replay.md)). They play from

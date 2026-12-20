@@ -94,9 +94,10 @@ interface Meta { intent: string; expected_revision: number; operationId: string 
 
 Reads (`sketch.inspect`, `sketch.solve`, `sketch.sweep`, `sketch.drawing_bounds`, `inspect.measure`, `sketch.export_dxf`, `file.save_mesh`, `file.export_step`, `file.stl_to_step`, `document.metadata`,
 `inspect.clearance`, `inspect.interference`, `inspect.gap`, `requirement.list`, `assembly.intended_contact.list`,
-`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`, and the
-appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`, `appearance.pick_up`,
-`appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
+`component.list`, `component.properties`, `component.metadata`, `assembly.bom`, `occurrence.properties`,
+`parameters.list`, `parameters.users`, `parameters.graph`, `parameters.export`, `parameters.complete`, `expr.evaluate`,
+and the appearance reads (`appearance.library`, `appearance.list`, `appearance.chain`, `appearance.copy`,
+`appearance.pick_up`, `appearance.paint`, `appearance.favorite`; 2026-12-20) through `read(id, params)` or
 their typed methods, and `get_state`, `get_history`, `get_operation`, `list_commands`) take no `Meta` and append
 nothing; `execute` refuses a read with `BadParams` at `/`.
 
@@ -261,9 +262,10 @@ maps a profile name to tool ids and is selected per client. The server is not bu
 
 **Token budget floor** (D12, `scripts/count-tool-tokens.ts`). Measured 2026-12-20 with `--dry-run`
 at the `b01cd951` pin (no API key was available in the implementation session): 571 tools (565 catalogue
-+ 6 non-catalogue), 128 params schemas, 437 of 565 fell
-back to a draft from the params doc (724 params were opaque and carry only a description; every draft
-validates as JSON Schema), 665,393 bytes of serialised tool definitions (659,025 on 2026-12-20 before the occurrence
++ 6 non-catalogue), 146 params schemas, 419 of 565 fell
+back to a draft from the params doc (715 params were opaque and carry only a description; every draft
+validates as JSON Schema), 686,869 bytes of serialised tool definitions (665,393 earlier that day, with 128 params
+schemas, before step P1's parameters and expressions landed; 659,025 before the occurrence
 schemas (A1); 657,678 earlier that day before the mesh
 import's schemas (`file.insert_mesh`, `file.stl_to_step`); 647,225 earlier that day before the
 `appearance.*` commands came into scope; 643,460 on 2026-12-19, before the bill of
@@ -372,7 +374,7 @@ the batch.
 // tools/call inspect_measure        {"body":"Plate"}
 //   → {"bodies":[{"name":"Plate","measures":{"closed":true,"volume_mm3":23570.8,"area_mm2":…,"faces":10,…}}]}
 // tools/call parameters_change      {"name":"w","expression":"50","unit":"mm","intent":"make the plate 50 wide","expected_revision":5,"operationId":"op-6"}
-//   → (future: the rectangle's p1 bound to w) {"revision":6,"recomputed":["01M8…","01M9…"]}
+//   → (future: the rectangle's p1 bound to w; `recomputed` counts the steps whose values came to other numbers) {"revision":6,"recomputed":1}
 ```
 
 Note `revision` advancing by one per mutation and `head` following the last entry; `inspect_measure`
@@ -397,10 +399,10 @@ constraints), so replay drags again from the sketch as it then stands, its reply
 (`dragged: {reached, at}`; 2026-11-15, `tests/drag.test.ts`) and, given `constraint` (the snap it let go on, upstream
 `sketch.drag_end`'s), what that snap added in the same step or why it was dropped with the drag kept (`dragged.snap`;
 2026-11-16), `sketch.extend` growing one line or arc (`curve`, `at`) or two curves until they meet (`curves`, `at` one
-point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key) until parameters are ported, a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` under 2), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
+point per curve), its reply naming the point at the stop (`moved`; 2026-11-17, `tests/sketch-modify.test.ts`), `sketch.trim.path` trimming every piece a path (`points`) crosses as one step that records no decision but the drawn curves it trimmed (`decided.trimmed`; curves an earlier Trim, Break, Extend, fillet, chamfer or rounded rectangle made are left out, as an earlier amend renumbers them), so a replay that would trim other drawn curves fails the step, its reply naming each trim, each removed piece and why crossings were passed over (`trimmed`, `removed`, `skipped`; `get_state` leaves the removed pieces out), and `sketch.break` at an end another curve meets separating the two (2026-11-18, `tests/sketch-modify.test.ts`), `sketch.pattern.rectangular` and `sketch.pattern.circular` making associative copies (500 instances at most) whose reply names the `pattern` and a circular pattern's `center` point, an expression string for a count, spacing or angle refused (`BadParams` naming the key; a pattern's values stay numbers, decision 49 of the extensions plan, 2026-12-20), a deleted or trimmed seed, copy or pattern relation ending the pattern and leaving the geometry, a pattern of one instance refused (a rectangular `count` × `count2` of 1, which upstream accepts and a recorded step still replays, or a circular `count` under 2), `sketch.move` of a copy without its seed refused (a copy moved with its seed goes along), and any change that would carry a copy past ±1,000,000 mm refused, naming the range (2026-11-18, review fixes 2026-11-21, `tests/sketch-pattern.test.ts`), `sketch.offset` making copies of a chain of lines and arcs (at most 500 curves), or of a circle, that follow their sources, each side driven by an `offset_distance` dimension and listed in the reply's `sides` (`sketch.toggle_driven` refuses that dimension: it always drives), an amend of `distance` or `distance2` moving the copies under their ids, and a source change or distance that would take a copy past ±1,000,000 mm refused; a trim that would take a whole offset source away is refused, and a trim along a path passes over that crossing (`skipped`) (2026-11-18, `tests/sketch-offset.test.ts`), `sketch.edit` opening a finished sketch as one step whose session its next finish closes, the extrudes on the sketch
 waiting for that finish so they rebuild from it, and `sketch.cancel` in a session retracting the step that opened it
 (2026-11-16, `tests/sketch-edit.test.ts`), `sketch.toggle_driven` with `driven: false` and a `value` (mm, or degrees for
-an angle; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
+an angle, or since 2026-12-20 an expression over the design's parameters; NuoCAD's, where upstream's dimension editor follows the switch with `parameters.change` in the same undo step)
 making a reference drive again at that value in one step, and setting the value of a dimension that already drives,
 refused when the step makes it a reference, for a non-number, or for a size not above zero; a negative distance
 (distance, horizontal, vertical, point to line) flips its free side to the other side of its reference at the magnitude,

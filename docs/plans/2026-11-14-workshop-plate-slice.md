@@ -1,7 +1,9 @@
 # Plan: the workshop-plate slice (holes, chamfer, delete, parameters)
 
-Written 2026-11-14 after the sync to solidcraft `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (0.42.0). Status: proposed,
-not started. It cuts across milestones 2 ("Solids by hand") and 3 ("Edit by hand") of the porting guide's roadmap (§16),
+Written 2026-11-14 after the sync to solidcraft `22aa00d0072686af2faf1a1f310e9ee6a73ad2a8` (0.42.0). Status: proposed;
+step 5 (parameters and expressions, cases 85 and 86) built 2026-12-20 as step P1 of
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md`, and `solid.hole` built 2026-12-18 there as step K4 (without
+this slice's cases 84 and 88); the chamfer, the delete and cases 84, 87, 88, 94 and 95 not started. It cuts across milestones 2 ("Solids by hand") and 3 ("Edit by hand") of the porting guide's roadmap (§16),
 because one part a person can make and then change by hand is a better test than either milestone alone.
 
 ## Why this slice
