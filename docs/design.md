@@ -152,10 +152,12 @@ Two more, in descending order of novelty:
   volumes of prose does not scale; anything that requires only an outline plus review does.
 - FreeCAD is a source of ideas for functionality and implementation. It is explicitly not a
   port target.
-- **No AGPL dependencies.** NuoCAD ships MIT so that composed applications can be licensed
-  freely. MIT (replicad, three.js, Pi) and LGPL-as-a-separately-loaded-WASM-module
-  (opencascade.js, planegcs) are both fine. AGPL is not, and it rules out reusing Chili3d's
-  application layer. See the sketcher note under Approaches Considered.
+- **No AGPL dependencies.** NuoCAD ships under the Business Source License 1.1 (free personal
+  and internal use, including internal tools, evaluation, testing and development; commercial
+  licence for any external offering, free or paid; see `LICENSE`).
+  MIT dependencies (replicad, three.js, Pi) and LGPL peers (replicad-opencascadejs, planegcs)
+  are both fine. The browser distribution includes notices and sources for the LGPL peers.
+  The AGPL rules out reusing Chili3d's application layer. See the sketcher note under Approaches Considered.
 
 ## Premises
 
@@ -676,7 +678,7 @@ Investigated as a possible shortcut. Conclusion: **do not fork or import Chili3d
 **License is the blocker.** Chili3d is AGPL-3.0; only its C++ WASM module (`cpp/`) is
 LGPL-3.0. The sketching lives in the app-layer packages (`core`, `ui`, `app`), so it is
 AGPL. The network clause means a browser-served NuoCAD incorporating it becomes AGPL and
-every network user is entitled to source. That kills both the MIT npm packages and the
+every network user is entitled to source. That kills both the non-copyleft npm packages and the
 "specialized CAD apps composed from this toolbox" thesis, since every composed app would
 inherit AGPL. A commercial license exists (contact xiangetg@msn.cn) but makes the library's
 terms depend on one person.
@@ -692,10 +694,10 @@ absent solver is strong evidence.
 | Half | Difficulty | Source | License |
 |-------------------|--------------------|-----------------------------|---------------|
 | Constraint solver | Decades of numerical math | `@salusoft89/planegcs` 1.2.0 — WASM build of FreeCAD's PlaneGCS, full TS types, DogLeg/LM/BFGS/SQP | **LGPL-2.0-or-later** |
-| Sketch UI | Laborious, not hard | write it | ours, MIT |
+| Sketch UI | Laborious, not hard | write it | ours, BSL 1.1 |
 
 LGPL versus AGPL is decisive: a separately loaded `.wasm` is the textbook dynamic-linking
-case LGPL permits, so NuoCAD stays MIT. AGPL offers no such path.
+case LGPL permits, so NuoCAD stays free of copyleft contagion. AGPL offers no such path.
 
 **Three phases. Phase 2 arrives sooner than a derived-parts-only reading suggests** — see
 premise 13. The AI will not hit the envisioned shape exactly; the user needs to say "cut
@@ -803,7 +805,7 @@ evaluates engineering intent, and the playbook forbids exporting the exact geome
 confirming P1 and P6 from the other side. **It cannot be integrated as a pipeline:** its
 geometry is built outside the log, so nothing it produces can be replayed, amended or bound to
 (P8, P14, criterion 6). What transfers is ideas, re-authored rather than copied so the
-knowledge library stays plain MIT text with no Apache NOTICE to carry:
+knowledge library stays plain NuoCAD text with no Apache NOTICE to carry:
 
 - **Reference-driven dimensions** (its section 15): record a source and a confidence beside
   every key dimension, prefer dimensioned drawings and datasheets over photographs, never
@@ -1030,8 +1032,8 @@ these errors ship.
      material property table needs another source of allowables.
    - **No ISO/ASME tables:** ISO claims copyright on numeric tables, and n3r/AgentCAD's
      ISO 286 excerpts are the pattern to avoid.
-   - **No NC or SA corpora:** MIT OCW and several LibreTexts books would make the library
-     non-MIT.
+   - **No NC or SA corpora:** MIT OCW and several LibreTexts books carry non-commercial or
+     share-alike terms incompatible with NuoCAD's licensing and commercial licences.
 4. **Interop, later.** text-to-cad's `mold_tool.py` and `dfam_tool.py` run standalone on an
    STL. On a test box they reported draft, projected area and undercut area correctly. They
    are candidate tier-0 evaluations, run as a subprocess or ported to TypeScript. Not v1. Any
@@ -1659,7 +1661,7 @@ CasADi automatic differentiation so that whole-aircraft problems with thousands 
 variables solve in seconds instead of needing a volume mesh. It fits the attachment model
 exactly: out of process, Python rather than TypeScript, far slower than a rebuild, and a
 result that must be marked stale when the wing surface changes. **Its licence is compatible**
-(MIT, like replicad and the intended NuoCAD packages) — worth recording, because Chili3d was
+(MIT, permissive like replicad) — worth recording, because Chili3d was
 rejected on exactly that axis. **Recorded as the intended aero analysis, not as v1
 scope.**
 
@@ -1859,7 +1861,8 @@ a writing task with a review pass, not a coding task.
 
 ## Distribution Plan
 
-- **Library + runtime:** npm package, MIT (matching replicad). `nuocad` supplies the shared
+- **Library + runtime:** npm package, BSL 1.1 (with commercial licences for external offerings;
+  permissive and LGPL peer dependencies). `nuocad` supplies the shared
   domain code and UI runtime; a small `nuocad-mcp-bridge` package supplies the local MCP
   listener for browsers, and Electron bundles its MCP listener module. The earlier
   stdio-server-only packaging is superseded for the browser app.
@@ -2242,3 +2245,12 @@ appearances). They are the first
 log entries that name a project asset (`assets/<sha256>.<ext>`), and the base of plan-scan conversion
 (`docs/plans/2026-12-13-plan-scans.md`), whose compute bridge gives the local MCP bridge of *Local MCP in browser and
 Electron* a second role: host for software too heavy for the browser (a vision model, aerodynamic solvers).
+
+## Revision note 2026-12-20 (Business Source License 1.1)
+
+NuoCAD moved from MIT to the Business Source License 1.1 (`BUSL-1.1`, `LICENSE`) with a rolling
+four-year Change Date per version to Apache License 2.0. Personal use, internal use (including
+internal tools and creating designs), and non-production use (evaluation, testing and development)
+remain free; any external offering made available to third parties outside an organization — free
+or paid — requires a commercial licence (`erik@erikunger.com`, https://unger.software/). Earlier dated revision notes above
+reflect the MIT status at the time they were written.

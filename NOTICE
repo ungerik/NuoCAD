@@ -1,7 +1,12 @@
 NuoCAD
 Copyright (c) 2026 Erik Unger
 
-Licensed under the MIT License (see LICENSE).
+Licensed under the Business Source License 1.1 (see LICENSE): free for
+personal use, internal use (including internal tools and making designs) and
+non-production use (evaluation, testing, development). A commercial licence is
+required for any external offering, free or paid, made available to third
+parties outside your organization (erik@erikunger.com, https://unger.software/).
+The third-party material below keeps its own licence.
 
 This repository ports vocabulary, semantics, test data and selected code from
 SolidCraft (https://github.com/bherbruck/solidcraft), which is licensed under
@@ -238,3 +243,31 @@ Zlib; taken under the MIT License:
   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
+
+The browser app uses Open CASCADE Technology and PlaneGCS. It bundles their
+JavaScript bindings in the worker and loads separate WebAssembly files.
+The nuocad library package leaves both packages as peer dependencies.
+Their licences permit modification and reverse engineering for debugging
+those modifications. NuoCAD's licence does not restrict those rights.
+
+- replicad-opencascadejs 1.2.1 by Steve Genoud (LGPL 2.1) uses Open CASCADE
+  Technology 8.0.1, copyright Open CASCADE SAS and contributors, under LGPL
+  2.1 with the Open CASCADE exception 1.0. The exception applies to OCCT.
+- @salusoft89/planegcs 1.3.0 includes FreeCAD's PlaneGCS solver, copyright
+  the FreeCAD contributors and package authors. The package declares LGPL
+  2.0 or later. We distribute it under LGPL 2.1.
+
+See licenses/LGPL-2.1.txt, licenses/OCCT-LGPL-exception.txt and
+licenses/sources.txt (also included in the browser app's licences.txt).
+The browser distribution provides these source archives beside licences.txt
+in the sources/ directory. The pinned upstream URLs follow the licence texts.
+
+  sources/planegcs.tar.gz        Solver, bindings and npm run build:all
+  sources/replicad.tar.gz        packages/replicad-opencascadejs, buildSingle
+  sources/opencascade-js.tar.gz  Build image v3.1.0, patches and DEPS.json
+  sources/occt.tar.gz            OCCT source pinned by that DEPS.json
+
+To replace the libraries, install compatible builds of the two peer packages
+in a NuoCAD checkout after bun install --frozen-lockfile, then run bun run
+build to regenerate the worker and WASM assets together. For redistribution
+update licenses/sources.txt to match any replacement builds.
