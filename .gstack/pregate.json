@@ -46,5 +46,5 @@
       "command": "sh -c 'out=$(mktemp -d) && bunx vite build --logLevel error --outDir \"$out\" --emptyOutDir >/dev/null && rm -rf \"$out\"'",
       "fix": "fix the build error vite reports (imports, the worker, WASM asset URLs)", "timeout_s": 600 }
   ],
-  "strays": { "allow": ["src", "spec", "tests", "scripts", ".github", ".gstack", ".claude", ".claude-plugin", ".agents", "plugins", "listings", "AGENTS.md", "CLAUDE.md", "ATTRIBUTION.md", "CLA.md", "CONTRIBUTING.md", "NOTICE", "LICENSE", "licenses", "README.md", "TODOS.md", "CHANGELOG.md", "package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "vite.config.ts"] }
+  "strays": { "allow": ["src", "spec", "tests", "scripts", ".github", ".gstack", ".claude", "AGENTS.md", "CLAUDE.md", "ATTRIBUTION.md", "CLA.md", "CONTRIBUTING.md", "NOTICE", "LICENSE", "licenses", "README.md", "TODOS.md", "CHANGELOG.md", "package.json", "bun.lock", "tsconfig.json", "vitest.config.ts", "vite.config.ts"] }
 }
