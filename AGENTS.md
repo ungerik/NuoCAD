@@ -22,6 +22,10 @@ Start every port iteration with upstream's roadmap diff since the ledger pin (`R
 For every port iteration of solidcraft to NuoCAD note the solidcraft git commit hash in the CHANGELOG.md
 to mark what version was ported and what needs to be ported when a newer solidcraft version is pulled.
 
+Reference screenshots and clips of upstream's real app, for a feature ported or to be ported, come from
+`scripts/solidcraft-capture.py` and a shot file in `scripts/solidcraft-shots/`; the steps are in
+`.claude/skills/solidcraft-capture/SKILL.md`.
+
 ## Testing
 
 - `bun install --frozen-lockfile` once (network), then `scripts/test.sh --all`: type check, vitest, app build, doc checks, fixtures; no cargo, no network.

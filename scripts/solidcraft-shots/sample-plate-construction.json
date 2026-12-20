@@ -1,0 +1,13 @@
+{
+  "name": "sample-plate-construction",
+  "size": [1280, 800],
+  "start": "sample",
+  "steps": [
+    {"control": "ui.set", "params": {"showSketches": false, "showOrigin": false}, "note": "only the bodies on show"},
+    {"camera": {"yaw": -0.6, "pitch": 0.55, "fit": true}},
+    {"record": "start", "file": "construction.mp4", "fps": 10},
+    {"replay": {"seconds": 12, "orbit": 0.12, "hold": 2}, "note": "the timeline played from empty to finished, the camera turning"},
+    {"record": "stop", "gif_width": 800},
+    {"still": "finished.png", "note": "the finished plate"}
+  ]
+}
