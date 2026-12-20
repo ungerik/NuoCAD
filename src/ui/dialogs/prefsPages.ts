@@ -8,6 +8,7 @@
 
 import { create } from "zustand";
 import { computeSettings, resetComputeSettings, restoreComputeSettings, type ComputeSettings } from "../compute";
+import { desktop } from "../desktop";
 import { useVoice } from "../voice";
 import { ARCBALL_SENSITIVITY, chosenPrefs, comboLabel, DEFAULT_PREFS, DIMENSION_TEXT_SCALE, onOtherTab, prefs, resetPage, restorePrefs, sameCombo, SNAP_SUPPRESS_CHOICES, type ModifierCombo, type PageId, type Prefs } from "../prefs";
 
@@ -50,6 +51,30 @@ function openVoiceNotes(): void {
 /** The pages in upstream's order (prefs.rs PAGES: General, Appearance, Layout, Graphics, Design, Security, Sketch, Tools,
  *  Navigation, 3D mouse, Shortcuts, Assistant, Plugins), the ones NuoCAD has settings for. */
 export const PAGES: readonly Page[] = [
+  // The desktop app's own (EL5): upstream's General page leads the list there.
+  ...(desktop()
+    ? [
+        {
+          id: "General",
+          label: "General",
+          group: "App",
+          subtitle: "Updates of the desktop app.",
+          sections: [
+            {
+              title: "Updates",
+              rows: [
+                {
+                  kind: "check",
+                  setting: "check_for_updates",
+                  label: "Check for updates automatically",
+                  help: "At the start and once a day, the app asks GitHub Releases for a newer version and downloads it; it installs when you quit, or by Help › Restart to Update. GitHub then gets your IP address, the app's version and your system (the privacy policy). Help › Check for Updates works either way.",
+                },
+              ],
+            },
+          ],
+        } satisfies Page,
+      ]
+    : []),
   {
     id: "Appearance",
     label: "Appearance",

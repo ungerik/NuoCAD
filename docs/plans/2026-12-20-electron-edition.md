@@ -2,7 +2,7 @@
 
 Written 2026-12-20 from `main` at `0898bad2`, at the owner's request ("implement NuoCAD's Electron edition"). Status:
 **started**; EL1 (the window), EL2 (what the desktop does differently, the download link), EL3 (compute in the main
-process) and EL4 (packaging and the release workflow) built the same day. The owner chose the platforms, signing,
+process), EL4 (packaging and the release workflow) and EL5 (updates) built the same day. The owner chose the platforms, signing,
 updates and the first release's scope the same day (decisions 1 to 4), and the notices, legal links and wording of
 the release (decisions 5 to 7). EL6, the agent link (step V6 of the agent-views plan), waits for PR #69
 (`feat/agent-views-v10`: agent views V5 and V7 to V10) to reach `main`, since it builds on the relay that PR changes.
@@ -17,9 +17,9 @@ the release (decisions 5 to 7). EL6, the agent link (step V6 of the agent-views 
   and local programs in the main process with the tokens held there (compute-bridge.md "Electron"), and install as an
   app.
 - Six steps. EL1 (the window, its security, a smoke test), EL2 (what works differently in the window, and a
-  download link in the web edition), EL3 (compute in the main process) and EL4 (packaging and releases for macOS,
-  Windows and Linux) are built. EL5 (updates installed in place) makes the first release with them; EL6, the agent
-  link, comes after #69, in the next one (decisions 1 to 4).
+  download link in the web edition), EL3 (compute in the main process), EL4 (packaging and releases for macOS,
+  Windows and Linux) and EL5 (updates installed in place) are built: the first release. EL6, the agent link, comes
+  after #69, in the next one (decisions 1 to 4).
 - Builds come from GitHub Releases. The web app links straight to the file for the visitor's system through
   `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>`, with version-free asset names, and to the
   release page for all of them (owner, 2026-12-20).
@@ -84,7 +84,7 @@ No step here departs from a decided section.
 | EL2 Desktop differences | File › Open, Save, Save As, Choose Folder (Also save as) and drag-in checked in the window, fixed where Electron differs; About names the desktop edition; the window title follows the design; links in Help to the browser; the web edition's Help › Download the Desktop App (the visitor's system's file, and all downloads) | EL1 | ~3 days / ~0.5 day — **built 2026-12-20**: the pickers, the microphone, the clipboard and storage are there in the window (the smoke run checks); title and edited mark; closing with unsaved changes asks; licences in a window of their own; Help › Download the Desktop App and About's links |
 | EL3 Compute in main | compute-bridge.md "Electron": `ComputeHost` in main; `compute.run` / progress / cancel and the settings over IPC; tokens kept by main (`safeStorage`), never in the page's storage; the Local provider runs the bridge config's adapters (subprocess, openai-chat) in main; `connect-src` narrowed to the app | EL1 | ~1 week / ~1 day — **built 2026-12-20** (`src/electron/compute.ts`, compute-bridge.md "Electron") |
 | EL4 Packaging and releases | electron-builder; macOS (Apple silicon), Windows x64 and Linux x64 builds, macOS signed and notarized (decisions 1 and 2); version-free asset names; the release workflow builds on each version tag, uploads to a draft release and publishes it once every file is there; the LGPL notices and source archives as the static release has them; `.nuocad` files open the app | EL2 | ~1 week / ~1 day — **built 2026-12-20** (`scripts/electron-package.ts`, `.github/workflows/release.yml`); macOS signed ad hoc until the owner's Apple secrets are in the repository (decision 2) |
-| EL5 Updates | electron-updater from GitHub Releases, installing in place (decision 3): checked at start and daily, downloaded in the background, installed on quit or by Restart to Update; Help › Check for Updates; the app's own notice says what happens. macOS installs in place only into an app signed with a Developer ID (Squirrel.Mac): an ad hoc build (decision 2, until the secrets are set) says a new version is out and links its download instead | EL4 | ~3 days / ~0.5 day |
+| EL5 Updates | electron-updater from GitHub Releases, installing in place (decision 3): checked at start and daily, downloaded in the background, installed on quit or by Restart to Update; Help › Check for Updates; the app's own notice says what happens. macOS installs in place only into an app signed with a Developer ID (Squirrel.Mac): an ad hoc build (decision 2, until the secrets are set) says a new version is out and links its download instead | EL4 | ~3 days / ~0.5 day — **built 2026-12-20** (`src/electron/updates.ts`, `src/ui/updates.ts`; Preferences › General › Check for updates automatically turns the checks off). Not offered to agents: an update is the installed app's, not the design's or the view's, preferences have no MCP tool in either edition, and no agent reaches the desktop app before EL6 |
 | EL6 Agent link (agent-views V6) | the relay's forwarder split from its HTTP tab routes, so a tab port comes over the fetch stream or IPC; `/mcp` and `/debug` on 127.0.0.1 in main with the bridge's Host check and client credential; the IPC link in the renderer answering through `mcp/dispatch.ts`; Agent access without pairing; the occupied port named and another offered; V9's port file and V10's headless runtime while no window is linked; every forwarded request bounded; checked with Claude Code and Codex, close and reopen | EL1, #69 in `main` | ~1 week / ~1.5 days |
 
 ### EL4 in more detail: hosting and licences

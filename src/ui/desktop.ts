@@ -10,7 +10,7 @@ import type { DesktopApi } from "../electron/api.js";
 
 export const RELEASES = `${REPOSITORY}/releases/latest`;
 
-/** The release assets, by system: what electron-builder names them (electron-builder.config.ts). */
+/** The release assets, by system: what electron-builder names them (scripts/electron-package.ts). */
 export const DESKTOP_ASSETS = {
   mac: { file: "NuoCAD-mac-arm64.dmg", label: "macOS (Apple silicon)" },
   windows: { file: "NuoCAD-win-x64.exe", label: "Windows (x64)" },

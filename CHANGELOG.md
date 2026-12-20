@@ -4,9 +4,9 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: the desktop edition (Electron, steps EL1 to EL4) (2026-12-20)
+## Unreleased: the desktop edition (Electron, steps EL1 to EL5) (2026-12-20)
 
-Steps **EL1** to **EL4** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
+Steps **EL1** to **EL5** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
 (macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
 without the agent link, a written offer for Electron's LGPL libraries, nuocad.com's legal links in the app). Not a port
 iteration: no solidcraft commit.
@@ -60,6 +60,12 @@ iteration: no solidcraft commit.
   Electron's licence and a written offer of FFmpeg's and Chromium's source (LGPL 2.1 §6(c)); About links Chromium's
   licences, and Help and About link nuocad.com's legal notice and privacy policy, whose new section describes the
   desktop app (`site/privacy/index.html`).
+- **Updates (EL5, `src/electron/updates.ts`, `src/ui/updates.ts`):** electron-updater 6.8.11 asks GitHub Releases a
+  short while after the start and then daily, downloads a new version in the background, and installs it on quit or
+  by Help › Restart to Update; Help › Check for Updates asks at once. Preferences › General (desktop only) has Check
+  for updates automatically. A build that cannot replace itself (macOS signed ad hoc) says a new version is out and
+  offers its download; a local package never updates. The privacy policy says what the checks send to GitHub and how
+  to turn them off.
 
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 

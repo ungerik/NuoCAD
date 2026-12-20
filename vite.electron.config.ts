@@ -4,7 +4,8 @@
 //   vite build --config vite.electron.config.ts               main.js, an ES module
 //   vite build --config vite.electron.config.ts --mode preload   preload.cjs: a sandboxed preload is no module
 //
-// Electron and Node's own modules stay imports; everything else is bundled.
+// Electron and Node's own modules stay imports; everything else is bundled (electron-updater too, so the packaged app
+// needs no node_modules).
 import { builtinModules } from "node:module";
 import { defineConfig } from "vite";
 
@@ -26,7 +27,12 @@ export default defineConfig(({ mode }) => {
         formats: [preload ? "cjs" : "es"],
         fileName: () => (preload ? "preload.cjs" : "main.js"),
       },
-      rollupOptions: { external },
+      rollupOptions: {
+        external,
+        // The CommonJS packages bundled into the main process (electron-updater's) require Node's modules, which an ES
+        // module has no `require` for: the bundle gets one.
+        output: preload ? {} : { banner: 'import { createRequire as __nuocadRequire } from "node:module";\nconst require = __nuocadRequire(import.meta.url);' },
+      },
     },
   };
 });

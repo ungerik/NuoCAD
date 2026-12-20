@@ -25,7 +25,43 @@ export const CHANNELS = {
   computeCheck: "nuocad:compute.check",
   /** main → renderer: a design the system asked the app to open (a `.nuocad` file opened with it, EL4). */
   openFile: "nuocad:open-file",
+  /** main → renderer: the updates' state, at each change (EL5). */
+  updateState: "nuocad:updates.state",
+  /** renderer ⇄ main: the updates' state now. */
+  updateGet: "nuocad:updates.get",
+  /** renderer → main: whether to check by itself (Preferences › General). */
+  updateAuto: "nuocad:updates.auto",
+  /** renderer ⇄ main: Help › Check for Updates; answers the state once the check has an answer. */
+  updateCheck: "nuocad:updates.check",
+  /** renderer → main: Help › Restart to Update. */
+  updateInstall: "nuocad:updates.install",
 } as const;
+
+/** What a build does about new versions (src/electron/updates.ts): install them in place, announce them with their
+ *  download, or nothing (an unpackaged app). */
+export type UpdateMode = "install" | "notify" | "off";
+
+/** Where the updates stand, as the main process tells the page. */
+export interface UpdateState {
+  readonly mode: UpdateMode;
+  /** Checks by itself (the page's preference). */
+  readonly auto: boolean;
+  /** idle: not checked yet; none: this is the newest; available: a newer one is out (notify mode); downloading;
+   *  ready: downloaded, installed on quit or by Restart to Update; error: the last check or download failed. */
+  readonly phase: "idle" | "checking" | "none" | "available" | "downloading" | "ready" | "error";
+  readonly version?: string | undefined;
+  readonly percent?: number | undefined;
+  readonly message?: string | undefined;
+}
+
+/** Updates in the desktop app (EL5). */
+export interface DesktopUpdates {
+  state(): Promise<UpdateState>;
+  onState(listener: (state: UpdateState) => void): void;
+  setAuto(auto: boolean): void;
+  check(): Promise<UpdateState>;
+  install(): void;
+}
 
 /** A design the system hands the app (double-clicked, dropped on its icon, Open With). */
 export interface GivenFile {
@@ -91,6 +127,7 @@ export interface DesktopApi {
   readonly compute: DesktopCompute;
   /** Where the designs the system hands the app go: set before `ready`, which tells the main process to send them. */
   onOpenFile(open: (file: GivenFile) => void): void;
+  readonly updates: DesktopUpdates;
 }
 
 declare global {

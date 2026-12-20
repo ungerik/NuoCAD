@@ -12,13 +12,15 @@
 //                    "smoke: failed: <why>", and exits 0 or 1 (tests/electron.test.ts)
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, type IpcMainEvent, type WebContents } from "electron";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE } from "./api.js";
 import { createDesktopCompute } from "./compute.js";
+import { createUpdates, parseMode, type Updater } from "./updates.js";
+import { autoUpdater } from "electron-updater";
 import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside } from "./appFiles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -236,6 +238,30 @@ ipcMain.handle(CHANNELS.computeRun, (e, job: unknown, task: unknown) => {
 ipcMain.on(CHANNELS.computeCancel, (e, job: unknown) => fromApp(e) && typeof job === "string" && compute.cancel(job));
 ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : refused));
 app.on("before-quit", () => compute.close());
+
+// Updates (EL5): what this build may do is its build.json's (scripts/electron-package.ts); an unpackaged app and the
+// smoke run never update.
+const updateMode = app.isPackaged && !smoke ? parseMode(readText(path.join(here, "build.json"))) : "off";
+/** Nothing to update: electron-updater is not even made (its autoUpdater is made on first use). */
+const noUpdater: Updater = { autoDownload: false, autoInstallOnAppQuit: false, allowPrerelease: false, checkForUpdates: async () => null, quitAndInstall: () => undefined, on: () => undefined };
+const updates = createUpdates({
+  updater: updateMode === "off" ? noUpdater : autoUpdater,
+  mode: updateMode,
+  send: (state) => win && !win.isDestroyed() && win.webContents.send(CHANNELS.updateState, state),
+});
+ipcMain.handle(CHANNELS.updateGet, (e) => (fromApp(e) ? updates.state() : null));
+ipcMain.on(CHANNELS.updateAuto, (e, auto: unknown) => fromApp(e) && updates.configure(auto));
+ipcMain.handle(CHANNELS.updateCheck, (e) => (fromApp(e) ? updates.check() : null));
+ipcMain.on(CHANNELS.updateInstall, (e) => fromApp(e) && updates.install());
+app.on("before-quit", () => updates.close());
+
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
 
 const SMOKE_APIS = `({
   showOpenFilePicker: typeof showOpenFilePicker === "function",

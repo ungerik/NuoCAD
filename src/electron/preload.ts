@@ -5,7 +5,7 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import { version } from "../../package.json";
-import { CHANNELS, MAX_TITLE, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type TokenState } from "./api.js";
+import { CHANNELS, MAX_TITLE, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type TokenState, type UpdateState } from "./api.js";
 
 let readySent = false;
 /** The progress listener of each running job. */
@@ -18,6 +18,10 @@ let opener: ((file: GivenFile) => void) | null = null;
 ipcRenderer.on(CHANNELS.openFile, (_e, f: { name?: unknown; bytes?: unknown }) => {
   if (typeof f?.name === "string" && f.bytes instanceof Uint8Array) opener?.({ name: f.name, bytes: f.bytes });
 });
+
+/** The page's listener for the updates' state. */
+let updateListener: ((state: UpdateState) => void) | null = null;
+ipcRenderer.on(CHANNELS.updateState, (_e, state: UpdateState) => updateListener?.(state));
 
 const api: DesktopApi = {
   edition: "desktop",
@@ -59,6 +63,23 @@ const api: DesktopApi = {
   },
   onOpenFile(open) {
     opener = typeof open === "function" ? open : null;
+  },
+  updates: {
+    state() {
+      return ipcRenderer.invoke(CHANNELS.updateGet) as Promise<UpdateState>;
+    },
+    onState(listener) {
+      updateListener = typeof listener === "function" ? listener : null;
+    },
+    setAuto(auto) {
+      ipcRenderer.send(CHANNELS.updateAuto, auto === true);
+    },
+    check() {
+      return ipcRenderer.invoke(CHANNELS.updateCheck) as Promise<UpdateState>;
+    },
+    install() {
+      ipcRenderer.send(CHANNELS.updateInstall);
+    },
   },
 };
 

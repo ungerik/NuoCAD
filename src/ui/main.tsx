@@ -14,6 +14,7 @@ import { openGiven } from "./file";
 import { unsaved, useStore } from "./store";
 import { setUnportedWording } from "./unported";
 import { VISITOR_WORDING } from "./unportedVisitor";
+import { followUpdates } from "./updates";
 import type {} from "../electron/api.js";
 
 const NUOCAD_COM_RELEASE = import.meta.env.VITE_LEGAL_LINKS === "nuocad.com";
@@ -30,6 +31,8 @@ const desktop = window.nuocadDesktop;
 if (desktop) {
   // A design the system hands the app (a .nuocad file opened with it) opens as File › Open's would.
   desktop.onOpenFile((file) => void openGiven(file));
+  // Updates (EL5): the main process checks and installs; the page says so and offers Help › Restart to Update.
+  followUpdates(desktop);
   void mounted.ready.then(() => desktop.ready(useStore.getState().startError));
   // The window's title names the design and whether it has unsaved changes.
   let shown = "";

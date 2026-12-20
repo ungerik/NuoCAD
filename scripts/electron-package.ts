@@ -10,8 +10,9 @@
 //             (without one: the system this runs on)
 //   --dir     the unpacked app only, no installer (a quick look, the checks below)
 //   --release the build for GitHub Releases (.github/workflows/release.yml): VITE_DESKTOP_RELEASE=github, which words
-//             what is not ported yet for the app's users rather than for its developers (decision 7); without it a
-//             local build keeps the developer wording
+//             what is not ported yet for the app's users rather than for its developers (decision 7), and updates from
+//             GitHub Releases (EL5: installed in place, or on an ad hoc signed macOS build announced with their
+//             download); without it a local build keeps the developer wording and never updates itself
 //
 // into dist/desktop/. The asset names carry no version, so releases/latest/download/<name> is always the newest
 // (src/ui/desktop.ts DESKTOP_ASSETS links them); the latest*.yml files tell installed apps about updates (EL5).
@@ -82,7 +83,9 @@ delete process.env["VITE_DESKTOP_RELEASE"];
 await vite({ configFile: path.join(ROOT, "vite.electron.config.ts"), logLevel: "warn", build: { outDir: path.join(STAGE, "electron") } });
 await vite({ configFile: path.join(ROOT, "vite.electron.config.ts"), mode: "preload", logLevel: "warn", build: { outDir: path.join(STAGE, "electron") } });
 const chromium = path.join(ROOT, "node_modules/electron/dist/LICENSES.chromium.html");
-if (!fs.existsSync(chromium)) fail("node_modules/electron/dist holds no LICENSES.chromium.html: install with Electron's download (bun install)");
+// A frozen bun install in CI skips Electron's own install script, which downloads it into node_modules/electron/dist.
+if (!fs.existsSync(chromium)) execFileSync(process.execPath, ["node_modules/electron/install.js"], { cwd: ROOT, stdio: "inherit" });
+if (!fs.existsSync(chromium)) fail("node_modules/electron/dist holds no LICENSES.chromium.html after Electron's download");
 fs.copyFileSync(chromium, path.join(STAGE, "app/LICENSES.chromium.html"));
 fs.writeFileSync(
   path.join(STAGE, "package.json"),
@@ -105,6 +108,11 @@ fs.writeFileSync(
   ) + "\n",
 );
 
+// What the build may do about new versions (src/electron/updates.ts).
+const signed = system === "--mac" && !!process.env["CSC_LINK"];
+const updates = !release ? "off" : system === "--mac" && !signed ? "notify" : "install";
+fs.writeFileSync(path.join(STAGE, "electron/build.json"), JSON.stringify({ updates }) + "\n");
+
 // What a user would otherwise find missing: the page, its notices linking the source archives' release (the one
 // deploy.yml publishes for licenses/sources.txt), Electron's notice and the written offer for its LGPL libraries, the
 // WASM libraries, Chromium's licences.
@@ -121,7 +129,6 @@ const wasm = fs.readdirSync(path.join(STAGE, "app/assets")).filter((f) => f.ends
 if (wasm.length < 2) fail(`the staged app holds ${wasm.length} .wasm files, not OCCT's and planegcs'`);
 
 // --- The packages ---------------------------------------------------------------------------------------------------
-const signed = system === "--mac" && !!process.env["CSC_LINK"];
 if (signed && !(process.env["APPLE_API_KEY"] || process.env["APPLE_ID"])) fail("CSC_LINK is set but no notarization credentials (APPLE_API_KEY… or APPLE_ID…)");
 const config: Configuration = {
   appId: "com.nuocad.app",
@@ -173,4 +180,4 @@ const expected = dirOnly
   ? []
   : { "--mac": ["NuoCAD-mac-arm64.dmg", "NuoCAD-mac-arm64.zip", "latest-mac.yml"], "--win": ["NuoCAD-win-x64.exe", "NuoCAD-win-x64.exe.blockmap", "latest.yml"], "--linux": ["NuoCAD-linux-x64.AppImage", "latest-linux.yml"] }[system]!;
 for (const f of expected) if (!fs.existsSync(path.join(OUT, f))) fail(`dist/desktop/${f} was not built`);
-console.log(`desktop ${pkg.version}${release ? " release" : ""} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);
+console.log(`desktop ${pkg.version}${release ? " release" : ""}, updates ${updates} (${system.slice(2)}${system === "--mac" ? (signed ? ", signed and notarized" : ", signed ad hoc") : ""}): ${dirOnly ? "unpacked in dist/desktop" : expected.map((f) => `dist/desktop/${f}`).join(", ")}`);
