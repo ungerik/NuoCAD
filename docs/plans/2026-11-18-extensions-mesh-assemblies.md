@@ -5,6 +5,7 @@ this plan builds on its project file and log loader. Studio's side was read at `
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
 `file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
+A3 (linked files: linked STEP files A3a, linked designs A3b) planned 2026-12-20 (decisions 54 to 57), not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -247,6 +248,30 @@ Numbered after the mesh decisions 42 to 45 above.
     amend. The placement keys are not what an extension's builder owns, so an imported or
     generated component is moved like any other; its rebuild leaves them alone.
 
+## Decisions (owner, 2026-12-20): linked files
+
+Made in the planning session for step A3 (linked designs), after STEP import (step X2) was built. The design is
+"Linked files (A3)" under "Design"; numbered 54 to 57, the block "Decision numbers reserved for open branches"
+below keeps for this branch.
+
+54. **A3 is planned now and built after A1 and P1 are merged,** its linked-STEP half (A3a) included, though A3a needs
+    neither: A1 (occurrences) and P1 (parameters) were being built beside it, and both change the import's component
+    and its values. A3a is planned in full; A3b (linked designs) is outlined, its open points left to its own
+    planning.
+55. **When an import's file changes, its bodies and faces are matched by geometry,** not numbered again in the new
+    file's order. A reference to a face found again is rebound to it, so a sketch, fillet or hole on it stays there; a
+    face that is gone, or that two new faces match equally well, leaves each step using it a conflict the user resolves
+    by picking. This holds for Update Links, Relink and any amend of the import's `path`.
+    Upstream numbers a STEP body's faces by the file's order and only warns after an update ("What solidcraft has");
+    NuoCAD departs on purpose, as references bind to what they meant and never break silently.
+56. **A changed file is shown, never read in on its own.** The browser marks each linked import Linked, Changed,
+    Missing or Unchecked; opening a design names its changed and missing files in a notice; nothing changes until the
+    user runs Update Links, which reports per file what was kept, moved, new and gone and which steps lost a reference,
+    and undoes as one. Upstream reads changed files in on open by default.
+57. **A linked file that is gone leaves the design building from the copy it last read.** The link shows Missing
+    with its file, Update Links lists it as failed and changes nothing, Relink picks the file's new place (upstream
+    refuses Relink for a STEP link), and Break Link keeps the copy as a plain import.
+
 ## Decisions (owner, 2026-12-20): appearances
 
 Asked when body colours were planned (steps AP1 to AP3, "Appearances" under "Design"); each answer was the
@@ -435,6 +460,7 @@ recommendations.
 | `plugin.inspect`, `plugin.install`, `plugin.list`, `plugin.remove`, `plugin.run` | installs a plugin zip after a reviewed dry run, pinned by an approval hash over manifest and component; a run executes a native Wasm component as one undo step with declared effects, input schemas and a memory limit | the install and review flow and the manifest are worth following (E5, E6). A plugin run is a one-off edit: it owns no steps afterwards, brings no UI and stores no data of its own |
 | `component.*`, `occurrence.*`, `joint.*`, `assembly.*` | components inside one design, each placed once or several times; an active component new features go into, in its frame; joints; a bill of materials; mass per occurrence | the vocabulary for C1, A1 and A2. Outside the ledger's scope until C1 |
 | `component.insert_design`, `component.update_links` | a component linked to another design file, with a `configuration` row | the base for parts used in several designs (A3) |
+| `file.insert_step` `link`, `component.links`, `component.update_links`, `component.break_link` on a STEP file | a STEP import kept linked to its file (the default where there is a disk path) and read again when the file's bytes change; faces numbered `face:<k>` in the file's order, so a reordered file moves references to other faces with a warning; changed links read in on open by default; `component.relink` refused for a STEP link | A3a, with three departures (decisions 55 to 57); "Linked files (A3)", "What upstream does" |
 | `file.insert_mesh`, `file.save_mesh`, `mesh.convert` | mesh bodies from .3mf, .stl, .obj, .ply, .glb and .gltf; export; a closed mesh rebuilt as a solid | M3 and M4. Upstream defaults the unit to mm and keeps "the millimetre mesh and not the unit"; decision 14 departs from both |
 | `solid.loft`, `solid.mirror`, `sketch.spline.fit_point`, `sketch.spline.control_point` | loft through 2 to 50 sketch sections with optional rails; mirror; splines through 2 to 500 points | K1, K2 and S1. Upstream's loft has no choice between a ruled and a smooth skin, which Studio uses |
 | `parameters.*`, `expr.evaluate` | named parameters with units and expressions in step values | P1 |
@@ -868,7 +894,230 @@ move's `translate`/`origin` as typed), which old logs simply lack.
   its own is used in several designs; a part from a library is not a link ("Part libraries").
   With parameters (P1) the link carries values for the linked design's parameters, which is how
   one landing-gear design gives every aircraft its own leg length. A linked design is replayed
-  with those values and written to nothing.
+  with those values and written to nothing. "Linked files (A3)" below plans it, with linked STEP files.
+
+### Linked files (A3)
+
+Planned 2026-12-20 (decisions 54 to 57); nothing of it is built. A link is a component whose content comes from a file
+outside the design and is read again when that file changes. There are two kinds, built as two steps:
+
+- **A linked STEP file (A3a):** upstream's `file.insert_step` with `link: true`, on top of STEP import (X2).
+- **A linked design (A3b):** upstream's `component.insert_design` of another `.nuocad` file, placed (A1) and with
+  parameter values (P1).
+
+#### What upstream does
+
+Read at `b01cd951` (paths in `~/Projects/solidcraft`; CL is `crates/engine/src/cmd/component_link.rs`):
+
+- **The link.** `add_step` (`crates/engine/src/cmd/file.rs:798`) keeps a `DesignLink`: the file's absolute path, the
+  SHA-256 of its bytes and the names it read. `link` defaults to true where there is a disk path; the web app keeps a
+  copy. The Import feature stores the STEP text, so a design opens without the file.
+- **Faces.** A STEP body's faces are `face:<k>` in the file's order (`crates/doc/src/lineage.rs:877-895`); no face
+  names are carried for STEP (CL:2602-2610). After an update a sketch on `face:k` binds to whatever face is k-th now,
+  with the warning "refers to a linked face by its place in the file; check its attachment after this update"
+  (`crates/doc/src/face_anchor.rs:462`). The geometric fallback, a face on the old surface at the sketch's stored
+  pick point, runs only when `face:k` no longer exists (`face_anchor.rs:427`). A fillet's edges, named by their two
+  faces, resolve by name again or fail. Bodies are matched by the names read, then by record names (CL:6703-6850).
+- **Update Links** (`component.update_links`) answers `updated`, `unchanged`, `failed` (`[{component, name, error}]`)
+  and `warnings` (features that newly fail). A STEP file is parsed again on every update and counts as unchanged when
+  the text read is the same (CL:5378, 6004).
+- **The UI.** The browser badges a linked component Linked, Changed, Missing or Unchecked
+  (`crates/ui-egui/src/browser_links.rs`), refreshed when the links change and when the window regains focus; the
+  context menu offers Update Links on a Changed one. On open, changed links in the design's folder (or a folder the
+  user allowed) are read in without asking (`linked_source.rs:330-410`, preference `update_changed_links`, default
+  true); links elsewhere ask Load / Not now.
+- **A missing file.** The bodies are kept. `component.links` answers `found: false` with `state` (`missing`,
+  `unreadable`, `not_allowed`) and a `reason`; Update Links names it in `failed` ("keeps its bodies") and goes on.
+- **Relink and Break Link.** `component.relink` refuses a STEP link ("break the link and insert the new file",
+  CL:7136-7140). `component.break_link` keeps the bodies as plain imported bodies.
+
+#### Where a link lives
+
+The core reads no files: `file.insert_step` takes an asset's name, and the app and the MCP server read the file and put
+its bytes in the assets, which are content-addressed. So a link is two things the import step already has or can hold:
+
+- **The copy is the asset.** A linked import is an ordinary X2 import whose `path` names `assets/<sha256>.step`, the
+  bytes last read, saved in the project file. The design builds from it everywhere, with the outside file or without.
+  A revised file is a new asset, and an amend of the import's `path` to it rebuilds the import by difference, as any
+  amend of an X2 import does.
+- **The link is a value of the import step:** `link: { file, relative? }`. `file` is the outside file's absolute path
+  as the host read it (upstream stores the same). `relative` is the same file relative to the project file's folder,
+  written when the design has a project file and the linked file lies in that folder or below it. A host looks for the
+  file at `relative` against the project file's folder first, then at `file`, so a project folder moved as a whole
+  keeps its links, and a Save As into another folder still finds each file at its absolute path. Nothing in the log is
+  written again on Save As: the log is append-only, and an amend there would let undo bring back a path meant for the
+  old folder. The app in a browser knows no path: it writes the file's name as `file` and keeps the file's handle in
+  the browser ("In the browser").
+- **The MCP server reads only below its root** (`nodeStepReader` in `src/mcp/files.ts`, confined to the folder the
+  server was started for, symbolic links followed). A link whose file lies outside that root is in `component.links`
+  as `state: "not_allowed"` and in Update Links' `failed`; a design opened by a server started for another folder sees
+  its links that way until it is started for a folder that holds them.
+- **Upstream's contract stays the caller's.** An agent sends `file.insert_step {path: "/x/bracket.step", link: true}`;
+  the MCP server reads the file, puts it in the assets and sends the core `path: "assets/<sha256>.step", link: {file:
+  "/x/bracket.step"}`. `link` defaults to true where the host can read the file again (the MCP server with a path, the
+  app with a file handle) and false elsewhere, as upstream's. The core refuses `link: true` that no host turned into a
+  record.
+- **The log treats `link` as any value.** Undo, retract and replay need nothing new; an amend that removes `link` is
+  Break Link.
+
+#### Commands
+
+| Command | Runs in | What it does |
+|---|---|---|
+| `file.insert_step` `link` | the core, with the host filling the record | as above |
+| `component.links` | a core read, the host adding the file's state | each linked import: `component`, `name`, `step`, `file` as stored, `asset`, `importer: {format: "step"}`; the host adds `found`, `changed` (the file's SHA-256 against the asset's name), `state` (`missing`, `unreadable`, `not_allowed`, or `needs_permission` in a browser) and `reason`, as upstream's |
+| `component.update_links` | the host (a file-io handler in the MCP server, an action in the app) | for `component`, `components` or every link: reads the file; one not found or unreadable is in `failed` and keeps its bodies; one whose SHA-256 is its asset's is `unchanged` without being parsed (the asset's name is its hash; upstream parses again); each changed one is added as an asset. Then one call of `component.apply_link_update` with every changed import. Answers upstream's fields and the `report` below |
+| `component.apply_link_update` | the core | `updates: [{step, path, link?}]`, assets the host already added: matches each import's bodies and faces, old file against new ("Matching bodies and faces"), and writes every amend, resolution and requirement amend it decides in one unit, so one undo restores every import. The batch mutation of today takes registered commands and cannot group `amend` and `resolve` (`src/ops/cadops.ts` batch, `src/runtime/protocol.ts`); this command is the one unit. An agent with assets of its own may call it directly |
+| `component.relink` | the host | another file for a STEP link (decision 57; upstream refuses): `link` changes and, when the bytes differ, `path` with it, through `component.apply_link_update`, so it is matched as an update is |
+| `component.break_link` | the core | an amend that removes `link`; the bodies, their faces and every reference stay, with upstream's notice that a STEP file has no history |
+
+The rest of upstream's link vocabulary (`insert_design`, `set_link_parameters`, `link_mode`, `extract`, `copies`,
+`replace_with_link`) is A3b's or later.
+
+#### Matching bodies and faces when the file changes (decision 55)
+
+What X2 does on `main` (since #66): an imported face's role is its place in the file (`f1`, `f2`…, edges and corners
+by their faces), and each reference to it records the file it was picked on (`decided.sources`, `src/ops/sources.ts`:
+per import its role reaches, `<sha256>#<solid>`, also through a cut's `<import>:f6` and a fillet's kept `f6`). When
+the import reads another file, every such reference is a conflict, answered by a rebind (a `resolution` entry, which
+records the new file's sources) or a retract. Nothing moves silently, but a revised part with one hole moved asks again
+for every pocket and fillet on it (`TODOS.md` "STEP: carry references across a changed file"). A3a keeps that model
+and answers most of those conflicts itself:
+
+- **When, and where.** Whenever an import's `path` changes: Update Links, Relink, or an amend of `path` an agent or the
+  dialog sends (the core sends such an amend through the same matching). The matching is a phase of its own in the core,
+  `component.apply_link_update`, run before the rebuild. The import's builder cannot do it: a builder sees one set of
+  values, not the steps it generated before, and runs no kernel (`BuildContext`, `src/ops/registry.ts`;
+  `rebuildExtension` calls it for the old and the new values apart, `src/ops/cadops.ts`). The phase reads both files
+  through the kernel (the old asset is still in the design, since the log names it), decides, and writes its decisions
+  as values, so the builder stays a pure function of them and a later unrelated amend (Break Link, a rename) builds the
+  same bodies.
+- **What it writes on the import: `bodies`,** a map from each generated step's local to the solid it takes in the
+  current file and its name, `{"body-1": {solid: 3, name: "Bracket"}, …}`, and `next`, the next free local number. The
+  builder generates one `file.import_body` per entry instead of one per place in the file; an import without `bodies`
+  (every X2 import) builds as today, `body-<k>` from place `k`, and gets its map on its first update. `body_index`, a
+  place in the file, is amended in the same amend to the matched body's new place.
+- **Bodies first.** A new body matches an old one by the file's solid name when exactly one old and one new body carry
+  it; otherwise by geometry, each pair one to one and the best candidate clearly ahead of the second:
+  - a solid: volume, area, centre of mass and bounding box within tolerance;
+  - a surface body: area, face count and bounding box within tolerance (the kernel measures no volume or centre of mass
+    for an open shell: `Measures`, `src/kernel/types.ts`).
+  A matched body keeps its local, so its step id, and keeps the name it had (a rename in the new file is not followed).
+  A new body gets `body-<next>`; an old body not found again leaves `bodies`, its step goes, and references into it are
+  orphans. An import whose one `body_index` body is not found again keeps its copy and is listed in `failed`.
+- **Faces within a matched body,** in three tiers (after brepjs's `shapeRef`, `docs/cad-landscape.md` "Topological
+  naming: eleven answers": never silently the wrong entity). Every tier matches one to one: an old face whose best new
+  face is also another old face's best, or a new face two old faces would take, is ambiguous.
+  1. **Exact:** the same surface type, area, centroid and normal within the kernel's tolerance, and no other face of
+     either body with the same descriptor. A file that only reorders its faces matches in this tier wherever its faces'
+     descriptors differ; two faces alike (two equal coaxial rings on one plane) go to the next tier.
+  2. **Moved:** the same surface type, a centroid within 2% of the old body's bounding-box diagonal (a normalization
+     proposed here, not `docs/design.md` "Tolerance"'s parameter-domain default), a normal within an angle, neighbours
+     across its edges that matched to the old face's neighbours, and a best candidate clearly ahead of the second. The
+     angle, the area band and the margin of "clearly ahead" are set by A3a's fixtures and recorded in the plan.
+  3. **Ambiguous or not found:** no match. A face split into two or two faces merged into one are not found.
+  - The match is a map from each old role to its new one (`f7` → `f3`). An edge follows when both its faces matched,
+    the old body had exactly one edge between them and the new body has exactly one: `f7|f9` becomes `f12|f3`, its
+    faces sorted as the kernel names them (`namedTopology`, `src/kernel/replicad.ts`). An edge with a `#2` sibling, an
+    `edge:<k>` with one face, and a corner with a sibling of the same faces do not follow; references to them stay
+    conflicts.
+- **Rebinds, recorded in the same unit.** For each reference a step holds now (its current `decided.sources`) that the
+  new file makes stale, the phase starts from the reference's effective binding: the role an earlier resolution
+  rebound it to, if one did, else its own. It matches that role in the file the binding was picked on (its sources name
+  the asset, kept in the design), so a reference left unresolved two revisions ago is matched from its own file, not
+  the last one. A match appends a `resolution` under the reference's original conflict key (the latest on the path
+  wins, so it replaces an earlier rebind) with the new role and the new file's sources. Replay and opening never match:
+  they apply the resolutions as any other, so one log gives one binding everywhere, and one undo takes the update and
+  its rebinds back together. A reference that did not match stays a conflict, with candidates, answered by a pick as
+  today. One resolution is written per stale reference that matched, not per face.
+- **References a step no longer holds are not checked.** Today a rebind's recorded sources are checked even after the
+  step stopped using that reference (a sketch amended from an imported face to `XY` keeps its old resolution in the
+  log, and `staleReference`'s second loop in `src/ops/replay.ts` reads it). A3a checks a resolution only while its
+  conflict key belongs to a reference the step holds, so an update raises no conflict about a face no longer used.
+- **A moved face is rebound and reported.** It was matched within the moved tier's tolerance, so it is the binding
+  diff's silent rebind, not its `suspect` row (a move beyond tolerance, a conflict; `docs/design.md` "Binding diff").
+  The resolution carries `match: "moved"` as a field of the entry beside `sources`, not inside `decided`: a
+  resolution's `decided` must be exactly a choice (`isResolutionChoice`, `src/log/document.ts`), so the fold reads
+  `match` apart, keeps it with the resolution, and the timeline can show it.
+- **Clearance requirements.** A requirement's face operands (`a_faces`, `b_faces`, `along.normal`) name imported faces
+  too, but today record no sources (`withSources` takes only `op` and `amend` entries), and requirements have no
+  resolutions (`src/ops/requirements.ts`). A3a records sources for them, so a requirement on a file that changed is
+  in conflict and never measured against another face. The phase amends a requirement whose faces all matched to the
+  new roles in the same unit, an amend that changes no limit and so is not a weakening; one with a face not matched
+  stays in conflict until the user picks or retracts it.
+- **A canvas on an imported face** is rebound like a sketch. Today a canvas's conflict is taken for an edge
+  (`referenceKind`, `src/ops/links.ts`, falls back to `edge` for `canvas.insert`), so a face rebind of it is refused;
+  A3a names it a face.
+- **The kernel** gives each face of a read its descriptor beside the topology: surface type (plane, cylinder, cone,
+  sphere, torus, B-spline, other), area, centroid, normal, and the axis and radius of a surface of revolution.
+- **Cost.** Candidates are pruned by surface type and a spatial grid; a body of a few thousand faces should match in
+  well under a second [estimated, not measured]. A3a measures it on its largest fixture.
+
+#### What Update Links shows (decision 56)
+
+- **In the browser tree,** each linked import's component carries a badge: Linked (the file is the copy), Changed
+  (the file's SHA-256 differs from the asset's name), Missing, or Unchecked (not looked for yet, or the browser needs
+  permission). It is refreshed when the design opens, when its links change and when the window regains focus, as
+  upstream's.
+- **On open,** a notice names the changed files ("2 linked files changed: bracket.step, cover.step") and the missing
+  ones, with Update Links as its action. Nothing is read in on its own. Only files the host can read without asking are
+  looked at: in a browser, a handle whose permission is already granted; the rest stay Unchecked and the notice counts
+  them ("3 linked files not checked"), as no state can be known without reading the file.
+- **The Update Links dialog** (File › Update Links…, and the context menu of a Changed or Missing component) lists
+  every link with its file, its state and when it was read; the Changed ones are ticked; each row has Relink… and
+  Break Link.
+- **After the update, a report per file:** bodies kept, new and gone; faces kept, moved, new and gone; the steps that
+  now conflict, each opening its conflict to pick; and each reference rebound to a moved face, selecting its step. One
+  undo restores every import as it was. When the project's assets near the project file's limits ("Risks", "Every
+  revision of a linked file stays in the project"), the report says so.
+- **For an agent,** `component.update_links` answers the report as data beside upstream's fields:
+  `report: [{component, file, bodies: {kept, new, gone}, faces: {kept, moved, new, gone}, conflicts, moved_refs}]`;
+  `conflicts` as step ids, `moved_refs` one entry per rebound reference, `{step, from, to}` (the roles before and
+  after).
+
+#### When the outside file is gone (decision 57)
+
+- The design builds from the asset; no step fails.
+- `component.links` answers `state: "missing"` with a reason; the badge shows Missing; opening names it in the notice.
+- Update Links lists it in `failed` ("keeps its bodies: <reason>", as upstream's) and updates the other links.
+- Relink… picks the file's new place; when its bytes differ from the copy's it is matched as an update is.
+- Break Link removes the record and keeps everything else.
+- A project file sent to someone else opens and builds the same; its links show Missing, or Unchecked in a browser.
+
+#### In the browser
+
+Recommended, not put to the owner: the app reads a linked file again only through a file handle the browser keeps.
+Chromium's File System Access API gives one with Insert STEP's picker (`src/ui/file.ts` uses it for Open and Save);
+it is kept in IndexedDB under the design and the import step. Reading it needs the user's permission, which
+Chromium asks for when a handle is first read after the page loaded; the app asks on Update Links, never on open, so
+links not yet granted are Unchecked until then. In a browser without the API (Firefox, Safari) the badge is Unchecked
+and Update Links asks the user to pick the file. The MCP server reads paths directly, below its root ("Where a link
+lives").
+
+#### Linked designs (A3b)
+
+Outlined, not planned in full: the open points below are A3b's own planning.
+
+- `component.insert_design` of a `.nuocad` file (upstream's `.sc`) makes a component holding the other design's
+  bodies, replayed from that design's log and assets with the link's parameter values (P1) and written to nothing
+  ("Assemblies"). As with a STEP link, the core reads no file: the copy is the linked project file as an asset
+  (`assets/<sha256>.nuocad`) and the link its `file`. Its placement is A1's (`translate`, `axis` and `angle`,
+  `matrix`). Assets take STEP files and images today (`AssetStore.add`, `src/ops/assets.ts`), and the save's list of
+  assets a design uses and the missing-asset check on open know only canvases and STEP imports
+  (`src/ops/cadops.ts`, `src/runtime/runtime.ts`): A3b adds project files to all three.
+- References into a linked design name its step ids behind the link's placement path (A2). A step id it minted stays,
+  so a reference to a body or to a role of its own modelling survives an update; a step gone in the new version
+  orphans the references into it. A role of an imported body inside the linked design does not stay: that design's
+  own STEP import may read another file, its step id kept and `f7` meaning another face. Its own resolutions fix only
+  its own references. So a reference from the host into an imported body of a linked design records the inner
+  import's file in its sources, as A3a's references do, and an update of the linked design matches it as A3a matches;
+  the record's shape across the design boundary is A3b's to design.
+- Update Links, the badges, the report and a missing file work as for a STEP link; a link is changed when the linked
+  project file's SHA-256 differs from its copy's.
+- `component.set_link_parameters` changes the values (P1) as one amend. A link that leads back to the design is
+  refused.
+- Open, for A3b's planning: what Break Link makes of the linked log's steps (upstream brings the history in as the
+  component's own), how deep links may nest, and how a linked design's extensions join the host design's `requires`.
 
 ### Parameters
 
@@ -1260,7 +1509,8 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 46), moves as amends (decision 47), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
-| **A3** | Linked designs with parameter values | A1, P1 | M |
+| **A3a** | Linked STEP files ("Linked files (A3)"): `file.insert_step` `link` (the record the MCP server and the app write), `component.links`, `component.update_links`, `component.relink` for a STEP link, `component.break_link`; bodies and faces matched by geometry whenever an import's file changes, the stale references rebound by `resolution` entries and requirements amended in one unit by `component.apply_link_update` (decision 55; `TODOS.md` "STEP: carry references across a changed file"); the badges, the notice on open, the Update Links dialog and its report (decision 56); the copy kept when the file is gone (decision 57); file handles in the browser. Planned 2026-12-20, built after A1 and P1 are merged (decision 54) | X2; A1 and P1 by decision 54 | M |
+| **A3b** | Linked designs with parameter values: `component.insert_design` of a `.nuocad`, replayed from its copy with the link's values and written to nothing, placed as an occurrence; `component.set_link_parameters`; Update Links, Relink and Break Link for a design. Planned in outline 2026-12-20 | A1, P1, A2, A3a | M |
 | **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, materials (colours: AP3), the provenance stamp (waits for `file.verify_export`) | nothing | S |
 | **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
@@ -1319,6 +1569,15 @@ external commands in the one registry, and the change report of its steps.
   transform in the log.
 - Twin fins placed off-centre and mirrored across the centre plane land on opposite sides at the
   same offset as a hand-placed pair.
+- A STEP file is inserted linked, with a sketch on one of its faces, a fillet on one of its edges, a pocket on a
+  third face and a clearance requirement on a fourth. The file is revised: its faces reordered, the hole the fillet
+  rounds moved, the pocket's face removed. Update Links keeps the sketch on its face, the fillet on its edge and the
+  requirement on its face, reports the moved face, makes the pocket a conflict resolved by a pick, and undoes as one.
+  A second revision updates the same references again (A3a).
+- The linked file is moved to another folder: the design opens and builds from its copy, the link shows Missing, and
+  Relink to the file's new place reads it in again (A3a).
+- One landing-gear design is linked into two aircraft with different leg lengths, and a change to the gear design
+  reaches both on Update Links (A3b).
 - A script of a few lines makes a row of holes and is one step.
 - An extension writes a pressure result over a wing. The file reopens in standalone NuoCAD without
   the extension and shows the overlay with its legend; changing the wing marks the result stale.
@@ -1377,6 +1636,19 @@ external commands in the one registry, and the change report of its steps.
 - **Many kinds, many commands.** Each kind is a command, so a few libraries add some hundred
   entries to `list_commands`. Its filter keeps the answer short, and `partlib.kinds` is where an
   agent looks for a part.
+- **A geometric match that is wrong** (A3a). The moved tier can rebind a reference to a face that only
+  resembles the old one: one of two side walls of a pocket that was resized, one of a mirrored pair. The guards are a best candidate
+  clearly ahead of the second, neighbours that must agree, ambiguous faces left as conflicts, and a report that lists
+  every reference on a moved face. A3a's fixtures cover a reordered file, a moved hole, a mirrored pair of faces, two
+  faces with the same descriptor, a face split in two and a surface body.
+- **Every revision of a linked file stays in the project** (A3a). Each update adds an asset, and the old one stays
+  while the log names it, which undo needs. A large STEP file updated often grows the project toward its limits
+  (`src/project/container.ts`): 256 MiB for one part and for the zipped project file, 512 MiB for its parts
+  together before compression. Past one, saving refuses with the limit it hit, and the design stays open unsaved.
+  `asset.drop` lets go only of an asset no log entry names, so a compaction of old revisions is not planned; the
+  update's report warns as the project nears a limit.
+- **Paths in a shared file** (A3a). A link's absolute path names folders of the owner's disk, as upstream's does.
+  The relative path beside it lets a moved project folder keep its links, but the absolute one stays in the file.
 - **Result size.** A dense pressure field for each analysis case, kept for several cases, can
   outweigh the design by far. Results are assets that compress in the zip, and the results list
   lets a user delete them.
