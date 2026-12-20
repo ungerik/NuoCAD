@@ -167,6 +167,13 @@ export function dialogFields(d: Dialog): [string, string][] {
       return [["Plane", d.planeLabel ?? "none"], ["Facing", d.flip === "keep" ? "as before" : d.flip === "plane" ? "the plane's side" : `turned about ${d.flip}`]];
     case "interference":
       return [["Bodies", d.bodies.join(", ") || "All bodies"], ["Clearance", d.clearance]];
+    case "appearance":
+      return [
+        [d.faces ? "Faces" : "Bodies", d.faces ? d.picks.map((p) => p.label).join(", ") || "none" : d.bodies.join(", ") || "none"],
+        ["Appearance", d.look ?? "Custom"],
+        ["Color", d.color],
+        ["Opacity", d.opacity],
+      ];
     case "hole":
       return [
         ["Placement", d.placement === "sketch" ? `Sketch (${d.sketch ?? "none"})` : (d.positionLabel ?? "none")],
@@ -211,6 +218,7 @@ export const DIALOG_TITLES: Readonly<Record<Dialog["kind"], string>> = {
   insertMesh: "Insert Mesh",
   interference: "Interference",
   moveOccurrence: "Move",
+  appearance: "Appearance",
 };
 
 /** An event without its revision and time (what the recorder fills in). */
@@ -393,6 +401,14 @@ function dialogShapeOk(d: unknown): boolean {
       return list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
         && (d["pair"] === null || (str(d["pair"]) && (d["pair"] as string).length <= 500))
         && ["clearance", "reason", "minimum", "prose"].every((k) => str(d[k]) && (d[k] as string).length <= 500);
+    case "appearance": {
+      const spot = (v: unknown) => obj(v) && ((str(v["step"]) && str(v["role"])) || (str(v["body"]) && v3(v["point"])));
+      return typeof d["faces"] === "boolean"
+        && list(d["bodies"]) && (d["bodies"] as unknown[]).every((b) => str(b) && (b as string).length <= 200)
+        && list(d["picks"]) && (d["picks"] as unknown[]).every((p) => obj(p) && str(p["body"]) && num(p["index"]) && str(p["label"]) && (p["label"] as string).length <= 200 && spot(p["spot"]))
+        && (d["look"] === null || (str(d["look"]) && (d["look"] as string).length <= 200))
+        && ["color", "opacity"].every((k) => str(d[k]) && (d[k] as string).length <= 200);
+    }
     case "offset":
       return list(d["curves"]) && (d["curves"] as unknown[]).every((c) => str(c) && (c as string).length <= 200) && (d["mode"] === "one" || d["mode"] === "two" || d["mode"] === "symmetric") && str(d["distance"]) && str(d["distance2"]) && typeof d["flip"] === "boolean" && typeof d["chain"] === "boolean";
     default:

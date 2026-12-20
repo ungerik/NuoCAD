@@ -4,6 +4,7 @@
 // button), hover picking and clicks that select or feed the open dialog, and the overlays: axis compass, navigation
 // bar, sketch status, status chip, the sketch tool's cursor and value boxes, docked dialogs and the sketch palette.
 
+import { facePick, toggleFace } from "../appearanceDialog";
 import { ReplayOverlay } from "./ReplayOverlay";
 import { recorder } from "../track";
 import { Canvas, useThree } from "@react-three/fiber";
@@ -151,6 +152,7 @@ function pickInput(): PickInput | null {
     : s.dialog?.kind === "emboss" || s.dialog?.kind === "engrave" ? (s.dialog.pickFace ? ["face"] : [])
     : s.dialog?.kind === "hole" ? (s.dialog.pickTo ? ["vertex", "face"] : s.dialog.placement === "point" ? ["face"] : [])
     : s.dialog?.kind === "extrude" && s.dialog.pickTo ? ["vertex", "face"]
+    : s.dialog?.kind === "appearance" && s.dialog.faces ? ["face"]
     : takesBodies(s.dialog) ? ["body"]
     : s.dialog ? []
     : ["edge", "face", "plane"];
@@ -221,8 +223,17 @@ function clickPick(p: Pick | null, toggle: boolean): void {
     s.patchDialog({ edges });
     return;
   }
-  if (d?.kind === "combine" || d?.kind === "interference") {
+  if (d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces)) {
     if (p?.sel.kind === "body") pickBody(p.sel.body);
+    return;
+  }
+  if (d?.kind === "appearance") {
+    // A face clicked goes into Faces, or out again; it is named by its step and role, else by the point clicked.
+    if (p?.sel.kind !== "face") return;
+    const sel = p.sel;
+    const body = s.snapshot?.bodies.find((b) => b.name === sel.body);
+    const pick = body ? facePick(body, sel.index, s.meshes.get(body.meshId), [p.point.x, p.point.y, p.point.z]) : null;
+    if (pick) s.patchDialog(toggleFace(d, pick));
     return;
   }
   if (d?.kind === "measure") {

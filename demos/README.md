@@ -59,8 +59,9 @@ digits and fail the re-record check.
 
 Every command a log can hold must be shown by some demo: the demo coverage gate in `tests/sessions.test.ts` names any
 that none shows. A new command goes into the demo of its group. `DEMO_UNCOVERED` there lists the commands no demo
-shows yet (the plan scans' import, canvas, emboss and engrave commands, and STEP import, `file.insert_step` and
-`file.import_body`; `TODOS.md`, "Feature demos") and may only shrink.
+shows yet (the plan scans' import, canvas, emboss and engrave commands, the requirements and intended contacts, STEP
+import, `file.insert_step` and `file.import_body`, and `appearance.paste`, which lands the look the `appearance.copy`
+read kept, and a demo holds no read; `TODOS.md`, "Feature demos") and may only shrink.
 
 Watch it in the app (`bun run dev`, Help › Demos…) before committing: a demo is read by people. When a change
 moves what a demo builds, the test names the first entry that moved; fix the code, or record the demo again when the
@@ -77,4 +78,4 @@ move is meant and say why in the commit.
 | `solid-modeling` | Solid modeling | a sketch on XY, Extrude as a new body, a sketch on a face, Extrude Join and Cut from one sketch, Line and Tangent Arc, Extrude Symmetric, Extrude Intersect with a side profile, Combine Join, Edit Feature, Edit Sketch, Fillet, Undo and Redo, Hole (a blind M4 tapped hole), Design Properties set and one removed: a pillow block |
 | `projected-geometry` | Reference geometry | a sketch on the base's top face, Project of its border, Sketch Dimension to the projected edges, Extrude join and cut; Intersect, Include 3D Geometry, Break Link, Redefine Sketch Plane, and an Edit Feature of the base that the projected border and the features on it follow: an angle bracket with a rib |
 | `surface-modeling` | Surface modeling | a sketch on an upright plane, Line, 3-Point Arc and Line as one open profile, Finish Sketch, Surface Extrude Symmetric from picked curves, Thicken as a new body, an edit of the Thicken, Extrude Cut beside the surface body, Surface Extrude of a line on an offset plane, Thicken Symmetric with Cut and a target, an edit of the Surface Extrude that the bracket, its hole and its slot follow: a bent angle bracket with a mounting hole and an adjusting slot |
-| `components` | Components | Rename root component, New Component, Activate Parent, Move Features, Create Components from Bodies, Move Bodies, Activate Component, Delete Component, Copy Instance (a bolt placed again), Mirror as the same part and as the opposite hand, and Part Properties: a mounting assembly organized into components, with four bolts and a pair of hooks, its brackets numbered as one part and its pin purchased |
+| `components` | Components | Rename root component, New Component, Activate Parent, Move Features, Create Components from Bodies, Move Bodies, Activate Component, Delete Component, Copy Instance (a bolt placed again), Mirror as the same part and as the opposite hand, Part Properties, Appearance on bodies and on components, and Replace Appearance: a mounting assembly organized into components, with four bolts and a pair of hooks, its brackets numbered as one part and its pin purchased, and given its looks |

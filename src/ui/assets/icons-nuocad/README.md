@@ -44,3 +44,4 @@ command off the placeholder, not to be final.
 | `svg/flat/isolate.svg` | `view.isolate_others` (Show Isolated-Away Parts) |
 | `svg/flat/unisolate.svg` | `browser.unisolate` (Exit Isolation) |
 | `svg/model/engrave.svg` | `solid.engrave` (Engrave, NuoCAD's own command: a V bit cutting a groove into a block's top) |
+| `svg/model/favorite_look.svg` | `appearance.favorite` (Favorite Look, in scope since 2026-12-20: a paint drop with a star) |

@@ -111,14 +111,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — STEP: what the 2026-12-20 port left
 
 - **What:** STEP export and import landed (steps X1 and X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
-  `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: colours and materials both ways (NuoCAD's
-  bodies have none yet); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
+  `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: materials both
+  ways (colours landed with AP3); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
   OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo. The product data (part
   number, project, description, revision) and the header's time stamp came 2026-12-20; one product per component waits
   for A1.
 - **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
   are one part.
-- **Depends on:** A1 for occurrences; body appearances for colours.
+- **Depends on:** A1 for occurrences.
 
 ## P2 — Mesh bodies: what the 2026-12-20 port left
 
@@ -152,6 +152,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   asking, as the sketch-on-face rebinding does.
 - **Why:** a revised supplier part with one hole moved asks again for every pocket and fillet on it.
 - **Effort:** CC M.
+
+## P2 — Appearances: what AP1 to AP3 left (2026-12-20)
+
+- **What:** Steps AP1 (appearances core, viewport, Appearance dialog), AP2 (3MF colours) and AP3 (STEP colours both
+  ways) of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` are built. Left: (1) a STEP file whose faces the
+  kernel's reader heals into another face count comes in without its face colours (faces are matched by their place in
+  the solid's shells; matching them by geometry would keep them); (2) the paint and pick-up tools in the viewport (`appearance.paint` and `.pick_up` answer as reads; the
+  Appearance dialog applies looks now), copy and paste of a look from the browser's context menu, and the browser's
+  swatch beside a body with a look; (3) favourites kept between sessions (`appearance.favorite` answers but nothing
+  stores it); (4) the gallery thumbnail (`src/runtime/thumbnail.ts`) and the demo picture in the theme colour, not the
+  looks; (5) the `library.*` namespace and PBR finishes, out of scope by decisions 48 and 50. Found in the 2026-12-20
+  ship review and left open: (6) the viewport makes fresh position and normal buffers for each colour group of a body
+  (`src/ui/viewport/scene.tsx`), so a body of many face colours (an imported STEP file can bring hundreds) uploads its
+  mesh once per colour; one geometry with groups would share it; (7) the file's face colours are matched to faces by
+  their place in the shells and the face count alone, so a reader that keeps the count but reorders faces would put
+  them on the wrong faces (a check by each face's centre would catch it); (8) `MAX_OVERRIDES` is checked when a command
+  runs, not when a file opens, and a face look costs kernel reads per face on every replay, so a hand-made file with a
+  very large number of look steps would replay slowly; (9) the headless renderer (agent pictures) draws see-through
+  faces in mesh order, not back to front as the viewport does; (10) OCCT's reader takes no body whose name holds two quotes
+  in a row (written `''''` in the file; one quote, parentheses and commas read fine), so a STEP export of one cannot be
+  brought back in (measured 2026-12-20; a limit of the STEP port on main, not of the colours).
+- **Why:** A person can colour bodies and faces now and send them to a slicer and to other CAD in colour; the quicker
+  tools are next.
+- **Context:** `CHANGELOG.md` "Appearances"; the plan's "Appearances (AP1 to AP3)".
+- **Effort:** the tools S each; face matching by geometry CC M. **Priority:** P2.
 
 ## P2 — Design properties: what the 2026-12-17 port left
 

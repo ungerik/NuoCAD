@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, AP1 (appearances), AP2 (3MF colours) and AP3 (STEP colours) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -246,6 +246,22 @@ Numbered after the mesh decisions 42 to 45 above.
     `transform` together (the world position kept). Undo takes a move back as it takes back any
     amend. The placement keys are not what an extension's builder owns, so an imported or
     generated component is moved like any other; its rebuild leaves them alone.
+
+## Decisions (owner, 2026-12-20): appearances
+
+Asked when body colours were planned (steps AP1 to AP3, "Appearances" under "Design"); each answer was the
+recommendation. Numbered in this branch's reserved block, 58 to 60 (the table below).
+
+58. **Upstream's `appearance.*` comes into the port's scope; `library.*` stays out.** All ten appearance commands
+    become ledger rows. The fourteen `library.*` commands manage library files in folders on disk, which the browser app
+    cannot reach, and stay excluded.
+59. **STEP import reads colours from the file's text.** replicad-opencascadejs 1.2.1 binds the classes that write STEP
+    colours (`STEPCAFControl_Writer`, `XCAFDoc_ColorTool`, `Quantity_ColorRGBA`) but not `STEPCAFControl_Reader`, the one
+    OpenCascade reads them with. NuoCAD reads `STYLED_ITEM` → `COLOUR_RGB` and `SURFACE_STYLE_TRANSPARENT` itself, as
+    upstream's own reader does, and matches a face by its place in its shell's face list. No WASM build of NuoCAD's own.
+60. **A look is a colour, an opacity and a name; no PBR.** The twenty plain named looks of upstream's library come along
+    ("ABS - Red", "Glass - Clear" at 25 % opacity). The `pbr` key, the six PBR finishes and the forty starter recipes
+    are refused by name with the reason: NuoCAD's viewport has no PBR renderer.
 
 ## Decision numbers reserved for open branches (2026-12-20)
 
@@ -1079,6 +1095,58 @@ STEP joined both once the STEP export (X1) was on `main`, the same day. Left: up
 file never replaces a file the design links (NuoCAD has no linked files until A3); an agent's own `proceed` for Also
 save as (upstream has none).
 
+### Appearances (AP1 to AP3)
+
+*Written 2026-12-20 from upstream at `b01cd951` (decisions 58 to 60).* Upstream keeps a design's looks in a table beside
+the timeline (`crates/doc/src/appearance.rs`): a look per body (by name), per face (by the face's persistent name, with
+the point it was given at as a fallback) and per component (by id). None of it is a feature. A look is
+`{name, color, opacity}` (sRGB bytes; `"Custom"` for a plain colour). What a face shows is the first look of face, body,
+component and the body's physical material (`appearance.chain`); a colour the body was imported with shows where none
+of the four has one. A body never given one is drawn in the theme's body colour.
+
+**In NuoCAD's log.** A look given or cleared is a property step (as `document.metadata.set` and the intended contacts
+are): an `op` entry that builds no geometry, has no row in the timeline, replays, undoes and saves with the rest, and
+is refused by an amend. Its params are what the call sent, so a log reads like upstream's calls; what it bound is in its
+`decided`:
+
+- a body by the step that made it (its maker), so a rename keeps the look (`docs/design.md`, the owner's rule of
+  2026-12-10 that references survive renames, over upstream's by-name keys);
+- a face by `{step, role}`, the face as the step that last built its body names it, as a decal and a requirement name a
+  face. Upstream's point is kept beside it for `appearance.list`, which reports it. A face a later step split shows the
+  look on each piece that lies inside the face it was given to (upstream's "a slot cut across a painted top leaves both
+  halves painted"); a face whose step is gone keeps its look unattached until it is back (upstream #23861), never
+  jumping to a neighbour;
+- a component by its id, the step id of its `component.create`.
+
+A later step on the same target wins, as upstream's later entry does. A clear removes the target's own look.
+
+**Commands** (upstream's contracts; `crates/engine/src/schema/appearance.rs`):
+
+| Command | In NuoCAD |
+|---|---|
+| `appearance.assign` | the property step: `bodies`, `faces` (a point `[x, y, z]`, `{point, body}`, or NuoCAD's `{step, role}`, at most 10000), `body`, `components`, `appearance` (a library name), `color` (`"#rrggbb"` or `[r, g, b]`), `opacity`, `name`. `pbr` and the starter ids are refused (decision 60); a face name from upstream's `model.faces` is refused until NuoCAD has persistent face names |
+| `appearance.paste` | `appearance.assign` with the look `appearance.copy` kept |
+| `appearance.replace` | the property step over every override with the exact look `from` |
+| `appearance.copy`, `appearance.pick_up` | reads of a target's resolved look; the copy is kept by the session, not the log |
+| `appearance.chain`, `appearance.list`, `appearance.library` | reads; `library` answers the twenty plain looks |
+| `appearance.paint`, `appearance.favorite` | the UI's paint tool and its favourites (a preference), no log entry |
+
+**What a look reaches:**
+
+- the viewport: each face in its look; a look under full opacity drawn see-through, its far side first, without writing
+  depth (upstream's Glass class, without order-independent transparency);
+- 3MF (`file.save_mesh`): upstream's `basematerials` (`displaycolor` `#RRGGBB`, `AA` when see-through), `pid`/`pindex` on
+  a coloured object and `pid`/`p1` on the triangles of a face with its own look;
+- STEP export (step X1, `file.export_step`): upstream's chain per body and per `ADVANCED_FACE`: `COLOUR_RGB` →
+  `FILL_AREA_STYLE_COLOUR` → `FILL_AREA_STYLE` → `SURFACE_STYLE_FILL_AREA` (`SURFACE_STYLE_TRANSPARENT` when see-through)
+  → `SURFACE_SIDE_STYLE` → `SURFACE_STYLE_USAGE(.BOTH.)` → `PRESENTATION_STYLE_ASSIGNMENT` → `STYLED_ITEM`, written by
+  OpenCascade's `XCAFDoc_ColorTool` with colour mode on, each `COLOUR_RGB` named after its look (built 2026-12-20, AP3);
+- STEP import (step X2, `file.insert_step`): the colours read from the text (decision 59) are the body's imported look,
+  outside the four steps of the chain, as upstream's (built 2026-12-20, AP3).
+
+Not taken: PBR (decision 60), the local libraries (`library.*`, decision 58), looks per configuration (NuoCAD has no
+configurations), and the identification colours of `component.set_color` (another namespace).
+
 ### Design properties in exports: candidates beyond upstream (for the owner's decision)
 
 *Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). The table below was the proposal; the
@@ -1193,8 +1261,8 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 46), moves as amends (decision 47), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
-| **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, colours and materials (NuoCAD's bodies have none), the provenance stamp (waits for `file.verify_export`) | nothing | S |
-| **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: colours, `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
+| **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, materials (colours: AP3), the provenance stamp (waits for `file.verify_export`) | nothing | S |
+| **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
 | **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
 | **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |
@@ -1202,6 +1270,9 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **L4** | NuoCAD's general libraries, fasteners first: upstream's families and tables as records, the screw families as records of one kind with the head form a value (decision 36), `parts.library`, `parts.insert`, `parts.resize` and `parts.seats` answered from them, and `partlib.fasten`, the choice of fasteners for a mated interface | L2 | M |
 | **L5** | The bill of materials: `assembly.bom`, `component.metadata` and `component.metadata.set`, with a record's part number and description as its component's metadata. **Done** 2026-12-20 without the records (`CHANGELOG.md`): a component's part properties (part number, description, revision, material, finish, bom_type, bom_quantity, virtual, free properties) as log steps; `component.create` takes `bom_quantity` and `virtual`; the bill of materials with upstream's rules (views flat, top and all; grouping by part number or definition; children; purchased contents; quantities in pieces or a length) as JSON or CSV text. Open: a record's part number and description as its component's metadata (needs L1), occurrence bom types and counts per placement (A1), mass (body materials), item numbers (`assembly.bom.renumber`, `assembly.bom.item.set`), `part_number_expression` (parameters), `name_split` (drawings), a Part Properties dialog and a Bill of Materials window in the app | C1 (the records: L1) | S |
 | **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (decision 37). **Done** 2026-12-18 (`sketch.sweep`, NuoCAD's own registry read in `src/ops/commands/sketch.sweep.ts`, solver in `src/sketch/sweep.ts`): drives one driving dimension on a copy through `[from, to]` by `step` or `steps`, continuing each sample from the last solution, with adaptive step-halving refinement (`refine`) near failures and dead-zone re-entries, reporting per-sample status and named point paths, solvable sub-ranges, `stopped_at`, `first_failure` and `refinements`; checks the 2D linkage only (no collision detection or 3D motion). Verified against closed-form four-bar and over-centre retract geometry (`tests/sketch-sweep.test.ts`, session `sketch-sweep`) | nothing | S |
+| **AP1** | Appearances (decisions 58 to 60, "Appearances"): the ledger's scope widened by `appearance.*`; `appearance.assign`, `.paste` and `.replace` as property steps binding bodies by maker, faces by `{step, role}` and components by id; the reads `.chain`, `.list`, `.library`, `.copy`, `.pick_up`; the viewport drawing each face's look, see-through ones too; the Appearance dialog and the paint tool. **Done** 2026-12-20 (`CHANGELOG.md`): the ten `appearance.*` ids, the viewport's looks, the Appearance dialog (SOLID › MODIFY, A: Bodies or Faces, a library look or a colour and opacity, Remove Override); left for later: the paint tool and the pick-up tool in the viewport (their reads answer), and favourites kept between sessions | C1 | M |
+| **AP2** | Colours in mesh exports: 3MF `basematerials` with `pid`/`pindex` and per-face `p1`, as upstream's. **Done** 2026-12-20: `file.save_mesh`'s 3MF; an STL carries none | AP1, M4 | S |
+| **AP3** | STEP colours both ways: `file.export_step` writes each body's and face's look (colour mode on); `file.insert_step` reads the file's colours from its text (decision 59) as the body's imported look. **Done** 2026-12-20 (`CHANGELOG.md`): the looks exported with their names and opacity (OCCT given linear colours, so the file holds the looks' sRGB values); the import's colours read from `STYLED_ITEM` chains, a face by its place in the solid's shells, shown as a fallback outside the chain and carried through later steps by face role; `appearance.list` source `imported`. Left: a file whose face list the kernel's reader heals to another face count comes in without face colours; layers and materials | AP1, X1, X2 | M |
 
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before
 solids exist, tested with an extension that generates a sketch and an extrude.

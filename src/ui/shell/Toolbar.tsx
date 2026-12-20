@@ -46,6 +46,7 @@ const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = {
   insertMesh: "file.insert_mesh",
   interference: "inspect.interference",
   moveOccurrence: "occurrence.move",
+  appearance: "appearance.assign",
 };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and

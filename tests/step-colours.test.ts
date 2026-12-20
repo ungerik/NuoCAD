@@ -1,0 +1,159 @@
+// STEP colours both ways (step AP3 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): file.export_step writes the
+// looks the bodies and faces show as named surface colours with their opacity, and file.insert_step reads a file's colours
+// back as the imported bodies' looks, outside the design's own (upstream crates/kernel-solidcore/src/step_in/mod.rs
+// find_colour and dress_with, crates/doc/src/appearance.rs display_look_with_look and imported_face_colors, at
+// b01cd9515700).
+
+import { describe, expect, it } from "vitest";
+import { PilotCadOps } from "../src/ops/cadops.js";
+import { LIBRARY, unnamedColour } from "../src/ops/appearance.js";
+import { colourName, readStepText, stepPaint, withColourNames } from "../src/ops/step.js";
+import { box, kernel, meta, must, solver } from "./support.js";
+
+type Shown = { name: string; appearance: { name: string; color: string; opacity: number } | null; faces: { face: number; appearance: { name: string; color: string; opacity: number } }[] };
+const shown = (ops: PilotCadOps, body: string) => (must(ops.appearance.list({ body })) as { body: Shown }).body;
+
+/** A design of one box, `Part` (40 × 30 × 10), its body red ABS and its top a half see-through custom blue. */
+function paintedBox(): { ops: PilotCadOps; step: string } {
+  const ops = new PilotCadOps(kernel, solver);
+  const { extrude } = box(ops, { name: "Part", distance: 10 });
+  must(ops.appearance.assign({ bodies: ["Part"], appearance: "ABS - Red" }, meta(ops, "red")));
+  must(ops.appearance.assign({ faces: [{ step: extrude.feature, role: "top" }], color: "#2040bf", opacity: 0.5 }, meta(ops, "a blue top")));
+  return { ops, step: extrude.feature };
+}
+
+/** `text` brought into a fresh design with file.insert_step. */
+function imported(text: string): { ops: PilotCadOps; feature: string; body: string } {
+  const ops = new PilotCadOps(kernel, solver);
+  const a = must(ops.addAsset(new TextEncoder().encode(text)));
+  const r = must(ops.execute("file.insert_step", { path: a.asset, name: "Fixture" }, meta(ops, "bring it in")));
+  return { ops, feature: r.generated!["body-1"]!, body: r.created_bodies![0]! };
+}
+
+describe("STEP colours (AP3)", () => {
+  // Value: protects=the colours go out as the look's own sRGB values (OCCT takes linear colours and writes sRGB, so a look
+  // given as is came out lighter), named with the look's name, the see-through face with its transparency; fails_when=
+  // the colour is passed to OCCT unconverted (0x20 written as 0.389), the name is left empty, or the face colour lands on
+  // the body; why_new=AP3; seam=ReplicadKernel.writeStep and withColourNames; no_claim=another reader's display of it.
+  it("writes each look's own colour, its name and its opacity", () => {
+    const { ops } = paintedBox();
+    const text = must(ops.file.exportStep({})).data;
+    const colours = [...text.matchAll(/COLOUR_RGB\('([^']*)',([^,]+),([^,]+),([^)]+)\)/gu)].map((m) => [m[1], ...m.slice(2).map((x) => Math.round(Number(x) * 255))]);
+    const red = LIBRARY.find((l) => l.name === "ABS - Red")!.color;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(red.slice(i, i + 2), 16));
+    // The face's plain colour is a Custom look, which names nothing (upstream file_name).
+    expect(colours).toEqual([["ABS - Red", r, g, b], ["", 32, 64, 191]]);
+    expect(text).toMatch(/SURFACE_STYLE_TRANSPARENT\(0\.5\)/u);
+    expect(text).toMatch(/OVER_RIDING_STYLED_ITEM/u);
+  });
+
+  // Value: protects=a file exported with looks comes back in them: the body in its named colour, the top face in its
+  // own, the other faces in the body's, by the import's own face numbering; fails_when=faces are matched in another order
+  // than the shell's, the transparency is dropped, or the name is lost; why_new=AP3; seam=stepPaint over readStepText,
+  // file.import_body's paint, Replayer.resolveLooks; no_claim=files whose reader heals faces (their face colours are left
+  // out).
+  it("reads the colours of a file it wrote back onto the body and its face", () => {
+    const { ops } = paintedBox();
+    const { ops: back, body } = imported(must(ops.file.exportStep({})).data);
+    const s = shown(back, body);
+    expect(s.appearance).toMatchObject({ name: "ABS - Red", opacity: 1 });
+    expect(s.faces).toHaveLength(1);
+    expect(s.faces[0]!.appearance).toEqual({ name: "Custom(32,64,191,0.5)", color: "#2040bf", opacity: 0.5 });
+    // The top is the face whose centre is highest.
+    const faces = back.getState().steps.find((x) => x.command === "file.import_body")!.topology!.faces;
+    const highest = faces.reduce((a, f) => (f.center[2] > a.center[2] ? f : a));
+    expect(s.faces[0]!.face).toBe(highest.index);
+    const listed = must(back.appearance.list({})) as { in_design: { name: string; sources: string[]; imported_bodies: string[]; imported_faces: unknown[] }[] };
+    expect(listed.in_design.map((l) => [l.name, l.sources, l.imported_bodies, l.imported_faces.length])).toEqual([
+      ["ABS - Red", ["imported"], [body], 0],
+      ["Custom(32,64,191,0.5)", ["imported"], [], 1],
+    ]);
+    // Picked up, the body gives the file's colour (outside the chain, the display's fallback).
+    expect((must(back.appearance.pickUp({ target: { body } })) as { look: { name: string } }).look).toMatchObject({ name: "ABS - Red" });
+  });
+
+  // Value: protects=the design's looks beat the file's: a component look hides the file's body colour but keeps its face
+  // colours, a body look hides both, a face look beats the file's face colour, and the export writes what shows;
+  // fails_when=imported paint outranks an assignment, or a component look clears the file's faces (upstream keeps them);
+  // why_new=AP3; seam=Replayer.resolveLooks; no_claim=material looks (not ported).
+  it("lets the design's looks win over the file's", () => {
+    const { ops } = paintedBox();
+    const { ops: back, body, feature } = imported(must(ops.file.exportStep({})).data);
+    const component = back.getState().bodies.find((b) => b.name === body)!.component;
+    must(back.appearance.assign({ components: [component], appearance: "Brass - Polished" }, meta(back, "brass")));
+    let s = shown(back, body);
+    expect([s.appearance?.name, s.faces.length]).toEqual(["Brass - Polished", 1]);
+    must(back.appearance.assign({ faces: [{ step: feature, role: "f1" }], appearance: "Rubber - Black" }, meta(back, "a black face")));
+    s = shown(back, body);
+    expect(s.faces.map((f) => f.appearance.name).sort()).toEqual(["Custom(32,64,191,0.5)", "Rubber - Black"].sort());
+    must(back.appearance.assign({ bodies: [body], appearance: "Steel - Satin" }, meta(back, "steel")));
+    s = shown(back, body);
+    expect([s.appearance?.name, s.faces.map((f) => f.appearance.name)]).toEqual(["Steel - Satin", ["Rubber - Black"]]);
+  });
+
+  // Value: protects=imported paint follows its faces through a later step: a pocket cut into another face leaves the
+  // coloured top coloured; fails_when=paint is matched by face index (which the cut renumbers) and lands on a side;
+  // why_new=AP3; seam=Replayer.resolveLooks through faceLookIndices; no_claim=a face the later step split (each piece is
+  // painted, as a face look's pieces are).
+  it("keeps a face's colour through a later step", () => {
+    const { ops } = paintedBox();
+    const { ops: back, body, feature } = imported(must(ops.file.exportStep({})).data);
+    const faces = back.getState().steps.find((x) => x.stepId === feature)!.topology!.faces;
+    const top = faces.reduce((a, f) => (f.center[2] > a.center[2] ? f : a));
+    const bottom = faces.reduce((a, f) => (f.center[2] < a.center[2] ? f : a));
+    const component = back.getState().bodies.find((b) => b.name === body)!.component;
+    must(back.execute("component.activate", { component }, meta(back, "work in the import")));
+    must(back.sketch.create({ plane: { face: { step: feature, role: bottom.role } } } as never, meta(back, "on the bottom")));
+    must(back.sketch.circleCenter({ center: [20, 15], radius: 5 } as never, meta(back, "a pocket")));
+    must(back.sketch.finish({}, meta(back, "done")));
+    must(back.solid.extrude({ distance: 3, direction: "negative", operation: "cut", targets: [body] } as never, meta(back, "cut it")));
+    const s = shown(back, body);
+    expect(s.faces).toHaveLength(1);
+    const st = back.getState();
+    const cut = st.steps[st.steps.length - 1]!;
+    const painted = (cut.topology ?? st.steps.find((x) => x.stepId === feature)!.topology)!.faces.find((f) => f.index === s.faces[0]!.face)!;
+    expect(painted.center[2]).toBeCloseTo(top.center[2], 6);
+  });
+});
+
+describe("reading a file's colours", () => {
+  /** A STEP file of a styled cube's entities: its solid #101 in `styles`. */
+  const file = (styles: string) => `ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#101=MANIFOLD_SOLID_BREP('Cube',#102);\n#102=CLOSED_SHELL('',(#103,#104,#105));\n#103=ADVANCED_FACE('',(),#9,.T.);\n#104=ADVANCED_FACE('',(),#9,.T.);\n#105=ADVANCED_FACE('',(),#9,.T.);\n${styles}ENDSEC;\nEND-ISO-10303-21;\n`;
+  const style = (id: number, item: string, colour: string, extra = "") =>
+    `#${id}=STYLED_ITEM('',(#${id + 1}),${item});\n#${id + 1}=PRESENTATION_STYLE_ASSIGNMENT((#${id + 2}));\n#${id + 2}=SURFACE_STYLE_USAGE(.BOTH.,#${id + 3});\n#${id + 3}=SURFACE_SIDE_STYLE('',(#${id + 4}${extra}));\n#${id + 4}=SURFACE_STYLE_FILL_AREA(#${id + 5});\n#${id + 5}=FILL_AREA_STYLE('',(#${id + 6}));\n#${id + 6}=FILL_AREA_STYLE_COLOUR('',#${id + 7});\n#${id + 7}=${colour};\n`;
+  const paint = (styles: string) => stepPaint(readStepText(new TextEncoder().encode(file(styles))), 101, 3);
+
+  // Value: protects=upstream's colour reading, case by case from its colour_names test: COLOUR_RGB's name kept (trimmed,
+  // escapes read, control characters dropped, a blank one none), a pre-defined colour called by its name, a see-through
+  // style's opacity, a face's over-riding colour by its place in the shell, the first style of an item winning;
+  // fails_when=any of these reads otherwise; why_new=AP3; seam=readStepText's styling and stepPaint; no_claim=complex
+  // instances, which no exporter writes colours as.
+  it("reads colours, names, opacity and faces as upstream does", () => {
+    expect(paint(style(70, "#101", "COLOUR_RGB('Steel - Satin',1.,0.5,0.)"))).toEqual({ body: { color: "#ff8000", opacity: 1, name: "Steel - Satin" }, faces: [] });
+    expect(paint(style(70, "#101", "COLOUR_RGB('  Blue  ',0.,0.,1.)"))?.body?.name).toBe("Blue");
+    expect(paint(style(70, "#101", "COLOUR_RGB('   ',0.,0.,1.)"))?.body?.name).toBeNull();
+    expect(paint(style(70, "#101", "COLOUR_RGB('Bl\\X2\\00E9\\X0\\',0.,0.,1.)"))?.body?.name).toBe("Blé");
+    expect(paint(style(70, "#101", "DRAUGHTING_PRE_DEFINED_COLOUR('red')"))?.body).toEqual({ color: "#ff0000", opacity: 1, name: "red" });
+    expect(paint(style(70, "#101", "COLOUR_RGB('Smoked',0.4,0.4,0.4)", ",#90") + "#90=SURFACE_STYLE_TRANSPARENT(0.5);\n")?.body).toEqual({ color: "#666666", opacity: 0.5, name: "Smoked" });
+    expect(paint(style(70, "#101", "COLOUR_RGB('Body grey',0.5,0.5,0.5)") + style(80, "#104", "COLOUR_RGB('Accent',0.,0.,1.)"))?.faces).toEqual([[1, { color: "#0000ff", opacity: 1, name: "Accent" }]]);
+    expect(paint(style(70, "#101", "COLOUR_RGB('First',1.,0.,0.)") + style(80, "#101", "COLOUR_RGB('Second',0.,1.,0.)"))?.body?.name).toBe("First");
+    // A curve style's colour is the edges', not the surface's.
+    expect(paint(`#70=STYLED_ITEM('',(#71),#101);\n#71=PRESENTATION_STYLE_ASSIGNMENT((#72));\n#72=CURVE_STYLE('',#73,#74,#75);\n#75=COLOUR_RGB('Edge',1.,0.,0.);\n`)).toBeNull();
+    // A face list of another length than the body's: no face is painted.
+    expect(stepPaint(readStepText(new TextEncoder().encode(file(style(80, "#104", "COLOUR_RGB('Accent',0.,0.,1.)")))), 101, 4)).toBeNull();
+    expect(colourName("x".repeat(300))?.length).toBe(128);
+  });
+
+  // Value: protects=upstream's unnamed colour name (two decimals, a trailing zero dropped, none when opaque) and the
+  // export's naming of OCCT's empty COLOUR_RGB names, a plain Custom naming none; fails_when=the format differs from
+  // upstream's, so the same colour reads differently in each app; why_new=AP3; seam=unnamedColour, withColourNames;
+  // no_claim=two looks of one colour under two names (the first names it).
+  it("names colours as upstream does", () => {
+    expect(unnamedColour("#c4c7cc", 1)).toBe("Custom(196,199,204)");
+    expect(unnamedColour("#d2e2f0", 0.35)).toBe("Custom(210,226,240,0.35)");
+    expect(unnamedColour("#d2e2f0", 0.5)).toBe("Custom(210,226,240,0.5)");
+    expect(unnamedColour("#000000", 0)).toBe("Custom(0,0,0,0.0)");
+    const text = "#1 = COLOUR_RGB('',1.,0.501960784314,\n  0.);\n#2 = COLOUR_RGB('',0.,0.,1.);\n";
+    expect(withColourNames(text, [{ name: "Orange's", color: "#ff8000" }, { name: "Custom", color: "#0000ff" }])).toBe("#1 = COLOUR_RGB('Orange''s',1.,0.501960784314,0.);\n#2 = COLOUR_RGB('',0.,0.,1.);\n");
+  });
+});

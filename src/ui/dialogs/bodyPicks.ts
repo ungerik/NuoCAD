@@ -19,6 +19,10 @@ export function pickBody(body: string): boolean {
     s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body] });
     return true;
   }
+  if (d?.kind === "appearance" && !d.faces) {
+    s.patchDialog({ bodies: d.bodies.includes(body) ? d.bodies.filter((b) => b !== body) : [...d.bodies, body] });
+    return true;
+  }
   if (d?.kind === "extrude" && d.pickTargets) {
     const targets = d.targets ?? [];
     s.patchDialog({ targets: targets.includes(body) ? targets.filter((t) => t !== body) : [...targets, body] });
@@ -29,7 +33,7 @@ export function pickBody(body: string): boolean {
 
 /** Whether the open dialog takes bodies from a click now. */
 export function takesBodies(d: Dialog | null): boolean {
-  return d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "extrude" && d.pickTargets === true);
+  return d?.kind === "combine" || d?.kind === "interference" || (d?.kind === "appearance" && !d.faces) || (d?.kind === "extrude" && d.pickTargets === true);
 }
 
 /** The bodies the open dialog has picked, lit as a selection. Extrude's Target Bodies only while that input is the one

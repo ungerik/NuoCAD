@@ -4,6 +4,77 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: appearances (steps AP1 to AP3), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **AP1
+(appearances)**, **AP2 (3MF colours)** and **AP3 (STEP colours both ways)** of
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md` (owner decisions 48 to 50, 2026-12-20).
+
+- **Scope:** the ledger's scope takes the `appearance.*` namespace (10 ids; 565 in scope with the bill of materials' `assembly.bom`); `library.*` and the PBR
+  finishes stay out (decisions 48 and 50). Porting guide §1, `docs/design.md`, `docs/cad-api.md` updated.
+- **Commands (`src/ops/appearance.ts`, `src/ops/appearance-params.ts`, `src/ops/cadops.ts`):**
+  - `appearance.assign`, `.paste` and `.replace` are property steps, as `document.metadata.set` is: one root-scope log
+    entry each, no timeline row, amend refused, and a call that changes nothing lands nothing (upstream's "setting a
+    value it already has adds no undo step").
+  - Bodies are bound by the step that made them, so a rename keeps the look (owner rule of 2026-12-10). Faces are
+    bound by `{step, role}` (or a point, with its body), components by id.
+  - A look is a library name (upstream's twenty plain looks, `library.rs`), or a colour with an opacity (Custom), or a
+    colour under a name. `appearance: null` clears back down the chain. Upstream's refusal texts are kept; PBR
+    finishes and starter recipes are refused naming decision 50.
+- **Reads (`src/ops/commands/appearance.ts`):** `appearance.library`, `.list` (in-design looks grouped, a body's
+  resolved look and its faces'), `.chain` (face, body, component, material), `.copy` (kept for `.paste` in the
+  session, never in the log), `.pick_up`, `.paint` and `.favorite`.
+- **Replay (`src/ops/replay.ts`):** `state.appearances` and `state.looks` (each body's resolved look and its faces'). A
+  face look follows its face through later features; a face split by a cut keeps the look on every piece (upstream's
+  "a slot cut across a painted top leaves both halves painted").
+- **Viewport (`src/ui/viewport/looks.ts`, `scene.tsx`):** each face in its own look, else its body's, else the theme
+  colour. A see-through look (opacity under 0.999) is drawn after the opaque faces, back faces first, without depth
+  writes, at an alpha of at least 0.05, as upstream's Glass class.
+- **Appearance dialog (`src/ui/appearanceDialog.ts`, `src/ui/dialogs/AppearanceDialog.tsx`):** SOLID › MODIFY ›
+  Appearance (A). It opens on the selection: faces when only faces are selected, else bodies. Apply to Bodies or
+  Faces, a library look or a colour and opacity, a live preview, OK, and Remove Override.
+- **3MF colours (`src/ops/threemf.ts`, `file.save_mesh`):** base material group 1 with each body's look (0.7 grey
+  when only its faces have one) and one entry per face with a look, `#RRGGBB` plus `AA` when see-through; `pid` and
+  `pindex` on coloured objects, `pid` and `p1` on the triangles of a face with a look. An STL carries none.
+- **STEP colours (`file.export_step`, `file.insert_step`; upstream `step_out.rs` export_body, `step_in` find_colour and
+  dress_with, `appearance.rs` display_look_with_look and imported_face_colors):**
+  - Export writes the look each body and face shows as a surface colour of its solid or its `ADVANCED_FACE`, with
+    `SURFACE_STYLE_TRANSPARENT` when see-through, through OCCT's `XCAFDoc_ColorTool`. OCCT takes linear colours and
+    writes sRGB, so a look is made linear first and the file holds its own values. Each `COLOUR_RGB` carries its look's
+    name (a plain Custom colour names none), so an import calls it the same.
+  - Import reads the colours from the file's text (decision 49: replicad-opencascadejs binds no `STEPCAFControl_Reader`):
+    `STYLED_ITEM` and `OVER_RIDING_STYLED_ITEM` down to `COLOUR_RGB` or a pre-defined colour, its name and its
+    transparency, the first style of an item winning; a face by its place in its solid's shells, the order the kernel
+    reads it in (a body whose face count differs from the file's list gets no face colours). A colour without a name is
+    `Custom(R,G,B)` or `Custom(R,G,B,opacity)`, as upstream calls it.
+  - The file's colours are a fallback outside the chain, as upstream's: a body or component look of the design hides
+    the body colour, a body look of the design hides the face colours too, and a face look beats a face colour. A face
+    colour follows its face through later steps by its role (`f1`, `f2`…). `appearance.list` lists them with source
+    `imported`, and `.pick_up` and `.copy` give the shown colour when the chain holds none.
+- **Found in the 2026-12-20 ship review (Claude and Codex readers), fixed before landing:**
+  - Agent pictures (`src/view/render.ts`) draw the looks as the viewport does.
+  - A face look covers every piece of a face a later step splits, wherever the cut runs, and a clear on any piece
+    takes it away.
+  - A face look picked on an imported body records the file it was picked on: replacing the file makes the look step
+    a conflict, which a rebind to the face meant or a retract answers.
+  - A component name the root shares is refused as ambiguous.
+  - Each runtime client keeps its own `appearance.copy` clipboard.
+  - Reads answer with copies of the design's looks.
+  - `appearance.chain` leaves a file's face colour out of the face step.
+  - STEP export names each colour by the look of the item it styles, so two looks of one colour keep their names, and
+    it never rewrites text inside a string.
+  - STEP import paints each shell of a multi-shell surface model, skips comments among style parameters, and reads a
+    style nested past any depth as no colour instead of overflowing the stack.
+  - The Appearance dialog keeps a named look's name and lands nothing when OK accepts what it opened on.
+- **Tests and recordings:** `tests/appearance.test.ts` (upstream's oracle cases, including `face_colours_and_alpha`),
+  `tests/step-colours.test.ts` (upstream's colour name cases and a round trip), `tests/ui-appearance.test.ts`, the
+  sessions `tests/sessions/appearances`, `tests/sessions/appearance-split-face` and `tests/sessions/step-colours`, and the components demo, which now gives
+  its parts their looks (`appearance.paste` is listed in `DEMO_UNCOVERED`: it needs the `appearance.copy` read first,
+  and a demo holds no read).
+- **Other:** `src/ui/generated/commands.json` regenerated, which also brought in the three
+  `assembly.intended_contact.*` entries that the 2026-12-18 scope change had not regenerated. A NuoCAD icon for
+  `favorite_look`, whose upstream master is under the brand licence.
+
 ## Unreleased: occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A1
@@ -390,7 +461,7 @@ by later steps.
   `FILE_DESCRIPTION` from the design's description (`NuoCAD model` without one). Characters past ASCII are written as
   `\X2\`/`\X4\` escapes (OCCT writes raw UTF-8). `bodies`, `name`, `proceed`; `path` refused (the core writes no files);
   refused while a step does not build or a requirement is not met. Not ported: `structure: products`, face names,
-  colours, `stamp`, `instance_suffix`, `writer: cadmpeg`, PMI.
+  `stamp`, `instance_suffix`, `writer: cadmpeg`, PMI (colours: see the appearances section above).
 - **`file.insert_step` and `file.import_body` (`src/ops/commands/file.insert_step.ts`, `src/ops/replay.ts`,
   `ReplicadKernel.readStep`):** the import is a step that owns others, as an extension step does: a component of its
   own named by `name` (the app and the MCP server give the file's name), and one `file.import_body` step per body, owned
@@ -400,7 +471,7 @@ by later steps.
   unique with ` 2`); faces `f1`, `f2`… in the file's order, edges and corners by their faces. `up: y` turns a Y-up file,
   `body_index` picks one body; a closed shell outside any solid comes in as a solid, an open one as a surface body. An
   amend rebuilds by difference, and a new name now renames the owned component (extension steps too); a retract takes
-  everything. Not ported: IGES, FreeCAD and Rhino files, the product structure (an assembly comes in flat), colours,
+  everything. Not ported: IGES, FreeCAD and Rhino files, the product structure (an assembly comes in flat),
   `names` other than auto, `split_to_files`, `matrix`, `tolerance`, `link`, `history`, `reader`, PMI.
 - **App (`src/ui/stepFile.ts`):** File › Export STEP… saves the selected bodies (every body when none is selected)
   named after the design and keeps an evidence record; SOLID › INSERT › Insert STEP picks a `.step`/`.stp` file and

@@ -86,6 +86,8 @@ import { determinant, IDENTITY_MAT, invertRigid, isIdentityMat, isPlacement, mul
 import { MAX_COMPONENT_NAME as MAX_COMPONENT_NAME_CHARS } from "./components.js";
 import { COMPONENT_KEYS, componentView, componentDepth, componentParamsError, componentRefused, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, NON_AMENDABLE_COMPONENT_COMMANDS, parseComponentName, resolveComponent, type ComponentCommand, type ComponentView } from "./components.js";
 import type { ComponentListParams, ComponentListResult } from "./commands/component.list.js";
+import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
+import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
 
@@ -178,6 +180,9 @@ export interface OpResult {
   readonly part?: { readonly component: string; readonly metadata: Readonly<Record<string, unknown>>; readonly properties: Readonly<Record<string, string>>; readonly changed_properties: readonly string[] };
   /** solid.hole: the cosmetic tapped threads recorded by this step, if any. */
   readonly threads?: readonly ThreadInfo[];
+  /** appearance.assign and .paste (upstream AppearanceAssignResult): the targets and the look they got (null: cleared);
+   *  appearance.replace (upstream AppearanceReplaceResult): how many overrides it rewrote. */
+  readonly appearance?: { readonly bodies: readonly string[]; readonly faces: readonly { readonly body: string; readonly point: Vec3 }[]; readonly components: readonly string[]; readonly appearance: Look | null } | { readonly count: number };
   /** Component commands (C1): created/renamed/target component id, active component id, parent id, moved/deleted feature
    *  ids, moved body names, and created components from component.from_bodies. */
   readonly component?: string;
@@ -283,6 +288,15 @@ export interface DisplayBody {
   readonly topology?: Topology;
   /** Owning component id; absent for root. */
   readonly component?: string;
+  /** What the body shows of the design's looks (appearance.ts): its own or its component's look (null: the theme's
+   *  colour), and each face with a look of its own as [face index, look]. Absent: none. */
+  readonly looks?: BodyLookView;
+}
+
+/** A body's looks as the runtime sends them (DisplayBody.looks, BodyView.looks). */
+export interface BodyLookView {
+  readonly body: Look | null;
+  readonly faces: readonly (readonly [number, Look])[];
 }
 
 /** A closed region of a sketch as the UI draws and picks it: polylines in sketch coordinates. */
@@ -707,6 +721,20 @@ export interface CadOps {
     /** assembly.bom, a read (src/ops/commands/assembly.bom.ts; bom.ts): the bill of materials of the design or a component. */
     bom(params?: Record<string, unknown>): Result<unknown>;
   };
+  /** Appearances (appearance.ts; the extensions plan's "Appearances"): assign, paste and replace are property steps, the
+   *  rest reads (src/ops/commands/appearance.ts). */
+  readonly appearance: {
+    assign(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    paste(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    replace(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
+    copy(params: Record<string, unknown>): Result<unknown>;
+    pickUp(params?: Record<string, unknown>): Result<unknown>;
+    chain(params: Record<string, unknown>): Result<unknown>;
+    list(params?: Record<string, unknown>): Result<unknown>;
+    library(params?: Record<string, never>): Result<unknown>;
+    paint(params: Record<string, unknown>): Result<unknown>;
+    favorite(params: Record<string, unknown>): Result<unknown>;
+  };
   /** Component tree commands (C1; components.ts, commands/component.list.ts, commands/component.properties.ts). */
   readonly component: {
     create(params: Record<string, unknown>, meta: Meta): Result<OpResult>;
@@ -785,6 +813,7 @@ const KEYS = {
   ...METADATA_KEYS,
   ...REQUIREMENT_KEYS,
   ...COMPONENT_KEYS,
+  ...APPEARANCE_KEYS,
   "occurrence.copy": [...OCCURRENCE_KEYS["occurrence.copy"], ...OCCURRENCE_LOGGED_KEYS["occurrence.copy"]],
   "occurrence.move": OCCURRENCE_KEYS["occurrence.move"],
   "occurrence.ground": OCCURRENCE_KEYS["occurrence.ground"],
@@ -936,7 +965,7 @@ export class PilotCadOps implements CadOps {
   private readonly log = new DocumentLog();
   private readonly replayer: Replayer;
   private folded: Folded = this.log.fold();
-  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [] };
+  private state: ReplayState = { steps: [], bodies: new Map(), components: new Map(), rootName: DEFAULT_ROOT_NAME, occurrences: new Map(), stepComponent: new Map(), deletedSteps: new Set(), makerOf: new Map(), consumedBy: new Map(), conflicts: [], openSketch: null, sketches: new Map(), decided: new Map(), removed: new Map(), canvases: new Map(), metadata: {}, contacts: [], requirements: [], threads: [], appearances: emptyAppearances(), looks: new Map() };
   /** Active component (session state, not logged; `"root"` for the design itself). */
   private _activeComponent: string = ROOT_COMPONENT;
   /** The active component's placement chosen for authoring (component.activate `occurrence`/`path`; session state). It
@@ -1596,6 +1625,176 @@ export class PilotCadOps implements CadOps {
     intendedContactList: (params: Record<string, never> = {}): Result<unknown> => this.read("assembly.intended_contact.list", params),
     bom: (params: Record<string, unknown> = {}): Result<unknown> => this.read("assembly.bom", params),
   };
+
+  /**
+   * Appearances (upstream crates/engine/src/cmd/inspect.rs `appearance`, `appearance_paste`, `appearance_replace` at
+   * b01cd951; appearance.ts): assign gives bodies, faces and components a look or clears theirs, paste gives them the look
+   * appearance.copy kept, replace rewrites every override with one exact look. Each is one step that builds nothing and
+   * has no timeline row; a call that changes nothing adds none. The reads answer from the registry.
+   */
+  readonly appearance = {
+    assign: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("appearance.assign", params, meta, () => this.assignLook("appearance.assign", params, meta)),
+    paste: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("appearance.paste", params, meta, () => this.assignLook("appearance.paste", params, meta)),
+    replace: (params: Record<string, unknown>, meta: Meta): Result<OpResult> => this.mutate("appearance.replace", params, meta, () => this.replaceLook(params, meta)),
+    copy: (params: Record<string, unknown>): Result<unknown> => this.read("appearance.copy", params),
+    pickUp: (params: Record<string, unknown> = {}): Result<unknown> => this.read("appearance.pick_up", params),
+    chain: (params: Record<string, unknown>): Result<unknown> => this.read("appearance.chain", params),
+    list: (params: Record<string, unknown> = {}): Result<unknown> => this.read("appearance.list", params),
+    library: (params: Record<string, never> = {}): Result<unknown> => this.read("appearance.library", params),
+    paint: (params: Record<string, unknown>): Result<unknown> => this.read("appearance.paint", params),
+    favorite: (params: Record<string, unknown>): Result<unknown> => this.read("appearance.favorite", params),
+  };
+
+  /** The look appearance.copy kept for appearance.paste: the session's, never the log's (upstream's clipboard). */
+  private copiedLook: Look | null = null;
+
+  /** The look a paste gives. Null when nothing was copied. A runtime serving several clients keeps each one's and sets
+   *  it here for each request (CadRuntime.handle), as it does the active component. */
+  get lookClipboard(): Look | null {
+    return this.copiedLook;
+  }
+
+  set lookClipboard(look: Look | null) {
+    this.copiedLook = look;
+  }
+
+  private assignLook(id: "appearance.assign" | "appearance.paste", params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const shape = shapeError(id, params) ?? validate(id, APPEARANCE_PARAMS[id], params);
+    if (shape) return fail(shape);
+    let look: Look | null;
+    if (id === "appearance.paste") {
+      if (!this.copiedLook) return fail(badParams(id, "/", "a look appearance.copy kept: nothing was copied yet", undefined));
+      look = this.copiedLook;
+    } else {
+      const r = lookParam(params);
+      if ("refused" in r) return fail(badParams(id, r.refused.pointer, r.refused.expected, r.refused.got));
+      look = r.look;
+    }
+    const st = this.state;
+    const bodies: { maker: string; body: string }[] = [];
+    for (const [i, name] of ((params["bodies"] as string[] | null | undefined) ?? []).entries()) {
+      const b = st.bodies.get(name);
+      if (!b) return fail(badParams(id, `/bodies/${i}`, "`bodies` must list existing bodies", name));
+      if (!bodies.some((x) => x.maker === b.maker)) bodies.push({ maker: b.maker, body: name });
+    }
+    const named = typeof params["body"] === "string" ? (params["body"] as string) : undefined;
+    if (named !== undefined && !st.bodies.has(named)) return fail(badParams(id, "/body", "a body of the design", named));
+    const faces: FaceTarget[] = [];
+    const spots: { body: string; point: Vec3 }[] = [];
+    for (const [i, v] of ((params["faces"] as unknown[] | null | undefined) ?? []).entries()) {
+      const at = `/faces/${i}`;
+      const target = this.faceTarget(id, at, v, named, look === null);
+      if (!target.ok) return target;
+      faces.push(target.value);
+      spots.push({ body: target.value.body, point: target.value.point });
+    }
+    const components: string[] = [];
+    for (const [i, c] of ((params["components"] as string[] | null | undefined) ?? []).entries()) {
+      const r = resolveComponent(st, c);
+      if ("error" in r) return fail(badParams(id, `/components/${i}`, r.error, c));
+      if (!components.includes(r.id)) components.push(r.id);
+    }
+    if (!bodies.length && !faces.length && !components.length) return fail(badParams(id, "/", "give `bodies`, `faces` or `components`", undefined));
+    // A clear takes away every entry on a cleared face, not only the one at the same spot (upstream): each is listed, so
+    // replay drops it too. A face that shows the look already by an entry of its own is left as it is, so a repeat
+    // changes nothing.
+    const recorded: FaceTarget[] = [];
+    for (const t of faces) {
+      const mine = st.appearances.faces.filter((f) => f.maker === t.maker);
+      if (look === null) {
+        const b = st.bodies.get(t.body);
+        const k = b ? this.replayer.facesAtPoint(b.body, t.point)[0] : undefined;
+        // The entry the face shows too, where it was given on another piece of a face a later step split (it shows on all).
+        const shown = k === undefined ? undefined : st.looks.get(t.body)?.faceEntries?.get(k);
+        recorded.push(t, ...mine.filter((f) => !onFace(f, t) && ((b && k !== undefined && this.replayer.facesAtPoint(b.body, f.point).includes(k)) || f === shown)));
+        continue;
+      }
+      const last = [...mine].reverse().find((f) => onFace(f, t));
+      if (!(last && sameLook(last.look, look))) recorded.push(t);
+    }
+    const decided: AssignDecided = { look, bodies, faces: recorded.map((t) => ({ maker: t.maker, body: t.body, ref: t.ref, point: t.point })), components };
+    const next = cloneAppearances(st.appearances);
+    applyAppearanceStep(id, decided as unknown as Record<string, unknown>, next);
+    const reply = { bodies: bodies.map((b) => b.body), faces: spots, components, appearance: look };
+    if (sameAppearances(next, st.appearances)) return ok(this.unchanged(meta, { appearance: reply }));
+    if (overrideCount(next) > MAX_OVERRIDES) return fail(badParams(id, "/", `a design keeps at most ${MAX_OVERRIDES} appearance overrides`, overrideCount(next)));
+    const r = this.appendOp(id, params, meta, this.mintStep(), decided as unknown as Decided, ROOT_COMPONENT);
+    if (!r.ok) return r;
+    return ok({ ...r.value, appearance: reply });
+  }
+
+  /** A face of appearance.assign's `faces` bound: its body (by maker), its role where the pick names one, and the point.
+   *  A clear at a point a face look is stored at takes it away even where no face is there now (upstream #29206). */
+  private faceTarget(id: string, at: string, v: unknown, named: string | undefined, clearing: boolean): Result<FaceTarget> {
+    const st = this.state;
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && "step" in v) {
+      const ref = { step: String((v as { step: unknown }).step), role: String((v as unknown as { role: unknown }).role) };
+      const names = named !== undefined ? [named] : [...st.bodies.keys()];
+      for (const name of names) {
+        const r = this.replayer.faceIndexOn(st, name, ref);
+        if (!("index" in r)) continue;
+        const b = st.bodies.get(name)!;
+        const point = this.replayer.pointInFace(b.body, r.index);
+        if (point) return ok({ maker: b.maker, body: name, ref, point });
+      }
+      return fail(badParams(id, at, `a face of a body: no face ${ref.role} of step ${ref.step}${named !== undefined ? ` on ${named}` : ""}`, v));
+    }
+    const point = (Array.isArray(v) ? v : (v as { point: Vec3 }).point) as Vec3;
+    const own = !Array.isArray(v) && typeof (v as { body?: unknown }).body === "string" ? ((v as { body: string }).body) : named;
+    if (own !== undefined && !st.bodies.has(own)) return fail(badParams(id, `${at}/body`, "a body of the design", own));
+    const there = (name: string) => this.replayer.facesAtPoint(st.bodies.get(name)!.body, point).length > 0;
+    const name = own !== undefined ? (there(own) ? own : undefined) : [...st.bodies.keys()].find(there);
+    if (name === undefined) {
+      const stored = clearing ? st.appearances.faces.find((f) => Math.hypot(f.point[0] - point[0], f.point[1] - point[1], f.point[2] - point[2]) < 1e-9 && (own === undefined || st.bodies.get(own)?.maker === f.maker)) : undefined;
+      if (stored) return ok({ maker: stored.maker, body: stored.body, ref: stored.ref, point: stored.point });
+      return fail(badParams(id, at, `no face at [${point.join(", ")}]`, v));
+    }
+    const b = st.bodies.get(name)!;
+    const ref = this.replayer.facesNamedAt(st, name, point)[0] ?? null;
+    return ok({ maker: b.maker, body: name, ref, point: [point[0], point[1], point[2]] });
+  }
+
+  private replaceLook(params: Record<string, unknown>, meta: Meta): Result<OpResult> {
+    const id = "appearance.replace";
+    const shape = shapeError(id, params) ?? validate(id, APPEARANCE_PARAMS[id], params);
+    if (shape) return fail(shape);
+    const from = lookValue(params["from"], "/from");
+    if ("refused" in from) return fail(badParams(id, from.refused.pointer, from.refused.expected, from.refused.got));
+    const to = lookValue(params["to"], "/to");
+    if ("refused" in to) return fail(badParams(id, to.refused.pointer, to.refused.expected, to.refused.got));
+    const st = this.state;
+    if (overrideCount(st.appearances) > MAX_OVERRIDES) return fail(badParams(id, "/", `a design with at most ${MAX_OVERRIDES} appearance overrides`, overrideCount(st.appearances)));
+    let scope: ReplaceDecided["scope"] = null;
+    const sc = params["scope"] as { bodies?: string[] | null; components?: string[] | null } | null | undefined;
+    if (sc) {
+      const makers: string[] = [], components: string[] = [];
+      for (const [i, name] of (sc.bodies ?? []).entries()) {
+        const b = st.bodies.get(name);
+        if (!b) return fail(badParams(id, `/scope/bodies/${i}`, "a body of the design", name));
+        if (!makers.includes(b.maker)) makers.push(b.maker);
+      }
+      for (const [i, c] of (sc.components ?? []).entries()) {
+        const r = resolveComponent(st, c);
+        if ("error" in r) return fail(badParams(id, `/scope/components/${i}`, r.error, c));
+        if (!components.includes(r.id)) components.push(r.id);
+      }
+      scope = { makers, components };
+    }
+    const decided: ReplaceDecided = { from: from.look, to: to.look, scope };
+    const next = cloneAppearances(st.appearances);
+    const count = applyAppearanceStep(id, decided as unknown as Record<string, unknown>, next);
+    // Zero rewritten adds no history, and a look replaced by itself rewrites none (upstream replacing: `from == to` is no
+    // change, count 0).
+    if (count === 0 || sameLook(from.look, to.look) || sameAppearances(next, st.appearances)) return ok(this.unchanged(meta, { appearance: { count: 0 } }));
+    const r = this.appendOp(id, params, meta, this.mintStep(), decided as unknown as Decided, ROOT_COMPONENT);
+    if (!r.ok) return r;
+    return ok({ ...r.value, appearance: { count } });
+  }
+
+  /** A call that changed nothing: the document as it stands, no entry. */
+  private unchanged(meta: Meta, extra: Partial<OpResult>): OpResult {
+    return { revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...extra } as OpResult;
+  }
 
   /** A requirement's bodies as the call names them: each a body of the design, recorded by the step that made it. */
   private requirementMakers(id: string, params: Record<string, unknown>, keep?: { decided?: Record<string, unknown> | undefined; params: Record<string, unknown> }): Result<{ a: string; b: string } | undefined> {
@@ -3325,7 +3524,13 @@ export class PilotCadOps implements CadOps {
     const doc: ReadContext = { state: this.state, folded: this.folded, revision: this.log.revision, head: this.log.head, replayer: this.replayer, activeComponent: this._activeComponent, activePath: this.activePath, dates: this.logDates() };
     const resolved = resolveReferences(def, params as Record<string, unknown>, doc);
     if (!resolved.ok) return resolved;
-    return def.read!(resolved.value, doc);
+    const r = def.read!(resolved.value, doc);
+    if (!r.ok || !id.startsWith("appearance.")) return r;
+    // The looks a read answers with are the design's own objects: the caller gets copies, so changing one changes nothing.
+    const value = structuredClone(r.value);
+    // appearance.copy keeps its look for appearance.paste (upstream's session clipboard).
+    if (id === "appearance.copy") this.copiedLook = structuredClone((value as { look: Look }).look);
+    return ok(value);
   }
 
   /** When the design was made and last changed (metadata.ts LogDates): the `at` of the log's first entry and of the
@@ -3427,6 +3632,9 @@ export class PilotCadOps implements CadOps {
         if (id === "requirement.rationale") return this.requirement.rationale(params, meta);
         if (id === "assembly.intended_contact.add") return this.assembly.intendedContactAdd(params, meta);
         if (id === "assembly.intended_contact.remove") return this.assembly.intendedContactRemove(params, meta);
+        if (id === "appearance.assign") return this.appearance.assign(params, meta);
+        if (id === "appearance.paste") return this.appearance.paste(params, meta);
+        if (id === "appearance.replace") return this.appearance.replace(params, meta);
         if (isComponentCommand(id)) {
           const m = {
             "component.create": "create",
@@ -3473,6 +3681,8 @@ export class PilotCadOps implements CadOps {
       if (isMetadataCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) changed design properties, which an amend does not change`, "document.metadata.set or document.metadata.remove (or an undo of the step)"));
       // Upstream has no edit of a saved contact: saving the pair again replaces its reason.
       if (isContactCommand(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) saved or removed an intended contact, which an amend does not change`, "assembly.intended_contact.add again (a pair saved again takes the new reason), assembly.intended_contact.remove, or an undo of the step"));
+      // A look is given again, not edited (upstream has no edit of an assignment).
+      if (isAppearanceStep(target.value.command)) return fail(disabled("amend", `step ${stepId} (${target.value.command}) gave or replaced looks, which an amend does not change`, "appearance.assign again (a later look wins), appearance.replace, or an undo of the step"));
       if (NON_AMENDABLE_COMPONENT_COMMANDS.has(target.value.command)) {
         return fail(disabled("amend", `step ${stepId} (${target.value.command}) cannot be amended`, "undo or retract the step instead"));
       }
@@ -3596,10 +3806,12 @@ export class PilotCadOps implements CadOps {
       // A projection or a sketch on a face names faces, corners, bodies and sketch entities, not only edges.
       // An emboss's face is its one reference.
       const onFace = owner?.command === "solid.emboss" || owner?.command === "solid.engrave";
+      // A look's references are faces (appearance.assign's `decided` faces).
+      const onLook = owner !== undefined && isAppearanceStep(owner.command);
       // An extrude's or hole's one reference is its To face or corner.
       const toObject = owner?.command === "solid.extrude" || owner?.command === "solid.hole" ? parseToObject(owner.params["to"]) : null;
       const onTo = toObject !== null && !("point" in toObject);
-      const kind = onFace ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : owner ? referenceKind(owner, c.ref) : "edge";
+      const kind = onFace || onLook ? "face" : onTo ? ("face" in toObject ? "face" : "vertex") : owner ? referenceKind(owner, c.ref) : "edge";
       const bodyRef = kind === "body" || parseFilletEdges(owner?.params["edges"])?.all === true; // a body, or an {all: <step>} fillet
       if (!isRetractChoice(choice) && !isRebindChoice(choice, bodyRef)) {
         return fail(badParams("resolve", "/choice", bodyRef ? "{retract: true} or {rebind: {step}}" : "{retract: true} or {rebind: {step, role}} or {rebind: {step, index}}", choice));
@@ -3620,6 +3832,13 @@ export class PilotCadOps implements CadOps {
         const order = this.folded.steps.map((s) => s.stepId);
         if (order.indexOf(face.value.step) > order.indexOf(owner.stepId)) return fail(badParams("resolve", "/choice/rebind", `a face of a body built before step ${owner.stepId}`, choice.rebind));
         if (canonical(face.value) !== canonical(choice.rebind)) decided = { rebind: face.value };
+      } else if ("rebind" in choice && onLook) {
+        // A face of a body the design has now, by its step and role, as a face look names it.
+        const r = choice.rebind;
+        const face = r.role !== undefined ? { step: r.step, role: r.role } : null;
+        if (!face || ![...this.state.bodies.keys()].some((n) => "index" in this.replayer.faceIndexOn(this.state, n, face))) {
+          return fail(badParams("resolve", "/choice/rebind", "a face of a body, as {step, role}", choice.rebind));
+        }
       } else if ("rebind" in choice && onTo && owner) {
         // Checked as the extrude or hole checks its To object, built before the step.
         const to =
@@ -4181,7 +4400,7 @@ export class PilotCadOps implements CadOps {
       // NuoCAD's own builders place parts (an assembly's import): component.create and occurrence.copy, in components
       // they made themselves.
       const placing = !def.extension && (g.command === "component.create" || g.command === "occurrence.copy");
-      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
+      if (typeof g.command !== "string" || !COMMAND_IDS.has(g.command) || g.command === "edit.undo" || g.command === "edit.redo" || (isComponentCommand(g.command) && !placing) || isMetadataCommand(g.command) || isRequirementCommand(g.command) || isContactCommand(g.command) || isAppearanceStep(g.command) || REGISTRY.get(g.command)?.effects === "read-only") return refused(`returned step ${g.local} with ${JSON.stringify(g.command)}, which is no NuoCAD step it may generate`);
       if (g.component !== undefined && (def.extension || !out.slice(0, i).some((x) => x.local === g.component && x.command === "component.create"))) return refused(`returned step ${g.local} in ${JSON.stringify(g.component)}, which is no component it made before`);
       if (g.params === null || typeof g.params !== "object" || Array.isArray(g.params)) return refused(`returned step ${g.local} without a params object`);
     }
@@ -4392,7 +4611,10 @@ export class PilotCadOps implements CadOps {
       for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
       params = merged;
     }
-    const sources = sourcesFor(params, this.sourceLookup(), held ? recordedSources(held) : []);
+    // A look's faces picked by a point are bound to the face's role in its `decided` (appearance.ts FaceTarget): those
+    // references were picked on a file too.
+    const looked = entry.kind === "op" && isAppearanceStep(entry.command) ? (entry.decided?.["faces"] as unknown[] | undefined) : undefined;
+    const sources = sourcesFor(looked ? [params, looked.map((f) => (f as { ref?: unknown }).ref ?? null)] : params, this.sourceLookup(), held ? recordedSources(held) : []);
     // The files are those of the references the entry holds now: an amend that copies the step's decision (a canvas's)
     // carries no record of a face it moved off.
     if (entry.decided === undefined || !(SOURCES in entry.decided)) return sources.length ? { ...entry, decided: { ...(entry.decided ?? {}), [SOURCES]: sources } } : entry;
@@ -4687,7 +4909,7 @@ export class PilotCadOps implements CadOps {
     // A design property step concerns no sketch (it builds nothing): one set while the sketch was open stays when the
     // cancel retracts the opener, as upstream keeps the properties outside the timeline. So do a requirement and an
     // intended contact, with their amends and retracts: they build nothing and have no timeline row.
-    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command)).map((s) => s.stepId)]);
+    const inert = new Set([...(this.folded.requirements ?? []).map((r) => r.stepId), ...this.folded.steps.filter((s) => isContactCommand(s.command) || isAppearanceStep(s.command)).map((s) => s.stepId)]);
     const outside = since.find((e) => !("stepId" in e.entry) || (!own.has(e.entry.stepId) && e.entry.kind !== "requirement" && !inert.has(e.entry.stepId) && !(e.entry.kind === "op" && isMetadataCommand(e.entry.command))));
     return outside ? `something outside the sketch changed since ${opener === sketch ? "it was created" : "Edit Sketch opened it"}` : null;
   }
@@ -6089,6 +6311,9 @@ function extentTried(p: Readonly<Record<string, unknown>>): boolean {
 
 /** Upstream keys a command does not take yet, with what to send instead (shapeError). */
 const NOT_PORTED_KEYS: Partial<Record<string, Readonly<Record<string, string>>>> = {
+  "appearance.assign": {
+    pbr: "absent: NuoCAD's looks are a colour, an opacity and a name; it draws no PBR (its viewport has no PBR renderer)",
+  },
   "solid.extrude": {
     to2: "absent: a second side To Object is not ported; give the second side distance2 or through_all2",
     to_offset2: "absent: a second side To Object is not ported, nor its offset; give the second side distance2 or through_all2",
@@ -6441,6 +6666,10 @@ function paramsError(id: KeyedCommand, params: unknown): ErrorBase | null {
     case "assembly.intended_contact.add":
     case "assembly.intended_contact.remove":
       return validate(id, CONTACT_PARAMS[id], p);
+    case "appearance.assign":
+    case "appearance.paste":
+    case "appearance.replace":
+      return validate(id, APPEARANCE_PARAMS[id], p);
     case "component.create":
     case "component.activate":
     case "component.activate.parent":
@@ -6496,6 +6725,7 @@ export function loadedParamsError(id: string, params: Record<string, unknown>, s
   // A property step is never amended (amend refuses it: change the properties with another call), so no file holds one.
   if (sent && isMetadataCommand(id)) return `amend: ${id} changed design properties, which an amend does not change`;
   if (sent && isContactCommand(id)) return `amend: ${id} saved or removed an intended contact, which an amend does not change`;
+  if (sent && isAppearanceStep(id)) return `amend: ${id} gave or replaced looks, which an amend does not change`;
   if (sent && NON_AMENDABLE_COMPONENT_COMMANDS.has(id)) {
     return `amend: ${id} cannot be amended`;
   }
@@ -6978,7 +7208,8 @@ function displayBodiesOf(state: ReplayState): DisplayBody[] {
     // A step that changed several bodies: this body's part of its topology.
     const s = steps.get(b.step);
     const topology = s?.bodies?.find((x) => x.name === name)?.topology ?? s?.topology;
-    return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}) };
+    const looks = state.looks.get(name);
+    return { name, step: b.step, body: b.body, ...(topology ? { topology: structuredClone(topology) } : {}), ...(b.component !== ROOT_COMPONENT ? { component: b.component } : {}), ...(looks ? { looks: { body: looks.body, faces: [...looks.faces].sort((x, y) => x[0] - y[0]) } } : {}) };
   });
 }
 

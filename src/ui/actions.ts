@@ -27,7 +27,7 @@ let toolAfterSketch: string | null = null;
 let repeatable: string | null = null;
 /** Commands that open a dialog and Shift+R repeats (the others with UI are the sketch tools); Create Sketch opens one
  *  too but is not repeated. */
-const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal"]);
+const DIALOG_COMMANDS: ReadonlySet<string> = new Set(["solid.extrude", "solid.fillet", "solid.combine", "solid.emboss", "solid.engrave", "solid.hole", "inspect.measure", "inspect.interference", "sketch.pattern.rectangular", "sketch.pattern.circular", "sketch.move", "sketch.offset", "sketch.intersect", "sketch.insert_svg", "sketch.insert_dxf", "canvas.insert", "canvas.decal", "appearance.assign"]);
 
 /** The command Shift+R repeats, or null before any tool or dialog was started. */
 export function lastCommand(): string | null {
@@ -180,6 +180,8 @@ export function disabledReason(id: string): string | null {
       return state.bodies.length ? null : "no body to measure yet";
     case "inspect.interference":
       return state.bodies.length >= 2 ? null : "interference needs two bodies";
+    case "appearance.assign":
+      return state.bodies.length ? null : "there is no body to give a look yet";
     case "file.save_mesh":
       return state.bodies.length ? null : "there is no body to save yet";
     case "file.export_step":
@@ -456,6 +458,15 @@ export async function start(id: string): Promise<void> {
     case "inspect.measure": {
       const items = s.selection.slice(-2);
       s.openDialog({ kind: "measure", items }, true);
+      return;
+    }
+    case "appearance.assign": {
+      // Appearance (dialogs_appearance.rs start): faces when only faces are selected, else the bodies selected; a click
+      // in the view adds more. A look lands in no sketch: a sketch being edited is finished first, as Combine does.
+      if (sketching) await finishSketch();
+      const { newAppearanceDialog } = await import("./appearanceDialog");
+      const now = useStore.getState();
+      s.openDialog(newAppearanceDialog(now.selection, now.snapshot?.bodies ?? [], (id) => now.meshes.get(id)), true);
       return;
     }
     case "inspect.interference": {

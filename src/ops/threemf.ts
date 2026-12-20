@@ -11,9 +11,12 @@
 // file says which it is (upstream writes millimetres only). The metadata is `Application` NuoCAD, then what the design
 // properties give, as upstream's (src/ops/metadata.ts threemfMetadata: Title, Designer, Description, LicenseTerms), then
 // NuoCAD's CreationDate and ModificationDate from the log; each object carries its part number (`partnumber`, NuoCAD's:
-// its body's component's, else the design's; owner, 2026-12-20). Not
-// written: colours (NuoCAD bodies have none yet), the package thumbnail (upstream renders the design; the
-// core has no renderer), objects with parts (`objects: component`, which waits for components) and face tags
+// its body's component's, else the design's; owner, 2026-12-20).
+// Colours (extensions plan AP2; upstream model_xml_parts_as and io mesh_object at b01cd9515700): when any body has a look,
+// base material group 1 holds each object's colour (its look, or 0.7 grey when only its faces have one) and then one
+// entry per face with a look of its own, `#RRGGBB` with `AA` = opacity·255 added when see-through; a coloured object
+// carries `pid="1" pindex`, and the triangles of a face with a look `pid="1" p1`. Not written: the package thumbnail
+// (upstream renders the design; the core has no renderer), objects with parts (`objects: component`, which waits for components) and face tags
 // (`3mf-tagged`). The metadata texts and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
 // and the export warns about what it changed (xmlText says how this differs from upstream's esc).
 
@@ -28,12 +31,38 @@ const CORE_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const MODEL_REL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
 export const THREEMF_MODEL = "3D/3dmodel.model";
 
-/** A body as a 3MF object: its name, its welded triangles in mm and the part number it is written with (none: left out). */
+/** A colour as a 3MF base material takes it: `#rrggbb` and an opacity from 0 (clear) to 1. */
+export interface MeshLook {
+  readonly color: string;
+  readonly opacity: number;
+}
+
+/** A body as a 3MF object: its name, its welded triangles in mm and the part number it is written with (none: left
+ *  out); its look (absent: none of its own), the looks of its faces that have one, and each triangle's entry in
+ *  `looks` + 1 (0: the object's own; absent: none). */
 export interface MeshObject {
   readonly name: string;
   readonly mesh: StlMesh;
   readonly partnumber?: string | null;
+  readonly look?: MeshLook | null;
+  readonly looks?: readonly MeshLook[];
+  readonly triLooks?: ArrayLike<number>;
 }
+
+/** No look of its own, of a face or see-through (upstream MeshObject::plain). */
+function plain(o: MeshObject): boolean {
+  return !o.look && !o.looks?.length;
+}
+
+/** A look as a base material's displaycolor (upstream's `display`): `#RRGGBB`, with `AA` when see-through. */
+export function displayColor(l: MeshLook): string {
+  const rgb = l.color.slice(1, 7).toUpperCase();
+  const t = 1 - Math.min(1, Math.max(0, l.opacity));
+  return t > 0 ? `#${rgb}${Math.round((1 - t) * 255).toString(16).toUpperCase().padStart(2, "0")}` : `#${rgb}`;
+}
+
+/** Upstream's colour for an object whose faces alone have looks: 0.7 grey. */
+const NO_LOOK: MeshLook = { color: "#b3b3b3", opacity: 1 };
 
 /** `s` as XML element text, or as an attribute value with `attribute` (upstream esc): cleaned first (cleanText: what XML
  *  cannot hold written as U+FFFD, invisible characters left out), then the five special characters as entities and a
@@ -87,7 +116,7 @@ export function f32Plain(x: number): string {
 
 /** An object's vertices at 32-bit precision scaled by 1/`mmPerUnit`, each point once, and its triangles over them, a
  *  triangle two of whose corners became one point left out (upstream indexed). */
-function indexed(m: StlMesh, mmPerUnit: number): { vertices: number[]; triangles: number[] } {
+function indexed(m: StlMesh, mmPerUnit: number, triLooks?: ArrayLike<number>): { vertices: number[]; triangles: number[]; looks: number[] } {
   const k = 1 / mmPerUnit;
   const p = m.positions;
   const at = new Map<string, number>();
@@ -106,12 +135,14 @@ function indexed(m: StlMesh, mmPerUnit: number): { vertices: number[]; triangles
     remap.push(v);
   }
   const triangles: number[] = [];
+  const looks: number[] = [];
   for (let t = 0; t + 2 < m.indices.length; t += 3) {
     const a = remap[m.indices[t]!], b = remap[m.indices[t + 1]!], c = remap[m.indices[t + 2]!];
     if (a === undefined || b === undefined || c === undefined || a === b || b === c || c === a) continue;
     triangles.push(a, b, c);
+    looks.push(triLooks?.[t / 3] ?? 0);
   }
-  return { vertices, triangles };
+  return { vertices, triangles, looks };
 }
 
 /** The model part's XML for `objects` in `unit` with model `metadata` after `Application` (3MF metadata names and their
@@ -131,15 +162,39 @@ export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", m
   };
   for (const [name, text] of metadata) x.push(` <metadata name="${xmlText(name, true)}">${xmlText(clean(() => name, text))}</metadata>`);
   x.push(" <resources>");
+  const names = objects.map((o, k) => clean((t) => `the name of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.name));
+  // Base material group 1: each object's own colour, then its faces' (upstream model_xml_parts_as).
+  const colored = objects.some((o) => !plain(o));
+  const first: number[] = [];
+  if (colored) {
+    x.push('  <basematerials id="1">');
+    let n = 0;
+    objects.forEach((o, k) => {
+      first.push(n++);
+      x.push(`   <base name="${xmlText(names[k]!, true)}" displaycolor="${displayColor(o.look ?? NO_LOOK)}"/>`);
+      (o.looks ?? []).forEach((l, i) => {
+        x.push(`   <base name="${xmlText(`${names[k]!} face ${i + 1}`, true)}" displaycolor="${displayColor(l)}"/>`);
+        n++;
+      });
+    });
+    x.push("  </basematerials>");
+  }
   const counts: number[] = [];
   objects.forEach((o, k) => {
-    const name = clean((t) => `the name of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.name);
+    const own = first[k] ?? 0;
+    // An object with no colour of its own takes none, so it reads back as it was.
+    const mat = colored && !plain(o) ? ` pid="1" pindex="${own}"` : "";
     const pn = o.partnumber ? clean((t) => `the part number of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.partnumber) : "";
-    x.push(`  <object id="${k + 2}" type="model" name="${xmlText(name, true)}"${pn ? ` partnumber="${xmlText(pn, true)}"` : ""}>`, "   <mesh>", "    <vertices>");
-    const { vertices, triangles } = indexed(o.mesh, STL_UNITS[unit]);
+    x.push(`  <object id="${k + 2}" type="model" name="${xmlText(names[k]!, true)}"${pn ? ` partnumber="${xmlText(pn, true)}"` : ""}${mat}>`, "   <mesh>", "    <vertices>");
+    const { vertices, triangles, looks } = indexed(o.mesh, STL_UNITS[unit], o.triLooks);
+    const faceLooks = o.looks?.length ?? 0;
     for (let i = 0; i < vertices.length; i += 3) x.push(`     <vertex x="${f32Plain(vertices[i]!)}" y="${f32Plain(vertices[i + 1]!)}" z="${f32Plain(vertices[i + 2]!)}"/>`);
     x.push("    </vertices>", "    <triangles>");
-    for (let t = 0; t < triangles.length; t += 3) x.push(`     <triangle v1="${triangles[t]}" v2="${triangles[t + 1]}" v3="${triangles[t + 2]}"/>`);
+    for (let t = 0; t < triangles.length; t += 3) {
+      const l = looks[t / 3]!;
+      const p = colored && l > 0 && l <= faceLooks ? ` pid="1" p1="${own + l}"` : "";
+      x.push(`     <triangle v1="${triangles[t]}" v2="${triangles[t + 1]}" v3="${triangles[t + 2]}"${p}/>`);
+    }
     x.push("    </triangles>", "   </mesh>", "  </object>");
     counts.push(triangles.length / 3);
   });

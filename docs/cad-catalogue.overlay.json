@@ -2,6 +2,1329 @@
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
   "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
   "entries": {
+    "appearance.assign": {
+      "canonicalId": "appearance.assign",
+      "toolName": "appearance_assign",
+      "method": "ops.appearance.assign",
+      "namespace": "appearance",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "appearance.chain": {
+      "canonicalId": "appearance.chain",
+      "toolName": "appearance_chain",
+      "method": "ops.appearance.chain",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "{body}, {body, face: index}, {component}"
+      ],
+      "rejectedModes": [
+        "a placed copy's name (no occurrences yet)",
+        "the material step holds no look until material.* is ported"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "body-ref",
+                    "description": "a body's name"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "body-ref",
+                    "description": "a body's name"
+                  },
+                  "face": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "x-kind": "count",
+                    "description": "the face's zero-based index"
+                  }
+                },
+                "required": [
+                  "body",
+                  "face"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a component by name or id"
+                  }
+                },
+                "required": [
+                  "component"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "step": {
+                  "enum": [
+                    "face",
+                    "body",
+                    "component",
+                    "material"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "look": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+                        },
+                        "color": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "\"#rrggbb\""
+                        },
+                        "opacity": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "0 (clear) to 1 (opaque)"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "color",
+                        "opacity"
+                      ],
+                      "x-kind": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-kind": "nullable"
+                }
+              },
+              "required": [
+                "step",
+                "look"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "enum": [
+                  "face",
+                  "body",
+                  "component",
+                  "material"
+                ],
+                "x-kind": "one-of"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "steps",
+          "active"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.copy": {
+      "canonicalId": "appearance.copy",
+      "toolName": "appearance_copy",
+      "method": "ops.appearance.copy",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "body-ref",
+                    "description": "a body's name"
+                  }
+                },
+                "required": [
+                  "body"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "body-ref",
+                    "description": "a body's name"
+                  },
+                  "face": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "x-kind": "count",
+                    "description": "the face's zero-based index"
+                  }
+                },
+                "required": [
+                  "body",
+                  "face"
+                ],
+                "x-kind": "object"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "component": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "x-kind": "text",
+                    "description": "a component by name or id"
+                  }
+                },
+                "required": [
+                  "component"
+                ],
+                "x-kind": "object"
+              }
+            ],
+            "x-kind": "union"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "look": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+              },
+              "color": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "\"#rrggbb\""
+              },
+              "opacity": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "0 (clear) to 1 (opaque)"
+              }
+            },
+            "required": [
+              "name",
+              "color",
+              "opacity"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "look"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.favorite": {
+      "canonicalId": "appearance.favorite",
+      "toolName": "appearance_favorite",
+      "method": "ops.appearance.favorite",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "look": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "appearance": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "color": {
+                "anyOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "tuple"
+                      }
+                    ],
+                    "x-kind": "union",
+                    "description": "a colour: \"#rrggbb\" or [r, g, b] with values 0–255"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "opacity": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "x-kind": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              }
+            },
+            "x-kind": "object"
+          },
+          "favorite": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true to mark, false to unmark"
+          }
+        },
+        "required": [
+          "look",
+          "favorite"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "look": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+              },
+              "color": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "\"#rrggbb\""
+              },
+              "opacity": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "0 (clear) to 1 (opaque)"
+              }
+            },
+            "required": [
+              "name",
+              "color",
+              "opacity"
+            ],
+            "x-kind": "object"
+          },
+          "favorite": {
+            "type": "boolean",
+            "x-kind": "flag"
+          }
+        },
+        "required": [
+          "look",
+          "favorite"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.library": {
+      "canonicalId": "appearance.library",
+      "toolName": "appearance_library",
+      "method": "ops.appearance.library",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "upstream's twenty plain appearances (library.rs)"
+      ],
+      "rejectedModes": [
+        "the six PBR finishes and the forty starter recipes: NuoCAD draws no PBR (extensions plan, decision 50)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "appearances": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "color": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "opacity": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "category": {
+                  "type": "string",
+                  "x-kind": "text"
+                }
+              },
+              "required": [
+                "name",
+                "color",
+                "opacity",
+                "category"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "appearances"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.list": {
+      "canonicalId": "appearance.list",
+      "toolName": "appearance_list",
+      "method": "ops.appearance.list",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "body, active_only"
+      ],
+      "rejectedModes": [
+        "a placed copy's name (no occurrences yet)",
+        "material looks (material.* is not ported)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "body-ref",
+                "description": "a body: the reply adds its resolved look and its faces'"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "active_only": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "only overrides whose body or component is in the design now (default false)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "in_design": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "color": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "opacity": {
+                  "type": "number",
+                  "x-kind": "number"
+                },
+                "sources": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "assigned",
+                      "material",
+                      "imported"
+                    ],
+                    "x-kind": "one-of"
+                  },
+                  "x-kind": "array"
+                },
+                "bodies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array"
+                },
+                "faces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "point": {
+                        "type": "array",
+                        "prefixItems": [
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          },
+                          {
+                            "type": "number",
+                            "x-kind": "number"
+                          }
+                        ],
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": false,
+                        "x-kind": "tuple"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "point"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                },
+                "components": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array"
+                },
+                "material_bodies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array"
+                },
+                "imported_bodies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  "x-kind": "array"
+                },
+                "imported_faces": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "x-kind": "text"
+                      },
+                      "face": {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  "x-kind": "array"
+                }
+              },
+              "required": [
+                "name",
+                "color",
+                "opacity",
+                "sources",
+                "bodies",
+                "faces",
+                "components",
+                "material_bodies",
+                "imported_bodies",
+                "imported_faces"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "bodies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "appearance": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+                    },
+                    "color": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "\"#rrggbb\""
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "0 (clear) to 1 (opaque)"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "color",
+                    "opacity"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "body",
+                "appearance"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "point": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    {
+                      "type": "number",
+                      "x-kind": "number"
+                    }
+                  ],
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": false,
+                  "x-kind": "tuple"
+                },
+                "appearance": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+                    },
+                    "color": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "\"#rrggbb\""
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "0 (clear) to 1 (opaque)"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "color",
+                    "opacity"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "body",
+                "point",
+                "appearance"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "x-kind": "text"
+                },
+                "appearance": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+                    },
+                    "color": {
+                      "type": "string",
+                      "x-kind": "text",
+                      "description": "\"#rrggbb\""
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "x-kind": "number",
+                      "description": "0 (clear) to 1 (opaque)"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "color",
+                    "opacity"
+                  ],
+                  "x-kind": "object"
+                }
+              },
+              "required": [
+                "component",
+                "appearance"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array"
+          },
+          "inactive_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array"
+          },
+          "body": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text"
+              },
+              "appearance": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+                      },
+                      "color": {
+                        "type": "string",
+                        "x-kind": "text",
+                        "description": "\"#rrggbb\""
+                      },
+                      "opacity": {
+                        "type": "number",
+                        "x-kind": "number",
+                        "description": "0 (clear) to 1 (opaque)"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "color",
+                      "opacity"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "x-kind": "nullable"
+              },
+              "faces": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "face": {
+                      "type": "number",
+                      "x-kind": "number"
+                    },
+                    "appearance": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+                        },
+                        "color": {
+                          "type": "string",
+                          "x-kind": "text",
+                          "description": "\"#rrggbb\""
+                        },
+                        "opacity": {
+                          "type": "number",
+                          "x-kind": "number",
+                          "description": "0 (clear) to 1 (opaque)"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "color",
+                        "opacity"
+                      ],
+                      "x-kind": "object"
+                    }
+                  },
+                  "required": [
+                    "face",
+                    "appearance"
+                  ],
+                  "x-kind": "object"
+                },
+                "x-kind": "array"
+              }
+            },
+            "required": [
+              "name",
+              "appearance",
+              "faces"
+            ],
+            "x-kind": "object"
+          }
+        },
+        "required": [
+          "in_design",
+          "bodies",
+          "faces",
+          "components"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.paint": {
+      "canonicalId": "appearance.paint",
+      "toolName": "appearance_paint",
+      "method": "ops.appearance.paint",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "appearance": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      },
+                      {
+                        "type": "number",
+                        "x-kind": "number"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "items": false,
+                    "x-kind": "tuple"
+                  }
+                ],
+                "x-kind": "union",
+                "description": "a colour: \"#rrggbb\" or [r, g, b] with values 0–255"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "opacity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "boolean",
+                "x-kind": "flag",
+                "description": "true ends the paint tool"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "look": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+              },
+              "color": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "\"#rrggbb\""
+              },
+              "opacity": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "0 (clear) to 1 (opaque)"
+              }
+            },
+            "required": [
+              "name",
+              "color",
+              "opacity"
+            ],
+            "x-kind": "object"
+          },
+          "done": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "true: the paint tool ends"
+          }
+        },
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.paste": {
+      "canonicalId": "appearance.paste",
+      "toolName": "appearance_paste",
+      "method": "ops.appearance.paste",
+      "namespace": "appearance",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
+    "appearance.pick_up": {
+      "canonicalId": "appearance.pick_up",
+      "toolName": "appearance_pick_up",
+      "method": "ops.appearance.pickUp",
+      "namespace": "appearance",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "body-ref",
+                        "description": "a body's name"
+                      }
+                    },
+                    "required": [
+                      "body"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "body-ref",
+                        "description": "a body's name"
+                      },
+                      "face": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000,
+                        "x-kind": "count",
+                        "description": "the face's zero-based index"
+                      }
+                    },
+                    "required": [
+                      "body",
+                      "face"
+                    ],
+                    "x-kind": "object"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "component": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "x-kind": "text",
+                        "description": "a component by name or id"
+                      }
+                    },
+                    "required": [
+                      "component"
+                    ],
+                    "x-kind": "object"
+                  }
+                ],
+                "x-kind": "union"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "look": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "the library appearance's name, or the look's label (`Custom` for a plain colour)"
+              },
+              "color": {
+                "type": "string",
+                "x-kind": "text",
+                "description": "\"#rrggbb\""
+              },
+              "opacity": {
+                "type": "number",
+                "x-kind": "number",
+                "description": "0 (clear) to 1 (opaque)"
+              }
+            },
+            "required": [
+              "name",
+              "color",
+              "opacity"
+            ],
+            "x-kind": "object"
+          },
+          "tool": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "\"pick_up\" without a target: the app starts its pick-up tool"
+          }
+        },
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
+    "appearance.replace": {
+      "canonicalId": "appearance.replace",
+      "toolName": "appearance_replace",
+      "method": "ops.appearance.replace",
+      "namespace": "appearance",
+      "effects": "mutating",
+      "batchable": true,
+      "supportedVariants": [],
+      "rejectedModes": [],
+      "dependencies": [],
+      "paramsSchema": null,
+      "resultSchema": null,
+      "authored": false
+    },
     "assembly.bom": {
       "canonicalId": "assembly.bom",
       "toolName": "assembly_bom",
@@ -5049,6 +6372,7 @@
         "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)",
         "product data: part number, description and revision from the design's properties, each component's in an assembly, or the one component's (NuoCAD's)",
         "surface bodies as named surface models",
+        "the looks the bodies and faces show, as named colours with their opacity",
         "a design with components as an assembly (a product per component, a placement per occurrence)",
         "structure: products",
         "instance_suffix",
@@ -5525,7 +6849,8 @@
         "surface bodies (shells in no solid)",
         "an assembly's products as nested components, a repeated part as one component with several placements",
         "flatten",
-        "the top product's part number, description and revision as the component's part properties (NuoCAD's)"
+        "the top product's part number, description and revision as the component's part properties (NuoCAD's)",
+        "the file's colours of each body and face, with their opacity and name"
       ],
       "rejectedModes": [
         "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",

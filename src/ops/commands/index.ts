@@ -3,6 +3,7 @@
 // imports it). The map by id lives here rather than in registry.ts, which the definitions import.
 
 import { extensionError, type AnyCommandDef, type ExtensionDef } from "../registry.js";
+import { appearanceChain, appearanceCopy, appearanceFavorite, appearanceLibrary, appearanceList, appearancePaint, appearancePickUp } from "./appearance.js";
 import { componentList } from "./component.list.js";
 import { componentProperties } from "./component.properties.js";
 import { componentMetadata } from "./component.metadata.js";
@@ -52,6 +53,13 @@ export const DEFINITIONS: readonly AnyCommandDef[] = [
   componentMetadata,
   assemblyBom,
   occurrenceProperties,
+  appearanceLibrary,
+  appearanceList,
+  appearanceChain,
+  appearanceCopy,
+  appearancePickUp,
+  appearancePaint,
+  appearanceFavorite,
 ];
 
 const registry = new Map<string, AnyCommandDef>(DEFINITIONS.map((d) => [d.id, d]));

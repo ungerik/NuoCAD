@@ -16,6 +16,7 @@ import { checkCommand, describeCommand, listCommandSummaries, registryCount } fr
 import type { BodyView, Mutation, OpCall, PickRef, PreviewSnapshot, Pushed, ReplayEntry, Request, Response, Snapshot } from "./protocol.js";
 import { errorText } from "../util/error.js";
 import type { StepResult } from "../ops/replay.js";
+import type { Look } from "../ops/appearance.js";
 import { applyDir, applyPoint, IDENTITY_MAT, isIdentityMat, placeFrame, placeTessellation, type Mat34 } from "../geom/placement.js";
 
 /** Display tolerance in mm: fine enough for a part on screen, coarse enough to mesh a fillet quickly. */
@@ -31,6 +32,8 @@ export class RuntimeSession {
   held = new Set<string>();
   /** This client's active component (session state, isolated from other connected clients). */
   activeComponent: string = ROOT_COMPONENT;
+  /** The look this client's appearance.copy kept for its appearance.paste (upstream's clipboard is the app's). */
+  lookClipboard: Look | null = null;
   /** The assets this client added (asset.add) and has not let go (asset.drop), with the document they went into:
    *  let go when the client disconnects, so a client gone mid-call leaves no add counted (AssetStore.release). */
   readonly adds: { readonly asset: string; readonly document: number }[] = [];
@@ -122,6 +125,10 @@ export class CadRuntime {
    *  is pushed the new revision. */
   handle(req: Request, session: RuntimeSession = this.primary): Response {
     const before = this.changeKey;
+    // The session's clipboard on the documents that answer it, and what a copy left there kept as its own.
+    const given = session.lookClipboard;
+    const views = [this._ops, this.viewFor(session)];
+    for (const o of views) o.lookClipboard = given;
     let res: Response;
     try {
       res = this.answer(req, session);
@@ -129,6 +136,8 @@ export class CadRuntime {
       this.forgetHeld(session); // what the client holds is unknown now
       res = { kind: "failed", error: internal(errorText(e)) };
     }
+    const copied = views.find((o) => o.lookClipboard !== given);
+    if (copied) session.lookClipboard = copied.lookClipboard;
     const after = this.changeKey;
     if (after.revision !== before.revision || after.document !== before.document) this.pushExcept(session, { kind: "revision", ...after });
     return res;
@@ -395,7 +404,7 @@ export class CadRuntime {
         const placed = isIdentityMat(world)
           ? { faces, edges, vertices }
           : { faces: faces.map((f) => placedRef(f, world)), edges, vertices: vertices.map((v) => ({ ...v, point: applyPoint(world, v.point) })) };
-        return { name: b.name, step: b.step, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}) };
+        return { name: b.name, step: b.step, meshId: id, ...placed, ...(isMeshBody(b.body) ? { mesh: true as const } : {}), ...(b.component !== undefined ? { component: b.component } : {}), ...(k > 0 ? { placement: k } : {}), ...(b.looks ? { looks: b.looks } : {}) };
       });
     });
     if (commit) session.held = ids;

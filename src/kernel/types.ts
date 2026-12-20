@@ -275,7 +275,7 @@ export type StepFrame = "file" | "part";
  *  products placed in it, each by index into the list, a rigid row-major 3×4 matrix in mm and the instance's name. */
 export interface StepProduct {
   readonly name: string;
-  readonly bodies: readonly { readonly name: string; readonly body: Body }[];
+  readonly bodies: readonly StepBody[];
   readonly children: readonly { readonly product: number; readonly placement: readonly number[]; readonly name: string }[];
 }
 
@@ -284,6 +284,20 @@ export interface StepProduct {
 export interface StepRead {
   readonly shapes: readonly StepShape[];
   readonly leftOut: number;
+}
+
+/** A colour as a STEP export writes it: `#rrggbb` (sRGB) and an opacity from 0 (clear) to 1. */
+export interface StepLook {
+  readonly color: string;
+  readonly opacity: number;
+}
+
+/** A body a STEP export writes: its name, its look (absent: none) and its faces' own looks by face index. */
+export interface StepBody {
+  readonly name: string;
+  readonly body: Body;
+  readonly look?: StepLook | null;
+  readonly faces?: readonly (readonly [number, StepLook])[];
 }
 
 /** Which way up a STEP file is: `z`, as NuoCAD is (its axes kept), or `y` (turned a quarter turn about X, Y becoming Z). */
@@ -386,7 +400,7 @@ export interface GeometryKernel {
   /** STEP text (AP242, mm) of `bodies` as named solids (or surface models) of one product named `product` (OCCT
    *  STEPCAFControl_Writer), the flat structure of upstream's step_export_bodies. The header is OCCT's: the caller writes
    *  its own (src/ops/step.ts). */
-  writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string;
+  writeStep(product: string, bodies: readonly StepBody[]): string;
   /** STEP text (AP242, mm) of an assembly (OCCT STEPCAFControl_Writer with XCAF components): `products[root]` and the
    *  products placed in it, each product written once however often it is placed, each placement a
    *  NEXT_ASSEMBLY_USAGE_OCCURRENCE named after its instance. A product with bodies and children holds its bodies as a

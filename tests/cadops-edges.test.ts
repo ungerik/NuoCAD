@@ -271,6 +271,9 @@ describe("execute as the generic entry", () => {
       "component.move_features",
       "component.move_bodies",
       "component.metadata.set",
+      "appearance.assign",
+      "appearance.paste",
+      "appearance.replace",
       "occurrence.copy",
       "occurrence.move",
       "occurrence.ground",
@@ -296,6 +299,13 @@ describe("execute as the generic entry", () => {
       "component.metadata",
       "assembly.bom",
       "occurrence.properties",
+      "appearance.library",
+      "appearance.list",
+      "appearance.chain",
+      "appearance.copy",
+      "appearance.pick_up",
+      "appearance.paint",
+      "appearance.favorite",
     ]);
     expect(commands.find((c) => c.id === "sketch.constraint.horizontal_vertical")).toEqual({ id: "sketch.constraint.horizontal_vertical", method: "ops.sketch.constraintHorizontalVertical", toolName: "sketch_constraint_horizontal_vertical" });
     expect(commands.find((c) => c.id === "sketch.rectangle.two_point")).toEqual({ id: "sketch.rectangle.two_point", method: "ops.sketch.rectangleTwoPoint", toolName: "sketch_rectangle_two_point" });
