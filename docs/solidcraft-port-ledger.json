@@ -6231,11 +6231,11 @@
       "id": "Loft",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.loft",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by solid.loft; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "MeshConvert",
@@ -6301,11 +6301,11 @@
       "id": "Patch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.patch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.patch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Pattern",
@@ -6361,21 +6361,21 @@
       "id": "ReverseNormal",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.reverse_normal",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.reverse_normal; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Revolve",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#solid.revolve",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by solid.revolve; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Rib",
@@ -6451,51 +6451,51 @@
       "id": "Stitch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.stitch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.stitch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceBlend",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.blend",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.blend; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceBoundary",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.boundary",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.boundary; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceChamfer",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.chamfer",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.chamfer; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceExtend",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.extend",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.extend; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceExtrude",
@@ -6511,41 +6511,41 @@
       "id": "SurfaceFair",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.fair",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): replayed by surface.fair; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceFillet",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.fillet",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.fillet; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceLoft",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.loft",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by surface.loft; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceMatch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.match",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T5): replayed by surface.match; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceMidsurface",
@@ -6571,21 +6571,21 @@
       "id": "SurfaceNetwork",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.boundary",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.boundary (its network form: u-curves crossed by v-curves); params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceOffset",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.offset",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.offset; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceRebuild",
@@ -6601,51 +6601,51 @@
       "id": "SurfaceRevolve",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.revolve",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by surface.revolve; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceRuled",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.ruled",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T4): replayed by surface.ruled; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceSweep",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.sweep",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T3): replayed by surface.sweep; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceTrim",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.trim",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.trim; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "SurfaceUntrim",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.untrim",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T2): replayed by surface.untrim; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "Sweep",
@@ -6711,11 +6711,11 @@
       "id": "Unstitch",
       "kind": "featureKind",
       "source": "crates/doc/src/document.rs:1358",
-      "target": null,
-      "status": "not_started",
-      "lastReconciled": null,
+      "target": "src/ops/replay.ts#surface.unstitch",
+      "status": "ported",
+      "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": ""
+      "notes": "b01cd9515700: 2026-12-20 (surfaces T1): replayed by surface.unstitch; params, roles and refusals on the command's row and in docs/plans/2026-12-07-surfaces.md"
     },
     {
       "id": "tests/oracle/01-box",

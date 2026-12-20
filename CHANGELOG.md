@@ -32,6 +32,9 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
   face by its role (`f1`). `tests/surface-step.test.ts` and the recorded session `tests/sessions/surface-step`.
 - **Fixed in review:** `surface.match` replays a step without an order as g1, the only order built, and has its own
   timeline icon; a surface tool's amend is built once on trial before it lands, as its first landing is.
+- **Ledger and docs:** the 22 feature kinds of slices T1 to T5 (`Revolve`, `Loft`, `Sweep`, `Patch`, `Stitch`, the
+  `Surface*` kinds but morph, midsurface and rebuild) are `ported`, as S1 and S2 marked theirs; the README, `docs/cad-api.md`,
+  the porting guide's §6, §9 and §16 and the extensions plan's K1 and K3 name what landed.
 - **Tests and sessions:** `tests/fair.test.ts` (upstream's fairing oracles), `tests/surface-fair.test.ts`,
   `tests/surface-match.test.ts` (upstream's skirt and cylinder at g1), the recorded sessions
   `tests/sessions/surface-fair` and `tests/sessions/surface-match`, the demo `demos/fairing-and-matching` (Surface

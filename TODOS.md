@@ -39,7 +39,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   commits of "Sketch-tool UI commits triaged at 578451de".
 
   **Solid commands (`src/kernel/**`, `src/ops/cadops.ts`, `src/ops/commands/**`), one after the other:** K1 to K3 of
-  the extensions plan (loft, `solid.mirror` and revolve; extrude, fillet and the booleans exist: `solid.combine` and
+  the extensions plan (`solid.mirror` and the point-list loft; `solid.loft` and `solid.revolve` landed 2026-12-20 with
+  slice T3 of the surfaces plan; extrude, fillet and the booleans exist: `solid.combine` and
   the extrude's join, cut and intersect landed 2026-12-13, seam `GeometryKernel.boolean`); K4 (`solid.hole`, landed
   2026-12-18 with both face-point and sketch-point placement); the extrude extents above; M2 (`MeshBody`,
   `MeshSurface`), which also touches `src/runtime/protocol.ts`. M4 (mesh export, `file.save_mesh`) is done for STL

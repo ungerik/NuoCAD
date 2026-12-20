@@ -505,7 +505,8 @@ export interface GeometryKernel {
   /** A body's faces taken apart (upstream unstitch): the faces listed (by index; every face for "all") taken out into
    *  one surface body, each face a sheet of its own in it (owner, 2026-12-20: one body per step, where upstream makes one
    *  per face), and the faces left one surface body (null when none is left). A solid comes apart into surfaces. Faces
-   *  and edges keep their roles; an edge two faces shared and the cut left open keeps its role on both sides. */
+   *  and edges keep their roles, but only an edge already open in the source keeps its name: an edge the cut opens is
+   *  named `open:<face>` on each side, so the two bodies never share an edge's role. */
   unstitch(source: NamedBody, faces: readonly number[] | "all"): { taken: { body: Body; topology: Topology }; rest: { body: Body; topology: Topology } | null };
   /** A surface body with the listed faces turned over (upstream reverse_faces): their normals point the other way. A
    *  solid is refused (its faces face out). Roles are kept. */
