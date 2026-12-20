@@ -1,0 +1,19 @@
+{
+  "description": "The 3D half of sketch Move/Copy (step W2 of docs/plans/2026-12-18-3d-sketches.md, upstream b01cd951 sketch_spatial_move.rs): in a flat sketch a dimensioned rectangle is turned up off its plane by the world form, its four sides becoming joined 3D lines under their own ids and its dimension released; a circle copied off the plane keeps its exact shape; a world turn about the sketch normal stays a planar move; a world move with a refused companion key changes nothing; then, the sketch now 3D, a line lifted by the planar form's z and a drawn point of the rail moved; undo and redo.",
+  "calls": [
+    { "intent": "a sketch on XY", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "Frame" } } },
+    { "intent": "a rectangle", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [20, 10] } } },
+    { "intent": "its width", "call": { "op": "sketch.edit", "command": "sketch.dimension", "params": { "entities": ["l1"], "value": 20 } } },
+    { "intent": "a circle beside it", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [50, 10], "radius": 4 } } },
+    { "intent": "a line kept in the plane", "call": { "op": "sketch.edit", "command": "sketch.line", "params": { "points": [[0, 30], [10, 30]] } } },
+    { "intent": "the rectangle stood up on the XZ plane", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["l1", "l2", "l3", "l4"], "spatial": { "center": [0, 0, 0], "rotation": [90, 0, 0], "translate": [3, 4, 5] } } } },
+    { "intent": "a copy of the circle tilted up", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["c1"], "copy": true, "spatial": { "rotation": [90, 0, 0], "translate": [3, 4, 5] } } } },
+    { "intent": "the line turned in its plane", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["l5"], "spatial": { "center": [0, 30, 0], "rotation": [0, 0, 90], "translate": [5, 0, 0] } } } },
+    { "intent": "a world move with a planar shift too (refused)", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["l5"], "translate": [1, 0], "spatial": { "translate": [0, 0, 1] } } }, "refused": "BadParams" },
+    { "intent": "the line lifted above the plane", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["l5"], "translate": [0, 5], "z": 8 } } },
+    { "intent": "a corner of the frame pulled out", "call": { "op": "sketch.edit", "command": "sketch.move", "params": { "entities": ["l1@0"], "spatial": { "translate": [0, -6, 0] } } } },
+    { "intent": "undo the pull", "call": { "op": "undo" } },
+    { "intent": "redo the pull", "call": { "op": "redo" } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } }
+  ]
+}

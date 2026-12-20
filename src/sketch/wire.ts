@@ -9,7 +9,7 @@
 // never reads wires; the 3D solver (wire_solve.rs) is step W4 of the plan, so until then a wire stays where it was drawn.
 
 import type { Vec3 } from "../geom/types.js";
-import { arcFrom3Points, arcPolyline, controlPolyline, dist3, fitPolyline, inRange3, MAX_FIT_POINTS, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type WireArc } from "./wireGeom.js";
+import { arcFrom3Points, arcPolyline, controlPolyline, dist3, exactPolyline, exactValid, fitPolyline, inRange3, mapExact, MAX_FIT_POINTS, MAX_WIRE_POINTS, MIN_CONTROL_POINTS, type Motion, type WireArc, type WireExact } from "./wireGeom.js";
 import type { SketchModel } from "./model.js";
 
 /** The coordinates a wire's points are in (upstream WireSpace): every drawn wire is the component's. */
@@ -26,6 +26,9 @@ export interface SketchWire {
   arc?: WireArc;
   /** A control point spline of this degree over its fit points. */
   readonly control?: { readonly degree: number };
+  /** A planar curve moved off its plane (sketch.move `spatial`): its exact pieces, and no fit points, so no 3D
+   *  constraint holds it and nothing joins its ends (upstream Wire.exact). A promoted line has two fit points instead. */
+  exact?: WireExact[];
 }
 
 /** A fit point of a drawn wire (upstream WirePoint). */
@@ -180,11 +183,86 @@ export function removeWires(m: SketchModel, ids: ReadonlySet<string>, constraint
   if (m.wireConstraints?.length === 0) delete m.wireConstraints;
 }
 
+/** The polyline of a wire, made from its exact pieces, its drawn arc, its control points or its fit points. */
+export function wirePolyline(w: Pick<SketchWire, "fit" | "arc" | "control" | "exact">): Vec3[] {
+  if (w.exact?.length) return exactPolyline(w.exact);
+  if (w.arc) {
+    const a = arcFrom3Points(w.fit[0]!, w.fit[1]!, w.fit[2]!);
+    if (!a) throw new RangeError("invalid value: the three points of a 3D arc must differ and not be collinear");
+    return arcPolyline(a);
+  }
+  return w.control ? drawnControl(w.fit, w.control.degree) : drawnPolyline(w.fit);
+}
+
+/** The wire moved by `f` (upstream Wire::map): its fit points, its drawn arc and its exact pieces; its polyline made again. */
+export function mapWire(w: SketchWire, f: Motion): SketchWire {
+  const fit = w.fit.map(f.point);
+  const exact = w.exact?.map((e) => mapExact(e, f));
+  const arc = w.arc ? (arcFrom3Points(fit[0]!, fit[1]!, fit[2]!) ?? undefined) : undefined;
+  const moved: SketchWire = { id: w.id, pts: [], space: w.space, fit, ...(arc ? { arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}), ...(exact ? { exact } : {}) };
+  moved.pts = wirePolyline(moved);
+  return moved;
+}
+
+/** A wire a spatial move placed (sketch.move `spatial`): a promoted line or point by its fit points, any other promoted
+ *  curve by its exact pieces, a copied 3D curve as its source was; its polyline made again. */
+export function addMovedWire(m: SketchModel, w: SketchWire): SketchWire {
+  const placed: SketchWire = { id: w.id, pts: [], space: "component", fit: w.fit.map((p) => [p[0], p[1], p[2]] as Vec3), ...(w.arc ? { arc: w.arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}), ...(w.exact?.length ? { exact: structuredClone(w.exact) } : {}) };
+  placed.pts = wirePolyline(placed);
+  if (!placed.pts.every(inRange3) || !placed.fit.every(inRange3)) throw new RangeError("invalid value: 3D point out of range");
+  checkBudget(m, placed.pts.length + placed.fit.length);
+  (m.wires ??= []).push(placed);
+  return placed;
+}
+
+/**
+ * Upstream move_drawn_points: each fit point (`wire`, `index`) goes to `to`, read before any moves; a place named twice
+ * moves once (to its first target); every drawn fit point at the same place (within MEET) moves with it, on wires not
+ * named too, so joined ends stay joined. The polylines are made again.
+ */
+export function moveDrawnPoints(m: SketchModel, moves: readonly { wire: string; index: number; to: Vec3 }[]): void {
+  const targets: { from: Vec3; to: Vec3 }[] = [];
+  for (const mv of moves) {
+    const w = wireById(m, mv.wire);
+    const from = w?.fit[mv.index];
+    if (!from) throw new RangeError(`\`${mv.wire}\` has no drawn point ${mv.index}`);
+    if (!targets.some((t) => dist3(t.from, from) < MEET)) targets.push({ from, to: mv.to });
+  }
+  const touched = new Set<string>();
+  for (const w of wiresOf(m)) {
+    w.fit = w.fit.map((q) => {
+      const t = targets.find((x) => dist3(x.from, q) < MEET);
+      if (!t) return q;
+      touched.add(w.id);
+      return [t.to[0], t.to[1], t.to[2]];
+    });
+  }
+  for (const w of wiresOf(m)) {
+    if (!touched.has(w.id)) continue;
+    if (w.arc) {
+      const a = arcFrom3Points(w.fit[0]!, w.fit[1]!, w.fit[2]!);
+      if (!a) throw new RangeError(`\`${w.id}\`'s three points would no longer make an arc`);
+      w.arc = a;
+    }
+    w.pts = wirePolyline(w);
+  }
+}
+
 /** A wire as a step recorded it (sketchops.ts SketchDecision), checked as upstream validate_wires checks a saved one;
- *  its polyline is made again from its fit points. */
+ *  its polyline is made again from its fit points or exact pieces. */
 export function placeWire(m: SketchModel, w: SketchWire, taken: (id: string) => boolean): void {
   const bad = () => new RangeError("invalid value: 3D curve arrays, ids or point bounds are invalid");
-  if (w === null || typeof w !== "object" || typeof w.id !== "string" || !/^[qw][1-9][0-9]*$/.test(w.id) || taken(w.id)) throw bad();
+  if (w === null || typeof w !== "object" || typeof w.id !== "string" || !/^[a-z]+[1-9][0-9]*$/.test(w.id) || taken(w.id)) throw bad();
+  const exact: unknown = w.exact;
+  if (exact !== undefined) {
+    if (!Array.isArray(exact) || exact.length === 0 || exact.length > MAX_FIT_POINTS || !exact.every((e) => exactValid(e as WireExact))) throw bad();
+    if (w.space !== "component" || !Array.isArray(w.fit) || w.fit.length !== 0 || w.arc !== undefined || w.control !== undefined) throw bad();
+    const pts = exactPolyline(exact as WireExact[]);
+    if (pts.length > MAX_WIRE_POINTS || !pts.every(inRange3)) throw bad();
+    checkBudget(m, pts.length);
+    (m.wires ??= []).push({ id: w.id, pts, space: "component", fit: [], exact: structuredClone(exact as WireExact[]) });
+    return;
+  }
   if (w.space !== "component" || !Array.isArray(w.fit) || w.fit.length === 0 || w.fit.length > MAX_FIT_POINTS || !w.fit.every(inRange3)) throw bad();
   let pts: Vec3[];
   let arc: WireArc | undefined;
@@ -198,7 +276,6 @@ export function placeWire(m: SketchModel, w: SketchWire, taken: (id: string) => 
     pts = drawnControl(w.fit, w.control.degree);
   } else pts = drawnPolyline(w.fit);
   if (pts.length > MAX_WIRE_POINTS) throw bad();
-  if ((w.id[0] === "q") !== (w.fit.length === 1 && !arc && w.control === undefined)) throw bad();
   checkBudget(m, pts.length + w.fit.length);
   const fit = w.fit.map((p) => [p[0], p[1], p[2]] as Vec3);
   (m.wires ??= []).push({ id: w.id, pts, space: "component", fit, ...(arc ? { arc } : {}), ...(w.control ? { control: { degree: w.control.degree } } : {}) });

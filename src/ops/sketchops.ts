@@ -96,7 +96,9 @@ import {
 } from "../sketch/model.js";
 import { errorText } from "../util/error.js";
 import type { Frame, Vec3 } from "../geom/types.js";
-import { frameLocal } from "../geom/frame.js";
+import { frameLocal, framePoint } from "../geom/frame.js";
+import { liftMove, readSpatial, spatialMove, type SpatialMoved } from "../sketch/spatialMove.js";
+import { spatialMotion, type Motion } from "../sketch/wireGeom.js";
 import { addDrawnArc, addDrawnControl, addDrawnWire, joinDrawnEnds, NEEDS_3D, placeWire, placeWireConstraint, removeWires, wireById, wireConstraintsOf, wiresOf, type SketchWire, type WireConstraint } from "../sketch/wire.js";
 import { inRange3, MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
 
@@ -141,6 +143,8 @@ export interface SketchEdit {
   readonly pattern?: PatternMade;
   /** sketch.pattern.*: the step made a new pattern (its id is minted, so an amended step takes its earlier one back). */
   readonly mintedPattern?: boolean;
+  /** sketch.move `spatial`: the 3D curves it moved or made, the planar entities it promoted and the constraints it let go. */
+  readonly spatial?: SpatialMoved;
 }
 
 /** sketch.trim.path's reply (upstream TrimPathResult): `trimmed` names each curve cut back (or `deleted`, one nothing
@@ -210,7 +214,7 @@ export const SKETCH_EDIT_KEYS = {
   "sketch.chamfer.distance_angle": ["point", "points", "a", "b", "distance", "angle", "sketch"],
   "sketch.rectangle.rounded": ["p0", "p1", "radius", "construction", "connect", "sketch"],
   "sketch.mirror": ["entities", "line", "sketch"],
-  "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "sketch"],
+  "sketch.move": ["entities", "translate", "angle", "center", "copy", "rotate_constraints", "z", "spatial", "sketch"],
   "sketch.project": ["refs", "projection_link", "construction", "sketch"],
   "sketch.intersect": ["refs", "projection_link", "construction", "sketch"],
   "sketch.include_3d": ["refs", "construction", "sketch"],
@@ -354,7 +358,8 @@ export const MIN_TYPED_LENGTH = 1e-9;
 
 /** Whether the edit may mint ids: construction switches, deletes, drags and unfixing act on what their params name. */
 export function mints(command: SketchStepCommand, p: Record<string, unknown>): boolean {
-  if (command === "sketch.move") return p["copy"] === true;
+  // A world move (`spatial`) mints the joints of the 3D curves it makes.
+  if (command === "sketch.move") return p["copy"] === true || p["spatial"] !== undefined || (p["z"] !== undefined && p["z"] !== 0);
   // A drag mints only the constraint of the snap it let go on.
   if (command === "sketch.drag") return p["constraint"] !== undefined && p["constraint"] !== null;
   return command !== "sketch.construction" && command !== "sketch.toggle_driven" && command !== "sketch.delete" && command !== "sketch.break_link" && command !== "sketch.options" && !(command === "sketch.constraint.fix" && p["fixed"] === false);
@@ -372,6 +377,8 @@ const RERUNS: ReadonlySet<string> = new Set(["sketch.trim", "sketch.trim.path", 
 function decides(command: SketchStepCommand, p: Record<string, unknown>): boolean {
   if (command === "sketch.drag") return mints(command, p);
   if (RERUNS.has(command) || isPatternEdit(command, p)) return false;
+  // A move changes what is there, so it moves again on every replay; a copy adds, and records what it added.
+  if (command === "sketch.move" && p["copy"] !== true) return false;
   return mints(command, p) && !(command === "sketch.constraint.fix" && p["fixed"] !== true);
 }
 
@@ -381,7 +388,8 @@ export function decisionOf(command: SketchStepCommand, p: Record<string, unknown
   const old = new Set([...before.points, ...before.curves, ...before.constraints, ...(before.wires ?? []), ...(before.wireConstraints ?? [])].map((x) => x.id));
   const made = <T extends { id: string }>(xs: readonly T[]) => structuredClone(xs.filter((x) => !old.has(x.id)));
   const constraints = made(after.constraints);
-  const wires = made(after.wires ?? []);
+  // A wire is recorded without its polyline: a replay makes it again from the fit points or exact pieces (placeWire).
+  const wires = made(after.wires ?? []).map(({ pts: _pts, ...w }) => w as SketchWire);
   const wireConstraints = made(after.wireConstraints ?? []);
   const hadLinks = new Set(linksOf(before).map((l) => l.id));
   const links = structuredClone(linksOf(after).filter((l) => !hadLinks.has(l.id)));
@@ -492,6 +500,8 @@ export function applyDecision(command: SketchStepCommand, p: Record<string, unkn
   if ((wires !== undefined && !Array.isArray(wires)) || (wireCons !== undefined && !Array.isArray(wireCons))) throw new RangeError("the recorded 3D curves and 3D constraints must be lists");
   for (const w of (wires ?? []) as SketchWire[]) placeWire(m, w, (id) => idTaken(m, id));
   for (const c of (wireCons ?? []) as WireConstraint[]) placeWireConstraint(m, c, (id) => idTaken(m, id));
+  // A world copy off the plane turned the sketch 3D (spatialMove.ts); its decision records the 3D curves it made.
+  if (command === "sketch.move" && p["spatial"] !== undefined && (wires as unknown[] | undefined)?.length) m.view = { ...m.view, three_d: true };
   followAnchors(m, d.anchors, d.points.map((q) => q.id));
   if (d.links?.length) {
     m.links = [...linksOf(m), ...structuredClone(d.links)];
@@ -879,12 +889,12 @@ function renamePattern(p: SketchPattern, id: (x: string) => string): SketchPatte
  *  of it (Mirror, Move with copy) is built as new, normal geometry. `read`: the references a Project, Intersect or Include 3D step
  *  reads, as replay read them. `redundant`: what the last solve of `m` named redundant, when it held (a drag then skips
  *  finding them again, dragEntity). */
-export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame): SketchEdit {
+export function applySketchEdit(command: SketchStepCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
   if (command === "canvas.to_sketch") return applyTraced(p, m);
   const action = KEEPS_LINKS[command];
   // Snapshotted only for the edits that may not change linked geometry.
   const linked = action && linksOf(m).length ? new Map([...m.curves.filter((c) => c.link !== undefined).map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.filter((q) => q.link !== undefined).map((q) => [q.id, JSON.stringify(q)] as const)]) : null;
-  const edit = applyEdit(command, p, m, solve, read, redundant, owner);
+  const edit = applyEdit(command, p, m, solve, read, redundant, owner, plane);
   if (linked) {
     const now = new Map([...m.curves.map((c) => [c.id, JSON.stringify({ ...c, construction: false })] as const), ...m.points.map((q) => [q.id, JSON.stringify(q)] as const)]);
     const changed = [...linked].find(([id, was]) => now.get(id) !== was);
@@ -893,7 +903,7 @@ export function applySketchEdit(command: SketchStepCommand, p: Record<string, un
   return edit;
 }
 
-function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame): SketchEdit {
+function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: SketchModel, solve?: Solve, read?: ReadRefs, redundant?: readonly string[], owner?: Frame, plane?: Frame): SketchEdit {
   const before = sketchIds(m);
   const first = m.points.length;
   const created = (): Created => createdBetween(before, m);
@@ -1489,46 +1499,59 @@ function applyEdit(command: SketchEditCommand, p: Record<string, unknown>, m: Sk
       return { created: created(), strict: false };
     }
     case "sketch.move": {
-      // Upstream move_copy: turn by `angle` (degrees) about `center` (default the sketch origin), then move by
-      // `translate`; with `copy` the turned and moved copies are added and the entities stay.
-      const ids = p["entities"];
-      if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
-      const names = ids.map((id, i) => str(id, `entities[${i}]`));
-      const t: Vec2 = p["translate"] === undefined ? [0, 0] : vec2(p["translate"], "translate");
-      const deg = p["angle"] === undefined ? 0 : p["angle"];
-      if (typeof deg !== "number" || !Number.isFinite(deg)) throw new RangeError("angle must be a number of degrees");
-      const c: Vec2 = p["center"] === undefined ? [0, 0] : typeof p["center"] === "string" ? pointById(m, pointRef(m, p["center"], "center")).pos : vec2(p["center"], "center");
-      const angle = (deg * Math.PI) / 180;
-      if (Math.hypot(t[0], t[1]) < 1e-12 && Math.abs(angle) < 1e-12) throw new RangeError("give a move (translate) or a turn (angle)");
-      const f = rigid([c[0], c[1]], angle, t);
-      if (p["copy"] === true) {
-        const { curves, points } = entitiesOf(m, names);
-        copyThrough(m, curves, points, f, false, () => false, 1);
+      // The world form (sketch.move `spatial`, spatialMove.ts): its planar shortcut runs the planar move below.
+      if (readSpatial(p)) {
+        const s = readSpatial(p)!;
+        const at = plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
+        const world = spatialMotion(s.center, s.rotation, s.translate);
+        // Wires are kept in the component's coordinates: the world motion is taken there (upstream inverse_owner_frame).
+        const motion = owner ? inComponent(owner, world) : world;
+        const local = owner ? componentPlane(owner, at) : at;
+        const moved = spatialMove(m, p, {
+          plane: local,
+          motion,
+          planar: (q) => void planarMove(m, q),
+          remove: (ids) => {
+            deleteEntities(m, ids);
+            pruneLinks(m);
+            pruneOffsets(m);
+          },
+          fresh: (prefix) => fresh(m, prefix),
+        });
+        return { created: created(), strict: false, spatial: moved };
+      }
+      if (p["z"] !== undefined) {
+        // In a 3D sketch the planar form also moves along the sketch normal (upstream move_copy_in_plane's `z`).
+        const z = p["z"];
+        if (typeof z !== "number" || !Number.isFinite(z) || Math.abs(z) > 1e6) throw new RangeError("`z` must be a distance in mm");
+        const at = plane ?? { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] };
+        const motion = planarMotion(m, p);
+        const copy = p["copy"] === true;
+        const { z: _z, ...flat } = p;
+        liftMove(m, p, z, {
+          plane: owner ? componentPlane(owner, at) : at,
+          f: motion.f,
+          threeD: isThreeD(m),
+          fresh: (prefix) => fresh(m, prefix),
+          remove: (ids) => {
+            deleteEntities(m, ids);
+            pruneLinks(m);
+            pruneOffsets(m);
+          },
+          planar: (entities) => {
+            const was = sketchIds(m);
+            const picked = entitiesOf(m, [...entities]);
+            if (!motion.still) planarMove(m, { ...flat, entities: [...entities] });
+            else if (copy) copyThrough(m, picked.curves, picked.points, (q) => q, false, () => false, 1);
+            if (!copy) return picked;
+            const made = createdBetween(was, m);
+            const onCurves = new Set(m.curves.flatMap(curvePoints));
+            return { curves: made.curves, points: made.points.filter((q) => !onCurves.has(q)) };
+          },
+        });
         return { created: created(), strict: false };
       }
-      const moving = entitiesOf(m, names);
-      refuseMovingCopies(m, moving.curves, moving.points);
-      const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
-      const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
-      const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
-      // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
-      followPatternSeeds(m);
-      // A copy moved while its seed stays goes back to its seed's image: say so rather than record a move that moves nothing
-      // (upstream's solve puts it back silently; a drag of a copy moves its seed instead). A copy moved with its seed, directly
-      // or through the seed's own pattern, goes where the seed takes it, which is not where the move would put it when the
-      // move does not commute with the pattern's turn.
-      const seedOf = new Map(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [[c.kind.q, c.kind.p] as const] : [])));
-      const still = (id: string) => {
-        const a = was.get(id), b = pointById(m, id).pos;
-        return a !== undefined && a[0] === b[0] && a[1] === b[1];
-      };
-      const back = moved.find((q) => {
-        const seed = seedOf.get(q);
-        if (seed === undefined || !still(seed)) return false;
-        const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
-        return Math.hypot(x - tx, y - ty) > 1e-6;
-      });
-      if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
+      planarMove(m, p);
       return { created: created(), strict: false };
     }
     case "sketch.project":
@@ -2866,6 +2889,71 @@ function vec3List(v: unknown, min: number): Vec3[] {
     if (!inRange3(q)) throw new RangeError("a point must be [x, y, z]");
     return [q[0], q[1], q[2]] as Vec3;
   });
+}
+
+
+/** A world motion taken into the coordinates of a component placed at `owner` (upstream inverse_owner_frame). */
+function inComponent(owner: Frame, f: Motion): Motion {
+  const point = (q: Vec3) => frameLocal(owner, f.point(framePoint(owner, q)));
+  const o = point([0, 0, 0]);
+  return { point, dir: (v) => sub3(point(v), o) };
+}
+
+/** The sketch plane (`plane`, world) in the coordinates of a component placed at `owner`. */
+function componentPlane(owner: Frame, plane: Frame): Frame {
+  const dir = (v: Vec3) => sub3(frameLocal(owner, [plane.origin[0] + v[0], plane.origin[1] + v[1], plane.origin[2] + v[2]]), frameLocal(owner, plane.origin));
+  return { origin: frameLocal(owner, plane.origin), xDir: dir(plane.xDir), yDir: dir(plane.yDir), normal: dir(plane.normal) };
+}
+
+const sub3 = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/** The planar form of sketch.move's motion: turn by `angle` (degrees) about `center` (default the sketch origin), then
+ *  move by `translate`; `still` when it moves nothing. */
+function planarMotion(m: SketchModel, p: Record<string, unknown>): { f: (q: Vec2) => Vec2; angle: number; still: boolean } {
+  const t: Vec2 = p["translate"] === undefined ? [0, 0] : vec2(p["translate"], "translate");
+  const deg = p["angle"] === undefined ? 0 : p["angle"];
+  if (typeof deg !== "number" || !Number.isFinite(deg)) throw new RangeError("angle must be a number of degrees");
+  const c: Vec2 = p["center"] === undefined ? [0, 0] : typeof p["center"] === "string" ? pointById(m, pointRef(m, p["center"], "center")).pos : vec2(p["center"], "center");
+  const angle = (deg * Math.PI) / 180;
+  return { f: rigid([c[0], c[1]], angle, t), angle, still: Math.hypot(t[0], t[1]) < 1e-12 && Math.abs(angle) < 1e-12 };
+}
+
+/** The planar form of sketch.move (upstream move_copy_in_plane): turn by `angle` (degrees) about `center`, then move by
+ *  `translate`; with `copy` the turned and moved copies are added and the entities stay. */
+function planarMove(m: SketchModel, p: Record<string, unknown>): void {
+  const ids = p["entities"];
+  if (!Array.isArray(ids) || !ids.length) throw new RangeError("entities must list sketch curves or points");
+  const names = ids.map((id, i) => str(id, `entities[${i}]`));
+  const { f, angle, still: none } = planarMotion(m, p);
+  if (none) throw new RangeError("give a move (translate) or a turn (angle)");
+  if (p["copy"] === true) {
+    const { curves, points } = entitiesOf(m, names);
+    copyThrough(m, curves, points, f, false, () => false, 1);
+    return;
+  }
+  const moving = entitiesOf(m, names);
+  refuseMovingCopies(m, moving.curves, moving.points);
+  const was = new Map(m.points.map((q) => [q.id, q.pos] as const));
+  const moved = moveInPlace(m, names, f, angle, p["rotate_constraints"] !== false);
+  const to = new Map(moved.map((q) => [q, pointById(m, q).pos] as const));
+  // Copies go where their moved seeds take them before the solve, which then keeps them (upstream follow_pattern_seeds).
+  followPatternSeeds(m);
+  // A copy moved while its seed stays goes back to its seed's image: say so rather than record a move that moves nothing
+  // (upstream's solve puts it back silently; a drag of a copy moves its seed instead). A copy moved with its seed, directly
+  // or through the seed's own pattern, goes where the seed takes it, which is not where the move would put it when the
+  // move does not commute with the pattern's turn.
+  const seedOf = new Map(m.constraints.flatMap((c) => (c.kind.kind === "pattern_point" ? [[c.kind.q, c.kind.p] as const] : [])));
+  const still = (id: string) => {
+    const a = was.get(id), b = pointById(m, id).pos;
+    return a !== undefined && a[0] === b[0] && a[1] === b[1];
+  };
+  const back = moved.find((q) => {
+    const seed = seedOf.get(q);
+    if (seed === undefined || !still(seed)) return false;
+    const [x, y] = pointById(m, q).pos, [tx, ty] = to.get(q)!;
+    return Math.hypot(x - tx, y - ty) > 1e-6;
+  });
+  if (back) throw new RangeError(`${back} is a pattern copy and follows its seed: move the seed, or drag the copy`);
 }
 
 /**

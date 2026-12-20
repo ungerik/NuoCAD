@@ -80,13 +80,14 @@ const linkSchema = object({
 
 /** A 3D curve as upstream's SketchWire lists it: how many polyline points, its ends, its arc, its control polygon. */
 const wireSchema = object({
-  id: text(undefined, "q<n> for a 3D point, w<n> for a 3D curve"),
+  id: text(undefined, "q<n> for a 3D point, w<n> for a 3D curve; a planar curve or point moved off its plane keeps its own id"),
   points: integer("how many points its polyline has"),
   start: nullable(point3(), "its first point, in the sketch's component's coordinates (world at the root)"),
   end: nullable(point3(), "its last point"),
   link: nullable(text(), "null: linked 3D curves are not ported"),
   arc: nullable(object({ center: point3(), radius: number(), start: point3(), end: point3(), sweep_deg: number("from start to end, counter-clockwise about the arc's normal") }), "an exact arc's circle; null for any other curve"),
   control: optional(object({ degree: integer(), points: array(point3()) }, "a control point spline's degree and control points")),
+  exact: optional(integer("a planar curve moved off its plane (sketch.move spatial) keeps its exact shape in this many pieces, and no fit points, so no 3D constraint holds it")),
 });
 const wireConstraintSchema = object({
   id: text(),
@@ -171,6 +172,7 @@ export function withReadFields(report: InspectReport, doc: Pick<ReadContext, "re
       link: null,
       arc: w.arc ? { center: [...w.arc.center], radius: w.arc.radius, start: [...w.arc.start], end: [...w.arc.end], sweep_deg: (arcSweep(w.arc) * 180) / Math.PI } : null,
       ...(w.control ? { control: { degree: w.control.degree, points: w.fit.map((q) => [...q] as [number, number, number]) } } : {}),
+      ...(w.exact?.length ? { exact: w.exact.length } : {}),
     })),
     wire_constraints: wireConstraintsOf(m).map((c) => ({ id: c.id, type: c.kind.type, a: { ...c.kind.a }, b: { ...c.kind.b } })),
     options: { sketch_3d: m.view?.three_d === true, grid: m.view?.hide_grid !== true },

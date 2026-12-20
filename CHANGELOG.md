@@ -4,6 +4,33 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the 3D half of sketch Move/Copy (step W2 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`.
+
+- **World Move/Copy** (`sketch.move` with `spatial: {center, rotation, translate}`, `src/sketch/spatialMove.ts`): turns
+  about world X, then Y, then Z (degrees) through `center`, then a shift. A motion that keeps the sketch plane is the
+  planar move, so constraints, dimensions and profiles stay. Any other motion makes the picked planar curves and points
+  3D curves under their own ids: a line keeps its two points (and is joined where it meets others), an arc, circle,
+  ellipse or spline keeps its exact shape (circle frames and rational Bézier pieces, plan D4) with no fit points, so
+  no 3D constraint holds it. The planar originals go, and the reply lists the constraints they took along in `released`
+  (upstream's kind names) and `removed_constraints`, and the promoted ids in `promoted`; a copy mints `w`/`q` ids and
+  keeps the originals. 3D curves and drawn points (`l1@0`) in the pick move rigidly in the same step; the sketch turns
+  3D. Refused as upstream refuses: a planar key beside `spatial`, unknown or null keys, construction, linked, offset and
+  pattern curves, fixed geometry (a copy of it is fine), a point whose curves are not picked, copying drawn points.
+- **The planar form's `z`** (in a 3D sketch): moves the picks along the sketch normal after the turn and the shift.
+  Lines, arcs (as drawn 3-point arcs), open fit point splines and lone points become drawn 3D curves under new ids; a
+  point picked on curves that are not lifted bends them; circles, ellipses, control point and closed splines and an
+  arc's centre are refused with upstream's wording; drawn 3D picks move with the rest.
+- **Replay:** a move runs again on every replay; a copy records the 3D curves it made. The memo of a 3D edit keys on
+  the sketch's plane and its component's placement.
+- **Not sent:** upstream's `curves` list (NuoCAD's reply names new 3D curves in `created.wires`), `released` and `added`
+  for the planar form, `{x, y, z}` objects for the world form's coordinates.
+- **Tests:** `tests/sketch-move-3d.test.ts` (upstream's oracles: the lifted rectangle, the in-plane shortcut, a second
+  move, the exact circle and arc, copies, fixed geometry, splines and ellipses, every `z` case, the refusals), the
+  recording `tests/sessions/sketch-move-3d`.
+
 ## Unreleased: 3D sketch curves (step W1 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:

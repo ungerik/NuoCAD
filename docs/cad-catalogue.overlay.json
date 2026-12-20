@@ -20390,7 +20390,7 @@
                   "minLength": 1,
                   "maxLength": 200,
                   "x-kind": "text",
-                  "description": "q<n> for a 3D point, w<n> for a 3D curve"
+                  "description": "q<n> for a 3D point, w<n> for a 3D curve; a planar curve or point moved off its plane keeps its own id"
                 },
                 "points": {
                   "type": "integer",
@@ -20589,6 +20589,11 @@
                   ],
                   "x-kind": "object",
                   "description": "a control point spline's degree and control points"
+                },
+                "exact": {
+                  "type": "integer",
+                  "x-kind": "integer",
+                  "description": "a planar curve moved off its plane (sketch.move spatial) keeps its exact shape in this many pieces, and no fit points, so no 3D constraint holds it"
                 }
               },
               "required": [
@@ -21419,9 +21424,13 @@
       "namespace": "sketch",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
+      "supportedVariants": [
+        "translate, angle, center: in the sketch plane",
+        "z: in a 3D sketch, along the sketch normal (lifts planar picks to 3D curves)",
+        "spatial {center, rotation, translate}: world Move/Copy, promoting planar curves to 3D curves"
+      ],
       "rejectedModes": [
-        "spatial / rotation (move planar curves into exact 3D curves, upstream 7e99baf300; 3D sketches are not ported)"
+        "`spatial` coordinates as {x, y, z} objects, and released/added for the planar form (NuoCAD replies with created, promoted, released and removed_constraints; upstream's `curves` list is not sent)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -21440,6 +21449,16 @@
             "required": [
               "angle"
             ]
+          },
+          {
+            "required": [
+              "z"
+            ]
+          },
+          {
+            "required": [
+              "spatial"
+            ]
           }
         ],
         "properties": {
@@ -21450,7 +21469,7 @@
             },
             "minItems": 1,
             "maxItems": 10000,
-            "description": "curves or points to move or copy"
+            "description": "curves or points to move or copy; also 3D curves, and drawn 3D points as \"<wire>@<n>\""
           },
           "translate": {
             "$ref": "#/$defs/vec2",
@@ -21480,6 +21499,31 @@
           "rotate_constraints": {
             "type": "boolean",
             "description": "default true: with a turn, axis constraints on what moves turn too (horizontal and vertical swap, a line angle turns); ignored with copy"
+          },
+          "z": {
+            "type": "number",
+            "minimum": -1000000,
+            "maximum": 1000000,
+            "description": "in a 3D sketch: mm along the sketch normal, after the turn and the move; lifted planar lines, arcs, open fit point splines and lone points become 3D curves under new ids (circles, ellipses, control point and closed splines are refused); default 0"
+          },
+          "spatial": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "world Move/Copy (the 3D manipulator), without translate, angle, center or z: turns about world X, then Y, then Z (degrees) through center, then moves by translate (world mm). A motion that keeps the sketch plane is the planar move; any other makes the picked planar curves and points 3D curves under their own ids (a copy's are new), keeping exact shapes, and turns the sketch 3D",
+            "properties": {
+              "center": {
+                "$ref": "#/$defs/vec3",
+                "description": "the pivot, world mm; default [0, 0, 0]"
+              },
+              "rotation": {
+                "$ref": "#/$defs/vec3",
+                "description": "[rx, ry, rz] world degrees, applied X, then Y, then Z; default [0, 0, 0]"
+              },
+              "translate": {
+                "$ref": "#/$defs/vec3",
+                "description": "[dx, dy, dz] world mm, after the turns; default [0, 0, 0]"
+              }
+            }
           },
           "sketch": {
             "type": "string",
@@ -21511,7 +21555,46 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "an existing point: its id, \"<curve>.start|end|center\", or \"origin\""
+          },
+          "vec3": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -1000000,
+              "maximum": 1000000
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "[x, y, z] in mm, within the modelling range"
           }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "spatial",
+                "translate"
+              ]
+            },
+            {
+              "required": [
+                "spatial",
+                "angle"
+              ]
+            },
+            {
+              "required": [
+                "spatial",
+                "center"
+              ]
+            },
+            {
+              "required": [
+                "spatial",
+                "z"
+              ]
+            }
+          ]
         }
       },
       "resultSchema": null,

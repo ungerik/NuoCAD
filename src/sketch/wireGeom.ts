@@ -177,3 +177,90 @@ export function fitPolyline(fit: readonly Vec3[]): Vec3[] {
   }
   return out;
 }
+
+// ---- exact records of curves promoted off the plane (plan D4) and world motions (sketch_spatial_move.rs) -------------
+
+/** A promoted curve's exact shape (plan 2026-12-18-3d-sketches D4: NuoCAD's own descriptors with upstream's semantics):
+ *  a circle or arc as its frame, radius and angle interval, or a (rational, with `weights`) Bézier piece. Upstream keeps
+ *  kernel records (WireCurve); these say the same thing in the terms NuoCAD builds in OCCT. */
+export type WireExact =
+  | { readonly type: "circle"; readonly origin: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly interval: readonly [number, number] }
+  | { readonly type: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[] };
+
+/** Samples per Bézier piece of a promoted curve's polyline. */
+const BEZIER_SAMPLES = 24;
+
+function circleSamples(e: Extract<WireExact, { type: "circle" }>, tol = ARC_TOL): Vec3[] {
+  const [a0, a1] = e.interval;
+  const sweep = a1 - a0;
+  const maxStep = Math.max(2 * Math.acos(1 - Math.min(Math.max(tol / e.radius, 0), 1)), 1e-4);
+  const n = Math.min(Math.max(Math.ceil(Math.abs(sweep) / maxStep), 2), MAX_WIRE_POINTS);
+  const out: Vec3[] = [];
+  for (let k = 0; k <= n; k++) {
+    const t = a0 + (sweep * k) / n;
+    out.push(addv(e.origin, addv(mul(e.x, e.radius * Math.cos(t)), mul(e.y, e.radius * Math.sin(t)))));
+  }
+  return out;
+}
+
+/** A point of a (rational) Bézier piece at `t`, by de Casteljau on homogeneous points. */
+function bezierAt(points: readonly Vec3[], weights: readonly number[] | undefined, t: number): Vec3 {
+  let h = points.map((p, i) => {
+    const w = weights?.[i] ?? 1;
+    return [p[0] * w, p[1] * w, p[2] * w, w] as [number, number, number, number];
+  });
+  while (h.length > 1) h = h.slice(1).map((b, i) => b.map((v, k) => h[i]![k]! * (1 - t) + v * t) as [number, number, number, number]);
+  const [x, y, z, w] = h[0]!;
+  return [x / w, y / w, z / w];
+}
+
+/** The polyline of a promoted curve's exact pieces, in order: an arc's sagitta ARC_TOL, BEZIER_SAMPLES a Bézier piece,
+ *  each piece's last sample its exact end and a join sampled once. */
+export function exactPolyline(exact: readonly WireExact[]): Vec3[] {
+  const out: Vec3[] = [];
+  for (const e of exact) {
+    const piece = e.type === "circle" ? circleSamples(e) : Array.from({ length: BEZIER_SAMPLES + 1 }, (_, k) => (k === BEZIER_SAMPLES ? e.points[e.points.length - 1]! : bezierAt(e.points, e.weights, k / BEZIER_SAMPLES)));
+    out.push(...(out.length ? piece.slice(1) : piece));
+  }
+  return out;
+}
+
+/** Whether an exact record is well formed: finite, in range, a positive radius and unit, perpendicular axes, a
+ *  Bézier piece of 2 to 10 points with positive weights. */
+export function exactValid(e: WireExact): boolean {
+  if (e === null || typeof e !== "object") return false;
+  if (e.type === "circle") {
+    const ok = [e.origin, e.x, e.y].every((v) => Array.isArray(v) && v.length === 3 && inRange3(v));
+    const [a0, a1] = Array.isArray(e.interval) ? e.interval : [NaN, NaN];
+    return ok && radiusInRange(e.radius) && Math.abs(len2(e.x) - 1) < 1e-9 && Math.abs(len2(e.y) - 1) < 1e-9 && Math.abs(dot(e.x, e.y)) < 1e-9 && Number.isFinite(a0) && Number.isFinite(a1) && a1 > a0 && a1 - a0 <= 2 * Math.PI + 1e-9;
+  }
+  if (e.type === "bezier") {
+    if (!Array.isArray(e.points) || e.points.length < 2 || e.points.length > 10 || !e.points.every((p) => Array.isArray(p) && p.length === 3 && inRange3(p))) return false;
+    return e.weights === undefined || (Array.isArray(e.weights) && e.weights.length === e.points.length && e.weights.every((w) => typeof w === "number" && Number.isFinite(w) && w > 0));
+  }
+  return false;
+}
+
+/** A rigid motion of 3D space: `point` moves a point, `dir` turns a direction. */
+export interface Motion {
+  readonly point: (p: Vec3) => Vec3;
+  readonly dir: (v: Vec3) => Vec3;
+}
+
+const rotate = (axis: 0 | 1 | 2, rad: number, v: Vec3): Vec3 => {
+  const c = Math.cos(rad), s = Math.sin(rad);
+  const [x, y, z] = v;
+  return axis === 0 ? [x, y * c - z * s, y * s + z * c] : axis === 1 ? [x * c + z * s, y, -x * s + z * c] : [x * c - y * s, x * s + y * c, z];
+};
+
+/** Upstream spatial_motion: right-handed turns about world X, then Y, then Z (degrees) through `center`, then `translate`. */
+export function spatialMotion(center: Vec3, rotationDeg: Vec3, translate: Vec3): Motion {
+  const rad: Vec3 = [(rotationDeg[0] * Math.PI) / 180, (rotationDeg[1] * Math.PI) / 180, (rotationDeg[2] * Math.PI) / 180];
+  const turn = (v: Vec3): Vec3 => rotate(2, rad[2], rotate(1, rad[1], rotate(0, rad[0], v)));
+  return { point: (p) => addv(addv(turn(sub(p, center)), center), translate), dir: turn };
+}
+
+/** The exact record moved by `f`. */
+export function mapExact(e: WireExact, f: Motion): WireExact {
+  return e.type === "circle" ? { ...e, origin: f.point(e.origin), x: f.dir(e.x), y: f.dir(e.y), interval: [e.interval[0], e.interval[1]] } : { ...e, points: e.points.map(f.point), ...(e.weights ? { weights: [...e.weights] } : {}) };
+}

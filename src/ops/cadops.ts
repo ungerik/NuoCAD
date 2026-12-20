@@ -90,7 +90,7 @@ import { APPEARANCE_KEYS, APPEARANCE_PARAMS } from "./appearance-params.js";
 import { applyAppearanceStep, cloneAppearances, emptyAppearances, isAppearanceStep, lookParam, lookValue, MAX_OVERRIDES, onFace, overrideCount, sameAppearances, sameLook, type AppearanceStep, type AssignDecided, type FaceTarget, type Look, type ReplaceDecided } from "./appearance.js";
 import type { ComponentPropertiesParams, ComponentPropertiesResult } from "./commands/component.properties.js";
 import type { OccurrencePropertiesParams, OccurrencePropertiesResult } from "./commands/occurrence.properties.js";
-import { MAX_FIT_POINTS, MIN_CONTROL_POINTS } from "../sketch/wireGeom.js";
+import { MAX_FIT_POINTS, MIN_CONTROL_POINTS, type WireExact } from "../sketch/wireGeom.js";
 import { NEEDS_3D, type WireConstraint } from "../sketch/wire.js";
 
 /** The commands that draw 3D curves: available only in a sketch with 3D on (upstream in_sketch_3d). */
@@ -124,6 +124,11 @@ export interface OpResult {
   /** sketch.constraint.coincident on two points curves are built on (upstream CoincidentMade::Merged): the point the two
    *  became, the older one; the Coincident goes with the merge, so `created` names no constraint. */
   readonly merged?: string;
+  /** sketch.move `spatial` (upstream MoveResult): the planar curves and points that became 3D curves (a copy's new ids),
+   *  the planar constraints the move let go, as `{id, kind}` in id order, and how many. */
+  readonly promoted?: readonly string[];
+  readonly released?: readonly { readonly id: string; readonly kind: string }[];
+  readonly removed_constraints?: number;
   /** sketch.pattern.*: the pattern made or edited (its id names it in a later edit), and a circular pattern's centre point
    *  (upstream PatternResult). */
   readonly pattern?: string;
@@ -312,6 +317,8 @@ export interface WireView {
   readonly fit: readonly Vec3[];
   readonly arc?: true;
   readonly control?: number;
+  /** A planar curve moved off its plane: its exact pieces, in world coordinates (no fit points). */
+  readonly exact?: readonly WireExact[];
 }
 
 /** A closed region of a sketch as the UI draws and picks it: polylines in sketch coordinates. */
@@ -478,7 +485,7 @@ export interface SketchEditParams {
   "sketch.mirror": { entities: string[]; line: string; sketch?: string };
   /** Turn by `angle` degrees about `center` ([x, y] or a point id; the origin by default), then move by `translate`;
    *  `copy` adds the moved copies instead. */
-  "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; sketch?: string };
+  "sketch.move": { entities: string[]; translate?: [number, number]; angle?: number; center?: [number, number] | string; copy?: boolean; rotate_constraints?: boolean; spatial?: { center?: Vec3; rotation?: Vec3; translate?: Vec3 }; sketch?: string };
   /** A 2-point rectangle with its four corners filleted alike (`radius` below half the shorter side). */
   "sketch.rectangle.rounded": { p0: [number, number]; p1: [number, number]; radius: number; construction?: boolean; connect?: boolean; sketch?: string };
   /** `refs`: what to project (links.ts LinkRef): "origin", "X"|"Y"|"Z" or {axis}, {plane: XY|XZ|YZ}, {edge|face|vertex:
@@ -6204,6 +6211,8 @@ export class PilotCadOps implements CadOps {
       ...(step?.sketch?.dragged ? { dragged: structuredClone(step.sketch.dragged) } : {}),
       ...(step?.sketch?.moved ? { moved: step.sketch.moved } : {}),
       ...(step?.sketch?.merged ? { merged: step.sketch.merged } : {}),
+      // A world move (sketch.move `spatial`): what it promoted to 3D curves and the planar constraints it let go.
+      ...(step?.sketch?.spatial ? { promoted: [...step.sketch.spatial.promoted], released: structuredClone([...step.sketch.spatial.released]), removed_constraints: step.sketch.spatial.released.length } : {}),
       ...(step?.sketch?.pattern ? { pattern: step.sketch.pattern.pattern, ...(step.sketch.pattern.center ? { center: step.sketch.pattern.center } : {}) } : {}),
       // A trim along a path's removed pieces are its reply only: the steps leave them out (ReplayState.removed).
       ...(step?.sketch?.trimmedPath ? { ...structuredClone(step.sketch.trimmedPath), removed: structuredClone(state.removed.get(feature) ?? []) } : {}),

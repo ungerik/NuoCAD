@@ -9,7 +9,8 @@ import type { SketchView, WireView } from "./cadops.js";
 import type { Frame } from "../geom/types.js";
 import type { SketchWire } from "../sketch/wire.js";
 import type { Replayer, ReplayState } from "./replay.js";
-import { framePoint } from "../geom/frame.js";
+import { frameDir, framePoint } from "../geom/frame.js";
+import type { WireExact } from "../sketch/wireGeom.js";
 import type { Vec3 } from "../geom/types.js";
 import { componentFrame } from "./components.js";
 
@@ -60,5 +61,7 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
 /** A wire as a view draws it: its polyline and fit points in world coordinates (`frame` its component's placement). */
 function worldWire(w: SketchWire, frame: Frame | null): WireView {
   const at = (q: Vec3): Vec3 => (frame ? framePoint(frame, q) : [q[0], q[1], q[2]]);
-  return { id: w.id, pts: w.pts.map(at), fit: w.fit.map(at), ...(w.arc ? { arc: true } : {}), ...(w.control ? { control: w.control.degree } : {}) };
+  const turn = (v: Vec3): Vec3 => (frame ? frameDir(frame, v) : [v[0], v[1], v[2]]);
+  const exact = w.exact?.map((e): WireExact => (e.type === "circle" ? { ...e, origin: at(e.origin), x: turn(e.x), y: turn(e.y), interval: [e.interval[0], e.interval[1]] } : { ...e, points: e.points.map(at), ...(e.weights ? { weights: [...e.weights] } : {}) }));
+  return { id: w.id, pts: w.pts.map(at), fit: w.fit.map(at), ...(w.arc ? { arc: true } : {}), ...(w.control ? { control: w.control.degree } : {}), ...(exact ? { exact } : {}) };
 }
