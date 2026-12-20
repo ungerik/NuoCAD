@@ -1193,8 +1193,13 @@ export class PilotCadOps implements CadOps {
         // An intersect's default scope refuses a surface body (replay boolScope), so one with only surfaces before it can't land.
         if (operation === "intersect" && !params.targets && !this.hasSolidBody()) return fail(disabled("solid.extrude", "no solid body to intersect: the design has only surface bodies", "surface.thicken, or solid.extrude with operation new"));
         // The body name is fixed when the op lands, so a later retract never renames another body. Only an extrude that
-        // makes a body takes one: a join with no body to join, or a new body.
-        const makes = operation === "new" || (operation === "join" && !params.targets && !this.hasSolidBody());
+        // makes a body takes one: a join with no body to join (neither in its component nor on its sketch's face), or a
+        // new body.
+        const joinOnFace =
+          operation === "join" &&
+          !params.targets &&
+          this.targetsDecision({ sketch, operation, ...(params.all_bodies_touched !== undefined ? { all_bodies_touched: params.all_bodies_touched } : {}) }) !== undefined;
+        const makes = operation === "new" || (operation === "join" && !params.targets && !joinOnFace && !this.hasSolidBody());
         if (params.name !== undefined && !makes) return fail(badParams("solid.extrude", "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", params.name));
         const name = params.name ?? (makes ? this.freshBodyName() : undefined);
         const taken = this.namesHeld();
@@ -4078,7 +4083,8 @@ export class PilotCadOps implements CadOps {
     // An owner whose component a delete removed stays in the history only for the steps another component uses
     // (decision 41): its steps can change, but a new one would land outside every component, owned by a step the
     // delete takes once nothing uses it.
-    if (ownCompStep && !this.state.components.has(ownCompStep.stepId)) {
+    const ownerComp = ownComp ?? this.stepComponentOf(stepId);
+    if (ownerComp !== ROOT_COMPONENT && !this.state.components.has(ownerComp)) {
       const adds = built.value.filter((g) => {
         const id = before[g.local];
         const cur = this.folded.steps.find((s) => s.stepId === id && s.owner === stepId && s.local === g.local);

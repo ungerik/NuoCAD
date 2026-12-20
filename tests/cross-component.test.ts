@@ -5,6 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
+import { REGISTRY, registerExtension } from "../src/ops/commands/index.js";
+import { defineCommand, object, optional, text } from "../src/lib/sdk.js";
 import { expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 function box(ops: PilotCadOps, x0: number, y0: number, w: number, d: number, h: number, name: string): { sketch: string; extrude: string } {
@@ -490,5 +492,123 @@ describe("references across components (A2): the rest", () => {
       expectClose(top.measures.bbox.max[2], 60, 1e-6);
       expectClose(top.measures.volume_mm3!, 5 * 5 * 60, 1e-6);
     }
+  });
+
+  // Value: protects=a join extrude from a sketch on another component's face while the active component has no solid body
+  // joins into that face's body without recording a phantom name or reserving Body1 in namesHeld(), and refuses an
+  // explicit name; fails_when=cadops.ts solid.extrude checks only hasSolidBody() in the active component so makes=true
+  // records name:"Body1" on a join that made no body; why_new=review finding #1; seam=cadops.ts solid.extrude `makes`;
+  // no_claim=a join with all_bodies_touched: true (which ignores faceRule and still makes a new body).
+  it("does not reserve a phantom body name when joining onto another component's face from an empty component", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
+    const housing = box(ops, 0, 0, 20, 20, 10, "Housing");
+    must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+    const sk = must(ops.sketch.create({ plane: { face: { step: housing.extrude, role: "top" } } }, meta(ops, "boss sketch"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "boss rect")));
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+
+    // Explicit name on a face-hosted join is refused, as when the face's body is in the active component.
+    refused(ops.solid.extrude({ sketch: sk, distance: 5, operation: "join", name: "Boss" }, meta(ops, "named join")), "BadParams");
+
+    const join = must(ops.solid.extrude({ sketch: sk, distance: 5, operation: "join" }, meta(ops, "join on motor face"))).feature;
+    expect(paramsOf(ops, join)["name"]).toBeUndefined();
+    expect(ops.getState().bodies.map((b) => [b.name, b.component])).toEqual([["Housing", motor]]);
+    expectClose(body(ops, "Housing")!.measures.volume_mm3!, 20 * 20 * 10 + 6 * 6 * 5, 1e-6);
+
+    // Body1 was never made and remains free for a real new body.
+    const next = box(ops, 30, 0, 10, 10, 5, "Body1");
+    expect(body(ops, "Body1")!.step).toBe(next.extrude);
+  });
+
+  // Value: protects=deleting a component keeps an Edit Sketch session (sketch.edit, edits, sketch.finish) appended after
+  // an outside step read the sketch, so those steps stay ok and amendable instead of retracted zombies still driving the
+  // outside body; fails_when=usedFromOutside's through(id, at) filters sketchSteps by order < at instead of live before
+  // the delete; why_new=review finding #2; seam=replay.ts usedFromOutside `through`; no_claim=cancelled Edit Sketch sessions.
+  it("keeps later Edit Sketch sessions of a kept sketch when its component is deleted", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const motor = must(ops.component.create({ name: "Motor" }, meta(ops, "motor"))).component!;
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "motor sketch"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [0, 0], p1: [20, 20] }, meta(ops, "first rect")));
+    must(ops.sketch.finish({}, meta(ops, "first finish")));
+    must(ops.solid.extrude({ sketch: sk, distance: 10, name: "Housing" }, meta(ops, "housing")));
+
+    // Root extrudes Motor's sketch before Edit Sketch reopens it.
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    must(ops.solid.extrude({ sketch: sk, distance: 4, name: "Bracket" }, meta(ops, "bracket from motor sketch")));
+    expectClose(body(ops, "Bracket")!.measures.volume_mm3!, 20 * 20 * 4, 1e-6);
+
+    // Edit Sketch in Motor adds a second rectangle; producersOf rebuilds Bracket from the later finish.
+    must(ops.component.activate({ component: motor }, meta(ops, "motor")));
+    const edit = must(ops.sketch.edit({ sketch: sk }, meta(ops, "edit motor sketch"))).feature;
+    const rect2 = must(ops.sketch.rectangleTwoPoint({ p0: [30, 0], p1: [40, 10] }, meta(ops, "second rect"))).feature;
+    const fin2 = must(ops.sketch.finish({}, meta(ops, "second finish"))).feature;
+    expectClose(body(ops, "Bracket")!.measures.volume_mm3!, (20 * 20 + 10 * 10) * 4, 1e-6);
+
+    // Deleting Motor keeps the Edit Sketch session with the sketch, and it remains amendable through history.
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const del = must(ops.component.delete({ component: motor }, meta(ops, "delete motor")));
+    expect(del.kept).toEqual(expect.arrayContaining([motor, sk, edit, rect2, fin2]));
+    const check = (o: PilotCadOps) => {
+      for (const id of [edit, rect2, fin2]) expect(o.getState().steps.find((s) => s.stepId === id)?.status).toBe("ok");
+      expectClose(o.getState().bodies.find((b) => b.name === "Bracket")!.measures.volume_mm3!, (20 * 20 + 10 * 10) * 4, 1e-6);
+    };
+    check(ops);
+    check(PilotCadOps.fromEntries(kernel, solver, ops.entries().map((e) => e.entry)));
+
+    must(ops.amend(rect2, { p1: [50, 10] }, meta(ops, "widen second rect through history")));
+    expectClose(body(ops, "Bracket")!.measures.volume_mm3!, (20 * 20 + 20 * 10) * 4, 1e-6);
+  });
+
+  // Value: protects=an amend of a kept component:"active" extension step that would add a generated step is refused
+  // Disabled ("belongs to a deleted component") rather than trying to generate into the deleted component;
+  // fails_when=rebuildExtension checks only ownCompStep and skips the guard for active-component extensions;
+  // why_new=review finding #3; seam=cadops.ts rebuildExtension deleted-component guard; no_claim=component:"own" owners.
+  it("refuses an amend that adds a generated step to a kept component:'active' extension step", () => {
+    const ACTIVE_EXT = "test.a2.active/pad";
+    if (!REGISTRY.has(ACTIVE_EXT)) {
+      registerExtension({
+        id: "test.a2.active",
+        version: "1.0.0",
+        commands: [
+          defineCommand({
+            id: ACTIVE_EXT,
+            effects: "mutating",
+            summary: "Active-component test extension",
+            component: "active",
+            params: object({ name: text(), extra: optional(text()) }),
+            result: object({}),
+            build: (v) => [
+              { local: "sk", command: "sketch.create", params: { plane: "XY" } },
+              { local: "rect", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [20, 20] } },
+              { local: "fin", command: "sketch.finish", params: {} },
+              { local: "body", command: "solid.extrude", params: { distance: 10, name: v.name } },
+              ...(v.extra
+                ? [
+                    { local: "sk2", command: "sketch.create", params: { plane: "XY" } },
+                    { local: "rect2", command: "sketch.rectangle.two_point", params: { p0: [30, 0], p1: [40, 10] } },
+                    { local: "fin2", command: "sketch.finish", params: {} },
+                    { local: "body2", command: "solid.extrude", params: { distance: 5, name: v.extra } },
+                  ]
+                : []),
+            ],
+          }),
+        ],
+      });
+    }
+    const ops = new PilotCadOps(kernel, solver);
+    const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder"))).component!;
+    const ext = must(ops.execute(ACTIVE_EXT, { name: "Pad" }, meta(ops, "pad")));
+    const padBody = ext.generated!["body"]!;
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    const sk = must(ops.sketch.create({ plane: { face: { step: padBody, role: "top" } } }, meta(ops, "on pad"))).feature;
+    must(ops.sketch.rectangleTwoPoint({ p0: [2, 2], p1: [8, 8] }, meta(ops, "rect")));
+    must(ops.sketch.finish({}, meta(ops, "finish")));
+    must(ops.solid.extrude({ sketch: sk, distance: 4, name: "Cap" }, meta(ops, "cap")));
+
+    must(ops.component.delete({ component: holder }, meta(ops, "delete holder")));
+    const no = refused(ops.amend(ext.feature, { extra: "PadExtra" }, meta(ops, "add second pad")), "Disabled");
+    expect(no.what).toMatch(/belongs to a deleted component.*not add sk2/u);
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Cap"]);
   });
 });

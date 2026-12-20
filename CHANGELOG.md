@@ -46,6 +46,13 @@ and the resolved transforms wait for A1 (occurrences). The STEP case is built on
   `tests/sessions/cross-component` and `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
   its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
   activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.
+- **Fixed after review of #78:** a join from a component with no body on a sketch on another component's face named a
+  body it never made (`Body1`, held from every later body); it now joins the face's body, names none and refuses a
+  `name`. A delete that kept a sketch an outside step reads marked its later Edit Sketch sessions retracted while the
+  outside body still built from them; they now stay with the sketch and can be amended. An amend that adds a step to a
+  `component: "active"` extension step kept by a delete is refused, as it was for one with a component of its own.
+  Tests in `tests/cross-component.test.ts`; session `tests/sessions/cross-component-kept-edits` (new) replays the first
+  two.
 
 ## Unreleased: occurrences (step A1) and STEP assemblies, ported from b01cd951 (2026-12-20)
 

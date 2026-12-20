@@ -4345,10 +4345,11 @@ function usedFromOutside(del: FoldedStep, folded: Folded, ctx: Ctx, gone: Readon
   };
   // The steps a body made by `maker` had been through before `at` (an order).
   const historyOf = (maker: string, at: number): string[] => [maker, ...(byMaker.get(maker) ?? []).filter((h) => h.order < at && h.step !== del.stepId).map((h) => h.step)];
-  // What a step at order `at` uses through one name it reads: a sketch's steps before it, or the bodies a step built.
+  // What a step at order `at` uses through one name it reads: a sketch's live steps before the delete (producersOf waits
+  // for a sketch's last finish, including later Edit Sketch sessions), or the bodies a step built up to `at`.
   const through = (id: string, at: number): string[] => {
     const out = [id];
-    for (const s of sketchSteps.get(id) ?? []) if ((ctx.order.get(s.stepId) ?? Infinity) < at) out.push(s.stepId);
+    for (const s of sketchSteps.get(id) ?? []) if (live(s)) out.push(s.stepId);
     for (const part of ctx.bodyOfStep.get(id)?.parts ?? []) out.push(...historyOf(part.maker, at));
     return out;
   };

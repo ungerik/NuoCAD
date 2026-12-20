@@ -1,0 +1,31 @@
+{
+  "description": "Two regressions of references across components (step A2 of docs/plans/2026-11-18-extensions-mesh-assemblies.md, decisions 40 and 41), found by a review of PR #78. A join from the root, which has no body, on a sketch on the face of Motor's housing joins the housing: it names no body (a name is refused), and Body1 stays free for the next new body. An Edit Sketch session of Motor's sketch after the root extruded it survives component.delete of Motor with the sketch, so the second rectangle stays ok and can be amended through the history, the root's body following.",
+  "calls": [
+    { "intent": "a component for the motor", "call": { "op": "execute", "id": "component.create", "params": { "name": "Motor" } } },
+    { "intent": "the housing's footprint", "call": { "op": "sketch.create", "params": { "plane": "XY", "name": "MotorSketch" } } },
+    { "intent": "a 20 mm square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [20, 20] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the housing, 10 mm tall", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 10, "name": "Housing" } } },
+
+    { "intent": "back to the root, which has no body", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "a boss sketched on the housing's top face", "call": { "op": "sketch.create", "params": { "plane": { "face": { "step": "$4", "role": "top" } }, "name": "BossSketch" } } },
+    { "intent": "the boss's outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [2, 2], "p1": [8, 8] } } },
+    { "intent": "done", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "a join on the housing's face makes no body to name", "call": { "op": "solid.extrude", "params": { "sketch": "$6", "distance": 5, "operation": "join", "name": "Boss" } }, "refused": "BadParams" },
+    { "intent": "the boss joined to the housing, which stays in Motor", "call": { "op": "solid.extrude", "params": { "sketch": "$6", "distance": 5, "operation": "join" } } },
+    { "intent": "a root body from Motor's sketch, unnamed: it takes Body1, which the join never held", "call": { "op": "solid.extrude", "params": { "sketch": "$1", "distance": 4 } } },
+
+    { "intent": "into Motor again", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Motor" } } },
+    { "intent": "Edit Sketch on Motor's sketch, after the root extruded it", "call": { "op": "execute", "id": "sketch.edit", "params": { "sketch": "$1" } } },
+    { "intent": "a second rectangle beside the square", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [30, 0], "p1": [40, 10] } } },
+    { "intent": "done: the housing and Body1 take both rectangles", "call": { "op": "sketch.finish", "params": {} } },
+
+    { "intent": "back to the root", "call": { "op": "execute", "id": "component.activate", "params": { "component": "root" } } },
+    { "intent": "delete Motor: the root still uses its sketch, Edit Sketch session included, and its housing", "call": { "op": "execute", "id": "component.delete", "params": { "component": "Motor" } } },
+    { "intent": "the second rectangle widened through the history, Body1 following", "call": { "op": "amend", "stepId": "$14", "params": { "p1": [50, 10] } } },
+    { "intent": "undo that", "call": { "op": "undo" } },
+    { "intent": "undo the delete", "call": { "op": "undo" } },
+    { "intent": "redo the delete", "call": { "op": "redo" } },
+    { "intent": "redo the wider rectangle", "call": { "op": "redo" } }
+  ]
+}
