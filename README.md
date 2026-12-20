@@ -166,7 +166,8 @@ Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no
 `git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`).
 `cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
-run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
+run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
+screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from `bun.lock`.
 
 ## Documentation & Repository Map
 
@@ -187,7 +188,7 @@ run when yours is older. TypeScript 7.0.2 comes from `bun.lock`.
 
 Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`, `mcp`, `lib`,
 `ui`, `image`, `compute`, `bridge`, and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
-generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
+reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
 (the feature demos the app bundles), and `parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution

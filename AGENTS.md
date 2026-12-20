@@ -17,6 +17,14 @@ design around it. What the user sees or points at (cameras, the selection, highl
 tools (`src/mcp/view.ts`). A feature that can't be offered to agents yet says so in its plan and in `TODOS.md`, with
 the reason.
 
+# Agent parity
+
+Every feature a user can reach in the UI is reachable by an agent through MCP. A change to the design is a command in
+the registry (`src/ops/commands/`), which `read` and `execute` expose: the UI calls that command and never changes the
+design around it. What the user sees or points at (cameras, the selection, highlights, pictures) goes through the view
+tools (`src/mcp/view.ts`). A feature that can't be offered to agents yet says so in its plan and in `TODOS.md`, with
+the reason.
+
 # Porting solidcraft
 
 Start every port iteration with upstream's roadmap diff since the ledger pin (`ROADMAP.md` and
@@ -25,6 +33,10 @@ Start every port iteration with upstream's roadmap diff since the ledger pin (`R
 
 For every port iteration of solidcraft to NuoCAD note the solidcraft git commit hash in the CHANGELOG.md
 to mark what version was ported and what needs to be ported when a newer solidcraft version is pulled.
+
+Reference screenshots and clips of upstream's real app, for a feature ported or to be ported, come from
+`scripts/solidcraft-capture.py` and a shot file in `scripts/solidcraft-shots/`; the steps are in
+`.claude/skills/solidcraft-capture/SKILL.md`.
 
 ## Testing
 

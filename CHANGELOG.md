@@ -86,6 +86,28 @@ GATE-LOCAL-BRIDGE (`scripts/gates/local-bridge/README.md`) chose the link betwee
   SDK; `nuocad/mcp/server` answers through it too.
 - **Preferences › Compute's notes** with inline code flow as text again instead of breaking into columns.
 
+## Unreleased: reference shots and live demos of upstream's app (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0), built and driven, not ported.
+Tooling only: nothing in `src/` changes.
+
+- **`scripts/solidcraft-capture.py`** (Python stdlib, ffmpeg for crops and clips) builds upstream's desktop app at the
+  ledger pin (`build`, cached per revision in `~/.cache/nuocad/solidcraft-app/`) and drives it over its control port
+  from a shot file: stills, model renders, real-time MP4/GIF clips, a timeline `replay` that builds the design from
+  empty, and an `orbit`. `--live` demos the shot to the user instead, with upstream's agent cursor gliding to each
+  button and pick, and leaves the app open; `open`, `ctl` and `close` explore the UI while writing a shot. Each app
+  runs with its own settings, recovery and crash folders, no update check and no telemetry. Captures go to
+  `~/.cache/nuocad/solidcraft-captures/<rev12>/<shot>/` with a `capture.json` and are never committed: they show
+  upstream's brand-licensed icons (porting guide §2.6).
+- **Shot files** in `scripts/solidcraft-shots/`: `fillet-dialog.json` (the Fillet dialog with an edge picked, then the
+  filleted block) and `sample-plate-construction.json` (the sample design built feature by feature).
+- **Skill** `.claude/skills/solidcraft-capture/SKILL.md` (build, explore, write, run, look, show) and one line in
+  `AGENTS.md` under "Porting solidcraft" pointing to it.
+- **Fixtures** (`scripts/tests/run.sh`, against `scripts/tests/fake-solidcraft-app.py`, a stand-in that serves the
+  control protocol): every action, exit codes 1/2/3, `--out` refusing a folder that is not a capture, path escapes,
+  settle limits, failed steps that still write `capture.json`, `close` of a reused PID, and leftover folders. Crop and
+  clip cases run only where ffmpeg is installed.
+
 ## Unreleased: components (step C1), ported from b01cd951 (2026-12-18)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **C1 (components)**
