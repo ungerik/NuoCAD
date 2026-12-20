@@ -181,13 +181,112 @@ describe("reading a file's colours", () => {
   // Value: protects=upstream's unnamed colour name (two decimals, a trailing zero dropped, none when opaque) and the
   // export's naming of OCCT's empty COLOUR_RGB names, a plain Custom naming none; fails_when=the format differs from
   // upstream's, so the same colour reads differently in each app; why_new=AP3; seam=unnamedColour, withColourNames;
-  // no_claim=two looks of one colour under two names (the first names it).
+  // no_claim=none.
   it("names colours as upstream does", () => {
     expect(unnamedColour("#c4c7cc", 1)).toBe("Custom(196,199,204)");
     expect(unnamedColour("#d2e2f0", 0.35)).toBe("Custom(210,226,240,0.35)");
     expect(unnamedColour("#d2e2f0", 0.5)).toBe("Custom(210,226,240,0.5)");
     expect(unnamedColour("#000000", 0)).toBe("Custom(0,0,0,0.0)");
-    const text = "#1 = COLOUR_RGB('',1.,0.501960784314,\n  0.);\n#2 = COLOUR_RGB('',0.,0.,1.);\n";
-    expect(withColourNames(text, [{ name: "Orange's", color: "#ff8000" }, { name: "Custom", color: "#0000ff" }])).toBe("#1 = COLOUR_RGB('Orange''s',1.,0.501960784314,0.);\n#2 = COLOUR_RGB('',0.,0.,1.);\n");
+    const text = file(style(80, "#101", "COLOUR_RGB('',1.,0.501960784314,\n  0.)") + style(90, "#104", "COLOUR_RGB('',0.,0.,1.)"));
+    const named = withColourNames(text, [{ name: "Cube", look: { name: "Orange's" }, faces: [[1, { name: "Custom" }]] }]);
+    expect(named).toContain("#87 = COLOUR_RGB('Orange''s',1.,0.501960784314,\n  0.);");
+    expect(named).toContain("#97 = COLOUR_RGB('',0.,0.,1.);");
+  });
+});
+
+describe("STEP colours the final review found wanting (2026-12-20)", () => {
+  // Value: protects=two looks of one colour under two names (and opacities) come back each under its own name: OCCT writes
+  // one COLOUR_RGB for every item of a colour, so the export gives an item whose look is named otherwise a colour of its
+  // own; fails_when=the names are keyed by colour alone (all three came back `Glass`); why_new=the 2026-12-20 Codex
+  // review, finding 8; seam=withColourNames; no_claim=none.
+  it("keeps the names of looks that share a colour", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "A" });
+    box(ops, { p0: [50, 0], p1: [60, 10], name: "B" });
+    box(ops, { p0: [80, 0], p1: [90, 10], name: "C" });
+    must(ops.appearance.assign({ bodies: ["A"], color: "#2040bf", name: "Glass", opacity: 0.25 }, meta(ops, "glass")));
+    must(ops.appearance.assign({ bodies: ["B"], color: "#2040bf", name: "Plate" }, meta(ops, "plate")));
+    must(ops.appearance.assign({ bodies: ["C"], color: "#2040bf", name: "Other" }, meta(ops, "other")));
+    const back = new PilotCadOps(kernel, solver);
+    const a = must(back.addAsset(new TextEncoder().encode(must(ops.file.exportStep({})).data)));
+    const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring them in")));
+    expect(r.created_bodies!.map((b) => [b, shown(back, b).appearance])).toEqual([
+      ["A", { name: "Glass", color: "#2040bf", opacity: 0.25 }],
+      ["B", { name: "Plate", color: "#2040bf", opacity: 1 }],
+      ["C", { name: "Other", color: "#2040bf", opacity: 1 }],
+    ]);
+  });
+
+  // Value: protects=a body whose name holds the text of a colour instance keeps it: the export names colours instance by
+  // instance from each one's head, never inside a string; fails_when=a regex over the whole text rewrites the name's inner
+  // `COLOUR_RGB('',…)` and its quote ends the string early, a malformed file; why_new=the 2026-12-20 adversarial review,
+  // finding 1; seam=withColourNames; no_claim=OCCT reading such a name back.
+  it("leaves a colour's text inside a body's name alone", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const odd = "x COLOUR_RGB('',1.,0.,0.) y";
+    box(ops, { name: odd });
+    must(ops.appearance.assign({ bodies: [odd], color: "#ff0000", name: "Brake Red" }, meta(ops, "red")));
+    const text = must(ops.file.exportStep({})).data;
+    expect(text).toContain("'x COLOUR_RGB('''',1.,0.,0.) y'");
+    // Read as NuoCAD reads it (OCCT's reader takes no body named with quotes, export or not: a STEP limit of main's).
+    const t = readStepText(new TextEncoder().encode(text));
+    const [solid, name] = [...t.named][0]!;
+    expect(name).toBe(odd);
+    expect(stepPaint(t, solid, 6)?.body).toEqual({ color: "#ff0000", opacity: 1, name: "Brake Red" });
+  });
+
+  // Value: protects=comments inside a colour's and a styled item's parameters are skipped, as the reader skips them
+  // between instances; fails_when=a comment is read as a parameter and shifts the colour's values or the item's styles,
+  // dropping both colours; why_new=the 2026-12-20 Codex review, finding 10; seam=stepParams; no_claim=a comment between
+  // a type's name and its `(`.
+  it("reads colours with comments among their parameters", () => {
+    const { ops } = paintedBox();
+    const text = must(ops.file.exportStep({})).data.replace(/COLOUR_RGB\(/gu, "COLOUR_RGB(/*name*/").replace(/STYLED_ITEM\('color',/gu, "STYLED_ITEM('color',/* styles */");
+    expect(text).toContain("/* styles */");
+    const { ops: back, body } = imported(text);
+    const s = shown(back, body);
+    expect([s.appearance?.name, s.faces.map((f) => f.appearance.name)]).toEqual(["ABS - Red", ["Custom(32,64,191,0.5)"]]);
+  });
+
+  // Value: protects=a hostile file's styles nested hundreds of thousands deep read as no colour, never a stack overflow
+  // that fails an import of geometry that came in before colours were read; fails_when=stepParams recurses without a
+  // bound (RangeError out of stepPaint); why_new=the 2026-12-20 adversarial review, finding 2; seam=stepParams'
+  // PARAMS_DEPTH, stepPaints' catch; no_claim=none.
+  it("reads a style nested past any depth as no colour", () => {
+    const deep = "(".repeat(200_000) + ")".repeat(200_000);
+    const text = `ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#101=MANIFOLD_SOLID_BREP('Cube',#102);\n#102=CLOSED_SHELL('',(#103));\n#103=ADVANCED_FACE('',(),#9,.T.);\n#80=STYLED_ITEM('',(${deep},#81),#101);\n#81=PRESENTATION_STYLE_ASSIGNMENT((#82));\n#82=SURFACE_STYLE_USAGE(.BOTH.,#83);\n#83=SURFACE_SIDE_STYLE('',(#84));\n#84=SURFACE_STYLE_FILL_AREA(#85);\n#85=FILL_AREA_STYLE('',(#86));\n#86=FILL_AREA_STYLE_COLOUR('',#87);\n#87=COLOUR_RGB('Accent',0.,0.,1.);\nENDSEC;\nEND-ISO-10303-21;\n`;
+    const t = readStepText(new TextEncoder().encode(text));
+    expect(() => stepPaint(t, 101, 1)).not.toThrow();
+    // The list too deep is skipped whole; the style after it still reads.
+    expect(stepPaint(t, 101, 1)?.body).toEqual({ color: "#0000ff", opacity: 1, name: "Accent" });
+  });
+
+  // Value: protects=a surface model of several shells, which the kernel's reader brings in as a body per shell all with
+  // the model's number, paints each body with its own shell's face colours; fails_when=each body's face count is compared
+  // with all the model's faces and every face colour is dropped; why_new=the 2026-12-20 Codex review, finding 9;
+  // seam=stepPaints; no_claim=a model whose shells the reader merges or reorders.
+  it("paints each shell of a surface model brought in as a body of its own", () => {
+    const src = new PilotCadOps(kernel, solver);
+    must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
+    must(src.sketch.line({ points: [[0, 40], [10, 40]] }, meta(src, "a line")));
+    must(src.sketch.finish({}, meta(src, "done")));
+    must(src.surface.extrude({ curves: ["l1"], distance: 5, name: "S1" }, meta(src, "a wall")));
+    must(src.sketch.create({ plane: "XY" }, meta(src, "a sketch")));
+    must(src.sketch.line({ points: [[0, 60], [10, 60]] }, meta(src, "a line")));
+    must(src.sketch.finish({}, meta(src, "done")));
+    must(src.surface.extrude({ curves: ["l1"], distance: 5, name: "S2" }, meta(src, "another wall")));
+    must(src.appearance.assign({ faces: [[5, 40, 2.5]], color: "#ff0000", name: "Red" }, meta(src, "red")));
+    must(src.appearance.assign({ faces: [[5, 60, 2.5]], color: "#0000ff", name: "Blue" }, meta(src, "blue")));
+    const data = must(src.file.exportStep({ name: "Walls" })).data;
+    const one = /#(\d+) = SHELL_BASED_SURFACE_MODEL\('S1',\((#\d+)\)\)/u.exec(data)!;
+    const two = /#(\d+) = SHELL_BASED_SURFACE_MODEL\('S2',\((#\d+)\)\)/u.exec(data)!;
+    // One model of both shells, the second model no longer in the shape's representation.
+    const merged = data.replace(one[0], `#${one[1]} = SHELL_BASED_SURFACE_MODEL('S',(${one[2]},${two[2]}))`).replace(new RegExp(`,#${two[1]}(?![0-9])`, "u"), "");
+    const read = kernel.readStep(new TextEncoder().encode(merged), "z");
+    expect(read.shapes.map((x) => x.entity)).toEqual([Number(one[1]), Number(one[1])]);
+    const back = new PilotCadOps(kernel, solver);
+    const a = must(back.addAsset(new TextEncoder().encode(merged)));
+    const r = must(back.execute("file.insert_step", { path: a.asset }, meta(back, "bring it in")));
+    expect(r.created_bodies!.map((b) => shown(back, b).faces.map((f) => f.appearance.name))).toEqual([["Red"], ["Blue"]]);
   });
 });
