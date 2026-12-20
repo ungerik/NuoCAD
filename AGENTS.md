@@ -9,6 +9,14 @@ Its second table, "Research and decisions outside this folder", points at what w
 A section marked *(Decided <date>)* binds a new plan; a plan that departs from it lists the departure as an open
 decision for the owner, and a plan cites the research it builds on.
 
+# Agent parity
+
+Every feature a user can reach in the UI is reachable by an agent through MCP. A change to the design is a command in
+the registry (`src/ops/commands/`), which `read` and `execute` expose: the UI calls that command and never changes the
+design around it. What the user sees or points at (cameras, the selection, highlights, pictures) goes through the view
+tools (`src/mcp/view.ts`). A feature that can't be offered to agents yet says so in its plan and in `TODOS.md`, with
+the reason.
+
 # Porting solidcraft
 
 Start every port iteration with upstream's roadmap diff since the ledger pin (`ROADMAP.md` and
