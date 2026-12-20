@@ -91,7 +91,8 @@ export async function launchChrome(exe: string): Promise<Chrome> {
       ...(process.platform === "linux" && process.env["CI"] ? ["--no-sandbox"] : []),
       "about:blank",
     ],
-    { stdio: "ignore" },
+    // Its own process group, so close() can stop the renderer and GPU helpers along with the browser.
+    { stdio: "ignore", detached: process.platform !== "win32" },
   );
   const port = await waitFor(() => {
     const f = path.join(profile, "DevToolsActivePort");
@@ -134,9 +135,21 @@ export async function launchChrome(exe: string): Promise<Chrome> {
       const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
       child.kill();
       await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]);
-      // Chrome's helper processes can still write to the profile after the browser exits (ENOTEMPTY on CI's Linux):
-      // rmSync retries that error, for up to two seconds.
-      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      // Chrome's helper processes outlive the browser and keep writing to the profile (ENOTEMPTY on CI's Linux):
+      // stop the whole group, then remove the profile, retrying for up to two seconds.
+      if (child.pid !== undefined && process.platform !== "win32") {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // the group has already gone
+        }
+      }
+      try {
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (e) {
+        // A profile left in the temp folder fails no test.
+        console.warn(`could not remove Chrome's profile ${profile}: ${String(e)}`);
+      }
     },
   };
 }
