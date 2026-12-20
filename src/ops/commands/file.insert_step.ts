@@ -33,6 +33,10 @@
 //   rigid group (component.unlock is not ported), `history`, `reader`, `exporter` and `pmi`; the reply's step_import
 //   header, content_sha256 (the asset's name holds it) and surface_bodies.
 // - `body_index` is upstream's: zero-based over the bodies in the kernel's order (solids, then surface bodies).
+// - Product data, NuoCAD's own (owner, 2026-12-20): the import's component takes the part number (PRODUCT.id, unless it
+//   is empty or repeats the name), description and revision (PRODUCT_DEFINITION_FORMATION.id) of the file's top product
+//   as part properties when the step lands (src/ops/replay.ts importPartProperties, step.ts stepPartProperties); a
+//   component.metadata.set after it changes them, and an amend to another file reads them again.
 
 import { isIdentityMat, orthonormalised, tidyMat } from "../../geom/placement.js";
 import { headerLine, MAX_GENERATED_STEPS_IMPORT, MAX_IMPORTED_NAME, placeholderName, stepBodyNames, type StepText } from "../step.js";
@@ -61,7 +65,7 @@ export const fileInsertStep = defineCommand({
   result: BUILDER_RESULT,
   component: "own",
   componentName: "Import",
-  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten"],
+  supported: ["path (a STEP asset of the design)", "name (the component's)", "up z|y", "body_index", "names: auto (a solid's own name, else the product's)", "surface bodies (shells in no solid)", "an assembly's products as nested components, a repeated part as one component with several placements", "flatten", "the top product's part number, description and revision as the component's part properties (NuoCAD's)"],
   rejected: [
     "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
     "names: solid|product|instance (auto only)",

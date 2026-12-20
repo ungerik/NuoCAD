@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
-import { MAX_KEYS, MAX_TOTAL_BYTES, MAX_VALUE_BYTES, MAX_VALUE_DEPTH } from "../src/ops/metadata.js";
+import { alsoExportOf, MAX_KEYS, MAX_TOTAL_BYTES, MAX_VALUE_BYTES, MAX_VALUE_DEPTH } from "../src/ops/metadata.js";
 import type { Result } from "../src/ops/errors.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
@@ -153,16 +153,36 @@ describe("design property checks (upstream metadata.rs)", () => {
 
   // Value: protects=NuoCAD's refusals of upstream's keys it has nothing for, each naming what is missing, and the shown
   // key cut to 64 characters; fails_when=a part-only key or a design-only setting lands and is then silently ignored by
-  // NuoCAD; why_new=NuoCAD has no components, parameters, compression level or Also save as; seam=metadata.ts;
+  // NuoCAD; why_new=a part-only key belongs to component.metadata.set; NuoCAD has no parameters, compression level or Also save as; seam=metadata.ts;
   // no_claim=none beyond protects.
   it("refuses the keys NuoCAD has nothing for, saying why", () => {
     const ops = new PilotCadOps(kernel, solver);
     expect(reason(set(ops, { key: "bom_type", value: "phantom" }))).toContain("is a component's part property");
-    expect(reason(set(ops, { key: "virtual", value: true }))).toContain("components are not ported");
+    expect(reason(set(ops, { key: "virtual", value: true }))).toContain("set it with component.metadata.set");
     expect(reason(set(ops, { key: "cache_level", value: 6 }))).toContain("no compression level");
-    expect(reason(set(ops, { key: "also_export", value: ["stl"] }))).toContain("Also save as");
     expect(reason(set(ops, { key: "part_number_expression", value: "'A-' + n" }))).toContain("parameters");
     expect(reason(set(ops, { key: "k".repeat(300), value: "x" }))).toMatch(new RegExp(`^\`${"k".repeat(64)}\` is not a design property`));
+  });
+
+  // Upstream's also_export check (crates/doc/src/metadata.rs, b01cd9515700): a list of stl, 3mf and step in any case,
+  // saved lower case, each once, in that order; null or an empty list removes it; anything else is refused with
+  // upstream's wording and leaves the old value. alsoExportOf reads a saved list as upstream's also_export() does,
+  // skipping a word this build does not know.
+  it("takes also_export as upstream checks it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(set(ops, { key: "also_export", value: ["STEP", "stl", "Stl"] }));
+    expect(ops.getState().metadata).toEqual({ also_export: ["stl", "step"] });
+    for (const bad of ["stl", ["obj"], [1], { stl: true }]) {
+      expect(reason(set(ops, { key: "also_export", value: bad })), JSON.stringify(bad)).toBe("`also_export` is a list of formats: stl, 3mf, step");
+    }
+    expect(ops.getState().metadata).toEqual({ also_export: ["stl", "step"] });
+    must(set(ops, { key: "also_export", value: [] }));
+    expect(ops.getState().metadata).toBeUndefined();
+    must(set(ops, { key: "also_export", value: ["3mf"] }));
+    must(set(ops, { key: "also_export", value: null }));
+    expect(ops.getState().metadata).toBeUndefined();
+    expect(alsoExportOf({ also_export: ["3MF", "obj", 4, "stl"] })).toEqual(["stl", "3mf"]);
+    expect(alsoExportOf({ also_export: "stl" })).toEqual([]);
   });
 
   // Value: protects=upstream's the_limits_refuse_growth: at most 256 keys and 256 KiB, a refusal naming the design's

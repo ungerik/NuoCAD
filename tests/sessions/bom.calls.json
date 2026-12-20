@@ -1,0 +1,52 @@
+{
+  "description": "The bill of materials (step L5 of docs/plans/2026-11-18-extensions-mesh-assemblies.md): two plate components of one part number, a hinge subassembly holding a pin, a purchased screw, a virtual grease with a quantity made by component.create; part properties and free properties set by component.metadata.set, read by component.metadata, an unchanged call appending nothing, refusals (the root, a bad bom_type, a parameter in a quantity, activating the virtual component, a component under it), assembly.bom flat, top, all with group_children and as CSV text, an undo and a redo of a property step that also sets a free property.",
+  "calls": [
+    { "intent": "the first plate's component", "call": { "op": "execute", "id": "component.create", "params": { "name": "Plate" } } },
+    { "intent": "a sketch for the plate", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 20] } } },
+    { "intent": "done with the plate sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the plate, 3 mm", "call": { "op": "solid.extrude", "params": { "distance": 3, "name": "Plate" } } },
+    { "intent": "the plate's part number, description and revision", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Plate", "part_number": "PL-100", "description": "Plate, 3 mm", "revision": "B", "material": "5052-H32, 3 mm" } } },
+
+    { "intent": "a second plate's component under the design", "call": { "op": "execute", "id": "component.create", "params": { "name": "Plate 2", "parent": "root" } } },
+    { "intent": "a sketch for the second plate", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the second plate outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [50, 0], "p1": [90, 20] } } },
+    { "intent": "done with the second plate sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the second plate", "call": { "op": "solid.extrude", "params": { "distance": 3, "name": "Plate 2" } } },
+    { "intent": "the second plate is the same part", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Plate 2", "values": { "part_number": "PL-100", "description": "Plate, 3 mm" } } } },
+
+    { "intent": "a hinge subassembly", "call": { "op": "execute", "id": "component.create", "params": { "name": "Hinge", "parent": "root", "activate": false } } },
+    { "intent": "the hinge's pin", "call": { "op": "execute", "id": "component.create", "params": { "name": "Pin", "parent": "Hinge" } } },
+    { "intent": "a sketch for the pin", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
+    { "intent": "the pin's section", "call": { "op": "sketch.edit", "command": "sketch.circle.center", "params": { "center": [0, 40], "radius": 2 } } },
+    { "intent": "done with the pin sketch", "call": { "op": "sketch.finish", "params": {} } },
+    { "intent": "the pin, 30 mm", "call": { "op": "solid.extrude", "params": { "distance": 30, "name": "Pin" } } },
+    { "intent": "the pin's part number and a free property", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Pin", "part_number": "PN-040", "description": "Pin 4 x 30", "properties": { "finish": "zinc" } } } },
+    { "intent": "the hinge is numbered too", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Hinge", "part_number": "HG-1" } } },
+
+    { "intent": "a bought screw", "call": { "op": "execute", "id": "component.create", "params": { "name": "Screw", "parent": "root", "activate": false } } },
+    { "intent": "the screw is purchased", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Screw", "part_number": "ISO 4762 M4x10", "bom_type": "purchased" } } },
+    { "intent": "grease, which has no geometry: two tubes", "call": { "op": "execute", "id": "component.create", "params": { "name": "Grease", "parent": "root", "virtual": true, "bom_quantity": "2" } } },
+
+    { "intent": "the same part number again changes nothing", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Plate", "part_number": "PL-100" } } },
+    { "intent": "the root's properties are the design's", "refused": "BadParams", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "root", "part_number": "X" } } },
+    { "intent": "a bill of materials type NuoCAD does not know", "refused": "BadParams", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Screw", "bom_type": "bought" } } },
+    { "intent": "a quantity naming a parameter (parameters are not ported)", "refused": "BadParams", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Grease", "bom_quantity": "2 * tubes" } } },
+    { "intent": "a virtual component can't be active", "refused": "BadParams", "call": { "op": "execute", "id": "component.activate", "params": { "component": "Grease" } } },
+    { "intent": "a virtual component holds no components", "refused": "BadParams", "call": { "op": "execute", "id": "component.create", "params": { "name": "Inside", "parent": "Grease" } } },
+
+    { "intent": "read the pin's part properties", "read": "component.metadata", "params": { "component": "Pin" }, "expect": { "name": "Pin", "part_number": "PN-040", "description": "Pin 4 x 30", "revision": null, "bom_type": "normal", "virtual": false, "properties": { "finish": "zinc" } } },
+    { "intent": "read the grease's", "read": "component.metadata", "params": { "component": "Grease" }, "expect": { "bom_quantity": "2", "virtual": true } },
+    { "intent": "the parts list", "read": "assembly.bom", "params": {}, "expect": { "total_occurrences": 5, "rows": [{ "item": 1, "part_number": "ISO 4762 M4x10", "bom_type": "purchased", "count": 1 }, { "item": 2, "part_number": "PL-100", "definition": "Plate; Plate 2", "count": 2, "revision": "B", "material": "5052-H32, 3 mm" }, { "item": 3, "part_number": "PN-040", "finish": "zinc", "count": 1 }, { "item": 4, "definition": "Grease", "quantity": 2, "quantity_unit": "pieces" }] } },
+    { "intent": "the first level", "read": "assembly.bom", "params": { "levels": "top" }, "expect": { "rows": [{ "part_number": "HG-1" }, { "part_number": "ISO 4762 M4x10" }, { "part_number": "PL-100" }, { "definition": "Grease" }] } },
+    { "intent": "all levels, the hinge folded with its pin", "read": "assembly.bom", "params": { "levels": "all", "group_children": true }, "expect": { "rows": [{ "item": 1, "part_number": "HG-1" }, { "item": "1.1", "part_number": "PN-040", "each": 1 }, { "item": 2 }, { "item": 3 }, { "item": 4 }] } },
+    { "intent": "the parts list as CSV text", "read": "assembly.bom", "params": { "format": "csv" }, "expect": { "format": "csv" } },
+    { "intent": "a mass is refused: bodies have no material yet", "read": "assembly.bom", "params": { "mass": true }, "refused": "BadParams" },
+
+    { "intent": "the hinge's revision, a property step to undo", "call": { "op": "execute", "id": "component.metadata.set", "params": { "component": "Hinge", "revision": "C", "properties": { "torque": "2 Nm" } } } },
+    { "intent": "undo the hinge's revision", "call": { "op": "undo" } },
+    { "intent": "the hinge has no revision again", "read": "component.metadata", "params": { "component": "Hinge" }, "expect": { "part_number": "HG-1", "revision": null, "properties": {} } },
+    { "intent": "redo it", "call": { "op": "redo" } },
+    { "intent": "the revision is back", "read": "component.metadata", "params": { "component": "Hinge" }, "expect": { "revision": "C", "properties": { "torque": "2 Nm" } } }
+  ]
+}

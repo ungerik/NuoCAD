@@ -5,10 +5,12 @@
 // mutation queue and live preview, the sketch tools, dialog, menu and key handling (with stand-in DOM objects), and
 // viewport picking.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { CadRuntime } from "../src/runtime/runtime.js";
+import type { Project } from "../src/project/container.js";
 import { cancelSketch, createSketchOn, defaultProfileSketch, disabledReason, escapeSketch, finishSketch, lastCommand, pendingToolAfterSketch, start } from "../src/ui/actions.js";
 import { OWN_COMMANDS } from "../src/ops/own-commands.js";
 import { setPref } from "../src/ui/prefs.js";
@@ -50,7 +52,7 @@ import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
-import viteConfig from "../vite.config.js";
+import viteConfig, { lgplSources } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 
@@ -275,6 +277,25 @@ describe("vite.config.ts", () => {
     // dist/app, beside the package build's dist/lib and dist/types (docs/library.md), which the app build's
     // emptyOutDir would otherwise delete.
     expect(c.build?.outDir).toBe("../../dist/app");
+  });
+
+  // Value: protects=licences.txt names one download per archive of licenses/sources.txt at the release whose tag is
+  // lgpl-sources-<12 hex of its sha256>, the names CI uploads; fails_when=a name is parsed from the wrong field, a blank
+  // line yields a link, or the tag hash changes; why_new=test.sh checks the tag line only; seam=none; no_claim=the release exists.
+  it("links one source archive per line of sources.txt at the release its hash names", () => {
+    const text = "planegcs 66aa https://example.invalid/p\n\n  occt dd11 https://example.invalid/o  \n";
+    const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
+    const base = "https://github.com/ungerik/NuoCAD/releases";
+    const lines = lgplSources(text).split("\n");
+    expect(lines.filter((l) => l.includes(base))).toEqual([
+      `${base}/tag/${tag}`,
+      `  ${base}/download/${tag}/planegcs.tar.gz`,
+      `  ${base}/download/${tag}/occt.tar.gz`,
+    ]);
+    // The real list: every archive it pins gets its link.
+    const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
+    const names = [...lgplSources(real).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
+    expect(names).toEqual(["planegcs", "replicad", "opencascade-js", "occt"]);
   });
 });
 
@@ -5574,13 +5595,17 @@ describe("replay review fixes, round 4", () => {
     setFileIO(null);
   });
 
-  // Value: protects=the browser's Open reads the file in src/project/read-worker.ts, on the page when the worker cannot
-  // load, cannot start or answers what cannot be read, and ends the worker either way; fails_when=a worker error or a
-  // garbled answer leaves Open waiting forever, a blocked worker fails Open, a worker outlives its answer, or its URL
-  // names no file; why_new=the read tests replace the whole FileIO, so the browser's read never ran;
-  // seam=none; no_claim=a browser's module-worker loading, the bundler's worker chunk, structured cloning.
-  it("reads an opened file in a worker, and on the page when the worker cannot load", async () => {
-    const { openFile, saveDesign, setFileIO } = await import("../src/ui/file.js");
+  // Value: protects=the browser's Open reads the file in src/project/worker.ts, and Save writes it there (a STEP
+  // asset deflates for seconds, which froze the page), the same bytes as on the page and a bounds refusal the same; on
+  // the page when the worker cannot load, cannot start, cannot be sent the project or answers what cannot be read; the
+  // worker ended either way; fails_when=a worker error, a garbled answer or a message that cannot be sent leaves Open
+  // or Save waiting forever or failed, a blocked worker fails them, a worker outlives its answer, its URL names no file,
+  // the worker's file differs from the page's, or its refusal is lost; why_new=the read tests replace the whole FileIO, so the browser's read never ran; the final read-only review
+  // of PR #66 found Save deflating on the page; seam=none; no_claim=a browser's module-worker loading, the bundler's
+  // worker chunk, structured cloning and transfer.
+  it("reads and writes a design file in a worker, and on the page when the worker cannot load", async () => {
+    const { openFile, saveCopyWithoutSessions, saveDesign, setFileIO } = await import("../src/ui/file.js");
+    const { newProject, readDesignFile, writeProject } = await import("../src/project/container.js");
     const { recorder } = await import("../src/ui/track.js");
     recorder.dispose();
     let disk: Uint8Array | null = null;
@@ -5590,16 +5615,18 @@ describe("replay review fixes, round 4", () => {
     await mutated({ op: "sketch.create", params: { plane: "XY" } }, "a sketch");
     await mutated({ op: "sketch.edit", command: "sketch.rectangle.two_point", params: { p0: [0, 0], p1: [40, 30] } }, "the plate");
     expect(await saveDesign()).toBe(true);
-    // A stand-in for the browser's Worker that runs the real worker module: read-worker.ts sets the scope's onmessage
+    // A stand-in for the browser's Worker that runs the real worker module: worker.ts sets the scope's onmessage
     // once, and what it posts reaches the page's worker object as a message.
     type Handler = ((e: { data: unknown }) => void) | null;
     let current: { onmessage: Handler } | null = null;
     const scope: { onmessage: Handler; postMessage(m: unknown): void } = { onmessage: null, postMessage: (m) => void setTimeout(() => current?.onmessage?.({ data: m }), 0) };
     // loads: the real worker answers · fails: it does not load · garbles: its answer cannot be deserialized ·
     // blocked: the page may not start a worker at all (a CSP without worker-src).
-    let mode: "loads" | "fails" | "garbles" | "blocked" = "loads";
+    // copies: the message cannot be sent (a project too large to copy).
+    let mode: "loads" | "fails" | "garbles" | "blocked" | "copies" = "loads";
     let ended = 0;
     const urls: URL[] = [];
+    const posted: unknown[] = [];
     class StandInWorker {
       onmessage: Handler = null;
       onerror: ((e: unknown) => void) | null = null;
@@ -5610,6 +5637,8 @@ describe("replay review fixes, round 4", () => {
         current = this;
       }
       postMessage(bytes: unknown) {
+        if (mode === "copies") throw new DOMException("Data cannot be cloned, out of memory.", "DataCloneError");
+        posted.push(bytes);
         setTimeout(() => {
           if (mode === "loads") scope.onmessage?.({ data: bytes });
           else if (mode === "garbles") this.onmessageerror?.({ data: null });
@@ -5623,7 +5652,7 @@ describe("replay review fixes, round 4", () => {
     vi.stubGlobal("self", scope);
     vi.stubGlobal("Worker", StandInWorker);
     try {
-      await import("../src/project/read-worker.js");
+      await import("../src/project/worker.js");
       setFileIO(null); // the browser's IO
       await connected(); // a reloaded page
       useStore.setState({ doc: UNTITLED });
@@ -5644,6 +5673,48 @@ describe("replay review fixes, round 4", () => {
       useStore.setState({ doc: UNTITLED });
       expect(await openFile({ name: "plate.nuocad", bytes: disk! })).toBe(true);
       expect([useStore.getState().snapshot!.state.revision, ended, urls.length]).toEqual([2, 3, 3]);
+      // Save writes in the worker too: the bytes the page would write of the project it was sent, and the file opens.
+      const written: Uint8Array[] = [];
+      const handle = { name: "copy.nuocad", getFile: async () => ({ arrayBuffer: async () => new ArrayBuffer(0) }), createWritable: async () => ({ write: async (b: Uint8Array) => void written.push(b), close: async () => {} }) };
+      vi.stubGlobal("showSaveFilePicker", async () => handle);
+      mode = "loads";
+      expect(await saveDesign(true)).toBe(true);
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      expect([ended, urls.length]).toEqual([5, 5]);
+      const sent = posted.slice(-2).map((m) => (m as { write: Project }).write);
+      expect(sent[0]!.files.size).toBeGreaterThan(sent[1]!.files.size); // the session track, left out of the copy
+      expect(written.map((b, k) => Buffer.from(b).equals(Buffer.from(writeProject(sent[k]!))))).toEqual([true, true]);
+      // On the page when the worker cannot start or answers what cannot be read.
+      mode = "blocked";
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      mode = "garbles";
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      expect(ended).toBe(6);
+      // ... or the project cannot be sent to it, the worker ended all the same.
+      mode = "copies";
+      expect(await saveCopyWithoutSessions()).toBe(true);
+      expect(ended).toBe(7);
+      expect(written).toHaveLength(5);
+      for (const b of written) expect(readDesignFile(b)).toMatchObject({ ok: true, zip: true });
+      // A project past the bounds (more parts than a project may hold): the worker's refusal is Save's, nothing written.
+      mode = "loads";
+      const many = new Map<string, Uint8Array>();
+      for (let i = 0; i <= 10_000; i++) many.set(`notes/${i}.txt`, new Uint8Array([i & 255]));
+      useStore.setState({ doc: { ...useStore.getState().doc, project: { ...newProject(""), files: many } } });
+      expect(await saveCopyWithoutSessions()).toBe(false);
+      expect(useStore.getState().status).toMatchObject({ error: true, text: expect.stringContaining("more than the 10000 a project may hold") });
+      expect([written.length, ended]).toEqual([5, 8]);
+      // Value: protects=a save the page writes itself (no worker, or one whose answer is lost) past the bounds is refused
+      // in words too, Save returning; fails_when=the page's writeProject throws out of the worker's error handler, so the
+      // refusal is lost and Save waits for good; why_new=the refusal above came from a worker that answered; seam=none;
+      // no_claim=a worker that throws something other than the bounds' refusal (a browser's onerror).
+      for (const m of ["garbles", "blocked"] as const) {
+        mode = m;
+        useStore.getState().say("", false);
+        expect(await saveCopyWithoutSessions(), m).toBe(false);
+        expect(useStore.getState().status, m).toMatchObject({ error: true, text: expect.stringContaining("more than the 10000 a project may hold") });
+      }
+      expect([written.length, ended]).toEqual([5, 9]);
     } finally {
       vi.unstubAllGlobals();
       setFileIO(null);

@@ -10,7 +10,7 @@ import { disabledReason, start } from "../actions";
 import { BY_ID } from "../commands";
 import type { HistoryStepView } from "../../ops/cadops";
 import { Icon } from "../icons/Icon";
-import { newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
+import { chooseAlsoSaveFolder, newDesign, openDesign, saveCopyWithoutSessions, saveDesign, watchRecording } from "../file";
 import { startReplay } from "../replay";
 import { openRevision, unsaved, useStore } from "../store";
 import { FIXED } from "../theme";
@@ -20,6 +20,7 @@ import { openPreferences } from "../dialogs/prefsPages";
 import { agentLinkText, useAgent } from "../agent/agent";
 import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
+import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
 
 /** The SolidCraft-style brand mark drawn in code (assets/icons/ui/source/glyphs.rs:105-112): an isometric cube. */
 function Brand() {
@@ -70,6 +71,7 @@ export function AppBar() {
   const doc = useStore((s) => s.doc);
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
+  const legal = useAbout((a) => a.legal);
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
@@ -77,6 +79,7 @@ export function AppBar() {
     { label: "Save", key: "Ctrl+S", run: () => void saveDesign() },
     { label: "Save As…", key: "Ctrl+Shift+S", run: () => void saveDesign(true) },
     { label: "Save a Copy Without Sessions…", tip: "Save the design as a new file without the session tracks (the view, picks and dialogs of each sitting), for sharing; this design keeps its file", run: () => void saveCopyWithoutSessions() },
+    { label: "Choose Folder for Also Save As…", tip: "The folder Save writes the design's Also save as exports in (Design Properties ticks STL, 3MF or STEP): the folder the design file is in, granted once while this page is open", run: () => void chooseAlsoSaveFolder() },
     "sep",
     { label: "Replay Construction", disabled: revision === 0 ? "nothing was built yet" : null, tip: "Play back how this design was built, step by step (the design is locked meanwhile)", run: () => void startReplay() },
     { label: "Watch Recording…", tip: "Play back a saved design's construction without closing this one", run: () => void watchRecording() },
@@ -95,7 +98,11 @@ export function AppBar() {
     ...(import.meta.env.PROD && document.querySelector('link[rel="license"][href="./licences.txt"]')
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),
-    { label: "About NuoCAD", run: () => useStore.getState().say("NuoCAD (BSL 1.1): a browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT)") },
+    { label: "Source on GitHub", tip: REPOSITORY, run: () => openTab(REPOSITORY) },
+    // The hosted site's legal notice and privacy policy (src/ui/about.ts): only the app's own entry sets them.
+    ...legalMenuItems(legal),
+    "sep",
+    { label: "About NuoCAD", tip: "The version, the copyright and licence, and the source", run: () => openAbout() },
   ];
   // A second click on the button that opened a menu closes it.
   const open = (e: React.MouseEvent, items: MenuItem[]) => {
@@ -139,7 +146,7 @@ export function AppBar() {
         <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark />
         </button>
-        <span className="version" title={`NuoCAD ${version}`}>v{version}</span>
+        <span className="version" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>

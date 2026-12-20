@@ -72,6 +72,214 @@ says how it works.
   oblique angle or placed at the origin; `component.create`'s `parent_path` is resolved and checked; only `parent` and
   `component` are read as `$<local>` references, so a part named like one keeps its name; the placed-mesh and
   placed-body caches keep the live places plus 16.
+- **With the bill of materials (L5, merged from `main`):** `assembly.bom` counts a part once per placement, as
+  upstream's walk over occurrences (`src/ops/bom.ts`; L5's "a count is a number of components" held until A1). An
+  assembly's STEP export gives each component's product its part number, description and revision, the root product
+  the design's (main's product data took them only for one product); a 3MF object per placement carries its body's
+  part number; `component.create` takes `bom_quantity` and `virtual` with the placement keys.
+
+## Unreleased: exports written to files and Also save as, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Closes step **M4**'s open item (the
+MCP host writing the file) and ports upstream's `also_export` (Also save as, #30835) in
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Exports written to files", owner's decisions 39 to 41).
+
+- **Exports to a path from the MCP server (`src/mcp/files.ts`, `src/mcp/tools.ts`, `src/ops/exportPath.ts`):**
+  - `nodeFileHandlers` (served by `nuocad-mcp`) writes `file.save_mesh`, `sketch.export_dxf` and `file.export_step` to
+    a `path` inside its root. The calls go through the `file` tool, whose annotations say it writes files. `read` keeps returning the file
+    and refuses a path, naming the file tool.
+  - The extension picks the format when none is given (`.stl`, `.3mf`), and a format that disagrees with it is refused.
+    A STEP file is `.step` or `.stp`. The solid's (a STEP file's product's) name defaults to the file stem, as
+    upstream's `file.export` names it.
+  - An existing file is replaced by one rename. The design's own file, a folder, another extension and a path outside
+    the root are refused.
+  - Each file leaves an export record (`evidence.jsonl`) kept with the design and written at the next `file.save`. A
+    save to a bare log (`.jsonl`) warns that the records stay unsaved.
+  - The exports' `path` param is now text in the registry (it was `null` only), described as a path for the host's
+    file tool; the core still writes no files.
+- **Also save as (`src/project/alsoExport.ts`, `src/ops/metadata.ts`, `src/ops/commands/file.ts`):**
+  - `document.metadata.set` takes `also_export` as upstream checks it: a list of `stl`, `3mf` and `step` in any case,
+    saved lower case and once each, in that order. `null` or `[]` removes it.
+  - Every save then writes `part.stl`, `part.3mf` and `part.step` beside `part.nuocad` (`rev 1.2.nuocad` gives `rev 1.2.stl`). Each
+    file comes from its export read with default options, at the revision the save wrote.
+  - A failed file is reported and never fails the save. A design with no body writes none (upstream).
+  - NuoCAD's adaptations (owner, 2026-12-20): a requirement that is not met skips the file and gives the export's
+    refusal as the reason. Each file's export record goes into the design file written by the same save.
+  - The MCP server's `file.save` also takes `also_export`, which wins over the property (`[]` writes none). It answers
+    `also_exported: [{format, path, error?, evidence?}]`. Each file is staged beside its name and renamed over it once
+    the design is written.
+  - The app's Save writes them into a folder the person grants with File > Choose Folder for Also Save As…
+    (`src/ui/alsoExport.ts`, `showDirectoryPicker`), kept while the page is open. Each Save checks that the design
+    file is in it. A browser lets one click open one picker, and Save's click goes to the design file, so Save itself
+    never asks. Upstream's browser build writes none. Without a folder picker (Firefox, Safari), without a granted
+    folder that holds the design, or for a downloaded design, none are written and the status line says why.
+  - Once the files are written, Save writes the design file again through its handle with a record of each file
+    written (none for a file that failed). The page writes design files and the files beside them one at a time. A
+    Save whose design a later Save has written over, or that another design's Open overtook, writes nothing more and
+    leaves the design on the later file. A later Save cancelled at its picker stops nothing. None are written during
+    a replay, which shows another design.
+  - The MCP server runs `file.save` calls one after another, so the later design is the one left on disk. A call that
+    waited while a `doc.open` landed is refused with a Conflict and writes nothing.
+  - An export named after its file keeps the first 200 characters of the stem, as the `name` schema counts them,
+    without splitting a character. An export or Also save as file never replaces the open design's file, even under
+    a name that differs only in case (macOS file systems ignore case).
+  - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
+    names the change.
+- **STEP** (`file.export_step`, step X1 in the entry below) is written both ways once it reached `main`: to a `.step` or
+  `.stp` path through the file tool, and as Also save as STEP.
+- **Not yet:** upstream's refusal to replace a file the design links has nothing to apply to until linked designs exist (A3).
+- **Tests:** `tests/mcp-export-paths.test.ts`, `tests/ui-also-export.test.ts`, `tests/design-properties.test.ts`;
+  recorded session `tests/sessions/also-export`.
+
+## Unreleased: NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans/2026-12-20-agent-plugin.md`.
+
+- **`plugins/nuocad/`** is a plugin for all three harnesses: a manifest each (`.claude-plugin/`, `.codex-plugin/`,
+  `.antigravity-plugin/`), an MCP configuration each, and the repository as its marketplace for Claude Code and Codex
+  (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`). `claude plugin validate` and
+  `agy plugin validate` pass.
+- **Its server is `nuocad-mcp`**, started by a launcher (`bin/nuocad-mcp.mjs`): `NUOCAD_MCP` when set (a checkout's
+  `src/lib/nuocad-mcp.ts` runs under bun), else the runtime the plugin's `package.json` and `package-lock.json` pin:
+  the release of the plugin's version and its 103 npm packages, each at an exact version with its sha512, installed
+  on the first start with `npm ci --ignore-scripts` into a cache folder outside the plugin
+  (`scripts/plugin-runtime-lock.sh` writes the lockfile after a release). Files are opened and saved in
+  `NUOCAD_WORKSPACE`, else the folder the harness started in, never in the plugin's own folder. With `v0.1.0`
+  released, the plugin runs without a checkout: the first start was checked against the release with empty caches.
+- **Two skills, `design-part` and `verify-design`**, each with a worked example that `tests/agent-plugin.test.ts`
+  runs call by call through the launcher: a filleted plate whose holes sit on a sketch on its top face and follow it
+  when the plate is made thicker, and a clearance requirement that fails after a change and stops the mesh export.
+  Writing them showed two things an agent must know: a batch moves the revision by one per step, and a hole placed at
+  a world `position` breaks (`steps_broke`) when its face moves, where one on a face sketch follows.
+- **Listings prepared, none submitted** (step G6, decision 3): `listings/README.md` says what each directory needs
+  and what is left for the owner. Anthropic's directory holds even a pinned npx launcher for a reviewer, so the
+  launcher now installs from the lockfile (above). `listings/community-plugins/` holds a `test:nuocad` suite in plain
+  `node --test` (end to end: the first-start install into an empty cache and both worked examples), its CI workflow
+  and its marketplace entry; `scripts/listing-community-plugins.sh` runs them with that repository's own checks in a
+  fresh clone. `scripts/listing-openai-zip.sh` builds the desktop-only ZIP for OpenAI's directory, with the runtime
+  bundled. `plugins/nuocad/PRIVACY.md` states what the plugin sends: nothing, after the first start's npm install.
+- **Found in review before landing:**
+  - *The next release would have failed its own check.* The test held the plugin to `package.json`'s version, but
+    the lockfile for a version can only be written once its tarball is published. The plugin now pins a released
+    version at or below the package's, and `scripts/plugin-runtime-lock.sh` moves the plugin to a new release in its
+    own commit, manifests included. The release workflow refuses to replace a published tarball whose bytes differ,
+    because the lockfile pins its sha512.
+  - *Under Codex the designs went to the home directory.* Codex starts an MCP server with a cleared environment, so
+    the launcher never saw `PWD`. `codex.mcp.json` now passes every variable the launcher reads, plus npm's proxy
+    variables, and gives the first start 300 s.
+  - *npm on Windows.* npm now runs as this Node's own `npm-cli.js`, without a shell, instead of `npm.cmd` through
+    `cmd`, which splits `C:\Program Files` at the space.
+  - *Killed installs.* A harness that gives up on a slow first start now stops npm with the launcher, and the half
+    install is removed; an `.install-*` folder left by a start killed outright is removed by a later start once it is
+    an hour old.
+  - *Windows virus scanners.* Moving the finished runtime into place is retried for up to 13 s when Windows refuses it
+    for a moment (EPERM, EACCES, EBUSY), as npm does.
+  - *Smaller ones:* a working folder that is the filesystem root (an app started from the desktop) counts as none; a
+    relative `NUOCAD_CACHE` counts from the home folder, not the plugin's; npm's failures no longer all read as a
+    network problem; `scripts/plugin-runtime-lock.sh` stops when `jq` fails instead of leaving manifests behind; the
+    listing scripts package only tracked files; CI's docs check sets up Node 22 for the listing suite, which
+    `tests/agent-plugin.test.ts` now runs, with checks of the community-plugins kit's marketplace entry and workflow.
+  - *Coverage audit:* tests for an npm that finishes without the server, an install stopped by a signal, the move
+    retried while Windows holds the files, and a signal passed on to the server with its exit code; the three new
+    scripts answer `--help` and refuse an unknown flag before any download, checked with every other entrypoint.
+  - *Ready for listing (final review):* with no project folder the server works in `~/NuoCAD`, created when missing,
+    never the home directory itself, where a save could replace any `.jsonl` (an agent's transcript); every start
+    names its folder and why on stderr. A runtime counts as installed only with the mark its install writes last, so
+    one a cache cleaner thinned out is moved aside and installed again; runtimes of other lockfiles unused for 30 days
+    are removed; an install in progress touches its folder every minute, so the hour-old sweep never takes a slow one.
+    A signal between npm's exit and the server's start stops the launcher instead of being lost, and on Windows a stop
+    ends the whole npm tree. The launcher tests restore their spies and kill their children when they fail.
+
+## Unreleased: nuocad.com, the app as a static site (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says what runs and how to roll back.
+
+- **nuocad-bridge allows nuocad.com by default**: `https://nuocad.com` joins the dev and preview servers in the
+  bridge's default `allowedOrigins` (`DEFAULT_ORIGINS`), so Agent access and Local compute (Preferences › Compute ›
+  Local bridge) work from the live site without a config file. Before, the bridge refused it with a CORS error until
+  the visitor added the origin by hand. The Host check, the pairing code and the bearer token still hold for every
+  request, so the origin only lets nuocad.com's own pages ask. A config file's `allowedOrigins` still replaces the
+  default list. `www.nuocad.com` is not listed: it redirects to nuocad.com.
+
+- **The release of nuocad.com**: `scripts/build-release.sh <sha> <out.tar.gz>` builds the app into `public/` and
+  writes the gzipped tar ungerik/website's hosting contract takes for a static project, after checking what a visitor
+  needs is there and loads from the site itself. `.github/workflows/deploy.yml` runs the check lane and the build on
+  every push to `main`, keeps the tar as a workflow artifact, and, while the repository variable `NUOCAD_DEPLOY` is
+  `true`, uploads it with `ssh deploy-nuocad@$DEPLOY_HOST release $GITHUB_SHA` from a job that holds the deploy key
+  (environment `production`: `DEPLOY_SSH_KEY`, `DEPLOY_HOST`, `DEPLOY_KNOWN_HOSTS`) and runs no repository code, with
+  host key checking against the pinned `DEPLOY_KNOWN_HOSTS`. Runs go one at a time, in push order; a re-run of an old
+  run does not put an older commit back. No sign-in: designs are saved to and opened from the visitor's own computer.
+- **The LGPL source archives as a GitHub release**: the four archives of `licenses/sources.txt` (about 69 MB) are
+  published once per version of that file as the release `lgpl-sources-<hash>` (`scripts/lgpl-sources.sh`), and the
+  app's `licences.txt` links it and each archive, so each nuocad.com release stays about 9 MB. A deploy waits until
+  that release is public with every file as pinned, and a release an earlier run left unfinished is completed.
+  `scripts/lgpl-sources.sh installed` checks that `node_modules` holds the library versions the archives are for, on
+  every release build; `scripts/app-sources.sh` takes the app directory to fetch into.
+- **Help › About NuoCAD** is a window: the version, © Erik Unger with a link to the licence (the build's
+  `licences.txt`, else the repository's `LICENSE`), the source on GitHub, and solidcraft's credit. **Help › Source on
+  GitHub** opens the repository. On nuocad.com the Help menu and the About window also link the **Legal Notice**
+  (Impressum) and **Privacy** pages, nuocad.com's own (`site/`, copied into its release); only nuocad.com's release
+  build holds and links them (`VITE_LEGAL_LINKS=nuocad.com` in `scripts/build-release.sh`), so another host of the
+  build and an embedding app show none. Like Preferences and the demo gallery, the About window is modal: Ctrl+S, Ctrl+O and the voice key do nothing
+  behind it. `tests/ui-about.test.ts`, `tests/demos.test.ts`.
+
+## Unreleased: the bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **L5 (the bill of
+materials)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md` after C1 (components) and before L1 (the part
+library format): upstream's part properties need components, not part records, so only "a record's part number becomes
+its component's metadata" waits for L1. `assembly.bom` joins the ledger scope's single ids from the otherwise excluded
+`assembly.` namespace (555 ids in scope).
+
+- **Part properties (`src/ops/partprops.ts`, `src/ops/metadata.ts`, `src/ops/components.ts`, `src/ops/cadops.ts`, `src/ops/replay.ts`):**
+  - `component.metadata.set` sets a component's part number, description, revision, material (static: what its rows say
+    it is made of), finish, `bom_type` (normal, phantom, reference, purchased, inseparable), `bom_quantity` (pieces or a
+    length, as text: `"4"`, `"2.5 m"`, `"2 * 600 mm + 50 mm"`), `virtual`, upstream's keys under `values`, and free
+    properties `{name: text}`. All or nothing; empty text or null removes a key. One log step bound to the component's
+    step id, so a rename keeps it; a call that changes nothing appends nothing. The result's `part` and `changed.part_properties` say what changed.
+  - `component.metadata` (a registry read) gives a component's properties, its `bom_type`, `bom_quantity` and `virtual`;
+    for the root, the design's properties.
+  - `component.create` takes `bom_quantity` and `virtual` (refused with `activate: true`). A virtual component (grease,
+    a label) can't be the active component, a move's destination or a new component's parent; making one virtual is
+    refused while it holds bodies, sketches or components.
+  - Refused, each naming why: the root (`document.metadata.set` sets the design's), `part_number_expression` (no
+    parameters yet), `name_split` (no drawings), a quantity naming a parameter, an angle, mass, volume or area.
+  - `document.metadata.set` refuses the part-only keys `bom_type`, `bom_quantity` and `virtual`, pointing to
+    `component.metadata.set`.
+- **`assembly.bom` (`src/ops/bom.ts`, `src/ops/commands/assembly.bom.ts`):** a registry read with upstream's rules
+  (`crates/doc/src/bom.rs`): which placement is a row by its bom type, the views `flat`, `top` and `all`, `group_by`
+  part number or definition, `group_children`, `show_purchased_contents`, quantities added up per row (pieces or mm, or
+  `quantity_unknown` mixed or invalid), rows sorted by part number; the design with bodies of its own is one part; `format`
+  `csv` (upstream's columns and its formula guard) or `json` returns the file's text. Deviations: every component sits
+  once in its parent until A1 (occurrences), so a count is a number of components; bodies have no materials, so
+  `mass: true` is refused and a row's material is its static one; no item numbers (`numbered: false`,
+  `assembly.bom.renumber` not ported); `path` is refused (the core writes no files); `show_suppressed_parts` changes
+  nothing (no configurations).
+- **3MF dates and part numbers (`src/ops/threemf.ts`, `src/ops/commands/file.save_mesh.ts`, `src/ops/metadata.ts`),
+  NuoCAD's own (owner, 2026-12-20; upstream writes neither):** a 3MF's metadata adds `CreationDate` and
+  `ModificationDate`, the UTC dates (`YYYY-MM-DD`) of the log's first entry and of the entry the head is on, so a
+  revision gives the same bytes whenever it is exported and an undo moves the ModificationDate back; each `<object>`
+  carries `partnumber`, its body's component's part number, else the design's (none: left out). Reads see the dates as
+  `ReadContext.dates`.
+- **STEP product data (`src/ops/step.ts`, `src/ops/commands/file.export_step.ts`, `src/ops/replay.ts`), NuoCAD's own
+  (owner, 2026-12-20; upstream writes a product's name and the header alone):**
+  - `file.export_step` writes PRODUCT.id (part number), PRODUCT.description and PRODUCT_DEFINITION_FORMATION.id
+    (revision) from the design's properties, or from a component's part properties when every body exported is in that
+    one component. The product's name, without `name`, is that component's name, else the design's project, else as
+    before. OCCT's writer has no binding for these fields in replicad-opencascadejs 1.2.1, so `withProductData` rewrites
+    them in the text. Without a part number the product's id stays its name, as OCCT writes it.
+  - The header's FILE_NAME time stamp is the UTC time of the log entry the head is on (`2026-12-20T09:48:18Z`), so a
+    revision still gives the same bytes.
+  - `file.insert_step` gives its component the file's top product's part number (PRODUCT.id unless empty or the product's
+    name), description and revision (`readStepText`'s new `root`: the one product no NEXT_ASSEMBLY_USAGE_OCCURRENCE
+    places), read from the text with a cache of its own, so the kernel reads no file again. A `component.metadata.set`
+    after the import wins; an amend to another file reads its data again.
+  - Tests in `tests/step-export.test.ts` and `tests/step-import.test.ts`; session `tests/sessions/step-product-data`;
+    the `file.export_step` and `file.insert_step` ledger rows reconciled with notes.
+- **Catalogue, ledger, tests, session and demo:** ledger rows for `component.metadata`, `component.metadata.set` and
+  `assembly.bom` ported at `b01cd9515700`; authored overlay schemas for `component.metadata.set` and the new
+  `component.create` keys; `tests/bom.test.ts` (the rules against upstream's oracle cases, the commands, undo, reload);
+  session `tests/sessions/bom`; the demo `demos/components` sets part numbers, a revision and a purchased part.
 
 ## Unreleased: STEP export and import (steps X1 and X2), ported from b01cd951 (2026-12-20)
 
@@ -158,10 +366,42 @@ by later steps.
   it; an amend that moved a reference off an imported face (a canvas's, whose amend copies its decision) kept that
   face's file, and a later change of the file raised a conflict about a face the step no longer used; an import whose
   STEP file was missing stayed failed after the file was added, until the design was opened again.
+- **The final review's smaller issues, fixed after landing (PR #66's follow-up):**
+  - *Names by a hash:* `stepEntities` finds each solid's entity by a hash of its TShape (`partnerHash`: no location,
+    forward), `IsPartner` deciding within a bucket, instead of comparing each shape an entity makes with every solid:
+    N `IsPartner` calls where it made N(N+1)/2 (2,001,000 for a generated file of 2000 solids, measured), the names the
+    same. Its time is now the transfer of each entity, linear in the file.
+  - *One bound for `asset.add` and Save:* `AssetStore.add` checks what `writeProject` checks, through the same
+    `partsRefusal` and `fileRefusal` (`src/project/container.ts`): the log and the manifest counted, and near the 256 MiB
+    the project file may be, its size as Save writes it (images stored, STEP files deflated once each, the zip's
+    headers; past the bound's neighbourhood an upper bound, fflate's own, `partZipBytesAtMost`). It refused only past
+    the 512 MiB of the assets alone, so a design near the bound took an import every later save refused. Files other
+    calls hold for steps not yet landed (a batch's earlier steps, another client's call) count too, as a save will
+    write them once they land; parts the runtime does not hold (session tracks, evidence, voice notes) are left out.
+  - *Two clients, one file:* the asset store counts each `asset.add` until its caller lets it go
+    (`AssetStore.release`), so the app and an agent sharing one runtime no longer drop each other's file when one's call
+    is refused. The runtime keeps each client's adds: `asset.drop` lets go of the sender's own add in the open design
+    only, and a client that disconnects mid-call has its adds let go (a file a step names stays).
+  - *Review at ship time:* Insert Canvas lets its add go when the card closes while the image is added, and a project
+    that cannot be posted to the save worker (too large to copy) is written on the page.
+  - *Save off the page:* the app's Save and Save a Copy Without Sessions… write the project file in the worker Open
+    reads in (`src/project/worker.ts`, was `read-worker.ts`), the same bytes, and on the page where no worker starts; a
+    large STEP file no longer freezes the page while it deflates.
+  - *Unused fields:* `StepText.system` and `StepText.shellNames` are gone; upstream reports the originating system only
+    in the `step_import` reply header, which is not ported, and names surface bodies by entity as NuoCAD does.
+  - *Tests* for the MCP `file.save` refusals (a project past the bounds, a directory moved after it was checked): the old
+    file keeps its bytes; and for an XCAF assembly's names, a STEP file that does not compress, a refused batch's adds,
+    and the worker's paths. No recorded session: none of these changes a command or shows in a design's steps.
 - **Tests:** `tests/step-export.test.ts`, `tests/step-import.test.ts`, `tests/ui-step-export.test.ts`,
   `tests/ui-step-import.test.ts`, sessions
   `tests/sessions/step-import`, `tests/sessions/step-import-changed-file` and `tests/sessions/step-import-swapped-names`; the session checks and `scripts/project.ts` now replay a recording with its project's
   assets.
+
+## v0.1.0 (2026-12-20): the first release
+
+The tag is on `3ee6a2a4` (#62). Everything below this heading is in it; the entries above came after. Its GitHub
+release carries `nuocad-0.1.0.tgz`, the package an embedding app installs by URL (`docs/library.md`) and the server the
+agent plugin runs (`plugins/nuocad/`).
 
 ## Unreleased: the package's type declarations check again (2026-12-20)
 

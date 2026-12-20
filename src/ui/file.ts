@@ -4,15 +4,18 @@
 // once the runtime has replayed it; a refused file leaves the design as it was. Where the browser lets a page keep a
 // file (the File System Access API), Save writes the same file again; elsewhere it downloads a copy.
 
-import { assetsOf, newProject, PROJECT_EXTENSION, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import { assetsOf, newProject, PROJECT_EXTENSION, ProjectBoundsError, readDesignFile, sessionsOf, writeProject, type DesignRead, type Project } from "../project/container";
+import type { WorkerWrite } from "../project/worker";
 import { endTool } from "./sketch/tools";
 import { startReplay, stopReplay } from "./replay";
 import { dropVoice, settleVoice, voiceBusy } from "./voice";
 import { logIdOf, recorder } from "./track";
 import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
-import { addEvidence, type EvidenceFile } from "../project/evidence";
+import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
+import { grantFolder, inTurn, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
+import { alsoExportOf } from "../ops/metadata";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
 export interface PickedFile {
@@ -28,8 +31,9 @@ export interface FileAccept {
   readonly extensions: readonly string[];
 }
 
-/** The browser's part, replaceable in tests. */
-export interface FileIO {
+/** The browser's part, replaceable in tests. Also save as writes beside the design through `pickFolder`, `holds` and
+ *  `writeIn` (src/ui/alsoExport.ts); without them it writes none. */
+export interface FileIO extends FolderIO {
   /** Asks for a file to open (a design, or the kind `accept` names); null when the user cancels. */
   pick(accept?: FileAccept): Promise<PickedFile | null>;
   /** Writes `bytes` to `handle`, or asks where (Save As, or no handle yet); the name and handle written, or null when
@@ -43,6 +47,9 @@ export interface FileIO {
   /** Reads a picked file's design (readDesignFile) somewhere that does not freeze the page; without it, Open reads on
    *  the page itself. */
   read?(bytes: Uint8Array): Promise<DesignRead>;
+  /** Writes a project file's bytes (writeProject, the same bytes) somewhere that does not freeze the page, throwing its
+   *  ProjectBoundsError; without it, Save writes on the page itself. */
+  write?(project: Project): Promise<Uint8Array>;
 }
 
 let io: FileIO | null = null;
@@ -75,6 +82,13 @@ function fileIO(): FileIO {
 function readPicked(bytes: Uint8Array): Promise<DesignRead> {
   const io = fileIO();
   return io.read ? io.read(bytes) : Promise.resolve(readDesignFile(bytes));
+}
+
+/** A design's project file, written where the IO writes it (the browser's: a worker, as a STEP file deflates for
+ *  seconds). Throws writeProject's ProjectBoundsError. */
+function writeOff(project: Project): Promise<Uint8Array> {
+  const io = fileIO();
+  return io.write ? io.write(project) : Promise.resolve().then(() => writeProject(project));
 }
 
 /** Asks for a file of the kind `accept` names (Insert SVG); null when the user cancels. */
@@ -111,8 +125,16 @@ export function designName(fileName: string): string {
   return fileName.replace(/\.(nuocad|jsonl|json|zip)$/i, "") || "Untitled";
 }
 
+/** Counts the Saves started, in the order their design files are written (one at a time, `inTurn`). */
+let saves = 0;
+/** The latest Save (by `saves`) whose design file was written: an earlier Save must then not write its older design
+ *  again (Also save as's second write) nor its older files beside it, nor put its own file name, handle and revision
+ *  back on the design. A later Save cancelled, or still at its picker, has written nothing and stops none of that. */
+let lastWritten = 0;
+
 /** Save (or Save As…, `as`): the design to its file. */
 export async function saveDesign(as = false): Promise<boolean> {
+  const seq = ++saves;
   const s = useStore.getState();
   const r = await s.fetchLog();
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
@@ -125,24 +147,84 @@ export async function saveDesign(as = false): Promise<boolean> {
   for (const [name, bytes] of Object.entries(r.assets ?? {})) files.set(name, bytes);
   const track = recorder.text(logIdOf(r.log).first);
   if (track) files.set(`sessions/${track.id}.jsonl`, new TextEncoder().encode(track.text));
-  const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  let project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
+  // Also save as (src/ui/alsoExport.ts): the design's formats, made at the state this Save writes.
+  const snap = useStore.getState().snapshot?.state;
+  const state = snap && snap.revision === r.revision ? snap : null;
+  const formats = alsoExportOf(state?.metadata ?? s.snapshot?.state.metadata ?? {});
+  const io = fileIO();
   let written: { name: string; handle: unknown } | null;
   try {
-    written = await fileIO().save(`${doc.name}${PROJECT_EXTENSION}`, writeProject(project), as ? null : doc.handle);
+    // The bytes are made before this Save's turn (a STEP file deflates for seconds), so no other Save's write waits on them.
+    const bytes = await writeOff(project);
+    written = await inTurn(async () => {
+      const w = await io.save(`${doc.name}${PROJECT_EXTENSION}`, bytes, as ? null : doc.handle);
+      if (w) lastWritten = Math.max(lastWritten, seq);
+      return w;
+    });
   } catch (e) {
     return s.say(`Save: ${errorText(e)}`, true), false;
   }
   if (!written) return false; // cancelled
+  // Also save as, once the design file is written (Save's click is spent on its picker or write permission, so nothing
+  // here may ask for one): the exports go beside it and their records into it, written again through its handle. An Open
+  // or New Design landing meanwhile puts its own design in the store, and a later Save that wrote a newer design has
+  // the last word: either way nothing more of this Save is written.
+  let alsoSaid: AlsoSaid | null = null;
+  if (formats.length && replaced === design) {
+    const also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
+    if (also) {
+      const handle = written.handle;
+      const name = written.name;
+      const out = await also.finish(
+        () => (replaced !== design ? "opened" : lastWritten > seq ? "later" : null),
+        async (p) => (await io.save(name, await writeOff(p), handle)) !== null,
+      );
+      alsoSaid = out.said;
+      if (out.project) project = out.project;
+    }
+  }
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
   if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
+  // A later Save (a Save As… to another file, say) wrote the design while this one wrote its Also save as files: the
+  // design keeps that Save's file, name and revision.
+  if (lastWritten > seq) return s.say(alsoSaid?.text ? `Saved ${written.name}; ${alsoSaid.text}` : `Saved ${written.name}; a later Save wrote the design since`, alsoSaid?.error === true), true;
   // A voice note recorded or deleted while the file was written is kept, and still counts as unsaved.
   const latest = useStore.getState().doc.project;
   const meanwhile = latest !== doc.project && latest !== null;
-  const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/"))]) } : project;
+  // Also save as's records, written into the file, stay with the design unless an export recorded one meanwhile (the
+  // index then is that export's, and the next Save writes it without them).
+  const index = latest?.files.get(EVIDENCE_INDEX) === doc.project?.files.get(EVIDENCE_INDEX) ? project.files.get(EVIDENCE_INDEX) : undefined;
+  const kept: Project = meanwhile ? { ...latest, log: r.log, files: new Map([...latest.files, ...[...files].filter(([name]) => name.startsWith("sessions/")), ...(index ? [[EVIDENCE_INDEX, index] as const] : [])]) } : project;
   useStore.getState().setDoc({ name: designName(written.name), savedRevision: r.revision, project: kept, handle: written.handle, ...(meanwhile ? { changed: true } : {}) });
   // The track goes with the file wherever it is shared: Save says so (Save a Copy Without Sessions… leaves it out).
-  s.say(track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`);
+  const said = track ? `Saved ${written.name} (with this sitting's session: the view, picks and dialogs)` : `Saved ${written.name}`;
+  s.say(alsoSaid?.text ? `${said}; ${alsoSaid.text}` : said, alsoSaid?.error === true);
+  return true;
+}
+
+/** File > Choose Folder for Also Save As…: the folder Also save as writes the design's exports in, granted in a click of
+ *  its own (a browser lets one click open one picker, and Save's is spent on the design file). It must hold the design
+ *  file when the design has one; a design not saved yet takes it as it is, and its Save checks it then. */
+export async function chooseAlsoSaveFolder(): Promise<boolean> {
+  const s = useStore.getState();
+  const io = fileIO();
+  if (!io.pickFolder || !io.holds) return s.say("Also save as: this browser gives a page no folder to write in (Chromium-based browsers do)", true), false;
+  const handle = s.doc.handle;
+  let r: { folder: unknown; name: string } | null;
+  try {
+    r = await io.pickFolder(handle);
+    if (r && handle && !(await io.holds(r.folder, handle))) {
+      const own = (handle as { name?: unknown }).name;
+      return s.say(`Also save as: ${r.name} does not hold ${typeof own === "string" ? own : "the design file"}; choose the folder it is saved in`, true), false;
+    }
+  } catch (e) {
+    return s.say(`Also save as: ${errorText(e)}`, true), false;
+  }
+  if (!r) return false; // cancelled
+  grantFolder(r.folder, r.name);
+  s.say(`Also save as writes into ${r.name} at each Save, while this page is open`);
   return true;
 }
 
@@ -158,7 +240,7 @@ export async function saveCopyWithoutSessions(): Promise<boolean> {
   const project: Project = { ...(doc.project ?? newProject("")), log: r.log, files };
   let written: { name: string; handle: unknown } | null;
   try {
-    written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, writeProject(project), null);
+    written = await fileIO().save(`${doc.name} (without sessions)${PROJECT_EXTENSION}`, await writeOff(project), null);
   } catch (e) {
     return s.say(`Save a Copy: ${errorText(e)}`, true), false;
   }
@@ -271,11 +353,17 @@ async function dropChanges(what: string): Promise<boolean> {
 interface FsHandle {
   readonly name: string;
   getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer> }>;
-  createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }>;
+  createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
+}
+interface FsFolder {
+  readonly name: string;
+  resolve(h: FsHandle): Promise<string[] | null>;
+  getFileHandle(name: string, o: { create: boolean }): Promise<FsHandle>;
 }
 type FsWindow = {
   showOpenFilePicker?: (o: unknown) => Promise<FsHandle[]>;
   showSaveFilePicker?: (o: unknown) => Promise<FsHandle>;
+  showDirectoryPicker?: (o: unknown) => Promise<FsFolder>;
 };
 const TYPES = [{ description: "NuoCAD project", accept: { "application/zip": [PROJECT_EXTENSION] } }];
 
@@ -333,6 +421,36 @@ function browserIO(): FileIO {
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
       return { name: suggestedName, handle: null };
     },
+    // Also save as: the folder File > Choose Folder for Also Save As… grants, which each Save checks holds the design file
+    // (FileSystemDirectoryHandle.resolve).
+    ...(w.showDirectoryPicker
+      ? {
+          async pickFolder(near: unknown) {
+            try {
+              const folder = await w.showDirectoryPicker!({ id: "nuocad-design-folder", mode: "readwrite", ...(near ? { startIn: near } : {}) });
+              return { folder, name: folder.name };
+            } catch (e) {
+              if (aborted(e)) return null;
+              throw e;
+            }
+          },
+          async holds(folder: unknown, design: unknown) {
+            return (await (folder as FsFolder).resolve(design as FsHandle))?.length === 1;
+          },
+          async writeIn(folder: unknown, name: string, bytes: Uint8Array) {
+            const h = await (folder as FsFolder).getFileHandle(name, { create: true });
+            const out = await h.createWritable();
+            try {
+              await out.write(bytes);
+              await out.close();
+            } catch (e) {
+              // An abandoned stream keeps the browser's swap file and lock until it is collected.
+              await out.abort().catch(() => undefined);
+              throw e;
+            }
+          },
+        }
+      : {}),
     confirm(text) {
       return globalThis.confirm(text);
     },
@@ -340,24 +458,49 @@ function browserIO(): FileIO {
       return globalThis.prompt(text);
     },
     read(bytes) {
-      return new Promise((resolve) => {
-        // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
-        // A worker the page may not start (a CSP without worker-src throws here) reads on the page too.
-        let worker: Worker;
-        try {
-          worker = new Worker(new URL("../project/read-worker.ts", import.meta.url), { type: "module" });
-        } catch {
-          return resolve(readDesignFile(bytes));
-        }
-        const done = (r: DesignRead) => {
-          worker.terminate();
-          resolve(r);
-        };
-        worker.onmessage = (e: MessageEvent) => done(e.data as DesignRead);
-        // An answer that cannot be deserialized would otherwise leave Open waiting for good.
-        worker.onerror = worker.onmessageerror = () => done(readDesignFile(bytes));
-        worker.postMessage(bytes);
-      });
+      // The bytes are copied, not transferred: a worker that fails to load leaves them here to read on the page.
+      return inWorker(bytes, (r) => r as DesignRead, () => readDesignFile(bytes));
+    },
+    async write(project) {
+      // The project is copied too, for the same reason; the bytes written come back handed over.
+      const r = await inWorker<WorkerWrite | Uint8Array>({ write: project }, (m) => m as WorkerWrite, () => writeProject(project));
+      if (r instanceof Uint8Array) return r;
+      if (!r.ok) throw new ProjectBoundsError(r.bounds);
+      return r.bytes;
     },
   };
+}
+
+/** Sends `message` to a project worker (src/project/worker.ts) and answers what it posts back, read by `answer`; the
+ *  worker ends once it has answered. Where the page may not start one (a CSP without worker-src throws here), the
+ *  message cannot be sent (a project too large to copy throws a DataCloneError), the worker does not load, or its
+ *  answer cannot be deserialized, `onPage` does the work on the page instead (and what it throws, the answer throws). */
+function inWorker<T>(message: unknown, answer: (data: unknown) => T, onPage: () => T): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const here = () => {
+      try {
+        resolve(onPage());
+      } catch (e) {
+        reject(e);
+      }
+    };
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("../project/worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      return here();
+    }
+    const done = (then: () => void) => {
+      worker.terminate();
+      then();
+    };
+    worker.onmessage = (e: MessageEvent) => done(() => resolve(answer(e.data)));
+    // An answer that cannot be deserialized would otherwise leave Open or Save waiting for good.
+    worker.onerror = worker.onmessageerror = () => done(here);
+    try {
+      worker.postMessage(message);
+    } catch {
+      done(here);
+    }
+  });
 }

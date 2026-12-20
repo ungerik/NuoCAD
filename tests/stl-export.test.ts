@@ -56,7 +56,7 @@ function readAscii(text: string): { name: string; facets: Facet[] } {
 
 /** A 3MF package's unit, metadata and objects, each as facets; throws unless the package holds the three parts a 3MF
  *  needs and every build item names an object. */
-function read3mf(bytes: Uint8Array): { unit: string; metadata: Record<string, string>; objects: { id: string; name: string; vertices: number; facets: Facet[] }[]; items: string[] } {
+function read3mf(bytes: Uint8Array): { unit: string; metadata: Record<string, string>; objects: { id: string; name: string; partnumber?: string; vertices: number; facets: Facet[] }[]; items: string[] } {
   const parts = unzipSync(bytes);
   expect(Object.keys(parts)).toEqual(["[Content_Types].xml", "_rels/.rels", "3D/3dmodel.model"]);
   const text = (name: string) => new TextDecoder().decode(parts[name]!);
@@ -65,10 +65,10 @@ function read3mf(bytes: Uint8Array): { unit: string; metadata: Record<string, st
   const xml = text("3D/3dmodel.model");
   const unit = /<model unit="([a-z]+)"/.exec(xml)![1]!;
   const metadata = Object.fromEntries([...xml.matchAll(/<metadata name="([^"]+)">([^<]*)<\/metadata>/g)].map((m) => [m[1]!, m[2]!]));
-  const objects = [...xml.matchAll(/<object id="(\d+)" type="model" name="([^"]*)">([\s\S]*?)<\/object>/g)].map(([, id, name, body]) => {
+  const objects = [...xml.matchAll(/<object id="(\d+)" type="model" name="([^"]*)"(?: partnumber="([^"]*)")?>([\s\S]*?)<\/object>/g)].map(([, id, name, partnumber, body]) => {
     const v = [...body!.matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"\/>/g)].map((m) => [Number(m[1]), Number(m[2]), Number(m[3])]);
     const facets = [...body!.matchAll(/<triangle v1="(\d+)" v2="(\d+)" v3="(\d+)"\/>/g)].map((m) => ({ normal: [], corners: [v[Number(m[1])]!, v[Number(m[2])]!, v[Number(m[3])]!] }));
-    return { id: id!, name: name!, vertices: v.length, facets };
+    return { id: id!, name: name!, ...(partnumber !== undefined ? { partnumber } : {}), vertices: v.length, facets };
   });
   const items = [...xml.matchAll(/<item objectid="(\d+)"\/>/g)].map((m) => m[1]!);
   for (const id of items) expect(objects.map((o) => o.id)).toContain(id);
@@ -344,7 +344,7 @@ describe("file.save_mesh", () => {
   // missing, vertices are not shared, the winding flips, the unit or its scale is wrong, or the zip carries a clock time;
   // why_new=3MF export (owner, 2026-12-16); seam=Replayer.printMesh; no_claim=a slicer opening it.
   it("writes the bodies as a 3MF, one object each, in the unit asked for", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
     box(ops); // 40 × 30 × 20, "Box"
     pin(ops);
     const r = must(ops.file.saveMesh({ format: "3mf" }));
@@ -353,8 +353,9 @@ describe("file.save_mesh", () => {
     expect(r.bytes).toBe(bytes.length);
     const file = read3mf(bytes);
     expect(file.unit).toBe("millimeter");
-    expect(file.metadata).toEqual({ Application: "NuoCAD" });
-    expect(file.objects.map((o) => [o.id, o.name])).toEqual([["2", "Box"], ["3", "Pin"]]);
+    expect(file.metadata).toEqual({ Application: "NuoCAD", CreationDate: "2026-12-20", ModificationDate: "2026-12-20" });
+    // No part number in the design: no `partnumber` on the objects.
+    expect(file.objects.map((o) => [o.id, o.name, o.partnumber])).toEqual([["2", "Box", undefined], ["3", "Pin", undefined]]);
     expect(file.items).toEqual(["2", "3"]);
     const [boxObject, pinObject] = file.objects;
     expect([boxObject!.vertices, boxObject!.facets.length]).toEqual([8, 12]);
@@ -369,7 +370,7 @@ describe("file.save_mesh", () => {
     // Inches: the unit named, every coordinate divided by 25.4.
     const inches = read3mf(binaryOf(must(ops.file.saveMesh({ format: "3MF", units: "in", bodies: ["Box"], name: "Bracket <A>" } as never))));
     expect(inches.unit).toBe("inch");
-    expect(inches.metadata).toEqual({ Application: "NuoCAD" });
+    expect(inches.metadata).toEqual({ Application: "NuoCAD", CreationDate: "2026-12-20", ModificationDate: "2026-12-20" });
     expect(enclosed(inches.objects[0]!.facets)).toBeCloseTo((40 * 30 * 20) / 25.4 ** 3, 6);
     expect(Math.max(...inches.objects[0]!.facets.flatMap((f) => f.corners.map((c) => c[0]!)))).toBe(Number(f32Plain(Math.fround(40 / 25.4))));
   });
@@ -377,28 +378,80 @@ describe("file.save_mesh", () => {
 
 describe("file.save_mesh: the design properties in a 3MF", () => {
   // Value: protects=upstream's mapping (crates/io/src/lib.rs threemf_metadata): the project as Title, the author as
-  // Designer, the description and the licence as Description and LicenseTerms, escaped, in that order after Application;
-  // an empty property, the organization, the other text properties and another tool's data never written, and an STL
+  // Designer, the description and the licence as Description and LicenseTerms, escaped, in that order after Application
+  // (NuoCAD's dates after them); the part number as each object's `partnumber` (NuoCAD's, owner 2026-12-20); an empty
+  // property, the organization, the other text properties and another tool's data never written, and an STL
   // carrying none of them; the name names only the file; fails_when=a property lands under the wrong 3MF name, `name`
   // still becomes the Title, a tool's key leaks into the file, or a property removed later is still written;
   // why_new=design properties (owner, 2026-12-17); seam=document.metadata.set; no_claim=what a slicer shows.
   it("writes Title, Designer, Description and LicenseTerms from the design properties, and nothing else of them", () => {
-    const ops = new PilotCadOps(kernel, solver);
+    const ops = new PilotCadOps(kernel, solver, { now: () => Date.UTC(2026, 11, 20, 9, 48, 18) });
     box(ops);
     must(ops.document.metadataSet({ values: { project: "Bracket <A>", author: "Jane & Co", description: "two\nlines", license: "CC-BY-4.0", organization: "ACME", part_number: "PN-1", "com.acme.shop": { id: 7 } } }, meta(ops, "the design's properties")));
     const xmlOf = (r: SavedMesh) => new TextDecoder().decode(unzipSync(binaryOf(r))["3D/3dmodel.model"]!);
     const xml = xmlOf(must(ops.file.saveMesh({ format: "3mf", name: "file-name" })));
     const rows = [...xml.matchAll(/<metadata name="([^"]+)">([^<]*)<\/metadata>/g)].map((m) => [m[1], m[2]]);
-    expect(rows).toEqual([["Application", "NuoCAD"], ["Title", "Bracket &lt;A&gt;"], ["Designer", "Jane &amp; Co"], ["Description", "two\nlines"], ["LicenseTerms", "CC-BY-4.0"]]);
+    expect(rows).toEqual([["Application", "NuoCAD"], ["Title", "Bracket &lt;A&gt;"], ["Designer", "Jane &amp; Co"], ["Description", "two\nlines"], ["LicenseTerms", "CC-BY-4.0"], ["CreationDate", "2026-12-20"], ["ModificationDate", "2026-12-20"]]);
+    expect(xml).toContain('<object id="2" type="model" name="Box" partnumber="PN-1">');
     expect(xml).not.toContain("file-name");
     expect(xml).not.toContain("ACME");
     expect(xml).not.toContain("acme.shop");
     // A property removed is no longer written; an empty one never is.
     must(ops.document.metadataSet({ values: { author: "", license: null } }, meta(ops, "no author, no licence")));
     const fewer = [...xmlOf(must(ops.file.saveMesh({ format: "3mf" }))).matchAll(/<metadata name="([^"]+)">/g)].map((m) => m[1]);
-    expect(fewer).toEqual(["Application", "Title", "Description"]);
+    expect(fewer).toEqual(["Application", "Title", "Description", "CreationDate", "ModificationDate"]);
     // STL holds none of them: the header text is the name and the unit.
     expect(readBinary(binaryOf(must(ops.file.saveMesh()))).header).not.toContain("Bracket");
+  });
+});
+
+describe("file.save_mesh: dates and part numbers in a 3MF", () => {
+  // Value: protects=NuoCAD's 3MF CreationDate and ModificationDate (owner, 2026-12-20): the UTC dates of the log's first
+  // entry and of the entry the head is on, so the same revision gives the same bytes whatever the clock says now, an undo
+  // moves the ModificationDate back and a redo forward again; fails_when=a date comes from the clock at export, is local
+  // time, or ignores the head; why_new=design properties in exports (owner, 2026-12-20); seam=ReadContext.dates;
+  // no_claim=what a slicer shows.
+  it("dates the file by the log, in UTC, following undo and redo", () => {
+    let clock = Date.UTC(2026, 0, 31, 23, 30); // 2026-02-01 00:30 in Berlin: still the 31st in UTC
+    const ops = new PilotCadOps(kernel, solver, { now: () => clock });
+    box(ops);
+    clock = Date.UTC(2026, 11, 19, 12);
+    must(ops.document.metadataSet({ values: { project: "Dated" } }, meta(ops, "one step later")));
+    const dates = () => {
+      const m = read3mf(binaryOf(must(ops.file.saveMesh({ format: "3mf" })))).metadata;
+      return [m.CreationDate, m.ModificationDate];
+    };
+    clock = Date.UTC(2027, 5, 1); // the export's own time is never written
+    expect(dates()).toEqual(["2026-01-31", "2026-12-19"]);
+    const before = must(ops.file.saveMesh({ format: "3mf" })).data;
+    must(ops.undo(meta(ops, "back to the box alone")));
+    expect(dates()).toEqual(["2026-01-31", "2026-01-31"]);
+    must(ops.redo(meta(ops, "the project again")));
+    expect(dates()).toEqual(["2026-01-31", "2026-12-19"]);
+    expect(must(ops.file.saveMesh({ format: "3mf" })).data).toBe(before);
+  });
+
+  // Value: protects=each 3MF object's `partnumber` (owner, 2026-12-20): its body's component's part number
+  // (component.metadata.set), else the design's, else none; escaped as an attribute; fails_when=every object gets the
+  // design's number, a component's number leaks onto a root body, or a component without one writes nothing while the
+  // design has one; why_new=components (C1) and part properties (L5) give each body a part number; seam=file.save_mesh
+  // over ReplayState.components; no_claim=an ERP reading it.
+  it("writes each object's part number: its component's, else the design's", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops); // "Box" in the design
+    const bracket = must(ops.component.create({ name: "Bracket" }, meta(ops, "a bracket"))).component!;
+    pin(ops); // "Pin" in Bracket
+    must(ops.component.create({ name: "Spacer", parent: "root" }, meta(ops, "a spacer")));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "the spacer's sketch")));
+    must(ops.sketch.circleCenter({ center: [80, 0], radius: 5 }, meta(ops, "its section")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.extrude({ distance: 4, name: "Washer" }, meta(ops, "the washer"))); // in Spacer, no part number
+    const numbers = () => read3mf(binaryOf(must(ops.file.saveMesh({ format: "3mf" })))).objects.map((o) => [o.name, o.partnumber]);
+    expect(numbers()).toEqual([["Box", undefined], ["Pin", undefined], ["Washer", undefined]]);
+    must(ops.component.metadataSet({ component: bracket, part_number: "BR-20 <rev \"A\">" }, meta(ops, "the bracket's number")));
+    expect(numbers()).toEqual([["Box", undefined], ["Pin", "BR-20 &lt;rev &quot;A&quot;&gt;"], ["Washer", undefined]]);
+    must(ops.document.metadataSet({ values: { part_number: "ASM-1" } }, meta(ops, "the design's number")));
+    expect(numbers()).toEqual([["Box", "ASM-1"], ["Pin", "BR-20 &lt;rev &quot;A&quot;&gt;"], ["Washer", "ASM-1"]]);
   });
 });
 

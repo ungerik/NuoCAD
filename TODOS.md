@@ -99,7 +99,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; no version is tagged until the repository is public, owner 2026-11-22), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) can start; M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L1 to L5 remain.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) can start; M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built.
 - **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `modeled: true` and `ease_out` (waiting on `solid.thread`), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`). Expression strings for hole dimensions wait on parameters (P1).
 - **Occurrences: what A1 left (2026-12-20):** a 3D point picked on a placement away from the design's origin reaches a command in world coordinates, where the command reads it in the active component's frame: a sketch on a face and every pick by reference are right, a typed or picked 3D point in a placed component (a canvas's corners, an emboss handle's drag) is offset by the placement (convert world to the active placement in the UI before such a call). `component.move_bodies` and `.move_features` refuse to move geometry between components that stand in different places, or out of one placed more than once (moving the geometry with its placement is not ported, nor are `move_bodies`' `component_path`/`from_path` params). `component.paste_new` refuses a component holding a `component.move_bodies` or `.move_features` step (the copy waits for A2's references across components), and `component.mirror` refuses `follow: false` (every mirror follows its source). The Move dialog takes typed values; upstream drags a gizmo. Every placement action in the browser runs a registry command, so none waits for agent parity. The overlap, clearance and gap checks and the requirements see every placement (a further one by its world name, "Block (Bracket:2)", its whole occurrence path for a nested part); a side of `exclude_pairs` or of an intended contact names a body, not an occurrence, and a requirement names a body and holds over all its placements (one placement cannot be named). STEP assemblies (built 2026-12-20, the plan's "STEP assemblies (after A1)") leave: colours, the occurrences' names from the file (NuoCAD numbers them), MAPPED_ITEM placements (such a file comes in flat, with a warning), upstream's rigid group around an import, and a product with both bodies and components, which the export writes as a part of its own name inside it (XCAF). Not started: `occurrence.align`, `.drag`, `.enable`, `.bom_type`, `component.copy_bodies`, Capture Position (`capture: false`), `until_contact`, joints.
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
@@ -111,11 +111,11 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P2 — STEP: what the 2026-12-20 port left
 
 - **What:** STEP export and import landed (steps X1 and X2 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
-  `CHANGELOG.md`). Left: the product structure on import (an assembly comes in flat, a repeated part once per
-  placement; occurrences wait for A1) and `structure: products` on export; colours and materials both ways (NuoCAD's
+  `CHANGELOG.md`), and with A1 STEP assemblies both ways and `structure: products` on export. Left: colours and materials both ways (NuoCAD's
   bodies have none yet); `names: solid|product|instance`; opening a STEP file as a new design (`doc.open`); IGES (the
-  OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo; the STEP product data
-  candidate (part number, project, revision) in the plan's "Design properties in exports".
+  OCCT build reads STEP only); the provenance stamp (waits for `file.verify_export`); a demo. The product data (part
+  number, project, description, revision) and the header's time stamp came 2026-12-20; one product per component waits
+  for A1.
 - **Why:** Parts from suppliers and other CAD come as STEP assemblies with colours; a flat import loses which solids
   are one part.
 - **Depends on:** A1 for occurrences; body appearances for colours.
@@ -137,10 +137,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   properties (`bom_type`, `bom_quantity`, `virtual`, upstream's `component.metadata` and `component.metadata.set`), which
   wait for components (step C1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`); `part_number_expression` (a
   part number that follows the parameters), which waits for parameters (P1); `cache_level` (how hard a save
-  compresses) and `also_export` (Also save as: STL, 3MF or STEP written beside the design file), which need the app to
-  write files beside the design. The STEP header (author, organization, description) came with the STEP export
-  (2026-12-20, as upstream's); the product data (part number, project, revision) upstream does not write, a candidate
-  in the plan's "Design properties in exports".
+  compresses). The STEP header (author, organization, description) came with the STEP export (2026-12-20, as
+  upstream's); the product data (part number, project, revision) upstream does not write, a candidate in the plan's
+  "Design properties in exports". `also_export` (Also save as) is done (2026-12-20) for STL, 3MF and
+  STEP.
 - **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
   weighs each candidate (the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
   not to add) with its cost.
@@ -290,6 +290,45 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   transcribes a voice note (recommended: a speech model run locally).
 - **Effort:** Stage 1 human ~6 days / CC ~4 h; per stage in the plan's table. **Priority:** P2. **Depends on:** nothing
   for stages 1 and 3.
+
+## P2 — NuoCAD as a plugin for Claude Code, Codex and Antigravity (the plan)
+
+- **What:** `docs/plans/2026-12-20-agent-plugin.md`. G1 is built (2026-12-20): `plugins/nuocad/` with manifests for
+  Claude Code, Codex and Antigravity, the repository as their marketplace, a launcher that starts `nuocad-mcp`
+  (`NUOCAD_MCP`, else the runtime its lockfile pins, installed on the first start) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
+  and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
+  the launcher. G2 (the `v0.1.0` tag) is done. Left: G3 (exports written to disk
+  by `nuocad-mcp`, MCP roots as the file root), G4 (the open tab, through agent views V10), G5 (a hand-off skill,
+  STEP), G6 (the eval; every listing beyond NuoCAD's own marketplace made ready, none submitted), G7 (knowledge skills).
+- **Why:** Coding agents find tools as plugins; the CAD plugins in `openai/community-plugins` (Fusion, NX, Physical
+  Engineering) show the shape, and NuoCAD's requirements checked on replay are what they keep beside the design.
+- **Context:** Decided by the owner 2026-12-20: the server reaches users through a first release tag (`v0.1.0`), and
+  AI workflows may come before the hand-testable app, so G3 to G6 need not wait; and every listing is prepared but
+  NuoCAD is not listed for now (the plan's decision 3). Preparing means: a lockfile for what the launcher installs
+  (Anthropic's directory needs a licence of any kind, exact pins and a lockfile), a skills-only variant (OpenAI's
+  directory lists local servers as skills only), and for `openai/community-plugins`, which takes contributions under
+  OpenAI's CLA and Apache-2.0, a test suite and the plugin folder's licence, still the owner's choice. Prepared
+  2026-12-20 (`listings/README.md`): the lockfile install, the community-plugins suite and rehearsal script, the
+  OpenAI desktop ZIP. Left for the owner per listing: the plugin folder's licence and the CLA (community-plugins),
+  allowlisting and a verified identity (OpenAI), the portal's Validate and submit (Anthropic).
+- **The listing step (for later; nothing is submitted until the owner asks per listing):** the plugin is ready for it
+  since 2026-12-20: the final review's launcher findings are fixed (`~/NuoCAD` instead of the home directory as the
+  fallback folder, the folder named at every start, damaged runtimes replaced, old ones removed, slow installs kept,
+  signals never lost, Windows stops the whole npm tree). Before submitting a listing:
+  1. Cut the next release and re-lock the plugin to it (`scripts/plugin-runtime-lock.sh <version>`, its own commit):
+     `v0.1.0`'s `file.open` lacks #66's size cap and `O_NOFOLLOW` read, and STEP comes with it.
+  2. Run `scripts/listing-community-plugins.sh` (network): it runs both skills' worked examples against the runtime
+     users install; the offline lane runs them against this checkout's source, so only this catches a skill naming a
+     command newer than the pinned release.
+  3. Start the server once under Antigravity: `mcp_config.json` names the launcher relative to the plugin, without a
+     `cwd`, which `agy plugin validate` does not exercise.
+  4. The owner's part, per listing (`listings/README.md`): the plugin folder's licence and OpenAI's CLA
+     (community-plugins), allowlisting and a verified identity (OpenAI), the portal's Validate and submit (Anthropic);
+     a read of `plugins/nuocad/PRIVACY.md`; whether decision 1 in the plan, which still says the launcher runs the
+     release "through npx", gets a note that it installs from the lockfile since G6.
+  Not blocking: under Codex the folder comes from `PWD`, which is wrong for `codex -C` and often in the IDE or the
+  desktop app (the start message names it; `NUOCAD_WORKSPACE` overrides); G3's MCP roots replace that guess.
+- **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
 
@@ -605,7 +644,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     conics and open splines (af3fe2ee00); pattern spacing dimensions and driven offsets (d9264764d1,
     1bf65d3bf5); `solid.fillet` `overflow: keep_edges` built on OCCT, where OCCT fails today (#30567, #24737).
   - **Refused for now (overlay `rejectedModes`):** extrude `to_next`, `keep_removed`, `whole_curves` and the
-    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `also_export` and `cache_level`;
+    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `cache_level`;
     DXF `curves`.
   - **UI:** the triage at `0d753a90` (9,890 commits since `2741cd9a`) put 267 commits in PORT, 4,134 in WAITS and
     5,489 in IRRELEVANT; the lists are in `docs/plans/2026-12-13-ui-port-backlog.md`. None of the PORT commits is

@@ -577,6 +577,22 @@ describe("a placement inside a component placed twice (plan A1)", () => {
   });
 });
 
+describe("the bill of materials of placed parts (plan A1 with L5)", () => {
+  // Value: protects=assembly.bom counts a part once per placement, as upstream's walk over occurrences, a mirrored
+  // opposite hand as a part of its own; fails_when=the list walks components and gives a part placed three times a count
+  // of one; why_new=A1 met L5 (which read "a count is a number of components" until A1) in the merge of main;
+  // seam=bom.ts Tree over the design's occurrences; no_claim=occurrence.bom_type (not ported).
+  it("counts a part once per placement", () => {
+    const { ops } = bracket();
+    must(ops.component.activateParent({}, meta(ops, "back to the design")));
+    must(ops.execute("component.metadata.set", { component: "Bracket", part_number: "BR-1" }, meta(ops, "its part number")));
+    must(ops.occurrence.copy({ component: "Bracket", translate: [50, 0, 0] }, meta(ops, "a second bracket")));
+    must(ops.occurrence.copy({ component: "Bracket", translate: [100, 0, 0] }, meta(ops, "a third")));
+    const rows = (must(ops.read("assembly.bom", {})) as { rows: { part_number: string; count: number }[] }).rows;
+    expect(rows.map((r) => [r.part_number, r.count])).toEqual([["BR-1", 3]]);
+  });
+});
+
 describe("deleting a placed component (plan A1)", () => {
   // Value: protects=component.delete takes every placement of the component with it (its first, an occurrence.copy and
   // a mirror), retracts the steps that placed them, leaves nothing failing that would block an export, and undo brings

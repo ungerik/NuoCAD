@@ -5,12 +5,13 @@
 // NuoCAD license may hold a whole licence text), the finish with upstream's common finishes to pick from (never
 // enforced), the note on which exports carry them, and the data other tools keep, read only. NuoCAD's own additions: a
 // thin rule between the groups upstream's order already makes (the part, who made it, what it is, how it is made, its
-// license), a mark on each changed row, and the count of changes beside OK. OK and Cancel as src/ui/designProperties.ts
+// license), a mark on each changed row, and the count of changes beside OK. Also save as STL, 3MF and STEP: upstream's
+// three checkboxes (b01cd9515700), in one row. OK and Cancel as src/ui/designProperties.ts
 // says.
 
 import { Fragment, useMemo } from "react";
-import { COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
-import { applyDesignProperties, otherTools, propertyChanges, withField, type DesignPropertiesState } from "../designProperties";
+import { ALSO_EXPORT_FORMATS, COMMON_FINISHES, DESCRIPTION, DESIGN_KEYS, FINISH, LICENSE } from "../../ops/metadata";
+import { ALSO_SAVE_LABELS, ALSO_SAVE_TIP, alsoExportChange, applyDesignProperties, otherTools, propertyChanges, withAlso, withField, type DesignPropertiesState } from "../designProperties";
 import { useStore } from "../store";
 import { Frame } from "./Dialogs";
 
@@ -41,7 +42,8 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
   const busy = useStore((x) => x.busy);
   const tools = useMemo(() => otherTools(metadata ?? {}), [metadata]);
   const changes = propertyChanges(d);
-  const changed = Object.keys(changes).length;
+  const alsoChanged = alsoExportChange(d) !== null;
+  const changed = Object.keys(changes).length + (alsoChanged ? 1 : 0);
   const status = (
     <span className={`changes ${changed ? "some" : ""}`} role="status" title={changed ? "OK applies them as one step (one undo)" : undefined}>
       {changesNote(changed)}
@@ -73,6 +75,17 @@ export function DesignPropertiesDialog({ d }: { d: DesignPropertiesState }) {
           <option key={f} value={f} />
         ))}
       </datalist>
+      <span className={`lbl full ${alsoChanged ? "changed" : ""}`} title={ALSO_SAVE_TIP}>
+        Also save as
+      </span>
+      <div className="full also-save" role="group" aria-label="Also save as">
+        {ALSO_EXPORT_FORMATS.map((f) => (
+          <label key={f} title={ALSO_SAVE_TIP}>
+            <input type="checkbox" checked={d.also.includes(f)} disabled={busy} onChange={(e) => s.patchProperties(withAlso(d, f, e.target.checked))} />
+            {ALSO_SAVE_LABELS[f]}
+          </label>
+        ))}
+      </div>
       <span className="hint full">{EXPORTS_NOTE}</span>
       {tools.length > 0 && (
         <details className="full others">

@@ -215,6 +215,37 @@ describe("who may call", () => {
     expect(bridge.port).toBe(port);
   });
 
+  // Value: protects=the live app at https://nuocad.com reaches a bridge with no config file, for Agent access and Local
+  // compute alike, while an origin nobody listed is still refused and nuocad.com's pages still need the pairing code
+  // and the token; fails_when=nuocad.com drops out of the default origins, the default list admits any origin, or an
+  // allowed origin skips pairing; why_new=the bridge refused nuocad.com until a visitor edited allowedOrigins
+  // (2026-12-20); seam=DEFAULT_ORIGINS through createBridge's origin check.
+  it("lets nuocad.com ask by default, still behind the pairing and the token", async () => {
+    const { port, bridge, codes } = await start(); // the default settings, as with no config file
+    const live = { Origin: "https://nuocad.com" };
+    const pair = (code: string) => call(port, "/v1/pair", { method: "POST", headers: { ...live, "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+    const health = await call(port, "/v1/health", { headers: live });
+    expect([health.status, health.headers["access-control-allow-origin"], health.json.paired]).toEqual([200, "https://nuocad.com", false]);
+    const pre = await call(port, "/v1/tab/answers", { method: "OPTIONS", headers: { ...live, "Access-Control-Request-Method": "POST", "Access-Control-Request-Private-Network": "true" } });
+    expect([pre.status, pre.headers["access-control-allow-origin"], pre.headers["access-control-allow-private-network"]]).toEqual([204, "https://nuocad.com", "true"]);
+    // Allowed, but not trusted: without the token a job and the agent link are refused, and so is a wrong code.
+    expect((await call(port, "/v1/jobs", { method: "POST", headers: { ...live, "Content-Type": "application/json" }, body: "{}" })).status).toBe(401);
+    expect((await call(port, "/v1/tab/requests", { headers: live })).status).toBe(401);
+    // A code in force, so the wrong one is refused as wrong (not because no code was printed yet).
+    const code = bridge.pairing.code();
+    const wrong = await pair(code === "ABCDEFGH" ? "HGFE-DCBA" : "ABCD-EFGH");
+    expect([wrong.status, wrong.json.error.message]).toEqual([401, expect.stringMatching(/not the pairing code/)]);
+    // The code the terminal shows pairs the live page, whose token then opens the bridge to it.
+    const right = await pair(codes.at(-1)!);
+    expect([right.status, typeof right.json.token]).toEqual([200, "string"]);
+    const known = await call(port, "/v1/health", { headers: { ...live, Authorization: `Bearer ${right.json.token}` } });
+    expect([known.status, known.headers["access-control-allow-origin"], known.json.paired]).toEqual([200, "https://nuocad.com", true]);
+    for (const origin of ["https://www.nuocad.com", "http://nuocad.com", "https://nuocad.com.evil.example", "https://evil.example"]) {
+      const r = await call(port, "/v1/health", { headers: { Origin: origin } });
+      expect([origin, r.status, r.headers["access-control-allow-origin"]]).toEqual([origin, 403, undefined]);
+    }
+  });
+
   // Value: protects=pairing: a code the terminal shows, single-use, short-lived, burnt after five wrong tries, traded
   // for a token every job needs; the bridge keeps only the token's hash; fails_when=a code works twice or after it
   // expires, guessing is unlimited, a job runs without the token, or the token is written to disk; why_new=new;

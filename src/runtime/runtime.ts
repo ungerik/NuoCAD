@@ -30,6 +30,9 @@ export class RuntimeSession {
   held = new Set<string>();
   /** This client's active component (session state, isolated from other connected clients). */
   activeComponent: string = ROOT_COMPONENT;
+  /** The assets this client added (asset.add) and has not let go (asset.drop), with the document they went into:
+   *  let go when the client disconnects, so a client gone mid-call leaves no add counted (AssetStore.release). */
+  readonly adds: { readonly asset: string; readonly document: number }[] = [];
   constructor(readonly push?: (p: Pushed) => void) {}
 }
 
@@ -100,10 +103,12 @@ export class CadRuntime {
     return session;
   }
 
-  /** Stops telling a session what changed (its port closed, or it said goodbye); a replay it was running ends. */
+  /** Stops telling a session what changed (its port closed, or it said goodbye); a replay it was running ends, and its
+   *  adds of the open document's assets are let go (one a step names stays). */
   disconnect(session: RuntimeSession): void {
     this.sessions.delete(session);
     if (this.replay?.session === session) this.replay = null;
+    for (const a of session.adds.splice(0)) if (a.document === this.documents) this._ops.dropAsset(a.asset);
   }
 
   /** The open document's revision and how many documents were opened: what a pushed revision carries. */
@@ -210,10 +215,15 @@ export class CadRuntime {
         return { kind: "log", log: serializeLog(this.ops.entries(), new Date((this.options.now ?? Date.now)()).toISOString()), revision: this.ops.revision, assets: req.assets === false ? {} : Object.fromEntries(this.ops.assets.pick(this.ops.assetNames())) };
       case "asset.add": {
         const r = this._ops.addAsset(req.bytes);
+        if (r.ok) session.adds.push({ asset: r.value.asset, document: this.documents });
         return r.ok ? { kind: "asset.added", ok: true, asset: r.value } : { kind: "asset.added", ok: false, error: r.error };
       }
-      case "asset.drop":
-        return { kind: "asset.dropped", dropped: typeof req.name === "string" && this._ops.dropAsset(req.name) };
+      case "asset.drop": {
+        // Only an add of this client's in the open document is let go: another client's add of the same file stays.
+        const k = session.adds.findIndex((a) => a.asset === req.name && a.document === this.documents);
+        if (k < 0) return { kind: "asset.dropped", dropped: false };
+        return { kind: "asset.dropped", dropped: this._ops.dropAsset(session.adds.splice(k, 1)[0]!.asset) };
+      }
       case "asset": {
         // The design the session is shown: a replay's canvases show the replayed file's images.
         const bytes = typeof req.name === "string" ? this.viewFor(session).assets.get(req.name) : undefined;

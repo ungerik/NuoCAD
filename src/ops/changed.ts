@@ -78,6 +78,12 @@ export interface Changed {
   /** The design properties whose values differ (metadata.ts), by key, sorted: what a document.metadata.set or .remove
    *  changed (upstream's `changed` and `removed`), and what an undo, a redo or a retract of one changes back. */
   readonly metadata?: readonly string[];
+  /** The components whose part properties or free properties differ (partprops.ts), by component id, each with the keys
+   *  that differ (`properties.<name>` for a free one), sorted: what a component.metadata.set changed, and what an undo, a
+   *  redo or a retract of one changes back. A component made or deleted is not listed. At most CHANGED_LIMIT components,
+   *  the rest counted in `part_properties_omitted`. */
+  readonly part_properties?: Readonly<Record<string, readonly string[]>>;
+  readonly part_properties_omitted?: number;
   /** Requirements whose status differs (requirements.ts): new, gone, or moved between pass, fail, conflict, unknown and
    *  inert, in the order made; at most CHANGED_LIMIT, the rest counted in `requirements_omitted`. */
   readonly requirements?: readonly RequirementChange[];
@@ -168,6 +174,15 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
 
   const steps = stepChanges(before, after, entry);
   const metadata = changedKeys(before.metadata, after.metadata);
+  // A component's id is a step id the log may hold as `__proto__`: a record without a prototype keeps every one.
+  const part_properties: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+  let partPropertiesChanged = 0;
+  for (const [id, a] of after.components) {
+    const b = before.components.get(id);
+    if (!b) continue;
+    const keys = [...changedKeys(b.metadata, a.metadata), ...changedKeys(b.properties, a.properties).map((k) => `properties.${k}`)];
+    if (keys.length && ++partPropertiesChanged <= CHANGED_LIMIT) part_properties[id] = keys.sort();
+  }
   const requirements = requirementChanges(before, after);
   const omitted = (key: string, n: number) => (n > CHANGED_LIMIT ? { [key]: n - CHANGED_LIMIT } : {});
   return {
@@ -175,6 +190,7 @@ export function diffStates(before: ReplayState, after: ReplayState, entry: Entry
     ...(bodies.length ? { bodies, ...omitted("bodies_omitted", changedBodies.length) } : {}),
     ...(steps.length ? { steps: steps.slice(0, CHANGED_LIMIT), ...omitted("steps_omitted", steps.length) } : {}),
     ...(metadata.length ? { metadata } : {}),
+    ...(partPropertiesChanged ? { part_properties, ...omitted("part_properties_omitted", partPropertiesChanged) } : {}),
     ...(requirements.length ? { requirements: requirements.slice(0, CHANGED_LIMIT), ...omitted("requirements_omitted", requirements.length) } : {}),
   };
 }

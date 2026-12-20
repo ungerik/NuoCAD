@@ -72,7 +72,9 @@ export interface NuocadToolsOptions {
    *  mutating tool read-only, say) throws when the list is built. */
   readonly override?: Partial<Record<DefaultToolName, ToolOverride>>;
   /** Handlers of file-io commands (`file.save`, `doc.open`), by command id: the `file` tool runs them. Without any, the
-   *  tool is left out; a file-io command without a handler is hidden from list_commands and describe_command. */
+   *  tool is left out; a file-io command without a handler is hidden from list_commands and describe_command. A handler
+   *  of a read-only export (`file.save_mesh`, `sketch.export_dxf`, `file.export_step`: nodeFileHandlers has them) lets the file tool write
+   *  its file to a `path`; `read` still returns the file, and refuses a path, naming the file tool. */
   readonly files?: Readonly<Record<string, CommandHandler>>;
   /** Handlers of external commands an extension registered, by command id: the `external` tool runs them. Without any,
    *  the tool is left out; an external command without a handler is hidden and refused as Unavailable. */
@@ -116,6 +118,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
   const allowed = (id: string, effects?: CommandSummary["effects"]): boolean => commandServed(options, id, effects);
   const nameOf = (t: DefaultToolName): string => options.override?.[t]?.name ?? `${options.prefix ?? ""}${t}`;
   const shown = (commands: readonly CommandSummary[]): CommandSummary[] => commands.filter((c) => allowed(c.id, c.effects));
+  /** A read-only command the host writes to a file through the file tool (an export with `path`: its handler in `files`). */
+  const writesFile = (c: Pick<CommandSummary, "id" | "effects">): boolean => c.effects === "read-only" && Object.hasOwn(files, c.id);
   const has = (t: DefaultToolName): boolean =>
     !options.exclude?.includes(t) && (t !== "file" || Object.keys(files).length > 0) && (t !== "external" || Object.keys(external).length > 0);
   /** The tool that takes a command of this effect class, by its name in this list. */
@@ -139,7 +143,8 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       if (hidden) return unavailable(id, hidden.effects);
       return unknownCommand(id, nearestId(id, list.map((c) => c.id)));
     }
-    if (found.effects !== effects) return badParams(tool, "/id", `a ${effects} command; ${id} is ${found.effects}: call ${toolFor(found.effects)}`, id);
+    // The file tool also takes an export the host writes to a path (a read-only command with a file handler).
+    if (found.effects !== effects && !(effects === "file-io" && writesFile(found))) return badParams(tool, "/id", `a ${effects} command${effects === "file-io" ? " or an export this host writes" : ""}; ${id} is ${found.effects}: call ${toolFor(found.effects)}`, id);
     return null;
   };
 
@@ -219,7 +224,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const id = args["id"] as string;
     const params = paramsOf(tool, args);
     if (!params.ok) return refusal(params.error);
-    const checked = await ctx.check(id, params.value);
+    // An export the host writes (a read-only command) is checked by its read, as `read` checks it: a command's own
+    // parser may take more than its schema says (DXF's units in any case).
+    const isRead = (await ctx.commands()).some((c) => c.id === id && c.effects === "read-only");
+    const checked = isRead ? { ok: true as const, value: params.value } : await ctx.check(id, params.value);
     if (!checked.ok) return refusal(checked.error);
     const handler = (effects === "file-io" ? files : external)[id]!;
     let r: HandlerResult;
@@ -249,6 +257,11 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
         if (bad) return refusal(bad);
         const params = paramsOf(nameOf("read"), args);
         if (!params.ok) return refusal(params.error);
+        // An export given a file to write goes to the file tool, which writes it (the read itself writes nothing).
+        const file = params.value["path"];
+        if (typeof file === "string" && Object.hasOwn(files, args["id"] as string) && has("file")) {
+          return refusal({ ...badParams(nameOf("read"), "/params/path", `absent or null in ${nameOf("read")}, which returns the file: to write it to ${file}, send the same call to ${nameOf("file")}`, file), recovery: `call ${nameOf("file")} with the same id and params; nothing was written` });
+        }
         const r = await ctx.read(args["id"] as string, params.value);
         return r.ok ? answer(r.value) : refusal(r.error);
       },
@@ -396,8 +409,11 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
       },
     },
     file: {
-      description: (c) => `Run a file command: save the design to a file or open one in its place. The host decides which paths it reads and writes. Opening replaces the design, and neither is undone by undo. Commands: ${ids(c, "file-io")}.`,
-      inputSchema: { type: "object", properties: { id: { type: "string", description: "A file-io command id" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
+      description: (c) => {
+        const exports = shown(c).filter(writesFile).map((x) => x.id);
+        return `Run a file command: save the design to a file or open one in its place${exports.length ? `, or write an export to a file (${exports.join(", ")} with \`path\`: the format from its extension, an existing file replaced, an export record kept with the design)` : ""}. The host decides which paths it reads and writes. Opening replaces the design, and none of these is undone by undo. Commands: ${[ids(c, "file-io"), ...exports].join(", ")}.`;
+      },
+      inputSchema: { type: "object", properties: { id: { type: "string", description: "A file-io command id, or an export to write to its `path`" }, params: { type: "object", description: "The command's params" } }, required: ["id"], additionalProperties: false },
       annotations: FILE_IO,
       handler: (args, ctx) => handled(ctx, nameOf("file"), "file-io", args),
     },

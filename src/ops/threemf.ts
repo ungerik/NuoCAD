@@ -9,7 +9,9 @@
 //
 // Where NuoCAD differs: 3MF names its unit (`<model unit>`), so the coordinates are scaled to the unit asked for and the
 // file says which it is (upstream writes millimetres only). The metadata is `Application` NuoCAD, then what the design
-// properties give, as upstream's (src/ops/metadata.ts threemfMetadata: Title, Designer, Description, LicenseTerms). Not
+// properties give, as upstream's (src/ops/metadata.ts threemfMetadata: Title, Designer, Description, LicenseTerms), then
+// NuoCAD's CreationDate and ModificationDate from the log; each object carries its part number (`partnumber`, NuoCAD's:
+// its body's component's, else the design's; owner, 2026-12-20). Not
 // written: colours (NuoCAD bodies have none yet), the package thumbnail (upstream renders the design; the
 // core has no renderer), objects with parts (`objects: component`, which waits for components) and face tags
 // (`3mf-tagged`). The metadata texts and the names are cleaned (src/ops/unicode.ts) and escaped so they read back as written,
@@ -26,10 +28,11 @@ const CORE_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
 const MODEL_REL = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel";
 export const THREEMF_MODEL = "3D/3dmodel.model";
 
-/** A body as a 3MF object: its name and its welded triangles in mm. */
+/** A body as a 3MF object: its name, its welded triangles in mm and the part number it is written with (none: left out). */
 export interface MeshObject {
   readonly name: string;
   readonly mesh: StlMesh;
+  readonly partnumber?: string | null;
 }
 
 /** `s` as XML element text, or as an attribute value with `attribute` (upstream esc): cleaned first (cleanText: what XML
@@ -131,7 +134,8 @@ export function modelXml(objects: readonly MeshObject[], unit: StlUnit = "mm", m
   const counts: number[] = [];
   objects.forEach((o, k) => {
     const name = clean((t) => `the name of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.name);
-    x.push(`  <object id="${k + 2}" type="model" name="${xmlText(name, true)}">`, "   <mesh>", "    <vertices>");
+    const pn = o.partnumber ? clean((t) => `the part number of object ${k + 2} (${JSON.stringify([...t].slice(0, 60).join(""))})`, o.partnumber) : "";
+    x.push(`  <object id="${k + 2}" type="model" name="${xmlText(name, true)}"${pn ? ` partnumber="${xmlText(pn, true)}"` : ""}>`, "   <mesh>", "    <vertices>");
     const { vertices, triangles } = indexed(o.mesh, STL_UNITS[unit]);
     for (let i = 0; i < vertices.length; i += 3) x.push(`     <vertex x="${f32Plain(vertices[i]!)}" y="${f32Plain(vertices[i + 1]!)}" z="${f32Plain(vertices[i + 2]!)}"/>`);
     x.push("    </vertices>", "    <triangles>");

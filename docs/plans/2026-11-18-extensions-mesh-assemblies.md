@@ -4,14 +4,14 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import), A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
 NuoCAD's own.
 
 Part libraries were added 2026-12-01 ("Decisions (owner, 2026-12-01)", "Part libraries" under
-"Design", steps K4 and L1 to L6); K4 (`solid.hole`) and L6 (`sketch.sweep`) were built 2026-12-18, L1 to L5 are not built yet.
+"Design", steps K4 and L1 to L6); K4 (`solid.hole`) and L6 (`sketch.sweep`) were built 2026-12-18, L5 (the bill of materials) 2026-12-20; L1 to L4 are not built yet.
 
 The companion plan is `docs/studio-on-nuocad-plan.md` in `ungerik/WingwrightStudio`. Its steps
 name the steps of this plan they wait for; this plan does not track where Studio stands. A change
@@ -192,6 +192,28 @@ Decided 2026-12-18, each an answer to a point under "Open" below, which keeps th
 38. **A user's own library is kept in the app's storage,** as an unsigned library every design
     of that user can insert from, exported as an ordinary library zip.
 
+## Decisions (owner, 2026-12-20): exports written to files
+
+Asked with M4's open item (the MCP host writing an export's file) and upstream's `also_export` (Also save as). The
+section "Exports written to files" below says what was built from them.
+
+39. **The browser app writes Also save as files in a folder the person grants.** A page is given the design's file,
+    never its folder, so the person grants the design's folder (`showDirectoryPicker`, Chromium) and the page keeps it
+    while it is open; each Save checks that the design file is in it. Where the browser has no folder picker (Firefox,
+    Safari), no folder holding the design was granted, or the design was downloaded, none are written and Save says
+    why. Upstream's browser build writes none. *Amended the same day:* the owner chose "the first Save asks", but a
+    browser lets one click open one picker and Save's click is spent on the design's save picker or write permission
+    (code review, 2026-12-20), so the folder is granted from its own menu item, File > Choose Folder for Also Save As…,
+    and Save names it when none is granted.
+40. **An Also save as file is skipped while a requirement is not met,** with the export's refusal as the reason; the
+    design is saved and a file already beside it stays as it was. Exporting anyway takes an explicit export, with its
+    confirm (the app) or `proceed` (an agent), as `docs/design.md` decided 2026-12-18.
+41. **Also save as files leave export records in the design file the same save writes:** the exports are made before
+    the design file is written, so the design does not count as changed right after a save. *Amended the same day:* the
+    app's Save makes them after the design file is written (its folder comes from its own menu item, decision 39), so
+    the same Save writes the design file a second time with the records, of the files written only; the MCP server
+    still makes them first.
+
 ## Decisions (owner, 2026-12-20): occurrences (A1)
 
 Numbered after step P1's decisions 39 to 44 (parameters and expressions, section "Parameters"), which
@@ -306,7 +328,7 @@ recommendations.
   the first content of the fastener library, and `parts.library`, `parts.insert`, `parts.resize`
   and `parts.seats` as ported commands answered from that library, so a recipe written for
   upstream runs (L4). The ledger's scope widens by `parts.*` and `assembly.bom`;
-  `component.metadata` is in scope already.
+  `component.metadata` is in scope already. (`assembly.bom` joined the scope's single ids 2026-12-20, with L5.)
   *(2026-12-18, read in upstream at `b01cd951`, the ledger's pin since #52.)* Four things to
   take as they stand there:
   - `parts.insert` takes no `size` when `at` or `picks` is given: the size is the one the first
@@ -936,6 +958,10 @@ interface survives every swap.
   a grip that no longer fits the recorded length is a conflict, not a silent change of screw.
 - **The bill of materials** is upstream's `assembly.bom` (L5). A record's part number and
   description become its component's metadata, and a stock part counts as purchased.
+  *(2026-12-20.)* Upstream's part properties need components, not part records, so L5 was built after C1
+  (components) without L1 (the library format): `component.metadata`, `component.metadata.set` and `assembly.bom`, with
+  one placement per component until A1 (occurrences; since A1 a part counts once per placement, as upstream's), no
+  mass until bodies have materials, and no item numbers (`CHANGELOG.md`, the ledger rows' notes). Filling a component's properties from a record waits for L1.
 
 #### An assembly entry
 
@@ -988,9 +1014,58 @@ smooth. The kernel draws a closed interpolated curve through each list and lofts
 which is what Studio's `src/cad/build/recipes.ts` does with replicad today. It names the faces
 `start`, `end` and `skin`; finer names for a wing's skin are decided with K1.
 
+### Exports written to files (M4's MCP host, Also save as)
+
+*Built 2026-12-20 (`CHANGELOG.md`), from decisions 39 to 41.*
+
+NuoCAD's core writes no files: every export is a read that returns the file. Two places now write one.
+
+- **A host's `file` tool** writes an export to a `path`. `nodeFileHandlers` (`src/mcp/files.ts`, which `nuocad-mcp`
+  serves) holds a handler for `file.save_mesh`, `sketch.export_dxf` and `file.export_step` (a `.step` or `.stp` file);
+  `nuocadTools` lets the file tool take a read-only command with such a handler, keeping the tool
+  annotations true (`read` stays read-only, `file` is destructive). The read runs without the path; its file is written
+  inside the server's root, replacing one there by one rename (upstream's `file.export`). The extension picks the format
+  when none is given and must agree with one that is; the solid's (a STEP file's product's) name defaults to the file stem. The design's own file
+  and a folder are refused. The export record (naming the path from the root) goes into the open project and reaches
+  the disk at the next `file.save`, as the app's do. `read` with a path is refused, naming the file tool (`src/ops/exportPath.ts`).
+- **Also save as** (`also_export`, a design property and a `file.save` param) writes `part.stl`, `part.3mf` or
+  `part.step` beside `part.nuocad` at every save (`src/project/alsoExport.ts`): each made by its export read with
+  default options at the revision the save wrote, a failure reported and never the save's, none for a design without a
+  body. The MCP server stages each file beside its name and renames it over once the design is written (never over the
+  open design's own file), and runs `file.save` calls one after another, so the later design is the one left on disk.
+  The app's Save writes the design file, then the files in the folder File > Choose Folder for Also Save As… granted
+  (`src/ui/alsoExport.ts`), then the design file again with the records of the files written. A Save that a later
+  Save, or another design's Open, overtook writes nothing more, and none are written during a replay, which shows
+  another design. Design Properties has upstream's three checkboxes.
+
+STEP joined both once the STEP export (X1) was on `main`, the same day. Left: upstream's check that an Also save as
+file never replaces a file the design links (NuoCAD has no linked files until A3); an agent's own `proceed` for Also
+save as (upstream has none).
+
 ### Design properties in exports: candidates beyond upstream (for the owner's decision)
 
-*Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). Nothing below is built.*
+*Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). The table below was the proposal; the
+decisions after it say what was built.*
+
+*Decided (owner, 2026-12-20), with L5 (the bill of materials):*
+
+- **STEP product data: add, as NuoCAD's own.** Upstream's STEP export does not carry it after all (read at `b01cd951`:
+  `crates/kernel-solidcore/src/step_out.rs` writes each product's name and the header's author, organization and
+  description, no part number, description or revision on a product). NuoCAD writes PRODUCT.id (part number),
+  PRODUCT.name (the component's name, or the design's project), PRODUCT.description and
+  PRODUCT_DEFINITION_FORMATION.id (revision), for the design and each component, and reads them back on STEP import
+  into the imported component's part properties. replicad-opencascadejs 1.2.1 binds `STEPCAFControl_Writer` and
+  `XCAFDoc_ShapeTool` but no StepBasic product classes and no `STEPCAFControl_Reader`, so the fields are written and read
+  in the STEP text. **Built** 2026-12-20 on top of X1 and X2 (`CHANGELOG.md`): the export writes the design's properties,
+  or one component's when every body exported is in it, and the header's time stamp; the import gives its component the
+  file's top product's part number (PRODUCT.id unless it repeats the name), description and revision. With A1
+  (occurrences), an assembly's export gives each component's product its part properties and the root product the
+  design's.
+- **CreationDate and ModificationDate: add.** The 3MF writes them as `YYYY-MM-DD`; a STEP header's time stamp is the full
+  UTC time of the head's last entry (`2026-12-20T09:48:18Z`). **Built** for 3MF 2026-12-20: the UTC dates of the log's
+  first entry and of the entry the head is on (an undo moves the ModificationDate back).
+- **3MF `partnumber`: add, now that C1 (components) is built.** Each `<object>` (one per body) carries its body's
+  component's part number, else the design's. **Built** 2026-12-20.
 
 NuoCAD now has upstream's nine design properties (project, part number, revision, author, organization,
 description, material, finish, license: free text set with `document.metadata.set` or File › Design
@@ -1031,13 +1106,13 @@ recommendation:
 | Candidate | What it is | Where it would show | Cost | Recommendation |
 |---|---|---|---|---|
 | **Copyright** | a tenth text property, `copyright` ("© 2026 Acme GmbH"), written as 3MF `Copyright` | the 3MF's metadata; a future STEP header's `authorization`. No slicer shows it: Bambu Studio and OrcaSlicer read `Copyright` as a JSON list of authors, and plain text fails their parse quietly | S: one key, one dialog row, one 3MF line, tests. A NuoCAD key upstream does not have | **Don't** (owner, 2026-12-17): the license property holds the licence text, and that text carries the copyright notice ("© 2026 Acme GmbH. Licensed under CC-BY-4.0") |
-| **CreationDate, ModificationDate** | the dates of the log's first entry and of the head's last entry (each entry already has an `at` time), as `YYYY-MM-DD`; no new property | the 3MF's metadata; a future STEP header's time stamp | S. The same revision still gives the same bytes, because the date comes from the log and not the clock; an undo changes the ModificationDate | **Add.** It costs no user input and tells a print farm which file is newer |
-| **3MF `partnumber`** | the part number written on each `<object>` | a 3MF's objects, for MES and ERP tools; no slicer reads it | S to write, but it is wrong today: a 3MF holds one object per body, and the part number is the design's. With components (step C1, components inside one design) each component has its own part number (upstream's `component.metadata.set`) | **Wait for C1**, then write each component's part number on its object |
+| **CreationDate, ModificationDate** | the dates of the log's first entry and of the head's last entry (each entry already has an `at` time), as `YYYY-MM-DD`; no new property | the 3MF's metadata; a future STEP header's time stamp | S. The same revision still gives the same bytes, because the date comes from the log and not the clock; an undo changes the ModificationDate | **Add.** It costs no user input and tells a print farm which file is newer. **Decided and built** 2026-12-20 (decisions above) |
+| **3MF `partnumber`** | the part number written on each `<object>` | a 3MF's objects, for MES and ERP tools; no slicer reads it | S to write, but it is wrong today: a 3MF holds one object per body, and the part number is the design's. With components (step C1, components inside one design) each component has its own part number (upstream's `component.metadata.set`) | **Wait for C1**, then write each component's part number on its object. **Decided and built** 2026-12-20 (decisions above) |
 | **A Bambu-style `License`** | the license written a second time under the unprefixed name `License`, which Bambu Studio and OrcaSlicer read | those slicers' Project tab, as a Creative Commons badge, for seven exact codes only | S, but 3MF Core requires a namespace prefix on names it does not define, so a strict reader may refuse the file | **Don't.** It breaks the spec for two slicers. Better to ask Bambu to read `LicenseTerms` |
 | **SPDX licence ids** | the License field suggests SPDX ids (`CC-BY-4.0`, `CERN-OHL-S-2.0`, `MIT`) the way Finish suggests common finishes; free text stays allowed and nothing is checked | the dialog only; the text exported is whatever is typed | S: one list and one test | **Add.** It makes the licence machine-readable without refusing anything. Upstream's dialog has no such list, so it is a small UI deviation |
 | **Keywords** | a list of tags | nowhere: no standard 3MF name, no slicer reads one | S | **Don't**, until a reader exists. Other tools' data under a reverse-DNS key already holds tags if a workflow needs them |
 | **Rating** | 3MF's content rating | in no slicer | S | **Don't** |
-| **STEP product data** | the mapping above: part number, project, description, revision, author, organization | a STEP file's header and product, read by every CAD system's PDM import | S. The header half (author, organization, description) came with step X1 as upstream's; upstream writes no part number, project or revision into the product, so that half is a NuoCAD addition: the product's id, name and description and the formation's id, which OCCT's writer sets through its XCAF document | **Add the product half**, after X1 (owner to decide): a PDM import then files the part by its number |
+| **STEP product data** | the mapping above: part number, project, description, revision, author, organization | a STEP file's header and product, read by every CAD system's PDM import | S. The header half (author, organization, description) came with step X1 as upstream's; upstream writes no part number, project or revision into the product, so that half is a NuoCAD addition: the product's id, name and description and the formation's id, which OCCT's writer sets through its XCAF document | **Add the product half**, after X1 (owner to decide): a PDM import then files the part by its number. **Decided and built** 2026-12-20 (decisions above) |
 | **Revision trace in the 3MF** | the design's log revision and the SHA-256 of its log, under a NuoCAD namespace (`nuocad:revision`) | a 3MF found later points back to the exact design state, even without the `.nuocad` file at hand | S. The evidence record (`evidence.jsonl`) already links an exported file's hash to its revision, but only inside the `.nuocad` file. The trace reveals the revision number to whoever gets the file | **Optional.** Worth it if exported files travel without their design (print farms, customers); otherwise the evidence record is enough |
 | **Requirements, design intent, AI provenance** | free text on why the part is as it is, or which agent made which step | nowhere outside NuoCAD | M | **Don't make them properties.** Each log entry already records its intent, and exports record their evidence. A property would be a second, unchecked copy. If agents need requirements, model them as data an agent can check against (the results of step V1, stored results and overlays), not as text |
 | **Mass and density** | density beside the material, so mass can be computed | an inspector, a BOM | M: a material library and units | **Don't make them properties.** Material is text that names, not weighs. Mass belongs to a material library and to upstream's mass per occurrence (after A1, a component placed several times) |
@@ -1062,7 +1137,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **K2** | `solid.mirror` | milestone 1 | S |
 | **K3** | `solid.revolve`, `solid.combine` (join, cut, intersect), with roles for the edges a combine makes. The combine is **done** 2026-12-13 (#45), with `solid.extrude`'s join, cut and intersect; `solid.revolve` is open | milestone 1 | M |
 | **K4** | `solid.hole`: simple, counterbore and countersink; a clearance hole by ISO 273 with a counterbore for a named screw head; a tapped hole with the tap maker's tabulated drill, its thread listed and not modelled — **built 2026-12-18** (`reconciled` at `b01cd951`; simple/drilled/counterbore/countersink, ISO 273 M1.6–M64 + ISO 4762/7380-1/10642 heads, cosmetic tapped threads, sketch-point placement, Hole dialog & toolbar, oracle cases 18 & 57 + 55 analytic) | milestone 1 | M |
-| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; no version is tagged until the repository is public (owner, 2026-11-22); until then a host installs a tarball packed from a checkout | nothing | S |
+| **E1** | Packaging: the three entries, real dependency declarations, a build that emits, a version, and a published built package (JavaScript, type declarations and the worker; the WASM files come from the peer packages) that an npm project installs without bun or TypeScript 7. **Done** 2026-11-22 (`docs/library.md`): the worker is a fourth entry, `nuocad/worker`; the first release, `v0.1.0`, was tagged 2026-12-20; between releases a host installs a tarball packed from a checkout | nothing | S |
 | **E2** | The step registry (one registry with the agent plan's `CommandDef`), with an extension's reads and external commands beside its steps; `defineCommand` and the schema builder exported from `nuocad/sdk`; schema 2 (`requires`, `owner`, units, `release`); the loader's extension path; `batch`. **Partly done** 2026-11-23 (`docs/plans/2026-11-22-mcp-library.md`, "Built so far"): the registry with `registerExtension`, reads and external commands, `defineCommand` in `nuocad/sdk`, `owner` and units in the log, the loader accepting a registered extension's steps, `batch`. Open: `requires`, `release`, opening without the extension | E1 | M |
 | **C1** | Components (decision 24): the ledger's scope widened to the component tree; `component` on every `op` entry, the root left out; `component.create` minting the component's id; the active component; steps, bodies and sketches scoped to their component and drawn in its frame; moving features and bodies between components; the browser tree. Every component sits once at its parent's origin until A1. **Done** 2026-12-18 (`CHANGELOG.md`): all ten component tree commands (`component.create`, `.activate`, `.activate.parent`, `.list`, `.rename`, `.delete`, `.from_bodies`, `.move_features`, `.move_bodies`, `.properties`) ported at `b01cd9515700`, extension `component: "own" | "active"` supported, browser component tree scoped per component, pre-C1 logs open as all-root unchanged | nothing | L |
 | **E3** | The builder contract, the builder worker, regeneration by difference, the lock, registration by an embedding app; an extension step as a `CommandDef` whose `build` is its builder, its reads run with the builders, and its change report listing which values changed; an extension step that makes a part owning a component of its own. **Partly done** 2026-11-23 and 2026-12-18: the builder contract, regeneration by difference, the lock on owned steps, registration in code, `changed.values`, and the owned component (`component: "own" | "active"`). Open: the builder worker (builders and reads run in the runtime's process) | E2, C1 | M |
@@ -1075,19 +1150,19 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
 | **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
 | **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
-| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces`, and the MCP host writing the file | M1 | S |
+| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. 2026-12-20: the MCP host writes the file (a `path` through the file tool, with an export record), and Also save as (`also_export`) writes STL and 3MF beside the design from the MCP server's `file.save` and the app's Save (decisions 39 to 41; "Exports written to files" above). 2026-12-20: a 3MF's CreationDate and ModificationDate from the log and each object's `partnumber` (owner's decisions in "Design properties in exports"). Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces` | M1 | S |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 45), moves as amends (decision 46), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
-| **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). Open: face names, colours and materials (NuoCAD's bodies have none), the provenance stamp (waits for `file.verify_export`), the product data candidate above; assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)") | nothing | S |
-| **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: colours, `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
+| **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, colours and materials (NuoCAD's bodies have none), the provenance stamp (waits for `file.verify_export`) | nothing | S |
+| **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: colours, `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
 | **P1** | `parameters.*`, `expr.evaluate` and the `ExpressionEvaluator` seam (milestone 3); expressions in extension values; replay with values from outside | milestone 2 | M |
 | **L1** | A library as an extension: kinds, with the interfaces they declare, and records in the manifest and `library/`, a library without code, records checked on load; a kind made by the library's builder or from a record's body file; the reads `partlib.kinds` and `partlib.records` and the library browser; inserting a part as an extension step that holds the record and owns a placed component | E5, A1 | M |
 | **L2** | Interfaces: `partlib.interface`, the five types, a part placed by its fixed interface, interface values named in expressions and read by builders wherever the part's step stands, dependents regenerated in the unit of the change, the cycle refusal; a swap as an amend that keeps the fixed interface in place; `partlib.mate` and its owned holes | L1, K4, P1, A2 | L |
 | **L3** | Entries made from designs: NuoCAD's builder for a kind whose body is a design with parameters; assembly entries with slots, inner parts as owned steps of their own libraries, interfaces passed outward, poses, the libraries an entry uses, a slot whose library is missing; `partlib.save_entry` and the user's library | L2 | L |
 | **L4** | NuoCAD's general libraries, fasteners first: upstream's families and tables as records, the screw families as records of one kind with the head form a value (decision 36), `parts.library`, `parts.insert`, `parts.resize` and `parts.seats` answered from them, and `partlib.fasten`, the choice of fasteners for a mated interface | L2 | M |
-| **L5** | The bill of materials: `assembly.bom`, `component.metadata` and `component.metadata.set`, with a record's part number and description as its component's metadata | L1 | S |
+| **L5** | The bill of materials: `assembly.bom`, `component.metadata` and `component.metadata.set`, with a record's part number and description as its component's metadata. **Done** 2026-12-20 without the records (`CHANGELOG.md`): a component's part properties (part number, description, revision, material, finish, bom_type, bom_quantity, virtual, free properties) as log steps; `component.create` takes `bom_quantity` and `virtual`; the bill of materials with upstream's rules (views flat, top and all; grouping by part number or definition; children; purchased contents; quantities in pieces or a length) as JSON or CSV text. Open: a record's part number and description as its component's metadata (needs L1), occurrence bom types and counts per placement (A1), mass (body materials), item numbers (`assembly.bom.renumber`, `assembly.bom.item.set`), `part_number_expression` (parameters), `name_split` (drawings), a Part Properties dialog and a Bill of Materials window in the app | C1 (the records: L1) | S |
 | **L6** | A read that drives one dimension of a sketch through a range and answers where the sketch stops solving, with a four-bar and an over-centre retract as fixtures (decision 37). **Done** 2026-12-18 (`sketch.sweep`, NuoCAD's own registry read in `src/ops/commands/sketch.sweep.ts`, solver in `src/sketch/sweep.ts`): drives one driving dimension on a copy through `[from, to]` by `step` or `steps`, continuing each sample from the last solution, with adaptive step-halving refinement (`refine`) near failures and dead-zone re-entries, reporting per-sample status and named point paths, solvable sub-ranges, `stopped_at`, `first_failure` and `refinements`; checks the 2D linkage only (no collision detection or 3D motion). Verified against closed-form four-bar and over-centre retract geometry (`tests/sketch-sweep.test.ts`, session `sketch-sweep`) | nothing | S |
 
 S1, E1 and M1 wait for nothing and touch different files. E2 and E3 can be built before

@@ -47,7 +47,9 @@ NuoCAD is built around three pillars:
 - **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
-  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
+  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
+  writes them to a `path`; Also save as writes STL and 3MF beside the design file at every save, in the app into the
+  folder granted with File › Choose Folder for Also Save As…). Each file saved adds a record to
   `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
   file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
   `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
@@ -86,7 +88,13 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   `head` entries, zip project files (`manifest.json`, `log.jsonl`, assets, session/voice-note
   sidecars, and export evidence records), step-by-step construction playback, and the design properties (project,
   part number, revision, author, organization, description, material, finish and license: `document.metadata*` and
-  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms).
+  File › Design Properties…; recorded as log steps, and a 3MF export's Title, Designer, Description and LicenseTerms;
+  a 3MF also carries the design's dates and each object's part number, a STEP export its part number, description and
+  revision).
+- **Components and bill of materials** (`src/ops/components.ts`, `src/ops/partprops.ts`, `src/ops/bom.ts`): a component
+  tree (`component.*`, the browser's component tree), each component's part properties (part number, description,
+  revision, material, finish, bill of materials type and quantity, free properties: `component.metadata*`, recorded as
+  log steps), and `assembly.bom`, a parts list (flat, top level or all levels) as rows or CSV text.
 - **Parametric 2D sketcher** (`src/sketch/`, `src/ops/sketchops.ts`): `planegcs`-backed solver with
   lines, circles, arcs, ellipses, fit and control-point splines, polygons, slots, rectangles,
   construction geometry, constraints, driving/driven dimensions, DOF and redundancy reporting,
@@ -103,8 +111,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product, and a design with
   components as an assembly, a product per component and a placement per occurrence) and STEP import
-  (`file.insert_step`: each solid of the file a body in a component of its own, an assembly as nested components with a
-  part placed several times kept as one component, the file kept as a design asset, its faces and edges usable by later
+  (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
+  description and revision, an assembly as nested components with a part placed several times kept as one component,
+  the file kept as a design asset, its faces and edges usable by later
   steps).
 - **Components and placements** (`src/ops/components.ts`, `src/ops/occurrences.ts`,
   [docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)): the
@@ -136,6 +145,9 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   it pictures from its own camera with labelled bodies, faces, edges and sketch entities, picks, highlights and the
   user's selection; `nuocad-mcp` draws the same pictures in software without a browser; the bridge's MCP debug window
   shows every call, reply and picture and exports a session as a calls file for `tests/sessions/`.
+- **Plugin for Claude Code, Codex and Antigravity** ([plugins/nuocad/](plugins/nuocad/README.md),
+  [docs/plans/2026-12-20-agent-plugin.md](docs/plans/2026-12-20-agent-plugin.md)): `nuocad-mcp` as the plugin's
+  server, and two skills (`design-part`, `verify-design`) whose worked examples run in the tests.
 - **Verification corpus** (`tests/`, [tests/sessions/README.md](tests/sessions/README.md)): SolidCraft
   oracle cases, hostile-parameter and schema tests, kernel/solver/runtime/UI suites, and recorded
   `.nuocad` sessions checked against golden files on every run.
@@ -147,8 +159,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 - **Broader 3D solid and surface modelling**: revolve, loft, sweep, chamfer, shell,
   patterns, construction geometry, zero-thickness surfaces, and `surface.thicken`
   ([docs/plans/2026-12-07-surfaces.md](docs/plans/2026-12-07-surfaces.md)).
-- **Assemblies, parameters & mesh primitives**: references across components, linked designs,
-  expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
+- **Assemblies, part libraries, parameters & mesh primitives**: references across components, linked designs,
+  part libraries, expressions/parameters, and `MeshBody`/`MeshSurface` primitives alongside full
   extension packaging ([docs/plans/2026-11-18-extensions-mesh-assemblies.md](docs/plans/2026-11-18-extensions-mesh-assemblies.md)).
 - **UI shell redesign & unified command registry**: ribbon/card shell alignment
   ([docs/plans/2026-12-07-shell-redesign.md](docs/plans/2026-12-07-shell-redesign.md)) and migrating
@@ -178,10 +190,16 @@ scripts/test.sh                 # run all checks: tsc, vitest, app build, doc ch
 For embedding `nuocad` in a host app, registering extensions, or connecting an AI client over MCP
 (e.g. `npx nuocad-mcp design.nuocad`), see [docs/library.md](docs/library.md).
 
+To give a coding agent NuoCAD as a plugin, add this repository as a marketplace: in Claude Code
+`claude plugin marketplace add ungerik/NuoCAD` and then `claude plugin install nuocad@nuocad`, in Codex
+`codex plugin marketplace add ungerik/NuoCAD` and then `codex plugin add nuocad@nuocad`. The plugin runs the release its
+lockfile pins (`v0.1.0`); to run a checkout instead, see [plugins/nuocad/README.md](plugins/nuocad/README.md).
+
 ### Tool Versions
 
 Supported tool versions: `bash` ≥ 3.2 (macOS's default works; no `mapfile`, no associative arrays),
-`git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`).
+`git` ≥ 2.40, `jq` ≥ 1.7, `bun` ≥ 1.3, `python3` ≥ 3.11 (for doc checks and `scripts/lib/*.py`), `node` ≥ 22 (the
+plugin's listing suite, which `bun run test` runs).
 `cargo` and `rustup` are needed only by `scripts/solidcraft-extract.sh` and `scripts/solidcraft-sync.sh`'s
 upstream build, which read the pinned revision's `rust-version` and report the `rustup` command to
 run when yours is older, and by `scripts/solidcraft-capture.py build` (upstream's desktop app, for reference
@@ -193,6 +211,9 @@ screenshots; `ffmpeg` too for its crops and clips). TypeScript 7.0.2 comes from 
 |---|---|
 | [docs/design.md](docs/design.md) | Product vision, premises, ten-facet engineering model, and append-only document specification |
 | [docs/library.md](docs/library.md) | Installing and embedding `nuocad`, Web Worker sharing, extensions, and `nuocad-mcp` |
+| [docs/deploy.md](docs/deploy.md) | The release to nuocad.com: what CI builds and uploads, the secrets and variable, the source archives' GitHub release, the legal pages, rollback |
+| [plugins/nuocad/README.md](plugins/nuocad/README.md) | NuoCAD as a plugin for Claude Code, Codex and Antigravity: install, the launcher, what it fetches, where files go |
+| [listings/README.md](listings/README.md) | The plugin's listings in plugin directories: what is prepared, what is left for the owner (none submitted) |
 | [docs/cad-api.md](docs/cad-api.md) | Command catalogue, `Meta` contract, error taxonomy, semantic entity roles, and MCP mapping |
 | [docs/compute-bridge.md](docs/compute-bridge.md) | Compute providers for Vectorize (Hugging Face Endpoint and Space) and the local `nuocad-bridge`: security model, API, the MCP relay into the open tab and the MCP debug window, config, a local vLLM, subprocess adapters |
 | [docs/solidcraft-porting-guide.md](docs/solidcraft-porting-guide.md) | First-ten-minutes orientation (§0), scope rules, invariants, tracking runbooks, and roadmap (§16) |
@@ -209,7 +230,8 @@ Top-level layout: `src/` (`kernel`, `sketch`, `log`, `ops`, `project`, `runtime`
 `ui`, `image`, `compute`, `bridge`, `view` (cameras, labels, picks and the software renderer for agent pictures),
 and the shared helpers in `geom` and `util`), `spec/` (CAD API types, generated catalogue, examples), `scripts/` (port extraction/sync,
 reference captures of upstream's app, generators, test and packaging checks), `tests/` (unit, oracle, UI, and recorded sessions), `demos/`
-(the feature demos the app bundles), and `parts/` (home of upcoming engineering knowledge units).
+(the feature demos the app bundles), `plugins/` (the agent plugin), `listings/` (its prepared directory listings), and
+`parts/` (home of upcoming engineering knowledge units).
 
 ## Licence & Attribution
 
@@ -255,7 +277,8 @@ licence cover contributed code too ([CONTRIBUTING.md](CONTRIBUTING.md) explains 
 
 For browser distribution, run `bun run build:distribution` (requires network access) and publish
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
-is for local testing and omits the source archives. Hosts that bundle the library's peers must
+is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
+that its `licences.txt` links ([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)

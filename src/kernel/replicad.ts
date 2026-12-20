@@ -1682,7 +1682,10 @@ const NAMED_ENTITIES = new Set(["MANIFOLD_SOLID_BREP", "BREP_WITH_VOIDS", "SHELL
  * keeps no names and no map from shape to entity that this build exposes, so each named entity is transferred once more
  * on its own: the reader answers with the shape it made for it the first time, the same TShape (IsPartner) as the one in
  * the file's whole shape. Names then pair with bodies by the entity, not by position (the file's numbers and OCCT's
- * traversal order are unrelated; a 2026-12-20 review found names swapped).
+ * traversal order are unrelated; a 2026-12-20 review found names swapped). The solids and shells are looked up by a hash
+ * of their TShape (partnerHash), IsPartner deciding within a bucket: comparing each made shape with every solid not yet
+ * named took N(N+1)/2 calls into WASM, 2,001,000 for a file of 2000 solids, and takes N now (measured 2026-12-20; what
+ * remains is the transfer of each entity, linear in the file).
  */
 /** A shape's location as a row-major 3×4 matrix in mm, or null when it has none. */
 function locationOf(shape: Occ): readonly number[] | null {
@@ -1719,11 +1722,25 @@ interface XcafWriter {
 function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[], keep: <T extends Occ>(x: T) => T): (number | null)[] {
   const o = occ();
   const out: (number | null)[] = [...solids.map(() => null), ...shells.map(() => null)];
+  // How many solids and shells have no entity yet: the scan stops at none.
+  let open = out.length;
+  const byHash = (shapes: readonly Occ[]) => {
+    const at = new Map<number, number[]>();
+    shapes.forEach((y, k) => {
+      const h = partnerHash(y);
+      const bucket = at.get(h);
+      if (bucket) bucket.push(k);
+      else at.set(h, [k]);
+    });
+    return at;
+  };
+  const solidAt = byHash(solids);
+  const shellAt = byHash(shells);
   const model = reader.StepModel();
   const m = (typeof (model as unknown as { get?: unknown }).get === "function" ? (model as unknown as { get(): Occ }).get() : model) as Occ;
   try {
     const n = Number(m.NbEntities());
-    for (let i = 1; i <= n && out.includes(null); i++) {
+    for (let i = 1; i <= n && open > 0; i++) {
       const entity = m.Value(i);
       try {
         const type = String(m.TypeName(entity, true));
@@ -1737,12 +1754,17 @@ function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[
           const label = Number(m.IdentLabel(entity));
           const mine = type === "SHELL_BASED_SURFACE_MODEL" ? exploreAvoiding(made, "TopAbs_SHELL", null) : exploreAvoiding(made, "TopAbs_SOLID", null);
           try {
-            const ours = type === "SHELL_BASED_SURFACE_MODEL" ? shells : solids;
-            const offset = type === "SHELL_BASED_SURFACE_MODEL" ? solids.length : 0;
+            const surface = type === "SHELL_BASED_SURFACE_MODEL";
+            const ours = surface ? shells : solids;
+            const at = surface ? shellAt : solidAt;
+            const offset = surface ? solids.length : 0;
             for (const x of mine) {
-              ours.forEach((y, k) => {
-                if (out[offset + k] === null && y.IsPartner(x)) out[offset + k] = label;
-              });
+              for (const k of at.get(partnerHash(x)) ?? []) {
+                if (out[offset + k] === null && ours[k]!.IsPartner(x)) {
+                  out[offset + k] = label;
+                  open--;
+                }
+              }
             }
           } finally {
             freeAll(mine);
@@ -1758,6 +1780,25 @@ function stepEntities(reader: Occ, solids: readonly Occ[], shells: readonly Occ[
     model.delete?.();
   }
   return out;
+}
+
+/** A hash of a shape's TShape alone, the same for every partner (IsPartner: the same TShape wherever and however a
+ *  shape places and orients it): the shape is hashed at no location and forward, as OCCT's hasher reads the location
+ *  and may read the orientation too. Equal hashes are no proof; IsPartner decides. */
+function partnerHash(shape: Occ): number {
+  const o = occ();
+  const origin = new o.TopLoc_Location();
+  let placed: Occ | null = null;
+  let bare: Occ | null = null;
+  try {
+    placed = shape.Located(origin, false) as Occ;
+    bare = placed.Oriented(o.TopAbs_Orientation.TopAbs_FORWARD) as Occ;
+    return Number(o.ReplicadShapeHasher.HashCode(bare, HASH_CODE_MAX));
+  } finally {
+    bare?.delete();
+    placed?.delete();
+    origin.delete();
+  }
 }
 
 /** A read that ran out of memory (OCCT's Standard_OutOfMemory or a failed allocation; the WASM heap ends at 4 GiB) said
@@ -2612,6 +2653,7 @@ type OccMember =
   | "BRepOffset_Mode" | "BRepOffset_Skin" | "GeomAbs_JoinType" | "GeomAbs_Intersection" | "GeomAbs_SurfaceType"
   | "GeomAbs_Cylinder" | "GeomAbs_Plane" | "TopAbs_ShapeEnum" | "TopAbs_FACE" | "TopAbs_EDGE" | "TopAbs_SHELL" | "TopAbs_SOLID" | "TopAbs_SHAPE" | "TopAbs_COMPOUND" | "TopAbs_COMPSOLID"
   | "FS" | "STEPControl_Reader" | "IFSelect_ReturnStatus" | "IFSelect_RetDone" | "ReadFile" | "TransferRoots" | "OneShape" | "StepModel" | "NbEntities" | "Value" | "TypeName" | "TransferEntity" | "NbShapes" | "IdentLabel" | "IsPartner" | "IsNull"
+  | "TopLoc_Location" | "Located" | "Oriented" | "TopAbs_Orientation" | "TopAbs_FORWARD"
   | "SolidFromShell" | "TopoDS_Builder" | "TopoDS_Compound" | "MakeCompound" | "TDocStd_Document" | "TCollection_ExtendedString"
   | "XCAFDoc_ShapeTool" | "XCAFDoc_DocumentTool" | "ShapeTool" | "Main" | "SetAutoNaming" | "AddShape" | "AddSubShape" | "TDataStd_Name"
   | "Set" | "Interface_Static" | "SetIVal" | "SetCVal" | "XSControl_WorkSession" | "STEPCAFControl_Writer" | "SetNameMode" | "SetColorMode"

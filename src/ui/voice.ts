@@ -17,6 +17,7 @@ import { useExporting } from "./exporting";
 import { appStorage, onStorageChanged } from "./prefs";
 import { usePrefsWindow } from "./dialogs/prefsPages";
 import { useDemos } from "./dialogs/demosState";
+import { useAbout } from "./about";
 import { errorText } from "../util/error";
 
 export type VoiceMode = "hold" | "toggle";
@@ -400,8 +401,9 @@ export function installVoice(): () => void {
     // A release always counts, with or without a modifier held; a press with one is a shortcut (Ctrl+V), not a note.
     if (down && (e.ctrlKey || e.metaKey || e.altKey || typing(e.target))) return;
     // The Preferences window is modal and takes what is typed into its search: V there is a letter, not a note; nor is a
-    // note recorded behind the demo gallery. This listener runs before the windows' own, so they cannot stop it.
-    if (down && (usePrefsWindow.getState().open || useDemos.getState().open)) return;
+    // note recorded behind the demo gallery or the About window. This listener runs before the windows' own, so they
+    // cannot stop it.
+    if (down && (usePrefsWindow.getState().open || useDemos.getState().open || useAbout.getState().open)) return;
     if (down && e.repeat) {
       if (useVoice.getState().settings.key.code === e.code) e.preventDefault(), e.stopPropagation();
       return;

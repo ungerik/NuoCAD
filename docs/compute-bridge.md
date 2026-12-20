@@ -166,9 +166,14 @@ running, stops the programs it started (only those), and exits.
   anything else: a page under another name that resolves to 127.0.0.1 (DNS rebinding) gets nothing.
 - **Origin check.** A request with an `Origin` outside `allowedOrigins` is refused (403), without
   `Access-Control-Allow-Origin`, so the page sees only a CORS failure: the bridge's terminal names the refused origin
-  and says to add it to `allowedOrigins` (a refused Host is named there too). The default list is the app's dev and
-  preview servers (`http://localhost:5173`, `http://127.0.0.1:5173`, ports 4173 too); add the hosted app's origin in
-  the config. A request with no `Origin` comes from a local program, not a web page; it still needs the token.
+  and says to add it to `allowedOrigins` (a refused Host is named there too). The default list is nuocad.com
+  (`https://nuocad.com`, docs/deploy.md; not `www.nuocad.com`, which redirects there) and the app's dev and preview
+  servers (`http://localhost:5173`, `http://127.0.0.1:5173`, ports 4173 too), so the live app reaches a bridge with
+  no config file. Another host of the app is added in the config, whose `allowedOrigins` replaces the default list
+  (list the defaults too to keep them). An allowed origin is not trusted: it only lets that site's pages, which for
+  nuocad.com are the ones this repository builds and ships, ask the bridge at all. The Host check above, the pairing
+  code below and the bearer token still hold for every request from it, so a page there gets nothing until the person
+  types the code their terminal shows. A request with no `Origin` comes from a local program, not a web page; it still needs the token.
   Preflights are answered for allowed origins, with `Access-Control-Allow-Private-Network: true` for browsers that
   send the older Private Network Access preflight.
 - **Pairing.** The bridge prints a code (8 characters, `XXXX-XXXX`, no 0/O or 1/I) valid for `pairingCodeMinutes`
@@ -302,7 +307,7 @@ bridge has one adapter, `unlimited-svg`, forwarding to `http://127.0.0.1:10000/v
 ```json
 {
   "port": 8765,
-  "allowedOrigins": ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173", "https://nuocad.example"],
+  "allowedOrigins": ["https://nuocad.com", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173", "https://nuocad.example"],
   "resultTtlMinutes": 15,
   "adapters": {
     "unlimited-svg": { "type": "openai-chat", "kinds": ["svg.vectorize"], "baseUrl": "http://127.0.0.1:10000/v1", "model": "Unlimited-SVG", "timeoutSeconds": 1800 },
@@ -314,7 +319,7 @@ bridge has one adapter, `unlimited-svg`, forwarding to `http://127.0.0.1:10000/v
 | Key | Default | Meaning |
 |---|---|---|
 | `port` | 8765 | the port on 127.0.0.1 |
-| `allowedOrigins` | the dev and preview origins | web origins that may call it (scheme, host, port) |
+| `allowedOrigins` | `https://nuocad.com` and the dev and preview origins | web origins that may call it (scheme, host, port); a list given replaces the default one (`https://nuocad.example` above stands for another host of the app) |
 | `resultTtlMinutes` | 15 | how long a finished job stays fetchable |
 | `maxRequestBytes` | 50331648 | the largest job request |
 | `pairingCodeMinutes` | 5 | how long a pairing code lasts |

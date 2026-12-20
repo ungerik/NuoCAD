@@ -3,9 +3,8 @@ name: release
 # On a version tag (vX.Y.Z, equal to package.json's version): the full check lane, the package check (the tarball
 # installed into a fresh npm project with only Node, docs/library.md), and the tarball attached to the tag's GitHub
 # release, which an embedding app installs by URL (docs/plans/2026-11-18-extensions-mesh-assemblies.md decision 22).
-# No version is tagged until the repository is public (owner, 2026-11-22).
-# A manual run (workflow_dispatch) checks the package of the branch or tag it is started on and never publishes: until
-# the first tag it is the only way the package check runs in CI.
+# The first tag was v0.1.0 (2026-12-20).
+# A manual run (workflow_dispatch) checks the package of the branch or tag it is started on and never publishes.
 on:
   push:
     tags: ["v*.*.*"]
@@ -67,4 +66,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
-          gh release upload "$GITHUB_REF_NAME" nuocad-*.tgz --clobber
+          # Never replace a published tarball: the agent plugin's lockfile pins its sha512 (plugins/nuocad/package-lock.json),
+          # so a rebuilt one that differs by a byte would break every install. A re-run with the same bytes is a no-op.
+          f=$(ls nuocad-*.tgz)
+          if gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qxF "$f"; then
+            gh release download "$GITHUB_REF_NAME" --pattern "$f" --output published.tgz
+            cmp -s "$f" published.tgz || { echo "::error::$f on the release differs from this build; refusing to replace it"; exit 1; }
+            echo "$f is already published with the same bytes"
+          else
+            gh release upload "$GITHUB_REF_NAME" "$f"
+          fi

@@ -5,9 +5,11 @@
 // AP242 with millimetres; the header carries the design's author, organization and description (src/ops/step.ts).
 //
 // Where NuoCAD differs:
-// - The core writes no files, so it is a read (no log entry), as file.save_mesh is: `path` is refused and the file comes
-//   back as `data`, its text, which the app saves (File › Export › STEP…). With no path to name the file, `name` gives
-//   the product's name and the header's file name (upstream: the path's file stem).
+// - The core writes no files, so it is a read (no log entry), as file.save_mesh is: the file comes back as `data`, its
+//   text, which the app saves (File › Export › STEP…). A `path` is refused here; a host that writes files takes it
+//   through its `file` tool (src/mcp/files.ts: nuocad-mcp writes the file inside its directory, the product's name from
+//   the file stem, as upstream). With no path to name the file, `name` gives the product's name and the header's file
+//   name (upstream: the path's file stem).
 // - OCCT writes the entities (STEPCAFControl_Writer), not upstream's own writer: no colours (NuoCAD's bodies have none),
 //   layers or materials, and the solid's order is the design's.
 // - A design with components exports as an assembly when no `bodies` are listed (upstream step_assembly_with_options):
@@ -17,32 +19,41 @@
 //   placed components holds its bodies as a part of its own name placed where it stands (upstream writes them in the
 //   assembly product itself). `structure: products` writes one product per body, placed where each placement puts it;
 //   listed `bodies` are written flat, each once per placement where it stands (a further placement's named
-//   `<body> (<component>:<n>)`, as file.save_mesh names it).
+//   `<body> (<path>)`, as file.save_mesh names it).
 // - Not ported: face names and persistent face names, the provenance stamp (`stamp`, which waits for
 //   file.verify_export), `writer: cadmpeg`, PMI, upstream's posed occurrences (no flexible subassemblies).
+// - Product data and the time stamp, NuoCAD's own (owner, 2026-12-20; upstream writes the product's name alone and no
+//   time): a product carries a part number (PRODUCT.id), a description and a revision (PRODUCT_DEFINITION_FORMATION.id).
+//   An assembly's root product takes them from the design properties and each component's product from its part
+//   properties; a flat file's one product from the design properties, or from a component's part properties when every
+//   body exported is in that one component. The product's name, without `name`, is that component's name, else the
+//   design's project, else as upstream's (an assembly's: the design's name). The header's time stamp is the UTC time of
+//   the log entry the head is on.
 // - Export is refused while a step does not build or a requirement fails, conflicts or is unknown (docs/design.md, the
 //   failure table; docs/plans/2026-12-16-clearance-requirements.md), as every NuoCAD export is.
 
 import { KernelFailure, type Body, type StepProduct } from "../../kernel/types.js";
-import { ROOT_COMPONENT } from "../components.js";
 import { componentInstances, occurrenceName, placementLabel } from "../occurrences.js";
 import { exportGateError } from "../dxfops.js";
 import { unmetRow } from "../requirement-params.js";
 import { requirementsGate, unmetRequirements } from "../requirements.js";
 import { badParams, disabled, fail, kernelFailed, ok, unresolvedReference } from "../errors.js";
-import { AUTHOR, DESCRIPTION, ORGANIZATION, textOf } from "../metadata.js";
+import { ROOT_COMPONENT } from "../../log/document.js";
+import { AUTHOR, DESCRIPTION, ORGANIZATION, PART_NUMBER, PROJECT, REVISION, textOf, utcTime } from "../metadata.js";
+import { partText } from "../partprops.js";
 import { defineCommand } from "../registry.js";
-import { array, flag, integer, literal, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
-import { withStepHeader } from "../step.js";
+import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
+import { withProductData, withStepHeader } from "../step.js";
+import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.export_step";
 
 const IDENTITY: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 const params = object({
-  path: optional(literal(null, "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Export › STEP…)")),
+  path: optional(nullable(text(1000, EXPORT_PATH))),
   bodies: optional(nullable(array(text(), { max: 10_000 }, "the bodies to export, by name (default: every body), each a named solid of the one product"))),
-  name: optional(nullable(text(200, "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the one body's name, else \"design\""))),
+  name: optional(nullable(text(200, "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the component's name when every body is in one component, else the design's project, else the one body's name, else \"design\""))),
   proceed: optional(nullable(flag("true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export writes nothing and lists them (requirements_not_met)"))),
   structure: optional(nullable(oneOf(["products"], "products: one product per body under one assembly, placed where each of its placements puts it (default: a design with components, with no bodies listed, is an assembly of its components; otherwise one flat product)"))),
   instance_suffix: optional(nullable(flag("default true: an assembly names each placement `<component>:<n>`; false: `<component>` (refused with structure: products)"))),
@@ -69,15 +80,16 @@ export const fileExportStep = defineCommand({
   summary: "The bodies as a STEP file (AP242, mm), each a named solid of one product, the header from the design properties, returned for the caller to save; refused while a step does not build.",
   params,
   result,
-  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description)", "surface bodies as named surface models", "a design with components as an assembly (a product per component, a placement per occurrence)", "structure: products", "instance_suffix"],
+  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's properties, each component's in an assembly, or the one component's (NuoCAD's)", "surface bodies as named surface models", "a design with components as an assembly (a product per component, a placement per occurrence)", "structure: products", "instance_suffix", "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"],
   rejected: [
-    "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
     "face_names, persistent_face_names (named faces)",
     "stamp (the provenance stamp waits for file.verify_export)",
     "writer: cadmpeg",
     "pmi",
   ],
   read: (p, doc) => {
+    // Checked here, not in `check`: the host's file tool checks the same params before it runs this read without them.
+    if (typeof p.path === "string") return fail(pathRefused(ID, p.path));
     // The gate answers before the bodies are looked up, as file.save_mesh's does.
     const intents = new Map(doc.folded.steps.map((s) => [s.stepId, s.intent]));
     const gate = exportGateError(doc.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })), ID);
@@ -96,9 +108,17 @@ export const fileExportStep = defineCommand({
     if (unknown !== undefined) return fail({ ...unresolvedReference(unknown, unknown, all, "bodies"), context: { pointer: `/bodies/${asked.indexOf(unknown)}`, ref: unknown, candidates: all } });
     // In the design's order, each once.
     const names = asked.length ? all.filter((n) => asked.includes(n)) : all;
+    const m = doc.state.metadata;
     const placed = doc.state.occurrences.size > 0;
     const assembly = placed && !asked.length && !products;
-    const name = p.name ?? (assembly ? doc.state.rootName : names.length === 1 ? names[0]! : "design");
+    // A flat file's one product is the design, or the one component every body exported is in: its properties go into
+    // the product. An assembly's root product is the design's.
+    const holders = new Set(names.map((n) => doc.state.bodies.get(n)!.component));
+    const only = !assembly && holders.size === 1 ? [...holders][0]! : ROOT_COMPONENT;
+    const part = only === ROOT_COMPONENT ? undefined : doc.state.components.get(only);
+    const props = part ? part.metadata : m;
+    const text = (key: string) => (part ? partText(props, key) : textOf(m, key));
+    const name = p.name ?? part?.name ?? textOf(m, PROJECT) ?? (assembly ? doc.state.rootName : names.length === 1 ? names[0]! : "design");
     if (!name.trim()) return fail(badParams(ID, "/name", "a name with a character other than white space", p.name));
     const instances = componentInstances(doc.state.occurrences);
     const nameOf = (c: string) => (c === ROOT_COMPONENT ? doc.state.rootName : (doc.state.components.get(c)?.name ?? c));
@@ -173,8 +193,15 @@ export const fileExportStep = defineCommand({
       if (!(e instanceof KernelFailure)) throw e;
       return fail(kernelFailed(ID, `the STEP writer refused the bodies: ${e.detail}`, "export fewer bodies to find the one it refuses", e.message));
     }
-    const m = doc.state.metadata;
-    const data = withStepHeader(written, { fileName: `${name}.step`, author: textOf(m, AUTHOR) ?? undefined, organization: textOf(m, ORGANIZATION) ?? undefined, description: textOf(m, DESCRIPTION) ?? undefined });
+    let product = withProductData(written, { name, partNumber: text(PART_NUMBER), description: text(DESCRIPTION), revision: text(REVISION) });
+    if (assembly) {
+      // Each component's product its part properties (one with none set keeps what the writer gave it).
+      for (const c of doc.state.components.values()) {
+        const [partNumber, description, revision] = [PART_NUMBER, DESCRIPTION, REVISION].map((k) => partText(c.metadata, k));
+        if (partNumber !== null || description !== null || revision !== null) product = withProductData(product, { name: c.name, partNumber: partNumber ?? null, description: description ?? null, revision: revision ?? null });
+      }
+    }
+    const data = withStepHeader(product, { fileName: `${name}.step`, timeStamp: utcTime(doc.dates.modified) ?? undefined, author: textOf(m, AUTHOR) ?? undefined, organization: textOf(m, ORGANIZATION) ?? undefined, description: textOf(m, DESCRIPTION) ?? undefined });
     const structure = assembly ? ("assembly" as const) : products ? ("products" as const) : ("flat" as const);
     // STEP text is ASCII once escaped: one byte per character.
     return ok({ format: "Step" as const, name, encoding: "text" as const, data, bytes: data.length, structure, bodies: listed, warnings, ...went });

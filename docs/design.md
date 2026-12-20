@@ -1883,7 +1883,10 @@ a writing task with a review pass, not a coding task.
   - Ship one router skill per knowledge domain, with the generated units as `references/`.
   - Pin the runtime version in the skill body.
 
-  text-to-cad already holds this channel. See *Open-source CAD skills*.
+  text-to-cad already holds this channel. See *Open-source CAD skills*. **Started 2026-12-20**
+  (`plans/2026-12-20-agent-plugin.md`): one plugin folder, `plugins/nuocad/`, with manifests for Claude Code, Codex
+  and Antigravity; the plugin starts `nuocad-mcp` itself through a launcher that pins the runtime version, so no
+  listener needs connecting by hand. Workflow skills come first; the knowledge router skills wait for `knowledge/`.
 - **Normal browser app:** static build, deployable anywhere. **In v1** — success criterion 8 needs
   click-and-drag, and premise 13 makes that core rather than optional. The active CAD runtime
   and MCP handlers run in the browser, which syncs accepted log entries to the NuoCAD server.
