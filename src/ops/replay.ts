@@ -58,6 +58,7 @@ import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentInstances, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
+import { capturedProfileRel, commonAncestor, recordedFrame } from "./frames.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -1421,8 +1422,9 @@ export class Replayer {
         if (scope && "result" in scope) return scope;
         // Where it runs: Through All and To Object read the model as it stands at the step's place, so the span is read
         // again on every replay and keys the memo (the tool depends on nothing else of the model).
-        // Another component's sketch is extruded where its placement puts it, seen from the step's component (A2, live).
-        const profileRel = relativeFrame(ctx, ownComp, target.component);
+        // Another component's sketch is extruded where its placement puts it, seen from the step's component (A2): live, or
+        // through the frame the step captured when it was made (profileRel).
+        const profileRel = this.profileRel(step, folded, ctx, ownComp, target.component);
         const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
         const spanned = this.extrudeSpanOf(step, folded, ctx, frame, operation, scope);
         if ("result" in spanned) return spanned;
@@ -1612,8 +1614,8 @@ export class Replayer {
         // Profiles are swept when picked, and by default when no curves are (upstream sheet_inputs): every profile, their
         // shared sides merged away. Index and point picks build the regions they named when the step landed.
         const recorded = step.decided?.["profiles"] ?? p["profiles"] ?? (curves.length ? undefined : "all");
-        // Another component's sketch, where its placement puts it (A2, live), as solid.extrude's.
-        const profileRel = relativeFrame(ctx, ownComp, target.component);
+        // Another component's sketch, where its placement puts it (A2), as solid.extrude's.
+        const profileRel = this.profileRel(step, folded, ctx, ownComp, target.component);
         const frame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
         const key = hash([step.stepId, extent, recorded ?? null, curves, ctx.stepHash.get(target.stepId) ?? "", ...(profileRel ? [["profile frame", placementKey(profileRel)]] : [])]);
         return followedIn(listed, curves, this.buildBody(step, ctx, key, name, step.stepId, () => {
@@ -2044,8 +2046,11 @@ export class Replayer {
       if (!geometry.plane) return stepFailed(base, `face ${info.role} of step ${located.ref.step} is curved: a sketch goes on a flat face or a plane`);
       // A face of another component's body is where that component's placement puts it, seen from the sketch's own
       // (A2, live): the sketch's hash holds the frame, so a move rebuilds what is built on it.
+      // A sketch of a component other than the root keeps the placement recorded when it was made (frozen at the pick,
+      // upstream FaceAnchor.placement): moving either part leaves it where it was in its own part, while the face's own
+      // shape stays live.
       const own = faceFrame(geometry.plane.origin, geometry.plane.normal);
-      const rel = relativeFrame(ctx, comp, located.component);
+      const rel = this.pickedFrame(ctx, step.decided?.["placement"], comp, located.component);
       frame = rel ? placeFrame(rel, own) : own;
     } else {
       const local = resolveFrame(p["plane"]);
@@ -2121,9 +2126,13 @@ export class Replayer {
       const b = r.kind === "body" ? world.built(r.ref.step) : world.built(r.ref.step, r.kind === "vertex" ? "vertices" : r.kind === "edge" ? "edges" : "faces", r.ref);
       return b ? componentOfBody(ctx, b.name, step.stepId) : null;
     };
-    const worldOf = (r: LinkRef): LinkWorld => {
+    // A reference to another component's sketch, projected into a sketch outside the root, keeps the placement it
+    // recorded (`decided.placements`, by the reference's place in `refs`; upstream Link.sketch_placements); body geometry
+    // is recorded null and read live.
+    const pinned = Array.isArray(step.decided?.["placements"]) ? (step.decided["placements"] as unknown[]) : [];
+    const worldOf = (r: LinkRef, i: number): LinkWorld => {
       const source = sourceOf(r);
-      const rel = source === null ? null : relativeFrame(ctx, target.component, source);
+      const rel = source === null ? null : this.pickedFrame(ctx, pinned[i], target.component, source);
       return rel ? { ...world, frame: placeFrame(invertRigid(rel), target.frame) } : world;
     };
     const refs: LinkRef[] = [];
@@ -2151,7 +2160,7 @@ export class Replayer {
       const effective = resolution && "rebind" in resolution ? rebound(parsed, resolution.rebind) : parsed;
       refs.push(effective);
       try {
-        geom.push(readLink(worldOf(effective), effective, stepLinkKind(command)));
+        geom.push(readLink(worldOf(effective, refs.length - 1), effective, stepLinkKind(command)));
       } catch (e) {
         // A source that is gone (retracted, not built, changed) no longer matters to geometry the step made unlinked
         // (projection_link: false) or whose every link a later Break Link frees: the step's record keeps it.
@@ -2546,7 +2555,8 @@ export class Replayer {
           return stepRetracted(base);
         }
         if ("result" in located) return located;
-        const rel = relativeFrame(ctx, reader, located.component);
+        // The placement recorded at the pick (upstream PickedPlacement), for a reader in the root too.
+        const rel = this.pickedFrame(ctx, step.decided?.["to_placement"], reader, located.component);
         if ("point" in located) toLevel = level(rel ? applyPoint(rel, located.point) : located.point);
         else {
           const own = located.geometry.plane;
@@ -2632,6 +2642,32 @@ export class Replayer {
     const faceRoles: string[] = [];
     for (const f of ctx.topologyOf.get(t.body)?.faces ?? []) faceRoles[f.index] = qualified(ctx, f.role) ? f.role : `${t.maker}:${f.role}`;
     return { body: t.body, faceRoles };
+  }
+
+  /** The placement a read by a step of `reader` of `source`'s geometry goes through: the one the step recorded when it
+   *  was made (`recorded`, frozen at the pick: frames.ts pickFrame and toPickFrame), else the live one (relativeFrame);
+   *  null for the identity, or for a read within one component. */
+  private pickedFrame(ctx: Ctx, recorded: unknown, reader: string, source: string): Mat34 | null {
+    if (reader === source) return null;
+    const pinned = recordedFrame(recorded);
+    if (!pinned) return relativeFrame(ctx, reader, source);
+    return isIdentityMat(pinned) ? null : pinned;
+  }
+
+  /** The placement an extrude or a surface extrude of a step of `consumer` reads `owner`'s sketch through: with the frame
+   *  it captured when it was made (`decided.profile_frame`, frames.ts profileFrame), inv(captured) · (the sketch's
+   *  component in their lowest common component, live), so the body follows the sketch's component and not its own;
+   *  else live. The captured frame applies only while the To object, when it is another component's, shares that
+   *  ancestor (upstream ReadFrames::of): else each is read live. Null for the identity. */
+  private profileRel(step: FoldedStep, folded: Folded, ctx: Ctx, consumer: string, owner: string): Mat34 | null {
+    if (consumer === owner) return null;
+    const captured = recordedFrame(step.decided?.["profile_frame"]);
+    if (!captured) return relativeFrame(ctx, consumer, owner);
+    const ancestor = commonAncestor(ctx.components, consumer, owner);
+    const to = step.command === "solid.extrude" ? this.toBody(step, folded, ctx) : null;
+    if (to && to.component !== consumer && commonAncestor(ctx.components, consumer, to.component) !== ancestor) return relativeFrame(ctx, consumer, owner);
+    const m = capturedProfileRel(ctx, captured, consumer, owner);
+    return isIdentityMat(m) ? null : m;
   }
 
   /** roled, the body moved into component `frame`'s coordinates from its own (relativeFrame): a boolean's operand of

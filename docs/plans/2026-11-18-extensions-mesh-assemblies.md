@@ -909,21 +909,44 @@ move's `translate`/`origin` as typed), which old logs simply lack.
     coordinates; what a step reads from another component is moved into the reading step's
     component. Each kind of read keeps upstream's rule:
     - **Live** (`profile_in_frame`, `state_in_frame`): `inv(W(reader)) · W(source)` at every
-      replay, so the read follows both placements. Every read by a step in the root, and every
-      read whose reader is the lowest component holding both (`common_ancestor`), is live: a root
-      bracket on a moved part's face moves with the part.
-    - **Frozen at the pick** (`FaceAnchor.placement`, `capture_sketch_plane_placement`,
-      `Link.sketch_placements`, `PickedPlacement`): a sketch on another component's face, a
-      plane of another component, a projection of another component's geometry, and an extrude's
-      To or From face, made by a step below that ancestor, record the whole source-to-reader
-      transform when made (in the step's recorded decisions) and keep it, so moving either part
-      later leaves the sketch where it was in its own part; the face's own shape stays live.
-    - **The reader's frame captured** (`Feature::profile_frame`, `ReadFrames`): an extrude,
-      revolve, surface extrude or sweep of another component's sketch, made below the ancestor,
-      records its own component's transform relative to the ancestor when made, and again when an
-      amend changes its sketch; replay uses `inv(captured) · live source-in-ancestor`, so the body
-      follows the sketch's component and not its own. Where the step's sources have different
-      ancestors, each is read live.
+      replay, so the read follows both placements: every read the rules below do not record. That
+      is every read by a step in the root but an extrude's To pick (a root bracket on a moved
+      part's face moves with the part), a projection of another component's body geometry from
+      any sketch (upstream `LinkPlacement`: `placement_relative` reads the author and source
+      placements at every rebuild, project.rs 3087; its `seen` only matches the curves of a source
+      that moved in the sketch plane, so they keep their ids, 3586 and 3668), and every read of a
+      step that records no frame (one logged before frames were recorded).
+    - **Frozen at the pick** (`FaceAnchor.placement`, `Link.sketch_placements`): a sketch on
+      another component's face, and a projection of another component's sketch, made by a step of
+      any component but the root (upstream `author != 0 && author != source`,
+      `capture_face_anchor` in face_anchor.rs and `capture_link_sketch_placements` in project.rs
+      63; a parent reading its child included), record the whole source-to-reader transform when
+      made and keep it, so moving either part later leaves the sketch where it was in its own
+      part; the face's own shape stays live. A plane of another component
+      (`capture_sketch_plane_placement`) has no NuoCAD counterpart: NuoCAD's planes are a
+      component's own.
+    - **Pinned at the To pick** (`PickedPlacement`, `pin_picked_placements_in` in
+      crates/engine/src/cmd/component.rs 2443): an extrude To another component's face or corner
+      records that component's placement relative to the extrude's own, a step in the root
+      included (upstream has no root exception), and reads the face through it. Upstream pins
+      every other component with bodies; NuoCAD pins the To object's, the only one the pick reads.
+      NuoCAD has no From Object.
+    - **The reader's frame captured** (`Feature::profile_frame`, `ReadFrames`): an extrude or
+      surface extrude of another component's sketch, made below the lowest component holding both
+      (upstream `cross_component_profile_frame_for`: not by that ancestor itself), records its own
+      component's transform relative to the ancestor when made, and again when an amend changes
+      its sketch; replay uses `inv(captured) · live source-in-ancestor`, so the body follows the
+      sketch's component and not its own. Where the step's sources (its sketch and its To object)
+      have different ancestors, each is read live. NuoCAD has no revolve or sweep that builds a
+      body.
+    - **Recorded** (`src/ops/frames.ts`): the step's `decided` holds each frame as a placement of
+      12 numbers (row-major 3×4): `placement` on a sketch.create on a face, `placements` on a
+      projection or a constraint on model geometry (by the reference's place in `refs`, null for a
+      reference read live; left out when every one is), `to_placement` on an extrude's To face or
+      corner, `profile_frame` on an extrude or surface extrude of another component's sketch. An
+      amend keeps them unless it picks again (a sketch.create sending `plane`, a new `to` or
+      `refs`, a new `sketch` for `profile_frame`), which records the placements as they stand
+      then; a step without one reads live.
     - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
       tool bodies are moved into each target body's component (`ToolFrames::install`,
       `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build

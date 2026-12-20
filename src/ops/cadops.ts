@@ -62,6 +62,7 @@ import type { ClearanceParams, ClearanceResult } from "./commands/inspect.cleara
 import type { GapParams, GapResult } from "./commands/inspect.gap.js";
 import type { InterferenceParams, InterferenceResult } from "./commands/inspect.interference.js";
 import { parseToObject, readsModel, TAPER_THROUGH_ALL2, throughAll, twoSided } from "./extent.js";
+import { pickFrame, profileFrame, toPickFrame } from "./frames.js";
 import { substituteRefs } from "./refs.js";
 import { withReadFields, type SketchInspected } from "./commands/sketch.inspect.js";
 import { BuildRefused, isExtensionCommand, resolveReferences, sketchOf, type AnyCommandDef, type BuildContext, type GeneratedStep, type ReadContext } from "./registry.js";
@@ -4234,6 +4235,100 @@ export class PilotCadOps implements CadOps {
     return bare;
   }
 
+  /**
+   * An op or amend with the frames its reads of other components' geometry are kept in (frames.ts, step A2, with
+   * upstream's conditions there), recorded in its `decided` as the parts stand when it lands: a sketch on another
+   * component's face (`placement`) and a projection's references to another component's sketch (`placements`, by the
+   * reference's place in `refs`, null for one read live, such as body geometry), by a step outside the root (pickFrame);
+   * an extrude's To face or corner in another component (`to_placement`, the root's too: toPickFrame); an extrude's or a
+   * surface extrude's frame for another component's sketch made below their lowest common component (`profile_frame`:
+   * profileFrame). An amend keeps what the step recorded unless it picks again: a sketch.create that sends `plane`, a new
+   * `to`, new `refs`, or (as upstream recaptures the profile frame) a new `sketch`.
+   */
+  private withFrames(entry: Entry): Entry {
+    if (entry.kind !== "op" && entry.kind !== "amend") return entry;
+    const held = entry.kind === "amend" ? this.folded.steps.find((s) => s.stepId === entry.stepId) : undefined;
+    if (entry.kind === "amend" && !held) return entry;
+    const command = entry.kind === "op" ? entry.command : held!.command;
+    const refsOf = stepRefs(command, held ? { ...held.params, ...entry.params } : entry.params);
+    if (command !== "sketch.create" && command !== "solid.extrude" && command !== "surface.extrude" && !refsOf) return entry;
+    let params = entry.params;
+    if (held) {
+      const merged: Record<string, unknown> = { ...held.params, ...entry.params };
+      for (const [k, v] of Object.entries(merged)) if (v === null) delete merged[k];
+      params = merged;
+    }
+    const reader = entry.kind === "op" ? (entry.component ?? ROOT_COMPONENT) : (this.state.stepComponent.get(held!.stepId) ?? held!.component ?? ROOT_COMPONENT);
+    const changed = (key: string) => held !== undefined && key in entry.params && canonical(entry.params[key] ?? null) !== canonical(held.params[key] ?? null);
+    const frames: Record<string, unknown> = {};
+    const record = (key: string, repicked: boolean, capture: () => unknown) => {
+      if (held && !repicked) {
+        if (held.decided?.[key] !== undefined) frames[key] = held.decided[key];
+        return;
+      }
+      const v = capture();
+      if (v !== undefined && v !== null) frames[key] = v;
+    };
+    const pick = (src: string | null, from: string = reader, rule = pickFrame) => {
+      const m = src === null ? null : rule(this.state, from, src);
+      return m ? tidyMat(m) : null;
+    };
+    if (command === "sketch.create") {
+      const face = parseFacePlane(params["plane"]);
+      record("placement", held !== undefined && "plane" in entry.params, () => (face ? pick(this.refComponent(face, "faces")) : null));
+    }
+    if (command === "solid.extrude") {
+      const to = parseToObject(params["to"]);
+      record("to_placement", changed("to"), () => (to && "face" in to ? pick(this.refComponent(to.face, "faces"), reader, toPickFrame) : to && "vertex" in to ? pick(this.refComponent(to.vertex, "vertices"), reader, toPickFrame) : null));
+    }
+    if (command === "solid.extrude" || command === "surface.extrude") {
+      const owner = typeof params["sketch"] === "string" ? this.state.sketches.get(params["sketch"])?.component : undefined;
+      record("profile_frame", changed("sketch"), () => {
+        const m = owner === undefined ? null : profileFrame(this.state, reader, owner);
+        return m ? tidyMat(m) : null;
+      });
+    }
+    if (refsOf) {
+      // A sketch edit reads into its sketch, whose component is the reader.
+      const into = typeof params["sketch"] === "string" ? (this.state.sketches.get(params["sketch"])?.component ?? reader) : reader;
+      const repicked = held !== undefined && canonical(stepRefs(command, params) ?? null) !== canonical(stepRefs(command, held.params) ?? null);
+      record("placements", repicked, () => {
+        const list = refsOf.map((v) => {
+          const r = parseLinkRef(v);
+          if (typeof r === "string" || r.kind === "origin" || r.kind === "axis" || r.kind === "plane") return null;
+          // Another component's body geometry is read live, between the placements (upstream LinkPlacement): only a
+          // reference to another component's sketch keeps the placement it was picked at (Link.sketch_placements).
+          if (r.kind !== "sketch") return null;
+          const sk = this.state.sketches.get(r.sketch) ?? [...this.state.sketches.values()].find((k) => this.folded.steps.some((s) => s.stepId === k.stepId && s.params["name"] === r.sketch));
+          return sk ? pick(sk.component, into) : null;
+        });
+        return list.some((m) => m !== null) ? list : null;
+      });
+    }
+    const { placement: _a, placements: _b, to_placement: _c, profile_frame: _d, ...rest } = entry.decided ?? {};
+    void _a, void _b, void _c, void _d;
+    const decided = { ...rest, ...frames };
+    if (Object.keys(decided).length) return { ...entry, decided: json(decided) as Decided };
+    const { decided: _was, ...bare } = entry;
+    void _was;
+    return bare as Entry;
+  }
+
+  /** The component of the body a reference `{step, role|index}` names, as the design stands: the body of the step's that
+   *  holds the face, edge or corner (its maker's body now), else the step's component. */
+  private refComponent(ref: EntityRef, kind: "faces" | "edges" | "vertices"): string {
+    const made = this.state.steps.find((s) => s.stepId === ref.step);
+    const parts = made?.bodies ?? (made?.bodyName && made.topology ? [{ name: made.bodyName, maker: this.state.makerOf.get(ref.step) ?? ref.step, topology: made.topology }] : []);
+    const holds = (p: (typeof parts)[number]) => (p.topology[kind] ?? []).some((i) => (ref.role !== undefined ? i.role === ref.role : i.index === ref.index));
+    const part = parts.find(holds) ?? parts[0];
+    if (part) {
+      for (const b of this.state.bodies.values()) if (b.maker === part.maker) return b.component;
+      const byName = this.state.bodies.get(part.name);
+      if (byName) return byName.component;
+    }
+    return this.state.stepComponent.get(ref.step) ?? ROOT_COMPONENT;
+  }
+
   /** The steps and makers a reference's role is traced through to the imports it reaches (src/ops/sources.ts). */
   private sourceLookup(): SourceLookup {
     const steps = new Map(this.folded.steps.map((s) => [s.stepId, s]));
@@ -5618,6 +5713,7 @@ export class PilotCadOps implements CadOps {
 
   private appendEntry(entry: Entry, meta: Meta, feature: string): Result<OpResult> {
     entry = this.withSources(entry);
+    entry = this.withFrames(entry);
     if (this.unit !== null) entry = { ...entry, unit: this.unit };
     if (this.owning !== null && entry.kind === "op") entry = { ...entry, ...this.owning };
     // A draft (preview) appends to a copy of the log and leaves this document as it was.
