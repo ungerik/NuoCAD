@@ -14,11 +14,13 @@ STEP case is built on X1 and X2.
 
 - **A step reads another component's geometry** as upstream does: a sketch on its face, a projection of its edges,
   corners or sketches, an extrude, revolve, emboss, engrave or hole from its sketch, an extent up to its face or
-  corner, its body as a tool, a canvas anchored to its sketch. C1's forty-odd refusals naming step A2 are gone from
-  `src/ops/cadops.ts` and `src/ops/replay.ts`, and the toolbar's disabled reasons and the Engrave dialog's sketch list
-  look at the whole design.
+  corner, its body as a tool, a canvas anchored to its sketch, a pipe's path, a sweep's profile and path. C1's
+  forty-odd refusals naming step A2 are gone from `src/ops/cadops.ts` and `src/ops/replay.ts`, with the three that
+  main's pipes and sweeps added (a path or profile sketch of another component), and the toolbar's disabled reasons
+  (Pipe and Sweep included) and the Engrave dialog's sketch list look at the whole design.
 - **A step changes a body of another component when it names it** (decision 62, as upstream #21156): a fillet,
-  hole, emboss, engrave, combine, cut or join. The body stays in its component, the step in the one it was
+  hole, emboss, engrave, combine, cut or join, a pipe or sweep cut, join or intersect that names it (needing no body
+  in its own component then, as an extrude's). The body stays in its component, the step in the one it was
   made in. A join or cut that names no target still takes only its own component's bodies.
 - **`component.move_features`** no longer refuses a move that splits a reference across components. It still refuses
   moving a join, cut, emboss, engrave or hole away from the bodies it works on when it does not name them (an emboss
@@ -37,8 +39,11 @@ STEP case is built on X1 and X2.
   later move. A frame is recorded at the pick where upstream records one: `placement` on a sketch on another
   component's face made by a component other than the root and the source (a parent reading its child included),
   `placements` on projections of another component's sketch (body geometry stays live), `to_placement` on an extrude's
-  To pick, and `profile_frame` on an extrude or surface extrude of another component's sketch made below the two
-  components' common parent; replay maps from the recorded frame (`inv(recorded)·live`), so a clip in a placed holder
+  To pick, and `profile_frame` on an extrude, surface extrude or sweep of another component's profile sketch and on a
+  pipe along another component's path sketch (upstream `constructor_profile_sketch`), made below the two components'
+  common parent. A sweep reads its profile and every path sketch through that one frame while all of them share the
+  common component it was captured in, else each live (upstream `ReadFrames`); a pipe's or sweep's 3D wires stored in
+  world space are read through `inv(W(reader))` as upstream `path_with_frame` does; replay maps from the recorded frame (`inv(recorded)·live`), so a clip in a placed holder
   stays where it was made when the motor moves. A write moves its tools into the target's frame
   (`inv(W(target))·W(tool)`). Memo keys carry the transforms (quantised as upstream's `hash_placement`), and replay runs
   again while a mirrored placement moved, bounded as upstream. A face, edge or plane may carry `path`, the occurrence
@@ -58,12 +63,14 @@ STEP case is built on X1 and X2.
   component sends `component.delete` (it retracted the import, which left the part a conflict); `ownerOfComponent` is
   gone. The delete is still refused where an owner also generated steps outside the tree.
 - **Tests:** `tests/cross-component-frames.test.ts` (the frame mapping: reads and writes through moved, nested, mirrored
-  and repeated placements, each recorded frame, `path`, the combine refusal), `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
+  and repeated placements, each recorded frame, `path`, the combine refusal, pipes and sweeps across components),
+  `tests/cross-component.test.ts` (a bracket in the root on a motor component's face follows an amend of the
   motor, a root fillet on the motor, a projected face, the delete's kept steps, warning, undo and cold replay, a later
   delete of the last user's component releasing them, a face emboss moved to a third component),
   `tests/step-cross-component.test.ts` (the STEP case), `tests/components.test.ts` rewritten where it expected the
   refusals, and the STEP tests without their `component.activate` of the import's component. **Sessions:**
-  `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping) and
+  `tests/sessions/cross-component`, `tests/sessions/cross-component-frames` (the frame mapping), `tests/sessions/cross-component-pipes` (a pipe and a
+  sweep of another component's sketches) and
   `tests/sessions/step-cross-component` are new; `tests/sessions/components` lost
   its four refused calls (the golden file did not move); `step-import` and `step-import-changed-file` lost their
   activations and were recorded again: only the component of the sketch, cut and fillet steps moved, to the root.

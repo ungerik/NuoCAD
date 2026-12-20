@@ -983,21 +983,23 @@ move's `translate`/`origin` as typed), which old logs simply lack.
       included (upstream has no root exception), and reads the face through it. Upstream pins
       every other component with bodies; NuoCAD pins the To object's, the only one the pick reads.
       NuoCAD has no From Object.
-    - **The reader's frame captured** (`Feature::profile_frame`, `ReadFrames`): an extrude or
-      surface extrude of another component's sketch, made below the lowest component holding both
+    - **The reader's frame captured** (`Feature::profile_frame`, `ReadFrames`): an extrude,
+      surface extrude or sweep of another component's profile sketch, or a pipe along another
+      component's path sketch (upstream `constructor_profile_sketch`), made below the lowest component holding both
       (upstream `cross_component_profile_frame_for`: not by that ancestor itself), records its own
       component's transform relative to the ancestor when made, and again when an amend changes
       its sketch; replay uses `inv(captured) · live source-in-ancestor`, so the body follows the
-      sketch's component and not its own. Where the step's sources (its sketch and its To object)
-      have different ancestors, each is read live. NuoCAD has no revolve or sweep that builds a
-      body.
+      sketch's component and not its own. Where the step's sources (an extrude's sketch and its To
+      object, a sweep's profile and path sketches) have different ancestors, each is read live. A
+      pipe's or sweep's 3D wires stored in world space are read through `inv(W(reader))`
+      (`path_with_frame`). NuoCAD has no revolve that builds a body.
     - **Recorded** (`src/ops/frames.ts`): the step's `decided` holds each frame as a placement of
       12 numbers (row-major 3×4): `placement` on a sketch.create on a face, `placements` on a
       projection or a constraint on model geometry (by the reference's place in `refs`, null for a
       reference read live; left out when every one is), `to_placement` on an extrude's To face or
-      corner, `profile_frame` on an extrude or surface extrude of another component's sketch. An
+      corner, `profile_frame` on an extrude, surface extrude, sweep or pipe as above. An
       amend keeps them unless it picks again (a sketch.create sending `plane`, a new `to` or
-      `refs`, a new `sketch` for `profile_frame`), which records the placements as they stand
+      `refs`, a new `sketch`, or a pipe's new `path_sketch`, for `profile_frame`), which records the placements as they stand
       then; a step without one reads live.
     - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
       tool bodies are moved into each target body's component (`ToolFrames::install`,

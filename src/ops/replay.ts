@@ -30,7 +30,7 @@ import { dist, emptySketch, isAngle, isDimension, lineEnds, measureDimension, me
 import { crossingNote, crossingRegions, findProfiles, loopPolyline, nestedMaterial, outerCurves, profileAtPoint, profileByCurves, takenProfiles, type Profile, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { Dragged } from "../sketch/drag.js";
 import { SolverRestarting, type Determination, type Freedoms, type SketchSolver, type Solve, type SolveOptions, type SolveReport } from "../sketch/solver.js";
-import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation } from "../kernel/types.js";
+import { KernelFailure, MIN_LENGTH_MM, type Body, type BodyDistance, type BooleanOperation, type FaceSurface, type RoledBody, type Extent, type Frame, type GeometryKernel, type Measures, type PrintTessellation, type SpacePiece, type StepFrame, type StepProduct, type StepRead, type StepBody, type StepUp, type Topology, type Vec2, type Vec3, type SweepOrientation } from "../kernel/types.js";
 import { adoptIds, applyDecision, applyDrag, applySketchEdit, collapsed, COLLAPSES, conflictsWith, degenerateCurve, decisionOf, drivenDecision, editsSketch, holdTries, isCounter, isSketchDecision, isSketchEdit, mints, type SketchDecision, type SketchEdit, type SketchEditCommand, type SketchStepCommand, type TrimmedPath } from "./sketchops.js";
 import type { SpatialMoved } from "../sketch/spatialMove.js";
 import type { PatternMade } from "./sketchpattern.js";
@@ -49,6 +49,7 @@ import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
 import { chainPath, fromProfileOnClosedPath, pathCurves, sweepOrientationOf, type PathCurve } from "./spacePath.js";
+import { wireById } from "../sketch/wire.js";
 import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyParameterCall, drivenOf, EMPTY_TABLE, evaluateTable, isParameterCommand, type Evaluated, type ParamTable } from "./parameters.js";
@@ -65,7 +66,7 @@ import { composeFrame, IDENTITY_FRAME, toWorld } from "../geom/frame.js";
 import { componentDepth, componentFrame, componentsWithin, DEFAULT_ROOT_NAME, freshComponentName, isLoggedComponentCommand, MAX_COMPONENT_DEPTH, MAX_COMPONENTS, parseComponentName, type ComponentState } from "./components.js";
 import { componentWorld, keptByOutsidePlacements, MAX_OCCURRENCES, mirrorSpecOf, nextOccurrenceNumber, ownReflection, PLACING_COMMANDS, placementOf, resolveMirroredPlacements, wouldContainItself, type MirrorSpec, type OccurrenceState } from "./occurrences.js";
 import { applyDir, applyPoint, IDENTITY_MAT, invertRigid, isIdentityMat, mulMat, placeFrame, type Mat34 } from "../geom/placement.js";
-import { capturedProfileRel, commonAncestor, recordedFrame, sourceWorld } from "./frames.js";
+import { capturedProfileRel, commonAncestor, recordedFrame, sourceWorld, transformIn } from "./frames.js";
 import { dot, normalize, sub } from "../geom/vec3.js";
 import { isContactCommand } from "./requirement-params.js";
 import { applyContactStep, evaluateRequirements, type IntendedContact, type RequirementVerdict } from "./requirements.js";
@@ -2839,6 +2840,23 @@ export class Replayer {
     return isIdentityMat(pinned) ? null : pinned;
   }
 
+  /** The placements a pipe or a sweep of a step of `consumer` reads its sketches through (upstream ReadFrames::of and
+   *  ReadFrames::relative): with the frame it captured when it was made (`decided.profile_frame`, taken against the
+   *  common ancestor of `consumer` and the first of `owners`, its profile's or path's component), inv(captured) · (the
+   *  sketch's component in that ancestor, live), while every one of `owners` shares that ancestor; else each live
+   *  (relativeFrame). Null for the identity. */
+  private readFrames(step: FoldedStep, ctx: Ctx, consumer: string, owners: readonly string[]): (owner: string) => Mat34 | null {
+    const captured = recordedFrame(step.decided?.["profile_frame"]);
+    const ancestor = commonAncestor(ctx.occurrences, consumer, owners[0] ?? ROOT_COMPONENT);
+    const use = captured !== null && owners.every((o) => commonAncestor(ctx.occurrences, consumer, o) === ancestor);
+    return (owner) => {
+      if (!use) return relativeFrame(ctx, consumer, owner);
+      ctx.placementsRead = true;
+      const m = mulMat(invertRigid(captured), transformIn(ctx.occurrences, owner, ancestor));
+      return isIdentityMat(m) ? null : m;
+    };
+  }
+
   /** The placement an extrude or a surface extrude of a step of `consumer` reads `owner`'s sketch through: with the frame
    *  it captured when it was made (`decided.profile_frame`, frames.ts profileFrame), inv(captured) · (the sketch's
    *  component in their lowest common component, live), so the body follows the sketch's component and not its own;
@@ -3100,8 +3118,12 @@ export class Replayer {
     const id = String(p["path_sketch"]);
     const target = ctx.sketches.get(id);
     if (!target) return ctx.onPath.has(id) ? stepSkipped(base, `sketch ${id} did not build`) : stepFailed(base, `sketch ${id} is not on the path`);
-    if (target.component !== ownComp) return stepFailed(base, `sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
     if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+    // A path sketch of another component is read where the placements put it, through the frame the pipe captured when it
+    // was made (`decided.profile_frame`, upstream #27764: a Pipe stores Feature::profile_frame as an extrude does), else
+    // live (A2; upstream ReadFrames::of with the path's component).
+    const pathRel = this.readFrames(step, ctx, ownComp, [target.component])(target.component);
+    const worldBack = worldWiresBack(ctx, ownComp);
     // A Break or Trim of a listed curve after this step lists every piece in its place, as an engrave's path follows them
     // (upstream keeps a pipe whose path line is broken, sketch_modify_tests.rs:11601).
     const listed = Array.isArray(p["path"]) ? p["path"].map(String) : [];
@@ -3116,8 +3138,9 @@ export class Replayer {
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return failed(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
     const place = target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component);
-    const resolved = pathCurves(target.model, target.frame, place, ids);
-    if (typeof resolved === "string") return failed(resolved);
+    const read = pathCurves(target.model, target.frame, place, ids);
+    if (typeof read === "string") return failed(read);
+    const resolved = curvesInFrame(read, target.model, pathRel, worldBack);
     const pieces = chainPath(resolved, null);
     if (typeof pieces === "string") return failed(pieces);
     // The section stands at the path's start, square to its first tangent (upstream start_of_path).
@@ -3127,7 +3150,7 @@ export class Replayer {
     const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
     const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
     const tool = () => this.kernel.sweepPath(section, { pieces }, "perpendicular");
-    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place];
+    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place, ...framesKey(pathRel, worldBack)];
     const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
     if (scope && "result" in scope) return shown(scope);
     if (!scope || (operation === "join" && !scope.targets.length)) {
@@ -3154,7 +3177,6 @@ export class Replayer {
     const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
     const target = ctx.sketches.get(String(p["sketch"]));
     if (!target) return noSketch();
-    if (target.component !== ownComp) return stepFailed(base, `sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
     if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
     // The path's sketches: `path_sketch` for a bare id, the entry's own for {sketch, curve}.
     const pathSketch = String(p["path_sketch"]);
@@ -3164,10 +3186,17 @@ export class Replayer {
     for (const id of new Set([pathSketch, ...entries.map((e) => (typeof e === "object" && e !== null ? String((e as Record<string, unknown>)["sketch"]) : pathSketch))])) {
       const sk = ctx.sketches.get(id);
       if (!sk) return ctx.onPath.has(id) ? stepSkipped(base, `sketch ${id} did not build`) : stepFailed(base, `sketch ${id} is not on the path`);
-      if (sk.component !== ownComp) return stepFailed(base, `sketch ${sk.stepId} belongs to another component; cross-component references wait for step A2`);
       if (!sk.finished) return stepSkipped(base, "sketch is not finished or did not solve");
       used.set(id, sk);
     }
+    // The profile and each path sketch of another component are read where the placements put them, through the frame
+    // the sweep captured when it was made (`decided.profile_frame`) while every sketch it reads shares the profile's
+    // common ancestor with the sweep's component, else each live (A2; upstream ReadFrames::of over sweep_readers).
+    const pathOwners = entries.map((e) => used.get(typeof e === "object" && e !== null ? String((e as Record<string, unknown>)["sketch"]) : pathSketch)!.component);
+    const frames = this.readFrames(step, ctx, ownComp, [target.component, ...pathOwners]);
+    const profileRel = frames(target.component);
+    const profileFrame = profileRel ? placeFrame(profileRel, target.frame) : target.frame;
+    const worldBack = worldWiresBack(ctx, ownComp);
     // A Break or Trim of a listed curve after this step lists every piece in its place, as a pipe's path follows them.
     const after = splitsAfter(step, ctx);
     const followed = entries.flatMap((e): (string | { sketch: string; curve: string })[] => {
@@ -3190,22 +3219,22 @@ export class Replayer {
       const place = sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component);
       const resolved = pathCurves(sk.model, sk.frame, place, [typeof e === "string" ? e : e.curve]);
       if (typeof resolved === "string") return failed(resolved);
-      curves.push(...resolved);
+      curves.push(...curvesInFrame(resolved, sk.model, frames(sk.component), worldBack));
     }
     const recorded = step.decided?.["profiles"] ?? p["profiles"];
-    const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component)]);
-    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", target.frame, followed, orientation, pathKey];
+    const pathKey = [...used.values()].map((sk) => [sk.stepId, ctx.stepHash.get(sk.stepId) ?? "", sk.frame, sk.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, sk.component), ...framesKey(frames(sk.component), worldBack)]);
+    const shape = [step.stepId, recorded ?? "all", ctx.stepHash.get(target.stepId) ?? "", profileFrame, followed, orientation, pathKey];
     const tool = (): { body: Body; topology: Topology } => {
       const profiles = selectProfiles(target.model, recorded);
       if (!profiles.length) throw new RangeError(`sketch ${target.stepId} has no profile to sweep`);
-      const start = toWorld(target.frame, regionCentroid(profiles[0]!));
+      const start = toWorld(profileFrame, regionCentroid(profiles[0]!));
       const chained = chainPath(curves, start);
       if (typeof chained === "string") throw new RangeError(chained);
       // The closed-path split reads the curves of one plane (upstream: a path across sketches that closes is followed
       // as listed); a 3D wire's path is followed as chained.
       const onePlane = used.size === 1 && curves.every((c) => !c.wire);
-      const pieces = onePlane ? fromProfileOnClosedPath(chained, target.frame, start) : chained;
-      const swept = profiles.map((prof) => this.kernel.sweepPath({ frame: target.frame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation));
+      const pieces = onePlane ? fromProfileOnClosedPath(chained, profileFrame, start) : chained;
+      const swept = profiles.map((prof) => this.kernel.sweepPath({ frame: profileFrame, outer: prof.outer, holes: prof.holes }, { pieces }, orientation as SweepOrientation));
       if (swept.length === 1) return swept[0]!;
       const [first, ...rest] = swept.map((x) => ({ body: x.body, faceRoles: rolesOf(x.topology) }));
       const joined = this.kernel.boolean("join", first!, rest);
@@ -5727,4 +5756,36 @@ function crossKeys(ctx: Ctx, from: string, bodies: readonly ResolvedBody[]): unk
 /** Whether two placements are the same, as upstream's follow_mirrors judges a mirrored placement unmoved (1e-12). */
 function sameMat(a: Mat34, b: Mat34): boolean {
   return a.every((v, i) => Math.abs(v - b[i]!) < 1e-12);
+}
+
+/** A path's curves read in another frame (upstream path_with_frame): planar curves and component-space 3D wires moved by
+ *  `rel` (the sketch's component seen from the reader's), world-space wires by `back` (the world seen from the reader's
+ *  component, as upstream's `inverse`). Each null for the identity. */
+function curvesInFrame(curves: readonly PathCurve[], model: SketchModel, rel: Mat34 | null, back: Mat34 | null): PathCurve[] {
+  if (!rel && !back) return [...curves];
+  return curves.map((c) => {
+    const m = c.wire && wireById(model, c.id)?.space === "world" ? back : rel;
+    return m ? { ...c, pieces: c.pieces.map((p) => placedPiece(p, m)) } : c;
+  });
+}
+
+/** A path piece moved by a rigid placement. */
+function placedPiece(p: SpacePiece, m: Mat34): SpacePiece {
+  switch (p.kind) {
+    case "line": return { ...p, from: applyPoint(m, p.from), to: applyPoint(m, p.to) };
+    case "arc": return { ...p, center: applyPoint(m, p.center), x: applyDir(m, p.x), y: applyDir(m, p.y) };
+    case "bezier": return { ...p, points: p.points.map((q) => applyPoint(m, q)) };
+  }
+}
+
+/** Where the world stands in component `consumer`'s frame, for a path's world-space wires: inv(W(consumer)), or null at
+ *  the identity. */
+function worldWiresBack(ctx: Ctx, consumer: string): Mat34 | null {
+  const m = invertRigid(componentWorld(ctx.occurrences, consumer));
+  return isIdentityMat(m) ? null : m;
+}
+
+/** What a pipe's or a sweep's memo key adds for the frames it reads a sketch through: none for the identity. */
+function framesKey(rel: Mat34 | null, back: Mat34 | null): unknown[] {
+  return rel || back ? [["frames", rel ? placementKey(rel) : null, back ? placementKey(back) : null]] : [];
 }

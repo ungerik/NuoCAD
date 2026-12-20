@@ -5049,7 +5049,7 @@ export class PilotCadOps implements CadOps {
     if (entry.kind === "amend" && !held) return entry;
     const command = entry.kind === "op" ? entry.command : held!.command;
     const refsOf = stepRefs(command, held ? { ...held.params, ...entry.params } : entry.params);
-    if (command !== "sketch.create" && command !== "solid.extrude" && command !== "surface.extrude" && !refsOf) return entry;
+    if (command !== "sketch.create" && command !== "solid.extrude" && command !== "surface.extrude" && command !== "solid.pipe" && command !== "solid.sweep" && !refsOf) return entry;
     let params = entry.params;
     if (held) {
       const merged: Record<string, unknown> = { ...held.params, ...entry.params };
@@ -5080,9 +5080,12 @@ export class PilotCadOps implements CadOps {
       const to = parseToObject(params["to"]);
       record("to_placement", changed("to"), () => (to && "face" in to ? pick(this.refComponent(to.face, "faces"), reader, toPickFrame) : to && "vertex" in to ? pick(this.refComponent(to.vertex, "vertices"), reader, toPickFrame) : null));
     }
-    if (command === "solid.extrude" || command === "surface.extrude") {
-      const owner = typeof params["sketch"] === "string" ? this.state.sketches.get(params["sketch"])?.component : undefined;
-      record("profile_frame", changed("sketch"), () => {
+    // Upstream constructor_profile_sketch: an extrude's, a surface extrude's and a sweep's profile sketch, a pipe's path
+    // sketch.
+    if (command === "solid.extrude" || command === "surface.extrude" || command === "solid.sweep" || command === "solid.pipe") {
+      const key = command === "solid.pipe" ? "path_sketch" : "sketch";
+      const owner = typeof params[key] === "string" ? this.state.sketches.get(params[key])?.component : undefined;
+      record("profile_frame", changed(key), () => {
         const m = owner === undefined ? null : profileFrame(this.state, reader, owner);
         return m ? tidyMat(m) : null;
       });
@@ -5452,16 +5455,13 @@ export class PilotCadOps implements CadOps {
     return this.state.steps.filter((s) => ids.has(s.stepId) && s.status !== "retracted");
   }
 
-  /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep: `command`) may build from a sketch.create that built and whose last finish solved, in any component; a pipe or sweep passes `comp`, the one component it still reads (main's W9, before A2 reached it). */
-  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" = "solid.extrude", comp?: string): ErrorBase | null {
+  /** An extrude (an emboss, an engrave, a hole, a surface extrude, a pipe, a sweep: `command`) may build from a sketch.create that built and whose last finish solved, in any component (step A2). */
+  private sketchError(sketch: string, command: "solid.extrude" | "solid.emboss" | "solid.engrave" | "solid.hole" | "solid.pipe" | "solid.sweep" | "surface.extrude" = "solid.extrude"): ErrorBase | null {
     const create = this.state.steps.find((s) => s.stepId === sketch && s.command === "sketch.create");
     const sk = this.state.sketches.get(sketch);
     if (!create || create.status !== "ok" || this.state.deletedSteps.has(sketch) || !sk) {
       const usable = this.state.steps.filter((s) => s.command === "sketch.create" && s.status === "ok" && !this.state.deletedSteps.has(s.stepId) && this.state.sketches.has(s.stepId)).map((s) => s.stepId);
       return unresolvedReference({ step: sketch }, sketch, usable, "sketches");
-    }
-    if (comp !== undefined && sk.component !== comp) {
-      return badParams(command, "/sketch", "a sketch in the active component: cross-component references wait for step A2", sketch);
     }
     const last = this.finishesOf(sketch).at(-1);
     if (!last) return disabled(command, `sketch ${sketch} is not finished`, "sketch.finish");
@@ -5474,7 +5474,7 @@ export class PilotCadOps implements CadOps {
     const operation = op ?? "new";
     const targetErr = this.targetsError(id, "/targets", targets);
     if (targetErr) return { error: targetErr };
-    if ((operation === "cut" || operation === "intersect") && !this.hasBodyInComponent()) return { error: disabled(id, `no body to ${operation}`, `${id} with operation new`) };
+    if ((operation === "cut" || operation === "intersect") && !targets && !this.hasBodyInComponent()) return { error: disabled(id, `no body to ${operation}`, `${id} with operation new`) };
     if (operation === "intersect" && !targets && !this.hasSolidBody()) return { error: disabled(id, "no solid body to intersect: the design has only surface bodies", "operation new") };
     const makes = operation === "new" || (operation === "join" && !targets && !this.hasSolidBody());
     if (givenName !== undefined && !makes) return { error: badParams(id, "/name", "absent: a join while the design has bodies joins the bodies it touches and makes none to name", givenName) };
@@ -5978,7 +5978,7 @@ export class PilotCadOps implements CadOps {
     if (clash) return badParams("amend", "/name", `a name no other sketch has, ASCII case ignored (sketch ${clash.stepId} is called ${clash.name})`, params["name"]);
     if (command === "solid.pipe" && ("path_sketch" in params || "path" in params)) {
       const sketch = String(merged["path_sketch"]);
-      const unusable = this.sketchError(sketch, command, stepComp);
+      const unusable = this.sketchError(sketch, command);
       if (unusable) return unusable;
       const unknown = Array.isArray(merged["path"]) ? this.pathCurvesError("amend", sketch, merged["path"].map(String)) : null;
       if (unknown) return unknown;
@@ -5986,7 +5986,7 @@ export class PilotCadOps implements CadOps {
     if (command === "solid.sweep") {
       for (const k of ["sketch", "path_sketch"]) {
         if (!(k in params)) continue;
-        const unusable = this.sketchError(String(params[k]), command, stepComp);
+        const unusable = this.sketchError(String(params[k]), command);
         if (unusable) return unusable;
       }
       if ("sketch" in params || "profiles" in params) {
@@ -5997,7 +5997,7 @@ export class PilotCadOps implements CadOps {
         const path = Array.isArray(merged["path"]) ? (merged["path"] as SweepPathEntry[]) : [];
         for (const e of path) {
           if (typeof e !== "string") {
-            const unusable = this.sketchError(e.sketch, command, stepComp);
+            const unusable = this.sketchError(e.sketch, command);
             if (unusable) return unusable;
           }
         }

@@ -466,3 +466,106 @@ describe("frames across components (A2 stage 3: placements, paths, picks)", () =
     expectBox(ops, "Post", [130, 0, 0], [140, 10, 10]);
   });
 });
+
+/** The XZ plane with its y up world Z, as sweep.test.ts draws its paths. */
+const XZ_UP = { origin: [0, 0, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] };
+
+/** The motor of movedMotor with what `draw` adds in it (a path, a profile) before it is moved 100 mm along x; the root
+ *  active again. */
+function motorWith<T>(draw: (ops: PilotCadOps) => T) {
+  const ops = new PilotCadOps(kernel, solver);
+  must(ops.component.create({ name: "Motor" }, meta(ops, "motor component")));
+  const made = draw(ops);
+  must(ops.occurrence.move({ occurrence: "Motor:1", translate: [100, 0, 0], move_grounded: true }, meta(ops, "move the motor")));
+  must(ops.component.activate({ component: "root" }, meta(ops, "back to root")));
+  return { ops, ...made };
+}
+
+/** A finished sketch on `plane` with one polyline through `points`: its step id and its curves. */
+function polyline(ops: PilotCadOps, plane: unknown, points: [number, number][], closed = false): { sketch: string; curves: string[] } {
+  const sketch = must(ops.sketch.create({ plane: plane as "XY" }, meta(ops, "a sketch"))).feature;
+  const l = must(ops.sketch.line({ points, ...(closed ? { closed } : {}) }, meta(ops, "a polyline")));
+  must(ops.sketch.finish({}, meta(ops, "done")));
+  return { sketch, curves: l.created!.curves! };
+}
+
+/** The motor carrying a cable route: a line 40 mm along its x axis. */
+const routedMotor = () => motorWith((ops) => ({ route: polyline(ops, "XY", [[0, 0], [40, 0]]) }));
+
+describe("frames across components (A2 stage 5: pipes and sweeps)", () => {
+  it("pipes along a moved component's path sketch from the root, and follows the component when it moves", () => {
+    // Value: a root pipe reads another component's path where the placement puts it (upstream path_in_frame), so the
+    // cable runs along the motor (x 100..140) and follows every later move, live and on reopening.
+    const { ops, route } = routedMotor();
+    must(ops.solid.pipe({ path_sketch: route.sketch, path: route.curves, diameter: 4, name: "Cable" }, meta(ops, "a cable along the motor")));
+    expectBox(ops, "Cable", [100, -2, -2], [140, 2, 2]);
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 50, 0], move_grounded: true }, meta(ops, "move the motor again")));
+    expectBox(ops, "Cable", [100, 48, -2], [140, 52, 2]);
+    expect(ops.getState().conflicts).toEqual([]);
+    expectBox(cold(ops), "Cable", [100, 48, -2], [140, 52, 2]);
+  });
+
+  it("pipes along the motor's path from a placed holder through the frame it records", () => {
+    // Value: upstream Feature::profile_frame for a pipe's path sketch (constructor_profile_sketch): the holder's
+    // transform in the root is recorded when the pipe is made, so the cable follows the motor and keeps its place in
+    // the holder when the holder moves (read live, the move would leave it on the motor).
+    const { ops, route } = routedMotor();
+    const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder component"))).component!;
+    must(ops.occurrence.move({ occurrence: "Holder:1", translate: [0, 50, 0], move_grounded: true }, meta(ops, "the holder beside the motor")));
+    must(ops.component.activate({ component: holder }, meta(ops, "into the holder")));
+    const cable = must(ops.solid.pipe({ path_sketch: route.sketch, path: route.curves, diameter: 4, name: "Cable" }, meta(ops, "a cable in the holder"))).feature;
+    expect(decidedOf(ops, cable)?.["profile_frame"]).toEqual([1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0]);
+    expect(ops.getState().bodies.find((b) => b.name === "Cable")!.component).toBe(holder);
+    expectBox(ops, "Cable", [100, -2, -2], [140, 2, 2]);
+
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 0, 30], move_grounded: true }, meta(ops, "lift the motor")));
+    expectBox(ops, "Cable", [100, -2, 28], [140, 2, 32]);
+    must(ops.occurrence.move({ occurrence: "Holder:1", translate: [0, 0, 5], move_grounded: true }, meta(ops, "lift the holder")));
+    expectClose(ownBox(ops, "Cable").min, [100, -52, 28], 1e-6);
+    expectBox(ops, "Cable", [100, -2, 33], [140, 2, 37]);
+    expectBox(cold(ops), "Cable", [100, -2, 33], [140, 2, 37]);
+  });
+
+  it("cuts a moved component's body with a root pipe that names it, though the root has no body", () => {
+    // Value: a pipe's named target may be another component's body (upstream reads targets across components), so
+    // the root needs no body of its own for the cut, and the tool is moved into the motor before the boolean.
+    const { ops } = movedMotor();
+    const bore = polyline(ops, { origin: [0, 0, 5], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, [[95, 10], [125, 10]]);
+    must(ops.solid.pipe({ path_sketch: bore.sketch, path: bore.curves, diameter: 4, operation: "cut", targets: ["Housing"] }, meta(ops, "a bore through the motor")));
+    expectClose(world(ops, "Housing").volume_mm3!, 20 * 20 * 10 - Math.PI * 4 * 20, 1e-4);
+    expectBox(ops, "Housing", [100, 0, 0], [120, 20, 10]);
+  });
+
+  it("sweeps a moved component's profile along a root path where the placement puts the profile", () => {
+    // Value: a root sweep reads another component's profile sketch through the placement (upstream
+    // profile_with_transform), so a 10 × 10 square of the motor swept up a root line at x 100 makes a bar on the line.
+    const { ops, square } = motorWith((o) => ({ square: polyline(o, "XY", [[-5, -5], [5, -5], [5, 5], [-5, 5]], true) }));
+    const up = polyline(ops, XZ_UP, [[100, 0], [100, 40]]);
+    must(ops.solid.sweep({ sketch: square.sketch, path_sketch: up.sketch, path: up.curves, name: "Bar" }, meta(ops, "a bar up from the motor")));
+    expectClose(world(ops, "Bar").volume_mm3!, 4000, 1e-6);
+    expectBox(ops, "Bar", [95, -5, 0], [105, 5, 40]);
+    expectBox(cold(ops), "Bar", [95, -5, 0], [105, 5, 40]);
+  });
+
+  it("sweeps the motor's profile along the motor's path from a placed holder through the frame it records", () => {
+    // Value: upstream ReadFrames for a sweep reads the profile and every path sketch through the one captured frame
+    // while all of them share the common component it was captured in (the root): the bar follows the motor and keeps
+    // its place in the holder when the holder moves.
+    const { ops, square, up } = motorWith((o) => ({
+      square: polyline(o, "XY", [[-5, -5], [5, -5], [5, 5], [-5, 5]], true),
+      up: polyline(o, XZ_UP, [[0, 0], [0, 40]]),
+    }));
+    const holder = must(ops.component.create({ name: "Holder" }, meta(ops, "holder component"))).component!;
+    must(ops.occurrence.move({ occurrence: "Holder:1", translate: [0, 50, 0], move_grounded: true }, meta(ops, "the holder beside the motor")));
+    must(ops.component.activate({ component: holder }, meta(ops, "into the holder")));
+    const bar = must(ops.solid.sweep({ sketch: square.sketch, path_sketch: up.sketch, path: up.curves, name: "Bar" }, meta(ops, "a bar in the holder"))).feature;
+    expect(decidedOf(ops, bar)?.["profile_frame"]).toEqual([1, 0, 0, 0, 0, 1, 0, 50, 0, 0, 1, 0]);
+    expectBox(ops, "Bar", [95, -5, 0], [105, 5, 40]);
+
+    must(ops.occurrence.move({ occurrence: "Motor:1", translate: [0, 0, 30], move_grounded: true }, meta(ops, "lift the motor")));
+    expectBox(ops, "Bar", [95, -5, 30], [105, 5, 70]);
+    must(ops.occurrence.move({ occurrence: "Holder:1", translate: [0, 0, 5], move_grounded: true }, meta(ops, "lift the holder")));
+    expectBox(ops, "Bar", [95, -5, 35], [105, 5, 75]);
+    expectBox(cold(ops), "Bar", [95, -5, 35], [105, 5, 75]);
+  });
+});

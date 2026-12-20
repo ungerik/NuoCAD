@@ -4762,10 +4762,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:397",
       "target": "src/ops/cadops.ts#solid.pipe",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: W9 of the 3D sketches plan: a round pipe, solid or hollow (wall), along planar curves and 3D wires of path_sketch chained end to end (path_points within 1e-3 mm when a wire is in it, path_segments_at's chain_order within 1e-5 mm otherwise), its circle square to the path where it starts; mitred corners (OCCT MakePipeShell RightCorner); operation new/join/cut/intersect with targets; follows a Break or Trim of a path curve; faces start/end/side/inner. path_body/path_edges, keep_removed, new_component and expressions refused"
+      "notes": "b01cd9515700: W9 of the 3D sketches plan: a round pipe, solid or hollow (wall), along planar curves and 3D wires of path_sketch chained end to end (path_points within 1e-3 mm when a wire is in it, path_segments_at's chain_order within 1e-5 mm otherwise), its circle square to the path where it starts; mitred corners (OCCT MakePipeShell RightCorner); operation new/join/cut/intersect with targets; follows a Break or Trim of a path curve; faces start/end/side/inner. path_body/path_edges, keep_removed, new_component and expressions refused; b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a path sketch of another component is read where the placements put it (upstream path_in_frame; 3D wires stored in world space through inv(W(reader)), path_with_frame), the A2 refusal gone; a pipe made below the two components' common parent records profile_frame for its path sketch (constructor_profile_sketch) and replays inv(recorded)*live (ReadFrames); named targets in other components need no body in the pipe's own; tests/cross-component-frames.test.ts"
     },
     {
       "id": "solid.press_pull",
@@ -4872,10 +4872,10 @@
       "kind": "command",
       "source": "crates/engine/src/cmd/features.rs:129",
       "target": "src/ops/cadops.ts#solid.sweep",
-      "status": "ported",
+      "status": "reconciled",
       "lastReconciled": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
       "workflowTag": "unresolved",
-      "notes": "b01cd9515700: sketch profiles (extrude picks) along path_sketch curves, 3D wires and {sketch, curve} entries of other sketches; orientation perpendicular, parallel or a direction; new/join/cut/intersect. Not ported yet: face, path_body/path_edges, twist, scale, rails, whole_curves, keep_removed, new_component (NOT_PORTED_KEYS)"
+      "notes": "b01cd9515700: sketch profiles (extrude picks) along path_sketch curves, 3D wires and {sketch, curve} entries of other sketches; orientation perpendicular, parallel or a direction; new/join/cut/intersect. Not ported yet: face, path_body/path_edges, twist, scale, rails, whole_curves, keep_removed, new_component (NOT_PORTED_KEYS); b01cd9515700: 2026-12-20 (A2 frames, the plan's \"Frames, as upstream at b01cd951\"): a profile or path sketch of another component is read where the placements put it (upstream profile_with_transform, path_with_frame), the two A2 refusals gone; a sweep made below the profile's component and its own common parent records profile_frame (constructor_profile_sketch) and reads the profile and every path sketch through it while all share that common component, else each live (ReadFrames over sweep_readers; no rails, so always eligible); named targets in other components need no body in the sweep's own; tests/cross-component-frames.test.ts"
     },
     {
       "id": "solid.tab_slot",

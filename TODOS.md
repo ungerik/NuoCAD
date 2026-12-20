@@ -336,8 +336,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
   a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
   non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
-  integrate face by face, each by its own rule. No test sweeps or pipes in a placed (non-root) component yet: a
-  component's frame is the identity until step A1, so such a test could not tell it from the root.
+  integrate face by face, each by its own rule. (Sweeps and pipes in a placed, non-root component, and across
+  components, are tested since step A2's frame mapping: `tests/cross-component-frames.test.ts`.)
 - **Open from the final review (2026-12-20):** a sweep of several profiles joins their swept bodies and leaves each in
   the kernel's memory (`replay.ts` sweep `tool`, as the engrave tool's pieces are left): the `Kernel` interface has no
   way to free a body, so freeing them needs one, S–M. A world-form `sketch.move` (`spatial`) in a placed component is

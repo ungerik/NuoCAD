@@ -164,10 +164,10 @@ export function disabledReason(id: string): string | null {
       const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return !s.snapshot?.bodies.length ? "no body to engrave yet" : hasSk || state.activeSketch ? null : "there is no finished sketch to engrave";
     }
+    // A pipe's path and a sweep's profile and path may be sketches of any component (step A2), as an engrave's.
     case "solid.pipe":
     case "solid.sweep": {
-      const comp = state.activeComponent ?? ROOT_COMPONENT;
-      const hasSk = s.snapshot?.sketches.some((k) => k.finished && (k.component ?? ROOT_COMPONENT) === comp) ?? false;
+      const hasSk = s.snapshot?.sketches.some((k) => k.finished) ?? false;
       return hasSk || state.activeSketch ? null : id === "solid.pipe" ? "there is no finished sketch with a path for the pipe" : "there is no finished sketch with a profile and a path to sweep";
     }
     case "solid.hole":
