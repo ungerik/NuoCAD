@@ -2,6 +2,213 @@
   "$comment": "Catalogue overlay (plan D3): one entry per in-scope upstream id. Fields marked authored:true are hand-written and kept by scripts/gen-catalogue.ts; everything else is derived from docs/generated/solidcraft-commands.json and the ledger scope. toolName is the MCP tool; it is looked up here, never parsed back into an id.",
   "pin": "b01cd9515700fedc2f2bc2051b472dc93859d65e",
   "entries": {
+    "assembly.bom": {
+      "canonicalId": "assembly.bom",
+      "toolName": "assembly_bom",
+      "method": "ops.assembly.bom",
+      "namespace": "assembly",
+      "effects": "read-only",
+      "batchable": false,
+      "supportedVariants": [
+        "component (default the design)",
+        "levels flat|top|all",
+        "group_by part_number|definition",
+        "group_children",
+        "show_purchased_contents",
+        "bom types normal, phantom, reference, purchased, inseparable (component.metadata.set)",
+        "bom_quantity as pieces or a length",
+        "format csv|json, the file's text answered as `text`"
+      ],
+      "rejectedModes": [
+        "mass (bodies have no physical material until material.* is ported)",
+        "path (NuoCAD's core writes no files: the text comes back as `text`)",
+        "occurrence bom types and repeated placements (occurrences wait for step A1)"
+      ],
+      "dependencies": [],
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-kind": "text"
+                  },
+                  {
+                    "type": "integer",
+                    "x-kind": "integer"
+                  }
+                ],
+                "x-kind": "union"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the assembly listed: a component id or name (default: the design)"
+          },
+          "levels": {
+            "enum": [
+              "flat",
+              "top",
+              "all"
+            ],
+            "x-kind": "one-of",
+            "description": "flat (default: every part at any depth, counted through its subassemblies) | top (the direct children, a subassembly as one row) | all (as top, each subassembly's own rows listed after it: items 1.1, 1.1.1)"
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "part_number",
+                  "definition"
+                ],
+                "x-kind": "one-of"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "part_number",
+                    "definition"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "minItems": 1,
+                "maxItems": 1,
+                "x-kind": "array"
+              }
+            ],
+            "x-kind": "union",
+            "description": "[\"part_number\"] (default; a component without a part number gets a row of its own) or [\"definition\"]"
+          },
+          "group_children": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "a component with a part number is one row, the parts inside it listed under it as children"
+          },
+          "show_purchased_contents": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "in all levels, a purchased part's contents listed under it too"
+          },
+          "show_suppressed_parts": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "accepted; NuoCAD has no configurations that switch a part off, so it changes nothing"
+          },
+          "mass": {
+            "const": false,
+            "x-kind": "literal",
+            "description": "refused unless false: bodies have no physical material in NuoCAD yet (material.* is not ported)"
+          },
+          "format": {
+            "enum": [
+              "csv",
+              "json"
+            ],
+            "x-kind": "one-of",
+            "description": "csv or json: also answer the file's text as `text` (the app saves it)"
+          },
+          "path": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core writes no files; give `format` and the text comes back as `text`"
+          }
+        },
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the assembly listed: \"root\" (the design) or a component id"
+          },
+          "levels": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the view"
+          },
+          "group_by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what rows gather by"
+          },
+          "group_children": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "show_purchased_contents": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "show_suppressed_parts": {
+            "type": "boolean",
+            "x-kind": "flag"
+          },
+          "mass": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "always false"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "sorted by part number, rows without one after them by name"
+          },
+          "total_occurrences": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "every placement listed, children included"
+          },
+          "numbered": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "always false: item numbers are positional (assembly.bom.renumber is not ported)"
+          },
+          "format": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file format asked for"
+          },
+          "text": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the file's text: CSV columns item, part_number, description, revision, count, definition, material, quantity, finish; or JSON {rows, total_occurrences}"
+          }
+        },
+        "required": [
+          "component",
+          "levels",
+          "group_by",
+          "group_children",
+          "show_purchased_contents",
+          "show_suppressed_parts",
+          "mass",
+          "rows",
+          "total_occurrences",
+          "numbered"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
+    },
     "assembly.intended_contact.add": {
       "canonicalId": "assembly.intended_contact.add",
       "toolName": "assembly_intended_contact_add",
@@ -1901,11 +2108,12 @@
       "supportedVariants": [
         "name (optional, default Component1, Component2, …)",
         "parent (optional component id or name, default active component)",
-        "activate (optional boolean, default true)"
+        "activate (optional boolean, default true)",
+        "bom_quantity (optional text expression: a number of pieces or a length, e.g. \"4\" or \"2.5 m\")",
+        "virtual (optional boolean: a component with no geometry, such as grease or a label; not active)"
       ],
       "rejectedModes": [
-        "parent_path and grounded (placements wait for step A1)",
-        "bom_quantity and virtual (BOM properties wait for step L5)"
+        "parent_path and grounded (placements wait for step A1)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -1946,12 +2154,13 @@
             "description": "not ported yet (grounding waits for step A1)"
           },
           "bom_quantity": {
-            "type": "integer",
-            "description": "not ported yet (BOM properties wait for step L5)"
+            "type": "string",
+            "maxLength": 256,
+            "description": "what one placement means in a bill of materials: pieces (\"4\") or a length (\"2.5 m\", \"300 mm + 2 in\"); no parameters yet"
           },
           "virtual": {
             "type": "boolean",
-            "description": "not ported yet (virtual BOM components wait for step L5)"
+            "description": "a component with no geometry (true): it can't be active or hold bodies, sketches or components; with activate: true refused"
           }
         }
       },
@@ -2326,12 +2535,164 @@
       "namespace": "component",
       "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "component: id or name, or 0/\"root\" for the design"
+      ],
+      "rejectedModes": [
+        "name_split (drawings are not ported)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "integer",
+                "x-kind": "integer"
+              }
+            ],
+            "x-kind": "union"
+          }
+        },
+        "required": [
+          "component"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component's id (\"root\": the design)"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the component's name (the design's for the root)"
+          },
+          "part_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the part number, or null when it has none"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the description, or null when it has none"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "the revision, or null when it has none"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "its static material: what its bill of materials rows say it is made of, or null when it has none"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "its finish, or null when it has none"
+          },
+          "bom_type": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "components only: normal, phantom, reference, purchased or inseparable"
+          },
+          "bom_quantity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-kind": "text"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable",
+            "description": "components only: what one placement means in a bill of materials (pieces or a length), or null: one piece"
+          },
+          "virtual": {
+            "type": "boolean",
+            "x-kind": "flag",
+            "description": "components only: a component with no geometry, listed in a bill of materials with its quantity"
+          },
+          "metadata": {
+            "type": "object",
+            "x-kind": "object",
+            "description": "the metadata object as saved, other tools' keys too"
+          },
+          "properties": {
+            "type": "object",
+            "x-kind": "object",
+            "description": "its free properties, {name: text} (none for the design)"
+          }
+        },
+        "required": [
+          "component",
+          "name",
+          "part_number",
+          "description",
+          "revision",
+          "material",
+          "finish",
+          "metadata",
+          "properties"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "component.metadata.set": {
       "canonicalId": "component.metadata.set",
@@ -2340,12 +2701,170 @@
       "namespace": "component",
       "effects": "mutating",
       "batchable": true,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "part_number, description, revision, material (static), finish: text; empty or null removes",
+        "bom_type: normal|phantom|reference|purchased|inseparable (empty or null: normal)",
+        "bom_quantity: a text expression, pieces or a length, above 0 (empty or null: one piece)",
+        "virtual: true|false (false or null removes)",
+        "values: {key: value} with the keys above (a direct key wins)",
+        "properties: {name: text} free properties (empty or null removes one)"
+      ],
+      "rejectedModes": [
+        "the root component (the design's properties are document.metadata.set's)",
+        "part_number_expression (waits for parameters)",
+        "name_split (waits for drawings)",
+        "virtual: true on the active component or one holding bodies, sketches or components"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "component"
+        ],
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "description": "component id or name (not the root)"
+          },
+          "part_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "part number (empty or null removes)"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "description (empty or null removes)"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "revision (empty or null removes)"
+          },
+          "material": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "static material: what its bill of materials rows say it is made of (empty or null clears)"
+          },
+          "finish": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "finish, free text (empty or null removes)"
+          },
+          "bom_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "phantom",
+                  "reference",
+                  "purchased",
+                  "inseparable",
+                  ""
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "how the component counts in a bill of materials (empty or null: normal)"
+          },
+          "bom_quantity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "what one placement means: pieces (\"4\") or a length (\"2.5 m\"), above 0 (empty or null: one piece)"
+          },
+          "virtual": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a component with no geometry (false or null removes)"
+          },
+          "values": {
+            "type": "object",
+            "description": "{key: value} with the keys above; a direct key wins"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "free properties {name: text}; empty or null removes one"
+          },
+          "part_number_expression": {
+            "description": "not ported yet (waits for parameters)"
+          },
+          "name_split": {
+            "description": "not ported yet (waits for drawings)"
+          }
+        }
+      },
       "resultSchema": null,
-      "authored": false
+      "authored": true
     },
     "component.mirror": {
       "canonicalId": "component.mirror",
@@ -3621,7 +4140,7 @@
         "no params: the whole design's properties"
       ],
       "rejectedModes": [
-        "a component's part properties (component.metadata: components are not ported)"
+        "a component's part properties (component.metadata reads them)"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3840,7 +4359,7 @@
         "another tool's data under its reverse-DNS key (com.example.tool): an object; null removes it"
       ],
       "rejectedModes": [
-        "bom_type, bom_quantity, virtual (a component's part properties: components are not ported)",
+        "bom_type, bom_quantity, virtual (a component's part properties: component.metadata.set sets them)",
         "part_number_expression (the design's parameters are not ported)",
         "cache_level (NuoCAD's saves have no compression level to choose)",
         "also_export (Also save as is not ported)",
@@ -4140,7 +4659,8 @@
       "supportedVariants": [
         "bodies (default all)",
         "name (the product's name, for the path's file stem)",
-        "header from the design properties (author, organization, description)",
+        "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)",
+        "product data: part number, description and revision from the design's or the one component's properties (NuoCAD's)",
         "surface bodies as named surface models"
       ],
       "rejectedModes": [
@@ -4188,7 +4708,7 @@
                 "minLength": 1,
                 "maxLength": 200,
                 "x-kind": "text",
-                "description": "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the one body's name, else \"design\""
+                "description": "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the component's name when every body is in one component, else the design's project, else the one body's name, else \"design\""
               },
               {
                 "type": "null"
@@ -4425,7 +4945,8 @@
         "up z|y",
         "body_index",
         "names: auto (a solid's own name, else the product's)",
-        "surface bodies (shells in no solid)"
+        "surface bodies (shells in no solid)",
+        "the top product's part number, description and revision as the component's part properties (NuoCAD's)"
       ],
       "rejectedModes": [
         "IGES, FreeCAD and Rhino files, reader: cadmpeg (OCCT reads STEP only)",
@@ -4714,7 +5235,9 @@
         "chord (mm, 0.001 to 1000)",
         "units mm|cm|m|in|ft (NuoCAD's)",
         "name (the solid's name, for the path's file stem)",
-        "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)"
+        "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)",
+        "3MF CreationDate and ModificationDate from the log (NuoCAD's)",
+        "3MF partnumber on each object: its body's component's, else the design's (NuoCAD's)"
       ],
       "rejectedModes": [
         "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",

@@ -8,7 +8,9 @@
 //   (base64 for binary, the text for ASCII), which the app saves (File › Save as mesh…), as sketch.export_dxf does.
 //   With no path to name the file, `name` gives the solid's name (upstream: the path's file stem). A 3MF's model metadata
 //   comes from the design properties, as upstream's (Title from the project, Designer, Description, LicenseTerms); `name`
-//   is not written into a 3MF.
+//   is not written into a 3MF. NuoCAD's own (owner, 2026-12-20): the 3MF's CreationDate and ModificationDate, the UTC
+//   dates of the log's first entry and of the entry the head is on, and each object's `partnumber`, its body's
+//   component's part number (component.metadata.set), else the design's.
 // - STL and 3MF (src/ops/threemf.ts); not ported: 3MF with face tags (`3mf-tagged`), 3MF objects with parts
 //   (`objects: component`, which waits for components), the slicer hand-off and laying bodies on their print faces.
 // - `units` (NuoCAD's): STL names no unit, so the export says which it writes (docs/design.md, units are explicit on
@@ -30,7 +32,9 @@ import { defineCommand } from "../registry.js";
 import { array, flag, integer, literal, nullable, number, object, oneOf, optional, string, text, type Infer, type Schema } from "../schema.js";
 import { asciiWord, STL_UNITS, stlAscii, stlBinary, toBase64, type StlMesh, type StlUnit } from "../stl.js";
 import { write3mf } from "../threemf.js";
-import { threemfMetadata } from "../metadata.js";
+import { PART_NUMBER, textOf, threemfMetadata } from "../metadata.js";
+import { partText } from "../partprops.js";
+import { ROOT_COMPONENT } from "../../log/document.js";
 
 const ID = "file.save_mesh";
 
@@ -105,7 +109,7 @@ export const fileSaveMesh = defineCommand({
   summary: "The bodies as an STL (binary or ASCII) or 3MF file at a chosen mesh quality and unit, returned for the caller to save; refused while a step does not build or a body's mesh is not closed.",
   params,
   result,
-  supported: ["format stl|3mf", "bodies (default all)", "ascii (STL)", "quality standard|fine|finest", "chord (mm, 0.001 to 1000)", "units mm|cm|m|in|ft (NuoCAD's)", "name (the solid's name, for the path's file stem)", "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)"],
+  supported: ["format stl|3mf", "bodies (default all)", "ascii (STL)", "quality standard|fine|finest", "chord (mm, 0.001 to 1000)", "units mm|cm|m|in|ft (NuoCAD's)", "name (the solid's name, for the path's file stem)", "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)", "3MF CreationDate and ModificationDate from the log (NuoCAD's)", "3MF partnumber on each object: its body's component's, else the design's (NuoCAD's)"],
   rejected: [
     "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
     "format 3mf-tagged (3MF with each triangle's B-rep face is not ported)",
@@ -160,7 +164,13 @@ export const fileSaveMesh = defineCommand({
     }
     const named = p.name ?? (names.length === 1 ? names[0]! : "design");
     if (threeMf) {
-      const { bytes, triangles, warnings } = write3mf(names.map((name, k) => ({ name, mesh: meshes[k]! })), units, threemfMetadata(doc.state.metadata));
+      const designPn = textOf(doc.state.metadata, PART_NUMBER);
+      const partnumber = (name: string) => {
+        const c = doc.state.bodies.get(name)!.component;
+        return (c === ROOT_COMPONENT ? null : partText(doc.state.components.get(c)?.metadata, PART_NUMBER)) ?? designPn;
+      };
+      const objects = names.map((name, k) => ({ name, mesh: meshes[k]!, partnumber: partnumber(name) }));
+      const { bytes, triangles, warnings } = write3mf(objects, units, threemfMetadata(doc.state.metadata, doc.dates));
       const total = triangles.reduce((a, b) => a + b, 0);
       if (!total) return fail(kernelFailed(ID, "3MF export produced no triangles at 32-bit float precision", "export larger bodies, or in a smaller unit"));
       return ok({ format: "ThreeMf" as const, units, name: named, encoding: "base64" as const, data: toBase64(bytes), bytes: bytes.length, triangles: total, bodies, warnings, ...went });

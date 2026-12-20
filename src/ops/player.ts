@@ -88,7 +88,7 @@ export interface Fingerprint {
   /** Cosmetic tapped threads recorded on live bodies (solid.hole). Absent without them. */
   readonly threads?: readonly { readonly step: string; readonly body: string; readonly designation: string; readonly drill_diameter: number; readonly start: number; readonly end: number; readonly hand: string; readonly class?: string }[];
   /** Non-root components (C1), when the design has any. Absent when all-root so pre-C1 golden files read as before. */
-  readonly components?: readonly { readonly id: string; readonly name: string; readonly parent: string }[];
+  readonly components?: readonly { readonly id: string; readonly name: string; readonly parent: string; readonly metadata?: Readonly<Record<string, unknown>>; readonly properties?: Readonly<Record<string, string>> }[];
   /** Root component name when renamed from "Untitled" (C1). Absent otherwise. */
   readonly rootName?: string;
 }
@@ -115,7 +115,7 @@ export function fingerprint(ops: PilotCadOps): Fingerprint {
     ...(s.metadata ? { metadata: s.metadata } : {}),
     ...(s.requirements ? { requirements: s.requirements } : {}),
     ...(s.threads?.length ? { threads: s.threads.map((t) => ({ step: t.step, body: t.body, designation: t.designation, drill_diameter: t.drill_diameter, start: t.start, end: t.end, hand: t.hand, ...(t.class ? { class: t.class } : {}) })) } : {}),
-    ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent })) } : {}),
+    ...(s.components?.length ? { components: s.components.map((c) => ({ id: c.id, name: c.name, parent: c.parent, ...(c.metadata ? { metadata: c.metadata } : {}), ...(c.properties ? { properties: c.properties } : {}) })) } : {}),
     ...(s.rootName ? { rootName: s.rootName } : {}),
   };
 }
