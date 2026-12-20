@@ -52,7 +52,7 @@ import type { Envelope, OpCall, Request } from "../src/runtime/protocol.js";
 import type { OpResult } from "../src/ops/cadops.js";
 import type { SketchView } from "../src/ops/cadops.js";
 import { axes, back, camera, cross, dot, gridStep, HOME, interpolate, lookFrom, ontoSketch, pan, zoomAt, DEFAULT_CAMERA, halfHeight, sub, type V3 } from "../src/ui/viewport/camera.js";
-import viteConfig, { lgplSources } from "../vite.config.js";
+import viteConfig, { lgplSources, sourceOffer } from "../vite.config.js";
 import { expectClose, kernel, meta, must, solver } from "./support.js";
 import { PilotCadOps } from "../src/ops/cadops.js";
 
@@ -296,6 +296,25 @@ describe("vite.config.ts", () => {
     const real = fs.readFileSync(new URL("../licenses/sources.txt", import.meta.url), "utf8");
     const names = [...lgplSources(real).matchAll(/\/download\/lgpl-sources-[0-9a-f]{12}\/(\S+)\.tar\.gz$/gm)].map((m) => m[1]);
     expect(names).toEqual(["planegcs", "replicad", "opencascade-js", "occt"]);
+  });
+
+  // Value: protects=nuocad.com's licences.txt adds the LGPL 2.1 section 6(c) written offer after the links, with its
+  // terms (who may ask, what they get, the cost limit, three years, where to ask) and the source release to name, and a
+  // plain build adds none; fails_when=the offer goes, loses a term, names another tag, or shows without being asked
+  // for; why_new=the offer is new (Erik, 2026-12-20); seam=none; no_claim=that the plugin passes the flag (the
+  // release fixture in scripts/tests/run.sh and test.sh's app build check that).
+  it("adds the written offer of source after the links only when asked", () => {
+    const text = "planegcs 66aa https://example.invalid/p\n";
+    const tag = "lgpl-sources-" + createHash("sha256").update(text).digest("hex").slice(0, 12);
+    expect(lgplSources(text)).not.toContain("Written offer");
+    const withOffer = lgplSources(text, { offer: true });
+    expect(withOffer.startsWith(lgplSources(text))).toBe(true);
+    expect(withOffer.slice(lgplSources(text).length)).toBe(`\n${sourceOffer(tag)}\n`);
+    const offer = sourceOffer(tag).replace(/\s+/g, " ");
+    expect(offer).toMatch(/^Written offer of source \(LGPL 2\.1, section 6\(c\)\) /);
+    for (const term of ["any person who received NuoCAD from nuocad.com", "complete corresponding machine-readable source code",
+      "including any changes made to them for NuoCAD", "no more than the cost of performing this distribution",
+      "at least three years", "contact@unger.software", `name the source release ${tag}.`]) expect(offer).toContain(term);
   });
 });
 

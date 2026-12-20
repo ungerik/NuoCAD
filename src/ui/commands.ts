@@ -4,6 +4,7 @@
 
 import registry from "./generated/commands.json";
 import { OWN_COMMANDS } from "../ops/own-commands";
+import { unported } from "./unported";
 
 export interface Command {
   readonly id: string;
@@ -161,8 +162,6 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "component.mirror",
 ]);
 
-export const NOT_PORTED = "not ported to NuoCAD yet (ledger: not_started)";
-
 export function label(id: string): string {
   return BY_ID.get(id)?.label ?? id;
 }
@@ -253,7 +252,8 @@ export const COMMAND_HELP: Readonly<Record<string, string>> = {
   "solid.pattern.rectangular": "Repeats the selected objects in one or two directions with the count and spacing you set. Use it for rows and grids of holes, ribs, pins or feet.",
   "solid.sweep": "Drags a sketch profile along a path to make a solid. Use it for pipes, rails, handles and any part of constant section that follows a curve.",
   "solid.chamfer": "Cuts the selected edges with a flat bevel of the distance you set. Use it to break sharp edges or to ease the entry of a pin or screw.",
-  "solid.emboss": "Raises sketch profiles, such as text or a logo, out of a face, or sinks them into it. Use it for lettering, labels and markings on flat faces (round faces are not ported to NuoCAD yet).",
+  // A getter: its last words come from the wording the build shows (unported.ts).
+  get "solid.emboss"() { return `Raises sketch profiles, such as text or a logo, out of a face, or sinks them into it. Use it for lettering, labels and markings on flat faces ${unported().embossRoundFaces}.`; },
   "solid.engrave": "Cuts a groove along sketch curves with a V, ball or flat engraving bit. Use it for engraved lines, lettering, decorative grooves and V-carving on flat faces (round faces are not supported yet).",
   "solid.extrude": "Pushes a sketch profile into 3D along a distance, adding or removing material. Use it to turn a flat outline into a block, a boss or a pocket.",
   "solid.fillet": "Rounds the selected edges with a smooth circular blend of the radius you set. Use it to soften sharp edges for strength, comfort or looks.",

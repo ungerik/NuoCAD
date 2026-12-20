@@ -37,6 +37,7 @@ import { formatLength, parseAngle, parseLength } from "../sketch/snap";
 import { isPointWire, segmentDistance } from "../sketch/wires";
 import { formatDragLength } from "./extrudeArrow";
 import { placeAnchor3, spatialCall, sketchWorld } from "./sketchMove3d";
+import { unported } from "../unported";
 
 type Vec2 = readonly [number, number];
 type Px = { readonly x: number; readonly y: number };
@@ -192,12 +193,12 @@ export function poseOf(d: SketchMoveDialogState, sk: SketchView): Pose | string 
   const c = pivot(d, sk);
   if (!c) return "Select the sketch curves or points to move first";
   const x = read(d.x, parseLength), y = read(d.y, parseLength), a = read(d.angle, parseAngle);
-  if (x === null) return "X Distance must be a length such as 5 or 5 mm (parameter expressions are not ported yet)";
-  if (y === null) return "Y Distance must be a length such as 5 or 5 mm (parameter expressions are not ported yet)";
-  if (a === null) return "Angle must be a number of degrees such as 30 or 30 deg (parameter expressions are not ported yet)";
+  if (x === null) return `X Distance must be a length such as 5 or 5 mm ${unported().parameterExpressions}`;
+  if (y === null) return `Y Distance must be a length such as 5 or 5 mm ${unported().parameterExpressions}`;
+  if (a === null) return `Angle must be a number of degrees such as 30 or 30 deg ${unported().parameterExpressions}`;
   if (!d.threeD) return { c, t: [x, y], a };
   const z = read(d.z, parseLength);
-  if (z === null) return "Z Distance must be a length such as 5 or 5 mm (parameter expressions are not ported yet)";
+  if (z === null) return `Z Distance must be a length such as 5 or 5 mm ${unported().parameterExpressions}`;
   return { c, t: [x, y], a, z };
 }
 

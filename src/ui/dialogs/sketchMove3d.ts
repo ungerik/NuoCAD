@@ -28,6 +28,7 @@ import { formatLength, parseAngle, parseLength } from "../sketch/snap";
 import { isPointWire, segmentDistance } from "../sketch/wires";
 import { formatDragLength } from "./extrudeArrow";
 import type { SketchMoveDialogState } from "./sketchMove";
+import { unported } from "../unported";
 
 type Vec2 = readonly [number, number];
 type Px = { readonly x: number; readonly y: number };
@@ -171,7 +172,7 @@ function read3(text: Fields3, parse: (t: string) => number | null): Vec3 | numbe
   return out as unknown as Vec3;
 }
 
-const lengthError = (label: string) => `${label} must be a length such as 5 or 5 mm (parameter expressions are not ported yet)`;
+const lengthError = (label: string) => `${label} must be a length such as 5 or 5 mm ${unported().parameterExpressions}`;
 
 /** The pose the 3D Manipulator stages, or why its fields do not make one (sketch_move_ui.rs pose). With Move Anchor on
  *  and Anchor X, Y and Z typed, they place the handles; one that does not read refuses rather than send the pivot it
@@ -182,7 +183,7 @@ export function pose3Of(d: SketchMoveDialogState, sk: SketchView): Pose3 | strin
   const t = read3(d.move3, parseLength);
   if (typeof t === "number") return lengthError(`${AXES[t]} Distance`);
   const r = read3(d.turn3, parseAngle);
-  if (typeof r === "number") return `${AXES[r]} Rotation must be a number of degrees such as 30 or 30 deg (parameter expressions are not ported yet)`;
+  if (typeof r === "number") return `${AXES[r]} Rotation must be a number of degrees such as 30 or 30 deg ${unported().parameterExpressions}`;
   const pose = { c, t, r };
   if (d.anchor && d.anchorText3) {
     const at = read3(d.anchorText3, parseLength);

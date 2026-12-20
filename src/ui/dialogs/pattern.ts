@@ -9,6 +9,7 @@ import type { OpCall } from "../../runtime/protocol";
 import { ORIGIN } from "../../sketch/model";
 import { MAX_PATTERN_INSTANCES, type SketchPattern } from "../../sketch/pattern";
 import { parseAngle, parseLength } from "../sketch/snap";
+import { unported } from "../unported";
 
 export type PatternCommand = "sketch.pattern.rectangular" | "sketch.pattern.circular";
 
@@ -86,12 +87,10 @@ export function editPatternDialog(p: SketchPattern): PatternDialogState {
   };
 }
 
-const NO_EXPRESSIONS = "(parameter expressions are not ported yet)";
-
 /** A typed count: a whole number within its limits, else why not. */
 function whole(label: string, text: string, min: number, max: number): number | string {
   const t = text.trim();
-  if (!/^[-+]?\d+$/.test(t)) return /^[-+]?\d*[.,]\d+$/.test(t) ? `${label} must be a whole number` : `${label} must be a whole number ${NO_EXPRESSIONS}`;
+  if (!/^[-+]?\d+$/.test(t)) return /^[-+]?\d*[.,]\d+$/.test(t) ? `${label} must be a whole number` : `${label} must be a whole number ${unported().parameterExpressions}`;
   const n = Number(t);
   return n >= min && n <= max ? n : `${label} must be a whole number from ${min} to ${max}`;
 }
@@ -120,7 +119,7 @@ export function patternCall(d: PatternDialogState): OpCall | string {
     const n = whole("Quantity", d.count, 2, MAX_PATTERN_INSTANCES);
     if (typeof n === "string") return n;
     const angle = parseAngle(d.angle);
-    if (angle === null) return `Total angle must be a number of degrees ${NO_EXPRESSIONS}`;
+    if (angle === null) return `Total angle must be a number of degrees ${unported().parameterExpressions}`;
     if (!(Math.abs(angle) > 1e-9 && Math.abs(angle) <= 360)) return "Total angle must be more than 0 and at most 360 degrees";
     return { op: "sketch.edit", command: d.command, params: { ...edit, entities: [...d.entities], center: d.center, count: n, angle, alignment: d.centered ? "center" : "right", reversed: d.flip } };
   }
@@ -129,8 +128,8 @@ export function patternCall(d: PatternDialogState): OpCall | string {
   const n2 = whole("Quantity 2", d.count2, 1, MAX_PATTERN_INSTANCES);
   if (typeof n2 === "string") return n2;
   const s1 = parseLength(d.spacing), s2 = parseLength(d.spacing2);
-  if (s1 === null) return `Spacing must be a length in mm ${NO_EXPRESSIONS}`;
-  if (s2 === null) return `Spacing 2 must be a length in mm ${NO_EXPRESSIONS}`;
+  if (s1 === null) return `Spacing must be a length in mm ${unported().parameterExpressions}`;
+  if (s2 === null) return `Spacing 2 must be a length in mm ${unported().parameterExpressions}`;
   if (n1 > 1 && Math.abs(s1) <= 1e-9) return "Spacing must be a non-zero number";
   if (n2 > 1 && Math.abs(s2) <= 1e-9) return "Spacing 2 must be a non-zero number";
   if (n1 * n2 > MAX_PATTERN_INSTANCES) return `Quantity and Quantity 2 together must make at most ${MAX_PATTERN_INSTANCES} instances`;

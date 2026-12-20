@@ -79,6 +79,7 @@ import { prefs } from "../prefs";
 import { pickBody, pickedBodies, takesBodies } from "../dialogs/bodyPicks";
 import { EvidenceOverlay } from "./EvidenceOverlay";
 import { convertMesh, meshFaceRefusal } from "../meshPick";
+import { unported } from "../unported";
 
 /** Hands react-three-fiber's invalidate to the camera controller and keeps the three.js camera in sync: the view settings
  *  decide the projection (an open sketch draws orthographic), and react-three-fiber draws with the camera that gives. */
@@ -932,7 +933,7 @@ export function Viewport() {
     } else if (p?.sel.kind === "edge") {
       items = [
         { label: "Fillet", icon: "fillet", key: "F", run: () => void start("solid.fillet") },
-        { label: "Chamfer", icon: "chamfer", disabled: "not ported to NuoCAD yet" },
+        { label: "Chamfer", icon: "chamfer", disabled: unported().control },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",
@@ -943,7 +944,7 @@ export function Viewport() {
       items = [
         ...(meshBody ? [{ label: "Convert Mesh", icon: "import", run: () => void convertMesh(meshBody) }, "sep" as const] : []),
         { label: "Create Sketch", icon: "sketch", run: () => { const sel = p.sel as { body: string; index: number }; const face = faceRef(sel.body, sel.index); if (face) void createSketchOn({ face: face.ref }, face.label); else s.say(meshFaceRefusal("Create Sketch", sel.body) ?? "Create Sketch: this face has no stable reference yet (it was not made by an extrude)", true); } },
-        { label: "Extrude", icon: "extrude", key: "E", disabled: "extruding a face is not ported to NuoCAD yet" },
+        { label: "Extrude", icon: "extrude", key: "E", disabled: unported().extrudeFace },
         "sep",
         { label: "Measure", icon: "measure", key: "I", run: () => void start("inspect.measure") },
         "sep",

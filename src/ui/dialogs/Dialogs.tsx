@@ -14,6 +14,7 @@ import { ROOT_COMPONENT } from "../../log/document";
 import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, pipeCall, shownScope, sweepCall } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
+import { unported } from "../unported";
 import { PatternDialog } from "./PatternDialog";
 import { SketchMoveDialog } from "./SketchMoveDialog";
 import { InsertSvgDialog } from "./InsertSvgDialog";
@@ -223,7 +224,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         onActivate={() => s.patchDialog({ pickTargets: false })}
       />
       <span className="lbl">Start</span>
-      <select disabled value="profile" title="start offsets are not ported to NuoCAD yet">
+      <select disabled value="profile" title={unported().startOffsets}>
         <option value="profile">Profile Plane</option>
       </select>
       <span className="lbl">Direction</span>
@@ -244,7 +245,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
         <option value="to">To Object</option>
         <option value="all">All</option>
         <option value="next" disabled>
-          To Next (not ported)
+          {`To Next ${unported().option}`}
         </option>
       </select>
       {extent === "distance" && (
@@ -274,7 +275,7 @@ function ExtrudeDialog({ d }: { d: Extract<Dialog, { kind: "extrude" }> }) {
           <select value={d.extent2 ?? "distance"} onChange={(e) => s.patchDialog({ extent2: e.target.value as "distance" | "all" })}>
             <option value="distance">Distance</option>
             <option value="to" disabled>
-              To Object (not ported)
+              {`To Object ${unported().option}`}
             </option>
             <option value="all">All</option>
           </select>
@@ -356,7 +357,7 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
       <span className="lbl">Keep Tools</span>
       <input type="checkbox" checked={d.keepTools} onChange={(e) => s.patchDialog({ keepTools: e.target.checked })} style={{ justifySelf: "start" }} />
       <span className="lbl">New Component</span>
-      <input type="checkbox" disabled checked={false} title="Combine New Component is not ported yet (use component.from_bodies)" style={{ justifySelf: "start" }} />
+      <input type="checkbox" disabled checked={false} title={unported().combineNewComponent} style={{ justifySelf: "start" }} />
     </Frame>
   );
 }
@@ -663,7 +664,7 @@ function SweepDialog({ d }: { d: Extract<Dialog, { kind: "sweep" }> }) {
         <option value="perpendicular">Turn with Path</option>
         <option value="parallel">Keep as Drawn</option>
         <option value="direction" disabled={!d.direction}>
-          {d.direction ? `Follow Direction (${d.direction.map((v) => Number(v.toFixed(4))).join(", ")})` : "Follow Direction (not ported)"}
+          {d.direction ? `Follow Direction (${d.direction.map((v) => Number(v.toFixed(4))).join(", ")})` : `Follow Direction ${unported().option}`}
         </option>
       </select>
       <OperationRows d={d} what="sweep" />
@@ -700,13 +701,13 @@ function FilletDialog({ d }: { d: Extract<Dialog, { kind: "fillet" }> }) {
         onClear={() => s.patchDialog({ edges: [] })}
       />
       <span className="lbl">Radius Type</span>
-      <select disabled value="constant" title="Chord Length, Variable, Spline and Curvature are not ported to NuoCAD yet">
+      <select disabled value="constant" title={unported().radiusTypes}>
         <option value="constant">Constant</option>
       </select>
       <span className="lbl">Radius</span>
       <input type="text" autoFocus value={d.radius} onChange={(e) => s.patchDialog({ radius: e.target.value })} onFocus={(e) => e.target.select()} />
       <span className="lbl">Tangent Chain</span>
-      <input type="checkbox" disabled checked={false} title="tangent chains are not ported to NuoCAD yet" style={{ justifySelf: "start" }} />
+      <input type="checkbox" disabled checked={false} title={unported().tangentChains} style={{ justifySelf: "start" }} />
     </Frame>
   );
 }
@@ -754,7 +755,7 @@ function OffsetDialog({ d }: { d: Extract<Dialog, { kind: "offset" }> }) {
         </>
       )}
       <span className="lbl">Instances</span>
-      <input type="text" disabled value="1" title="offsets stacked one behind another are not ported to NuoCAD yet" />
+      <input type="text" disabled value="1" title={unported().stackedOffsets} />
       {d.mode !== "symmetric" && (
         <>
           <span className="lbl">Flip</span>
@@ -776,7 +777,7 @@ function MeasureDialog({ d }: { d: Extract<Dialog, { kind: "measure" }> }) {
   return (
     <Frame title="MEASURE" cancelLabel="Close">
       <span className="lbl">Items</span>
-      <Chip text={d.items.length ? `${d.items.length} selected` : "Select"} filled={d.items.length > 0} active title="click faces, edges or bodies; the body's measures show (distances between items are not ported yet)" />
+      <Chip text={d.items.length ? `${d.items.length} selected` : "Select"} filled={d.items.length > 0} active title={`click faces, edges or bodies; the body's measures show ${unported().measureDistances}`} />
       <div className="measures">
         {bodies.length === 0 && <span style={{ color: "var(--text_dim)" }}>pick a face, edge or body</span>}
         {bodies.map((name) => {
@@ -978,7 +979,7 @@ function LineTypeRow({ sketch }: { sketch: SketchView | null }) {
       <span className="buttons">
         {types.map(([icon, name], i) => {
           const ported = i < 2;
-          const tip = !ported ? `${name}\nnot ported to NuoCAD yet` : picked.length ? `Make the selection ${name}` : `Draw ${name} curves`;
+          const tip = !ported ? `${name}\n${unported().control}` : picked.length ? `Make the selection ${name}` : `Draw ${name} curves`;
           return (
             <button key={icon} className={`btn ${on(i) ? "active" : ""}`} title={tip} aria-label={name} aria-pressed={on(i)} disabled={!ported} onClick={() => void chooseLineType(i as 0 | 1)}>
               <Icon id={icon} size={20} opacity={ported ? 1 : 0.4} {...(i ? { accent: "construction" as const } : {})} />
