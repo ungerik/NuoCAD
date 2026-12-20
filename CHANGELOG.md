@@ -22,12 +22,12 @@ Not a port iteration, so the solidcraft pin is unchanged. `docs/deploy.md` says 
   that release is public with every file as pinned, and a release an earlier run left unfinished is completed.
   `scripts/lgpl-sources.sh installed` checks that `node_modules` holds the library versions the archives are for, on
   every release build; `scripts/app-sources.sh` takes the app directory to fetch into.
-- **Help › About NuoCAD** is a window: the version, © 2026 Erik Unger with a link to the licence (the build's
+- **Help › About NuoCAD** is a window: the version, © Erik Unger with a link to the licence (the build's
   `licences.txt`, else the repository's `LICENSE`), the source on GitHub, and solidcraft's credit. **Help › Source on
   GitHub** opens the repository. On nuocad.com the Help menu and the About window also link the **Legal Notice**
-  (Impressum) and **Privacy** pages at unger.software; only nuocad.com's release build sets them
-  (`VITE_LEGAL_LINKS=nuocad.com` in `scripts/build-release.sh`), so another host of the build and an embedding app show
-  none. Like Preferences and the demo gallery, the About window is modal: Ctrl+S, Ctrl+O and the voice key do nothing
+  (Impressum) and **Privacy** pages, nuocad.com's own (`site/`, copied into its release); only nuocad.com's release
+  build holds and links them (`VITE_LEGAL_LINKS=nuocad.com` in `scripts/build-release.sh`), so another host of the
+  build and an embedding app show none. Like Preferences and the demo gallery, the About window is modal: Ctrl+S, Ctrl+O and the voice key do nothing
   behind it. `tests/ui-about.test.ts`, `tests/demos.test.ts`.
 
 ## Unreleased: the bill of materials (step L5), part data in 3MF and STEP, ported from b01cd951 (2026-12-20)

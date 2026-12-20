@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds the release of nuocad.com for one commit (docs/deploy.md): one gzipped tar holding
 #
-#   public/      the built app (vite build): index.html, licences.txt and the content-hashed files in assets/
+#   public/                 the built app (vite build): index.html, licences.txt and the content-hashed files in assets/
+#   public/legal-notice/    nuocad.com's legal notice (Impressum) and privacy policy, copied from site/: pages
+#   public/privacy/         of this site alone, so only its release holds them
 #
 # as ungerik/website's README ("Hosting other projects") asks of a static project. CI uploads it with
 #   ssh deploy-nuocad@<server> release <sha> < release.tar.gz
@@ -22,7 +24,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 . "$HERE/lib/errors.sh"
 
 USAGE="usage: scripts/build-release.sh <40-char commit sha> <out.tar.gz>"
-case "${1:-}" in -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 [ $# -eq 2 ] || usage_fail "$USAGE"
 SHA=$1 OUT=$2
 printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || usage_fail "$USAGE" "not a full commit sha: $SHA"
@@ -35,14 +37,19 @@ case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 STAGE=$(mktemp -d "${TMPDIR:-/tmp}/nuocad-release.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 
-# VITE_LEGAL_LINKS: the Help menu links nuocad.com's legal notice and privacy note in this release alone (main.tsx).
+# VITE_LEGAL_LINKS: the Help menu links nuocad.com's legal notice and privacy policy in this release alone (main.tsx).
 (cd "$ROOT" && VITE_LEGAL_LINKS=nuocad.com bunx vite build --logLevel error --outDir "$STAGE/public" --emptyOutDir)
+# The pages those links open; a page of site/ never replaces a file of the build.
+for page in "$ROOT"/site/*/; do
+  [ ! -e "$STAGE/public/$(basename "$page")" ] || { echo "site/$(basename "$page") would replace public/$(basename "$page") of the build" >&2; exit 1; }
+done
+cp -R "$ROOT/site/." "$STAGE/public/"
 
-# The checks the host would otherwise find at upload, or a visitor afterwards: the app and its notices are there, the
-# notices linking the source archives' release; the tar holds only directories and plain files (the host refuses a
+# The checks the host would otherwise find at upload, or a visitor afterwards: the app, its notices and its legal pages
+# are there, the notices linking the source archives' release; the tar holds only directories and plain files (the host refuses a
 # link); and every file index.html loads, with either quote or none, is the build's own and there: licences.txt or a file
 # directly below assets/ (the files cached for a year), at least one of them a script.
-for file in index.html licences.txt; do
+for file in index.html licences.txt legal-notice/index.html privacy/index.html; do
   [ -f "$STAGE/public/$file" ] || { echo "public/$file is missing" >&2; exit 1; }
 done
 tag=$("$HERE/lgpl-sources.sh" tag)

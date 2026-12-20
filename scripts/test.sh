@@ -54,7 +54,7 @@ case "$LANE" in
       cat LICENSE NOTICE licenses/LGPL-2.1.txt licenses/OCCT-LGPL-exception.txt licenses/sources.txt ATTRIBUTION.md |
         diff -Bu - "$out/notices.txt" &&
       grep -qx "https://github.com/ungerik/NuoCAD/releases/tag/$(scripts/lgpl-sources.sh tag)" "$out/licences.txt" &&
-      { ! grep -rqF "unger.software/en/legal-notice" "$out/assets" || { echo "a plain build links nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } && rm -rf "$out"'
+      { ! grep -rqF "/legal-notice/" "$out/assets" || { echo "a plain build links nuocad.com'"'"'s legal pages (main.tsx)" >&2; false; }; } && rm -rf "$out"'
     ;;
 esac
 case "$LANE" in

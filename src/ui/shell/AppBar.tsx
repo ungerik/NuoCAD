@@ -98,7 +98,7 @@ export function AppBar() {
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),
     { label: "Source on GitHub", tip: REPOSITORY, run: () => openTab(REPOSITORY) },
-    // The hosted site's legal notice and privacy note (src/ui/about.ts): only the app's own entry sets them.
+    // The hosted site's legal notice and privacy policy (src/ui/about.ts): only the app's own entry sets them.
     ...legalMenuItems(legal),
     "sep",
     { label: "About NuoCAD", tip: "The version, the copyright and licence, and the source", run: () => openAbout() },

@@ -1137,21 +1137,21 @@ REL_SHA=0123456789abcdef0123456789abcdef01234567
 # fails_when=OUT is no longer made absolute and tar -C writes it into the stage the trap deletes;
 # why_new=the fixture passed an absolute path only; seam=none; no_claim=the upload itself.
 expect "release: builds the app into one tar, at a path relative to the caller's folder as CI passes it" 0 "release $REL_SHA" -- sh -c "cd '$TMP' && '$S/build-release.sh' $REL_SHA release.tar.gz"
-expect "release: ... holding public/ alone: the app, its notices and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
+expect "release: ... holding public/ alone: the app, its notices, its legal pages and its hashed assets" 0 "" -- sh -c "tar -tzf '$TMP/release.tar.gz' > '$TMP/release.list' &&
   ! grep -v '^public/' '$TMP/release.list' && grep -qx 'public/index.html' '$TMP/release.list' &&
   grep -qx 'public/licences.txt' '$TMP/release.list' && ! grep -q '^public/sources/' '$TMP/release.list' &&
+  grep -qx 'public/legal-notice/index.html' '$TMP/release.list' && grep -qx 'public/privacy/index.html' '$TMP/release.list' &&
   grep -q '^public/assets/replicad_single-.*\\.wasm\$' '$TMP/release.list'"
-# Value: protects=nuocad.com's Help menu offers its legal notice (Impressum) and privacy note: its release sets them;
+# Value: protects=nuocad.com's Help menu offers its legal notice (Impressum) and privacy policy: its release sets them;
 # fails_when=build-release.sh stops setting VITE_LEGAL_LINKS or main.tsx stops reading it, so the bundle drops both
 # pages; why_new=ui-about.test.ts sets them itself; seam=none; no_claim=the pages' content or that the menu renders them.
 # (test.sh's app build checks the other side: a plain build links neither.)
-expect "release: ... whose app links nuocad.com's legal notice and privacy note" 0 "" -- sh -c "mkdir '$TMP/release' &&
+expect "release: ... whose app links nuocad.com's legal notice and privacy policy" 0 "" -- sh -c "mkdir '$TMP/release' &&
   tar -xzf '$TMP/release.tar.gz' -C '$TMP/release' &&
-  grep -rqF 'https://unger.software/en/legal-notice' '$TMP/release/public/assets' &&
-  grep -rqF 'https://unger.software/en/privacy#nuocad' '$TMP/release/public/assets'"
+  grep -rqE 'legalNotice:./legal-notice/.,privacy:./privacy/.' '$TMP/release/public/assets'"
 # Value: protects=build-release.sh refuses a build the host would refuse or serve broken: a failed build, a missing
-# notice, notices without the source release, a link, a file loaded from outside assets/ (either quote) or missing from
-# the build, an index.html with no script, a tar over 100 MB;
+# notice, notices without the source release, a page of site/ over the build's own, a link, a file loaded from outside
+# assets/ (either quote) or missing from the build, an index.html with no script, a tar over 100 MB;
 # fails_when=one of its checks goes or no longer fails the script; why_new=the real build passes every check, so no
 # fixture reached their failures; seam=none (a stand-in bunx first on PATH); no_claim=that vite builds such output.
 mkdir -p "$TMP/fakebin"
@@ -1174,6 +1174,7 @@ case "$FAKE_BUILD" in
   missing) echo '<link rel="stylesheet" href="/assets/index-0a1b2c3d.css">' >> "$out/index.html" ;;
   no-script) echo '<link rel="license" href="./licences.txt">' > "$out/index.html" ;;
   huge) head -c 100000100 /dev/urandom > "$out/assets/huge-0a1b2c3d.bin" ;;
+  clash) mkdir "$out/privacy" && echo 'the build' > "$out/privacy/index.html" ;;
 esac
 EOF
 chmod +x "$TMP/fakebin/bunx"
@@ -1188,6 +1189,7 @@ expect "release: ... with a single-quoted URL too" 1 "loads a file from outside 
 expect "release: index.html loading a file the build does not hold is refused" 1 "loads /assets/index-0a1b2c3d.css, which the build does not hold" -- fake_release missing
 expect "release: index.html loading no script is refused" 1 "loads no script from the build's assets/" -- fake_release no-script
 expect "release: a tar over the host's 100 MB is refused" 1 "the host takes at most 100 MB" -- fake_release huge
+expect "release: a page of site/ that would replace a file of the build is refused" 1 "site/privacy would replace public/privacy of the build" -- fake_release clash
 expect "sources: the release tag carries the hash of licenses/sources.txt" 0 "lgpl-sources-" -- "$S/lgpl-sources.sh" tag
 expect "sources: verify refuses a folder without sources.txt" 1 "sources.txt is missing" -- "$S/lgpl-sources.sh" verify "$TMP"
 mkdir -p "$TMP/lgpl" && printf 'not the archive' > "$TMP/lgpl/one.tar.gz" &&

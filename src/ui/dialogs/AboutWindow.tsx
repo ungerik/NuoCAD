@@ -1,5 +1,5 @@
 // Help › About NuoCAD (src/ui/about.ts): the version, the copyright with a link to the licence, the source on GitHub,
-// solidcraft's credit, and on the hosted site its legal notice and privacy note. A small window in the Preferences
+// solidcraft's credit, and on the hosted site its legal notice and privacy policy. A small window in the Preferences
 // frame, modal as Preferences and the demos are: the rest of the app is inert meanwhile, and Esc closes it.
 
 import { useEffect, useRef } from "react";

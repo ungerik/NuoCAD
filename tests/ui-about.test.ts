@@ -49,7 +49,7 @@ describe("Help › About NuoCAD", () => {
     expect(menu.labels).not.toContain("Legal Notice");
     menu.click("About NuoCAD");
     const dialog = menu.el.querySelector('[role="dialog"][aria-label="About NuoCAD"]')!;
-    expect(dialog.textContent).toContain("© 2026 Erik Unger. Licensed under the Business Source License 1.1.");
+    expect(dialog.textContent).toContain("© Erik Unger. Licensed under the Business Source License 1.1.");
     const links = [...dialog.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel]);
     expect(links).toEqual([
       ["Business Source License 1.1", LICENCE_ONLINE, "_blank", "noopener noreferrer"],
@@ -58,11 +58,11 @@ describe("Help › About NuoCAD", () => {
     menu.close();
   });
 
-  // Value: protects=nuocad.com's legal notice (Impressum) is two clicks away from anywhere in the app, its privacy note
-  // too, both the pages ungerik/website publishes for nuocad.com, opened in a new tab so the design stays;
+  // Value: protects=nuocad.com's legal notice (Impressum) is two clicks away from anywhere in the app, its privacy
+  // policy too, both nuocad.com's own pages from site/, opened in a new tab so the design stays;
   // fails_when=the items or the About window's links go, point elsewhere, or open in the app's tab; why_new=the
   // static release to nuocad.com; seam=AppBar's Help menu and AboutWindow's markup with the store main.tsx sets.
-  it("lists the legal notice and the privacy note where the app's entry sets them", async () => {
+  it("lists the legal notice and the privacy policy where the app's entry sets them", async () => {
     await connected();
     setLegalLinks(NUOCAD_COM);
     const opened: unknown[][] = [];
@@ -75,8 +75,8 @@ describe("Help › About NuoCAD", () => {
     second.click("Privacy");
     second.close();
     expect(opened).toEqual([
-      ["https://unger.software/en/legal-notice", "_blank", "noopener"],
-      ["https://unger.software/en/privacy#nuocad", "_blank", "noopener"],
+      ["/legal-notice/", "_blank", "noopener"],
+      ["/privacy/", "_blank", "noopener"],
     ]);
     const again = withHelpMenu();
     again.click("About NuoCAD");

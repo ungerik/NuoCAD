@@ -12,8 +12,9 @@ elsewhere). The site's manifest is `deploy/hosted/nuocad.json` in ungerik/websit
 
 - **build**: `bun install --frozen-lockfile`, the full check lane (`scripts/test.sh --all`), then
   `scripts/build-release.sh "$GITHUB_SHA" release.tar.gz`, which checks that `node_modules` holds the library
-  versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, checks
-  that `index.html` and `licences.txt` are there, that `licences.txt` links the source archives' release, that every
+  versions `licenses/sources.txt` is for (`scripts/lgpl-sources.sh installed`), builds the app into `public/`, copies nuocad.com's
+  legal pages from `site/` beside it (refusing one that would replace a file of the build), checks that `index.html`,
+  `licences.txt` and the legal pages are there, that `licences.txt` links the source archives' release, that every
   file `index.html` loads is in the build, below `/assets/` (or `licences.txt`), that the tar holds only plain files
   and directories and stays under the host's 100 MB, and writes the tar. It is kept as the workflow artifact
   `release`.
@@ -49,7 +50,8 @@ fallback to `index.html` (Caddy has none), at a port other than nuocad-bridge's 
 
 ## What the host serves
 
-- `/index.html` and `/licences.txt`, revalidated on every request.
+- `/index.html`, `/licences.txt` and the legal pages `/legal-notice/` and `/privacy/` (each a directory's
+  `index.html`, so Caddy redirects the address without the slash to it), revalidated on every request.
 - `/assets/*`: every other file, its name carrying a hash of its content (the scripts, the worker, the stylesheet, the
   fonts, `replicad_single-*.wasm` and `planegcs-*.wasm`, the demos' `.nuocad` files and pictures). The manifest's
   `ImmutablePaths` is `["/assets/*"]`: cached for a year, and carried into the next release so a page opened before a
@@ -76,18 +78,20 @@ beside `licences.txt` in `sources/`.
 
 ## Legal pages
 
-The app's Help menu has **Legal Notice** (`https://unger.software/en/legal-notice`, the operator's Impressum under § 5
-ECG and § 25 MedienG, which names nuocad.com) and **Privacy** (`https://unger.software/en/privacy#nuocad`, the
-nuocad.com section of the privacy policy), both published from ungerik/website; Help › About NuoCAD shows them too,
-with the copyright (© 2026 Erik Unger), a link to the licence and the source on GitHub. Only nuocad.com's release sets the legal pages:
+nuocad.com has its own **legal notice** (`/legal-notice/`, the operator's Impressum under § 5 ECG and § 25 MedienG)
+and **privacy policy** (`/privacy/`), two plain HTML pages in `site/` that `scripts/build-release.sh` copies into the
+release beside the app; they load nothing from elsewhere, and the host serves them revalidated like every file outside
+`/assets/`. The app's Help menu links both, Help › About NuoCAD shows them too, with the copyright (© Erik Unger), a
+link to the licence and the source on GitHub. Only nuocad.com's release holds the pages and sets the links:
 `scripts/build-release.sh` builds with `VITE_LEGAL_LINKS=nuocad.com`, and `src/ui/main.tsx` sets them
 (`src/ui/about.ts`) only then. Any other build (`bun run build:distribution`, the dev server) and an embedding app
 have their own operator and show none; whoever hosts such a build links legal pages of their own.
 
-The privacy section says what the app does: designs stay on the visitor's computer, preferences are in the browser's
-localStorage, voice notes are saved in the design, and nuocad-bridge on `127.0.0.1` is reached only when the visitor
-turns it on. A change to any of that (a new feature that sends data off the computer, a third-party resource, an
-account) changes that section in ungerik/website first.
+The privacy policy says what the site and the app do: the host keeps no access log and the site sets no cookies;
+designs stay on the visitor's computer, preferences are in the browser's localStorage, voice notes are saved in the
+design, nuocad-bridge on `127.0.0.1` is reached only when the visitor turns it on, and a Vectorize service gets the
+picture only when the visitor chooses one. A change to any of that (a feature that sends data off the computer, a
+third-party resource, an access log, an account) changes `site/privacy/index.html` in the same change.
 
 ## Rollback
 
