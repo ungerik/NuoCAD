@@ -24,7 +24,7 @@ const topFaces = (ops: PilotCadOps, body: string, z: number) => ops.displayBodie
 describe("appearance.library", () => {
   // Value: protects=the twenty plain looks upstream's library holds, by name with their colour and opacity, and their
   // category; fails_when=a value is mistyped or the PBR finishes leak in; why_new=appearances are new; seam=the read;
-  // no_claim=PBR finishes and starter recipes (refused, decision 41).
+  // no_claim=PBR finishes and starter recipes (refused, decision 60).
   it("lists upstream's twenty plain looks with their categories", () => {
     const ops = new PilotCadOps(kernel, solver);
     const lib = (must(ops.appearance.library()) as { appearances: (LookReply & { category: string })[] }).appearances;

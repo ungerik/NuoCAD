@@ -2258,7 +2258,7 @@ log entries that name a project asset (`assets/<sha256>.<ext>`), and the base of
 (`docs/plans/2026-12-13-plan-scans.md`), whose compute bridge gives the local MCP bridge of *Local MCP in browser and
 Electron* a second role: host for software too heavy for the browser (a vision model, aerodynamic solvers).
 
-Appearances came in on 2026-12-20 (564 ids at `b01cd951`; extensions plan decisions 39 to 41, steps AP1 to AP3): the
+Appearances came in on 2026-12-20 (564 ids at `b01cd951`; extensions plan decisions 58 to 60, steps AP1 to AP3): the
 ten `appearance.*` ids, plain looks (a colour and an opacity) on bodies, faces and components, kept apart from the
 timeline as upstream keeps them, carried by the 3MF and STEP exports and read from STEP files. The `library.*`
 namespace (the local look and material libraries) and the PBR finishes stay out of scope.

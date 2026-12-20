@@ -162,7 +162,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   Appearance dialog applies looks now), copy and paste of a look from the browser's context menu, and the browser's
   swatch beside a body with a look; (3) favourites kept between sessions (`appearance.favorite` answers but nothing
   stores it); (4) the gallery thumbnail (`src/runtime/thumbnail.ts`) and the demo picture in the theme colour, not the
-  looks; (5) the `library.*` namespace and PBR finishes, out of scope by decisions 48 and 50. Found in the 2026-12-20
+  looks; (5) the `library.*` namespace and PBR finishes, out of scope by decisions 58 and 60. Found in the 2026-12-20
   ship review and left open: (6) the viewport makes fresh position and normal buffers for each colour group of a body
   (`src/ui/viewport/scene.tsx`), so a body of many face colours (an imported STEP file can bring hundreds) uploads its
   mesh once per colour; one geometry with groups would share it; (7) the file's face colours are matched to faces by

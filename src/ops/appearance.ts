@@ -2,9 +2,9 @@
 // crates/engine/src/cmd/inspect.rs `appearance`, `appearance_look_kept` and `color_param`, and
 // crates/engine/src/schema/appearance.rs, at b01cd9515700fedc2f2bc2051b472dc93859d65e, MIT OR Apache-2.0, taken under
 // MIT; see NOTICE and ATTRIBUTION.md: behaviour and the library's values, not the Rust). The extensions plan's
-// "Appearances" (steps AP1 to AP3, decisions 39 to 41) is the design.
+// "Appearances" (steps AP1 to AP3, decisions 58 to 60) is the design.
 //
-// A look is a name, an sRGB colour and an opacity; NuoCAD takes no PBR response (decision 41). A design's looks are kept
+// A look is a name, an sRGB colour and an opacity; NuoCAD takes no PBR response (decision 60). A design's looks are kept
 // by property steps (appearance.assign, .paste, .replace), which build no geometry and have no timeline row: a body's by
 // the step that made it (its maker, so a rename keeps it), a face's by `{step, role}` with the point it was given at, a
 // component's by its id. What a face shows is the first of its own look, its body's, its component's (and, once
@@ -62,7 +62,7 @@ const LIBRARY_VALUES: readonly (readonly [string, readonly [number, number, numb
   ["Paint - Gloss White", [246, 246, 244], 1.0],
 ];
 
-/** Upstream's opaque PBR finishes (opaque_finishes.rs): refused by name, NuoCAD draws no PBR (decision 41). */
+/** Upstream's opaque PBR finishes (opaque_finishes.rs): refused by name, NuoCAD draws no PBR (decision 60). */
 const PBR_FINISHES: readonly string[] = ["Steel - Satin PBR", "Aluminum - Satin PBR", "Copper - Clean PBR", "ABS - Molded PBR", "PLA - Smooth PBR", "Wood - Oak Uniform PBR Preview"];
 
 /** The twenty plain looks `appearance.assign` takes by name, in upstream's order. */
@@ -130,7 +130,7 @@ export interface LookRefusal {
 
 const COLOR_EXPECTED = '`color` must be "#rrggbb" or [r, g, b] with values 0–255';
 
-/** Why an `appearance` name is no look NuoCAD has: a PBR finish or starter recipe (decision 41), or no such name. */
+/** Why an `appearance` name is no look NuoCAD has: a PBR finish or starter recipe (decision 60), or no such name. */
 function unknownAppearance(name: string): LookRefusal {
   if (name.startsWith("starter.") || PBR_FINISHES.includes(name)) {
     return { pointer: "/appearance", expected: `a plain look from appearance.library: \`${name}\` is a PBR finish or starter recipe, and NuoCAD draws no PBR (its viewport has no PBR renderer); give its colour instead`, got: name };

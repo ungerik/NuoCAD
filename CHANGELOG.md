@@ -8,10 +8,10 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **AP1
 (appearances)**, **AP2 (3MF colours)** and **AP3 (STEP colours both ways)** of
-`docs/plans/2026-11-18-extensions-mesh-assemblies.md` (owner decisions 48 to 50, 2026-12-20).
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md` (owner decisions 58 to 60, 2026-12-20).
 
 - **Scope:** the ledger's scope takes the `appearance.*` namespace (10 ids; 565 in scope with the bill of materials' `assembly.bom`); `library.*` and the PBR
-  finishes stay out (decisions 48 and 50). Porting guide §1, `docs/design.md`, `docs/cad-api.md` updated.
+  finishes stay out (decisions 58 and 60). Porting guide §1, `docs/design.md`, `docs/cad-api.md` updated.
 - **Commands (`src/ops/appearance.ts`, `src/ops/appearance-params.ts`, `src/ops/cadops.ts`):**
   - `appearance.assign`, `.paste` and `.replace` are property steps, as `document.metadata.set` is: one root-scope log
     entry each, no timeline row, amend refused, and a call that changes nothing lands nothing (upstream's "setting a
@@ -20,7 +20,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     bound by `{step, role}` (or a point, with its body), components by id.
   - A look is a library name (upstream's twenty plain looks, `library.rs`), or a colour with an opacity (Custom), or a
     colour under a name. `appearance: null` clears back down the chain. Upstream's refusal texts are kept; PBR
-    finishes and starter recipes are refused naming decision 50.
+    finishes and starter recipes are refused naming decision 60.
 - **Reads (`src/ops/commands/appearance.ts`):** `appearance.library`, `.list` (in-design looks grouped, a body's
   resolved look and its faces'), `.chain` (face, body, component, material), `.copy` (kept for `.paste` in the
   session, never in the log), `.pick_up`, `.paint` and `.favorite`.
@@ -35,14 +35,17 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   Faces, a library look or a colour and opacity, a live preview, OK, and Remove Override.
 - **3MF colours (`src/ops/threemf.ts`, `file.save_mesh`):** base material group 1 with each body's look (0.7 grey
   when only its faces have one) and one entry per face with a look, `#RRGGBB` plus `AA` when see-through; `pid` and
-  `pindex` on coloured objects, `pid` and `p1` on the triangles of a face with a look. An STL carries none.
+  `pindex` on coloured objects, `pid` and `p1` on the triangles of a face with a look. An STL carries none. With A1's
+  placements each placement's object takes its body's look.
 - **STEP colours (`file.export_step`, `file.insert_step`; upstream `step_out.rs` export_body, `step_in` find_colour and
   dress_with, `appearance.rs` display_look_with_look and imported_face_colors):**
   - Export writes the look each body and face shows as a surface colour of its solid or its `ADVANCED_FACE`, with
     `SURFACE_STYLE_TRANSPARENT` when see-through, through OCCT's `XCAFDoc_ColorTool`. OCCT takes linear colours and
     writes sRGB, so a look is made linear first and the file holds its own values. Each `COLOUR_RGB` carries its look's
-    name (a plain Custom colour names none), so an import calls it the same.
-  - Import reads the colours from the file's text (decision 49: replicad-opencascadejs binds no `STEPCAFControl_Reader`):
+    name (a plain Custom colour names none), so an import calls it the same. The looks go into every shape of the file
+    A1 writes: an assembly's part (once, however often it is placed), `structure: products` and listed bodies written
+    flat, each placement's solid in its body's look; an assembly import brings them back onto its parts.
+  - Import reads the colours from the file's text (decision 59: replicad-opencascadejs binds no `STEPCAFControl_Reader`):
     `STYLED_ITEM` and `OVER_RIDING_STYLED_ITEM` down to `COLOUR_RGB` or a pre-defined colour, its name and its
     transparency, the first style of an item winning; a face by its place in its solid's shells, the order the kernel
     reads it in (a body whose face count differs from the file's list gets no face colours). A colour without a name is
@@ -67,7 +70,7 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
     style nested past any depth as no colour instead of overflowing the stack.
   - The Appearance dialog keeps a named look's name and lands nothing when OK accepts what it opened on.
 - **Tests and recordings:** `tests/appearance.test.ts` (upstream's oracle cases, including `face_colours_and_alpha`),
-  `tests/step-colours.test.ts` (upstream's colour name cases and a round trip), `tests/ui-appearance.test.ts`, the
+  `tests/step-colours.test.ts` (upstream's colour name cases, a round trip, and looks on placed parts in STEP and 3MF), `tests/ui-appearance.test.ts`, the
   sessions `tests/sessions/appearances`, `tests/sessions/appearance-split-face` and `tests/sessions/step-colours`, and the components demo, which now gives
   its parts their looks (`appearance.paste` is listed in `DEMO_UNCOVERED`: it needs the `appearance.copy` read first,
   and a demo holds no read).

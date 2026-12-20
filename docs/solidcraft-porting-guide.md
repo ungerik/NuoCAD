@@ -79,7 +79,7 @@ variants. In scope:
 | Intended contacts and the bill of materials, single ids from the otherwise excluded `assembly` namespace (owner, 2026-12-18: the clearance-requirements plan's Q1 takes upstream's saved contacts; 2026-12-20: plan step L5 takes `assembly.bom`) | `assembly` 4 |
 | Files, recovery and part metadata | `file` 21, `doc` 5, `document` 7, `engine` 3 |
 | Reference images on a plane, and tracing one into a sketch (owner, 2026-12-13); decals, images on a body's face (owner, 2026-12-14) | `canvas` 8 |
-| Appearances: plain looks (a colour and an opacity) on bodies, faces and components, and their library (owner, 2026-12-20: extensions plan decisions 39 to 41; the `library.*` namespace and PBR finishes stay out) | `appearance` 10 |
+| Appearances: plain looks (a colour and an opacity) on bodies, faces and components, and their library (owner, 2026-12-20: extensions plan decisions 58 to 60; the `library.*` namespace and PBR finishes stay out) | `appearance` 10 |
 
 Exceptions inside these namespaces sit in `scope.exclude`, each with its reason in `scope.reasons`:
 freehand ink strokes, the render workspace's view commands, tabs (an open question), robot-model
