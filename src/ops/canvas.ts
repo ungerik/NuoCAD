@@ -148,6 +148,8 @@ export interface CanvasState {
   /** The body face the canvas lies on, when it lies on the face itself (plane {face}, no offset): upstream's decal, a
    *  picture that is part of the body's look (Canvas::on_face). The viewport draws only the part of the face there is. */
   readonly face?: EntityRef;
+  /** The component this canvas belongs to (left out for the root component). */
+  component?: string;
 }
 
 /** Upstream Canvas::height: the width times the image's aspect as it shows. */
@@ -344,6 +346,8 @@ export interface CanvasView {
   readonly anchored: boolean;
   readonly frame: Frame;
   readonly corners: readonly [Vec3, Vec3, Vec3, Vec3];
+  /** The component this canvas belongs to (left out for the root component). */
+  readonly component?: string;
 }
 
 /** The canvases' views, their anchors read against the sketches as they are solved now. */
@@ -376,6 +380,7 @@ export function canvasViews(canvases: Iterable<Readonly<CanvasState>>, sketchOf:
       anchored,
       frame,
       corners: local.map((p) => toWorld(frame, p)) as [Vec3, Vec3, Vec3, Vec3],
+      ...(c.component ? { component: c.component } : {}),
     });
   }
   return out;

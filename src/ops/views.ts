@@ -2,6 +2,7 @@
 // src/ops/commands/ builds a SketchView without importing cadops.ts at run time).
 
 import type { Vec2 } from "../kernel/types.js";
+import { ROOT_COMPONENT } from "../log/document.js";
 import { defaultMaterial, loopPolyline, namingPicks, outerCurves, type Profile, type ProfilePick, type ProfileResult, type RegionOutline } from "../sketch/profiles.js";
 import type { SketchModel } from "../sketch/model.js";
 import type { SketchView } from "./cadops.js";
@@ -31,6 +32,7 @@ export function sketchesOf(state: ReplayState, replayer: Replayer, withDetermine
     return {
       stepId: s.stepId,
       frame: structuredClone(s.frame),
+      ...(s.component !== ROOT_COMPONENT ? { component: s.component } : {}),
       points: s.model.points.map((p) => ({ id: p.id, pos: [p.pos[0], p.pos[1]] as Vec2, fixed: p.fixed, ...(p.link !== undefined ? { link: p.link } : {}) })),
       curves: structuredClone(s.model.curves),
       constraints: structuredClone(s.model.constraints),

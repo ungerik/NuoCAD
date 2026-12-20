@@ -10,6 +10,7 @@ import type { SketchView } from "../../ops/cadops";
 import { createSketchOn, finishSketch } from "../actions";
 import { previewKey, useStore, type Dialog } from "../store";
 import type { OpCall } from "../../runtime/protocol";
+import { ROOT_COMPONENT } from "../../log/document";
 import { combineCall, embossCall, engraveCall, extrudeCall, filletCall, offsetCall, shownScope } from "./calls";
 import { grooveWidth, toolSection, type EngraveTool } from "../../ops/engrave";
 import { featureList } from "../shell/features";
@@ -352,7 +353,7 @@ function CombineDialog({ d }: { d: Extract<Dialog, { kind: "combine" }> }) {
       <span className="lbl">Keep Tools</span>
       <input type="checkbox" checked={d.keepTools} onChange={(e) => s.patchDialog({ keepTools: e.target.checked })} style={{ justifySelf: "start" }} />
       <span className="lbl">New Component</span>
-      <input type="checkbox" disabled checked={false} title="components are not ported to NuoCAD yet" style={{ justifySelf: "start" }} />
+      <input type="checkbox" disabled checked={false} title="Combine New Component is not ported yet (use component.from_bodies)" style={{ justifySelf: "start" }} />
     </Frame>
   );
 }
@@ -363,8 +364,10 @@ function EmbossDialog({ d }: { d: Extract<Dialog, { kind: "emboss" }> }) {
   const s = useStore.getState();
   // Hiding or showing a body while the dialog is open changes what a new Emboss with no Target Face changes.
   const bodies = useStore((x) => x.snapshot?.bodies);
+  const activeComp = useStore((x) => x.snapshot?.state.activeComponent ?? ROOT_COMPONENT);
   const hidden = useStore((x) => x.hiddenBodies);
-  const call = embossCall(d, d.editing ? null : shownScope(bodies ?? [], hidden));
+  const compBodies = (bodies ?? []).filter((b) => (b.component ?? ROOT_COMPONENT) === activeComp);
+  const call = embossCall(d, d.editing ? null : shownScope(compBodies, hidden));
   const revision = useStore((x) => x.snapshot?.state.revision);
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
@@ -468,7 +471,8 @@ function EngraveDialog({ d }: { d: Extract<Dialog, { kind: "engrave" }> }) {
   const s = useStore.getState();
   const call = engraveCall(d);
   const revision = useStore((x) => x.snapshot?.state.revision);
-  const sketches = useStore((x) => x.snapshot?.sketches ?? []).filter((k) => k.finished);
+  const activeComp = useStore((x) => x.snapshot?.state.activeComponent ?? ROOT_COMPONENT);
+  const sketches = useStore((x) => x.snapshot?.sketches ?? []).filter((k) => k.finished && (d.editing !== undefined || (k.component ?? ROOT_COMPONENT) === activeComp));
   useEffect(() => {
     s.requestPreview(typeof call === "string" ? null : call);
     s.setDialogError(typeof call === "string" && d.sketch ? call : null);
