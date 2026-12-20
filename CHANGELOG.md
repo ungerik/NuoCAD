@@ -19,13 +19,18 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   `sketch.arc3d`, `sketch.spline3d`, `sketch.spline3d.control_point`. The drawing commands are refused (`Disabled`,
   upstream's wording) in a sketch with 3D off. `sketch.delete` takes wires and 3D constraints; the reply's
   `created.wires` names new wires; `sketch.inspect` lists `wires`, `wire_constraints`, `world_plane` and `options`.
+- **In the app:** 3D Sketch in Create's menu opens a 3D sketch at once (no plane to pick, the view stays). The 3D curves
+  draw as the sketch's own lines, in `sketch` while it is edited and `sketch_fixed` once finished. Its drawn points are
+  6 px squares, and a control point spline's control polygon is dashed. A click picks a curve or a 3D point, and Delete
+  removes it. The Sketch Palette has a 3D Sketch box, and the Sketch Grid also hides when the sketch's own option hides it.
+  The 3D drawing tools are step W3; until then the curves are drawn through MCP.
 - **Replay:** a step records the wires it drew and its joints in its decision, and a replay or amend places them as
   recorded under their ids. The sketch's hash covers wires, 3D constraints and options. The golden fingerprint lists a
   sketch's wires and 3D constraints when it has any.
 - **Refused for now:** points as `{x, y, z}` and coordinates as expressions; the display options of `sketch.options`
   and its read form (`sketch.inspect` reads the options); `planar_dof`, `wires_solve` and `profiles_3d`.
 - **Tests:** `tests/sketch-3d.test.ts` (upstream's oracles for arcs, control splines, joints, refusals, delete, inspect,
-  amend and cold replay), the recording `tests/sessions/sketch-3d`, hostile-params seeds for every new command.
+  amend and cold replay), `tests/ui-sketch-3d.test.ts` (the toolbar, picking, Delete, control polygons, the grid), the recording `tests/sessions/sketch-3d`, hostile-params seeds for every new command.
 
 ## Unreleased: appearances (steps AP1 to AP3), ported from b01cd951 (2026-12-20)
 

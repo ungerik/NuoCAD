@@ -23,6 +23,8 @@ import type { SketchView } from "../../ops/cadops";
 import { pickKey } from "../../sketch/profiles";
 import { ORIGIN } from "../../sketch/model";
 import { curvePolyline, pickSketch, profileAt } from "../../sketch/geom";
+import { isWireId, wireBounds } from "../sketch/wires";
+import { gridShownIn } from "../sketch/grid";
 import { SketchOverlay, sketchSelAt, startDimensionEdit, switchDimensionEdit } from "../sketch/SketchOverlay";
 import { editPatternOf, patternDialogClick, patternDialogPicks, patternOfEntity } from "../sketch/patterns";
 import { sketchMoveClick, sketchMoveHover } from "../sketch/moveDialog";
@@ -315,6 +317,7 @@ function sceneBounds(only?: ReadonlySet<string>): { min: V3; max: V3 } | null {
       const f = k.frame;
       box.expandByPoint(new THREE.Vector3(f.origin[0] + p.pos[0] * f.xDir[0] + p.pos[1] * f.yDir[0], f.origin[1] + p.pos[0] * f.xDir[1] + p.pos[1] * f.yDir[1], f.origin[2] + p.pos[0] * f.xDir[2] + p.pos[1] * f.yDir[2]));
     }
+    for (const q of wireBounds(k)) box.expandByPoint(new THREE.Vector3(...q));
   }
   return box.isEmpty() ? null : { min: box.min.toArray() as unknown as V3, max: box.max.toArray() as unknown as V3 };
 }
@@ -432,7 +435,7 @@ export function Viewport() {
   const showOrigin = useStore((s) => s.showOrigin);
   const visualStyle = useViewSettings((v) => v.visualStyle);
   const showGrid = useViewSettings((v) => v.showGrid);
-  const sketchGridOn = useStore((s) => !s.snapshot?.state.activeSketch || !s.hiddenGrid.has(s.snapshot.state.activeSketch));
+  const sketchGridOn = useStore((s) => !s.snapshot?.state.activeSketch || gridShownIn(s, s.snapshot.state.activeSketch));
   const status = useStore((s) => s.status);
   const lookReq = useStore((s) => s.lookAtSketch);
   const fitReq = useStore((s) => s.fitRequest);
@@ -840,7 +843,8 @@ export function Viewport() {
       if (hit && !s.selection.some((q) => sameSel(q, hit))) s.select(hit);
       const chosen = useStore.getState().selection.filter((q) => q.kind === "skpoint" || q.kind === "skcurve" || q.kind === "skcons");
       const ids = chosen.flatMap((q) => ("id" in q && q.id !== ORIGIN ? [q.id] : []));
-      const curves = chosen.flatMap((q) => (q.kind === "skcurve" ? [q.id] : []));
+      // A 3D curve has no Normal/Construction (upstream's wires carry no line type).
+      const curves = chosen.flatMap((q) => (q.kind === "skcurve" && !(sk && isWireId(sk, q.id)) ? [q.id] : []));
       // Linked curves and points among them: Break Link makes them normal geometry (context_menu.rs:1321).
       const linkedIds = chosen.flatMap((q) => (q.kind === "skcurve" && sk?.curves.find((c) => c.id === q.id)?.link !== undefined) || (q.kind === "skpoint" && sk?.points.find((x) => x.id === q.id)?.link !== undefined) ? [(q as { id: string }).id] : []);
       const dim = chosen.length === 1 && chosen[0]!.kind === "skcons" && sk?.constraints.find((c) => c.id === (chosen[0] as { id: string }).id && "value" in c.kind) ? (chosen[0] as { id: string }).id : null;

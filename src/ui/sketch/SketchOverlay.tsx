@@ -17,9 +17,10 @@ import { prefs, usePrefs, type Prefs } from "../prefs";
 import { useStore, type Sel } from "../store";
 import { FIXED } from "../theme";
 import { camera, halfHeight } from "../viewport/camera";
-import { view } from "../viewport/view";
+import { toScreen, view } from "../viewport/view";
 import { conflictHeld, glyphEntities, glyphLabel, glyphLook, layoutDimensions, layoutGlyphs, pickAnnotation, type DimView, type Glyph } from "./annotate";
 import { LooseEndMarkers } from "./LooseEnds";
+import { controlPolygons, drawnPoints, pickWire } from "./wires";
 import { asModel, curvePolyline, pickSketch, pointAt, standalonePoints } from "../../sketch/geom";
 import { lineMidpoint, lineMidpointAt } from "./midpoints";
 import { draftView } from "./draft";
@@ -55,7 +56,10 @@ export function sketchSelAt(sk: SketchView, x: number, y: number, opts: { midpoi
   const text = a !== null && dims.some((d) => d.id === a);
   // With Projected Geometries off, hidden linked geometry is not picked (upstream dialogs.rs SnapPoints.takes).
   const skipLinked = hidesLinked(sk);
-  const hit = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
+  // A 3D curve or point (wires.ts) is picked as the sketch's own: a 3D point beats a curve, a planar point beats both.
+  const flat = pickSketch(sk, projector(sk), x, y, { preferMovable: true, skipLinked });
+  const spatial = flat?.kind === "point" ? null : pickWire(sk, toScreen, x, y);
+  const hit = spatial && (spatial.kind === "point" || !flat) ? spatial : flat;
   // The midpoint wins over a point held there, not over a point nearer the pointer: on a line a few pixels long its
   // ends lie within the midpoint's reach and must stay pickable.
   const at = hit?.kind === "point" ? pointAt(sk, hit.id) : null;
@@ -451,6 +455,7 @@ export function SketchOverlay() {
             </g>
           );
         })}
+        <WireMarks sk={sk} lit={(id) => lit({ kind: "skpoint", id })} hovered={(id) => hovered({ kind: "skpoint", id })} />
         <LooseEndMarkers sk={sk} project={p} />
         {dims.map((d) => {
           const sel = { kind: "skcons" as const, id: d.id };
@@ -529,5 +534,34 @@ export function SketchOverlay() {
         />
       )}
     </>
+  );
+}
+
+/** The open sketch's 3D curves over the view (sketch3d.rs show at b01cd951): each control point spline's control
+ *  polygon dashed 1 px in rubber_band, then every drawn point as a 6 px square in sketch_point_free, a selected 3D point
+ *  in the accent colour with the 6 px ring a planar point's selection wears. */
+function WireMarks({ sk, lit, hovered }: { sk: SketchView; lit: (id: string) => boolean; hovered: (id: string) => boolean }) {
+  const polygons = controlPolygons(sk).flatMap((poly) => {
+    const legs = poly.map((q) => toScreen(q));
+    return legs.every((s) => s !== null) ? [legs.map((s) => `${s!.x},${s!.y}`).join(" ")] : [];
+  });
+  return (
+    <g className="sketch-wires">
+      {polygons.map((pts, i) => (
+        <polyline key={`c${i}`} points={pts} fill="none" stroke="var(--rubber_band)" strokeWidth={1} strokeDasharray="4 3" />
+      ))}
+      {drawnPoints(sk).map(({ wire, index, at }) => {
+        const s = toScreen(at);
+        if (!s) return null;
+        const on = lit(wire);
+        const ring = on ? FIXED.sel_edge : hovered(wire) ? FIXED.hover_profile_edge : null;
+        return (
+          <g key={`${wire}:${index}`} data-wire={wire}>
+            <rect x={s.x - 3} y={s.y - 3} width={6} height={6} fill={on ? "var(--accent)" : "var(--sketch_point_free)"} />
+            {ring && <circle cx={s.x} cy={s.y} r={6} fill="none" stroke={ring} strokeWidth={2} />}
+          </g>
+        );
+      })}
+    </g>
   );
 }

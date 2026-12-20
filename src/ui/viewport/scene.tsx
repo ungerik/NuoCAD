@@ -508,6 +508,14 @@ export function Sketch({ sketch, active, lit }: { sketch: SketchView; active: bo
       const key = lit?.hover === c.id ? "hover" : lit?.selected.has(c.id) ? "selected" : failing ?? projected ?? (c.construction ? "construction" : !active || determined.has(c.id) || sketch.report.dof === 0 ? "fixed" : "free");
       add(key, poly);
     }
+    // 3D curves (wires.ts): world points already, drawn as the sketch's own lines (view.rs sketch_lines at b01cd951),
+    // in `sketch` while it is edited and `sketch_fixed` once finished; a 3D point has no line.
+    for (const w of sketch.wires ?? []) {
+      const key = lit?.hover === w.id ? "hover" : lit?.selected.has(w.id) ? "selected" : active ? "free" : "fixed";
+      const segs = style.get(key) ?? [];
+      for (let i = 1; i < w.pts.length; i++) segs.push(...w.pts[i - 1]!, ...w.pts[i]!);
+      style.set(key, segs);
+    }
     const minor = gridStep(halfHeight(camera.get())).minor;
     const lines: LineSegments2[] = [];
     const styles: Record<string, { color: string; width: number; dashed?: { dash: number; gap: number } }> = {

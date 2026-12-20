@@ -313,6 +313,14 @@ export async function start(id: string): Promise<void> {
       if (sketching) return s.say("Create Sketch: finish the open sketch first (Finish Sketch)", true);
       s.openDialog({ kind: "createSketch" });
       return;
+    case "sketch.create3d": {
+      // 3D Sketch has no plane to pick (lib.rs start at b01cd951, #19426): the sketch opens at once and the view stays.
+      // Upstream starts 3D Line in it; the 3D tools are step W3 of docs/plans/2026-12-18-3d-sketches.md.
+      if (sketching) return s.say("3D Sketch: finish the open sketch first (Finish Sketch)", true);
+      const r = await s.mutate({ op: "execute", id: "sketch.create3d", params: {} }, "a 3D sketch");
+      if (r.ok) applyGridChoice(r.result.feature);
+      return;
+    }
     case "sketch.finish":
       await finishSketch();
       return;

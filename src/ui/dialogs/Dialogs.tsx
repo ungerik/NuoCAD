@@ -25,7 +25,7 @@ import { AppearanceDialog } from "./AppearanceDialog";
 import { HoleDialog } from "./HoleDialog";
 import { CanvasPointsDialog, EditCanvasDialog, InsertCanvasDialog, TraceRegionDialog } from "./CanvasDialogs";
 import { chooseLineType, useDrawingLineType } from "../sketch/lineType";
-import { chooseSketchGrid } from "../sketch/grid";
+import { chooseSketchGrid, gridShownIn } from "../sketch/grid";
 import { Icon } from "../icons/Icon";
 import { useDialogFocus, WINDOW_CLASS } from "../shell/focus";
 import { lineTypeParams } from "../sketch/reference";
@@ -790,7 +790,7 @@ export function SketchPalette() {
   const replaying = useStore((s) => s.replay !== null);
   const active = snap?.state.activeSketch;
   const projectedHidden = useStore((s) => (active ? s.hiddenProjected.has(active) : false));
-  const gridShown = useStore((s) => (active ? !s.hiddenGrid.has(active) : true));
+  const gridShown = useStore((s) => (active ? gridShownIn(s, active) : true));
   if (!active) return null;
   const sk = snap.sketches.find((k) => k.stepId === active);
   const status = sketchStatus(sk ?? null);
@@ -811,6 +811,10 @@ export function SketchPalette() {
           Sketch Grid
           <input type="checkbox" checked={gridShown} onChange={(e) => chooseSketchGrid(e.target.checked)} />
         </label>
+        <label title="3D Sketch: curves and points may leave the sketch's plane (sketch.options sketch_3d)">
+          3D Sketch
+          <input type="checkbox" checked={sk?.options?.three_d === true} disabled={replaying || !sk} onChange={(e) => void setSketch3d(active, e.target.checked)} />
+        </label>
         <button className="btn" style={{ alignSelf: "flex-start" }} onClick={() => useStore.getState().requestLookAtSketch()}>
           Look At
         </button>
@@ -826,6 +830,12 @@ export function SketchPalette() {
       </div>
     </div>
   );
+}
+
+/** The palette's 3D Sketch box (sketch_palette.rs TOGGLES "sketch_3d"): the open sketch's option, set by a step, so it
+ *  is undone like any edit. */
+async function setSketch3d(sketch: string, on: boolean): Promise<void> {
+  await useStore.getState().mutate({ op: "sketch.edit", command: "sketch.options", params: { sketch_3d: on, sketch } }, on ? "turn on 3D Sketch" : "turn off 3D Sketch");
 }
 
 /** The palette's Line Type row (sketch_palette.rs show): four 36 × 28 icon buttons, Normal, Construction, Centerline,
