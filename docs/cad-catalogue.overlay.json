@@ -2304,11 +2304,13 @@
       "effects": "mutating",
       "batchable": true,
       "supportedVariants": [
-        "deletes a non-root component with its descendants, bodies, sketches, canvases and features"
+        "deletes a non-root component with its descendants, bodies, sketches, canvases and features",
+        "keeps in the history the steps of the deleted tree that a step outside it still uses (reference counting, recounted on every replay), and returns kept, users and a warning naming those components",
+        "deletes an import (file.insert_step) or extension step with its component when everything it generated lies in that tree, or keeps it whole while another component uses it"
       ],
       "rejectedModes": [
         "deleting the root component",
-        "deleting a component from which a body still living outside was transferred"
+        "deleting a component that holds some, but not all, of the steps an owner step outside it generated"
       ],
       "dependencies": [],
       "paramsSchema": {
@@ -3242,9 +3244,10 @@
       "batchable": true,
       "supportedVariants": [
         "moves one or more features (by step id or feature name) and their produced bodies to a target component",
-        "refuses moves that would split references across components"
+        "a reference across components is no reason to refuse: step ids survive the move"
       ],
       "rejectedModes": [
+        "moving a join, cut, emboss, engrave or hole that names no targets (and no picked face) away from the bodies it works on",
         "moving a recorded body transfer (component.move_bodies)",
         "moving a feature whose body was transferred via component.move_bodies",
         "moving between differently-placed or multi-placed components"
