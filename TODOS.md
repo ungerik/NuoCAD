@@ -139,8 +139,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   part number that follows the parameters), which waits for parameters (P1); `cache_level` (how hard a save
   compresses). The STEP header (author, organization, description) came with the STEP export (2026-12-20, as
   upstream's); the product data (part number, project, revision) upstream does not write, a candidate in the plan's
-  "Design properties in exports". `also_export` (Also save as) is done (2026-12-20) for STL and 3MF; STEP joins it
-  now that the STEP export is on `main`.
+  "Design properties in exports". `also_export` (Also save as) is done (2026-12-20) for STL, 3MF and
+  STEP.
 - **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
   weighs each candidate (the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
   not to add) with its cost.

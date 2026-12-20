@@ -19,20 +19,23 @@ export function pathRefused(id: string, path: string): ErrorBase {
   };
 }
 
-/** The exports a host writes to a path, with the file extensions each writes (lower case) and the format an extension
- *  picks when the call names none (upstream file.export: the extension decides). */
-export const PATH_EXPORTS: Readonly<Record<string, { readonly extensions: Readonly<Record<string, string | null>>; readonly what: string }>> = {
-  "file.save_mesh": { extensions: { ".stl": "stl", ".3mf": "3mf" }, what: "an STL (.stl) or 3MF (.3mf) file" },
-  "sketch.export_dxf": { extensions: { ".dxf": null }, what: "a DXF file (.dxf)" },
+/** The exports a host writes to a path, with the file extensions each writes (lower case), the format an extension
+ *  picks when the call names none (upstream file.export: the extension decides), and whether the export's `name` comes
+ *  from the file stem when the call gives none (upstream: the path's file stem names the solid or product). */
+export const PATH_EXPORTS: Readonly<Record<string, { readonly extensions: Readonly<Record<string, string | null>>; readonly what: string; readonly stemName: boolean }>> = {
+  "file.save_mesh": { extensions: { ".stl": "stl", ".3mf": "3mf" }, what: "an STL (.stl) or 3MF (.3mf) file", stemName: true },
+  "sketch.export_dxf": { extensions: { ".dxf": null }, what: "a DXF file (.dxf)", stemName: false },
+  "file.export_step": { extensions: { ".step": null, ".stp": null }, what: "a STEP file (.step or .stp)", stemName: true },
 };
 
-/** The file an export's result holds, as bytes: a mesh's `data` (base64 or text), a DXF's text. Null when `value` is not
- *  such a result. */
+/** The file an export's result holds, as bytes: a mesh's `data` (base64 or text), a DXF's or a STEP file's text. Null
+ *  when `value` is not such a result. */
 export function exportedBytes(id: string, value: unknown): Uint8Array | null {
   const v = value as Record<string, unknown> | null;
   if (v === null || typeof v !== "object") return null;
   if (id === "file.save_mesh" && typeof v["data"] === "string") return v["encoding"] === "base64" ? fromBase64(v["data"]) : new TextEncoder().encode(v["data"]);
   if (id === "sketch.export_dxf" && typeof v["dxf"] === "string") return new TextEncoder().encode(v["dxf"]);
+  if (id === "file.export_step" && typeof v["data"] === "string") return new TextEncoder().encode(v["data"]);
   return null;
 }
 

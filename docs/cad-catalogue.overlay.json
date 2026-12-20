@@ -4661,10 +4661,10 @@
         "name (the product's name, for the path's file stem)",
         "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)",
         "product data: part number, description and revision from the design's or the one component's properties (NuoCAD's)",
-        "surface bodies as named surface models"
+        "surface bodies as named surface models",
+        "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
         "structure: products (a product per body)",
         "face_names, persistent_face_names (named faces)",
         "stamp (the provenance stamp waits for file.verify_export)",
@@ -4677,9 +4677,19 @@
         "additionalProperties": false,
         "properties": {
           "path": {
-            "const": null,
-            "x-kind": "literal",
-            "description": "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Export › STEP…)"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-kind": "text",
+                "description": "the file to write: only through the `file` tool of a host that writes files (nuocad-mcp, inside its directory; an existing file is replaced); `read` returns the file instead and refuses a path; null is absent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           },
           "bodies": {
             "anyOf": [

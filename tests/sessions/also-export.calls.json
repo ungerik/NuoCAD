@@ -1,5 +1,5 @@
 {
-  "description": "Also save as and export paths (upstream also_export, b01cd9515700; M4's MCP host writing exports): a block whose design properties tick STEP and STL in any case and twice, saved lower case in upstream's order and read back; a list with a word that is no format and a bare word refused, leaving the list as it was; 3MF added beside the project in one call; the list emptied, which removes it; undo and redo of that; an STL and a DXF read with a path refused (the core writes no files: a host's file tool takes the path), and the same reads with path null answering the file.",
+  "description": "Also save as and export paths (upstream also_export, b01cd9515700; M4's MCP host writing exports): a block whose design properties tick STEP and STL in any case and twice, saved lower case in upstream's order and read back; a list with a word that is no format and a bare word refused, leaving the list as it was; 3MF added beside the project in one call; the list emptied, which removes it; undo and redo of that; an STL, a DXF and a STEP read with a path refused (the core writes no files: a host's file tool takes the path), and the same reads with path null answering the file.",
   "calls": [
     { "intent": "the block's sketch", "call": { "op": "sketch.create", "params": { "plane": "XY" } } },
     { "intent": "the block outline", "call": { "op": "sketch.edit", "command": "sketch.rectangle.two_point", "params": { "p0": [0, 0], "p1": [40, 30] } } },
@@ -19,6 +19,8 @@
     { "intent": "an STL read with a path: the core writes no files", "read": "file.save_mesh", "params": { "path": "block.stl" }, "refused": "BadParams" },
     { "intent": "with path null it answers the file", "read": "file.save_mesh", "params": { "path": null }, "expect": { "format": "StlBinary", "name": "Block" } },
     { "intent": "a DXF read with a path", "read": "sketch.export_dxf", "params": { "sketch": "$0", "path": "outline.dxf" }, "refused": "BadParams" },
-    { "intent": "with path null", "read": "sketch.export_dxf", "params": { "sketch": "$0", "path": null }, "expect": { "entities": 4 } }
+    { "intent": "with path null", "read": "sketch.export_dxf", "params": { "sketch": "$0", "path": null }, "expect": { "entities": 4 } },
+    { "intent": "a STEP read with a path", "read": "file.export_step", "params": { "path": "block.step" }, "refused": "BadParams" },
+    { "intent": "with path null it answers the STEP text", "read": "file.export_step", "params": { "path": null }, "expect": { "format": "Step", "name": "Block" } }
   ]
 }

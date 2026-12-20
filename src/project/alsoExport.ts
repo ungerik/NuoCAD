@@ -18,7 +18,6 @@
 
 import { alsoExportOf, type AlsoExportFormat, type Metadata } from "../ops/metadata.js";
 import { exportedBytes } from "../ops/exportPath.js";
-import { REGISTRY } from "../ops/commands/index.js";
 import type { RequirementRow } from "../ops/requirements.js";
 import { isUnmet } from "../ops/requirements.js";
 import { addEvidence, evidenceFile, type ExportEvidence } from "./evidence.js";
@@ -78,11 +77,6 @@ export async function makeAlsoExports(formats: readonly AlsoExportFormat[], desi
   for (const format of formats) {
     const how = ALSO_EXPORT_READS[format];
     const file = siblingName(design, format);
-    // STEP is a format the property takes (upstream's three) before this build has its export: said, not an unknown id.
-    if (!REGISTRY.has(how.id)) {
-      out.push({ format, name: file, error: `this build cannot export ${format.toUpperCase()} yet (${how.id} is not ported)` });
-      continue;
-    }
     const params = how.params(name);
     const r = await read(how.id, params);
     if (!r.ok) {

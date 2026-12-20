@@ -11,11 +11,12 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
 `docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Exports written to files", owner's decisions 39 to 41).
 
 - **Exports to a path from the MCP server (`src/mcp/files.ts`, `src/mcp/tools.ts`, `src/ops/exportPath.ts`):**
-  - `nodeFileHandlers` (served by `nuocad-mcp`) writes `file.save_mesh` and `sketch.export_dxf` to a `path` inside its
-    root. The calls go through the `file` tool, whose annotations say it writes files. `read` keeps returning the file
+  - `nodeFileHandlers` (served by `nuocad-mcp`) writes `file.save_mesh`, `sketch.export_dxf` and `file.export_step` to
+    a `path` inside its root. The calls go through the `file` tool, whose annotations say it writes files. `read` keeps returning the file
     and refuses a path, naming the file tool.
   - The extension picks the format when none is given (`.stl`, `.3mf`), and a format that disagrees with it is refused.
-    The solid's name defaults to the file stem, as upstream's `file.export` names it.
+    A STEP file is `.step` or `.stp`. The solid's (a STEP file's product's) name defaults to the file stem, as
+    upstream's `file.export` names it.
   - An existing file is replaced by one rename. The design's own file, a folder, another extension and a path outside
     the root are refused.
   - Each file leaves an export record (`evidence.jsonl`) kept with the design and written at the next `file.save`. A
@@ -25,7 +26,7 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
 - **Also save as (`src/project/alsoExport.ts`, `src/ops/metadata.ts`, `src/ops/commands/file.ts`):**
   - `document.metadata.set` takes `also_export` as upstream checks it: a list of `stl`, `3mf` and `step` in any case,
     saved lower case and once each, in that order. `null` or `[]` removes it.
-  - Every save then writes `part.stl` and `part.3mf` beside `part.nuocad` (`rev 1.2.nuocad` gives `rev 1.2.stl`). Each
+  - Every save then writes `part.stl`, `part.3mf` and `part.step` beside `part.nuocad` (`rev 1.2.nuocad` gives `rev 1.2.stl`). Each
     file comes from its export read with default options, at the revision the save wrote.
   - A failed file is reported and never fails the save. A design with no body writes none (upstream).
   - NuoCAD's adaptations (owner, 2026-12-20): a requirement that is not met skips the file and gives the export's
@@ -44,9 +45,9 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
   - The MCP server runs `file.save` calls one after another, so the later design is the one left on disk.
   - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
     names the change.
-- **Not yet:** STEP in Also save as and in the file tool, until the STEP export (`file.export_step`) is on `main`.
-  Until then a ticked STEP is reported as "this build cannot export STEP yet", and the other formats are written.
-  Upstream's refusal to replace a file the design links has nothing to apply to until linked designs exist (A3).
+- **STEP** (`file.export_step`, step X1 in the entry below) is written both ways once it reached `main`: to a `.step` or
+  `.stp` path through the file tool, and as Also save as STEP.
+- **Not yet:** upstream's refusal to replace a file the design links has nothing to apply to until linked designs exist (A3).
 - **Tests:** `tests/mcp-export-paths.test.ts`, `tests/ui-also-export.test.ts`, `tests/design-properties.test.ts`;
   recorded session `tests/sessions/also-export`.
 

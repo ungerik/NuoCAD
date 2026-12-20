@@ -1,5 +1,5 @@
 // The MCP host writing exports (step M4's open item in docs/plans/2026-11-18-extensions-mesh-assemblies.md) and Also save
-// as (upstream also_export): nuocad-mcp's file tool takes file.save_mesh and sketch.export_dxf with a `path` and writes
+// as (upstream also_export): nuocad-mcp's file tool takes file.save_mesh, sketch.export_dxf and file.export_step with a `path` and writes
 // the file inside its directory, with an export record kept with the design; file.save writes the design's Also save as
 // files beside it, their records in the design file it writes. Each case runs the tools over the plate session copied to
 // a temp directory, as tests/mcp-extensions.test.ts's file tool cases do.
@@ -138,6 +138,30 @@ describe("exports written by the MCP host", () => {
     expect(same.isError, JSON.stringify(same.structured)).toBeFalsy();
   });
 
+  // A STEP file goes the same way: the read's STEP text written to a .step or .stp file, the product named after the file
+  // stem (upstream file.export), its record kept; another extension is refused, and so is a path given to `read`.
+  it("writes a STEP file to a path, the product named after the file", async () => {
+    const { dir, tools, ctx, revision } = await plate();
+    const rev = await revision();
+    const r = await callTool(tools, "file", { id: "file.export_step", params: { path: "Bracket.STP" } }, ctx);
+    expect(r.isError, JSON.stringify(r.structured)).toBeFalsy();
+    const written = new Uint8Array(fs.readFileSync(path.join(dir, "Bracket.STP")));
+    expect(r.structured).toMatchObject({ format: "Step", name: "Bracket", path: "Bracket.STP", bytes: written.length, sha256: sha256Bytes(written), evidence: "x1", revision: rev });
+    expect(r.structured).not.toHaveProperty("data");
+    const text = new TextDecoder().decode(written);
+    expect(text).toMatch(/^ISO-10303-21;/);
+    expect(text).toContain("FILE_NAME('Bracket.step'");
+    // The same file the read gives with that name.
+    const read = await callTool(tools, "read", { id: "file.export_step", params: { name: "Bracket" } }, ctx);
+    expect((read.structured as { value: { data: string } }).value.data).toBe(text);
+    // A name given wins over the stem.
+    const named = await callTool(tools, "file", { id: "file.export_step", params: { path: "plate.step", name: "Plate A" } }, ctx);
+    expect(named.structured).toMatchObject({ name: "Plate A", path: "plate.step", evidence: "x2" });
+    expect((await callTool(tools, "file", { id: "file.export_step", params: { path: "plate.iges" } }, ctx)).structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("a STEP file (.step or .stp)") } });
+    expect((await callTool(tools, "read", { id: "file.export_step", params: { path: "plate.step" } }, ctx)).structured).toMatchObject({ error: { code: "BadParams", context: { pointer: "/params/path" } } });
+    expect(fs.existsSync(path.join(dir, "plate.iges"))).toBe(false);
+  });
+
   // Value: protects=an export its read refuses writes no file and no record; with proceed the record lists the unmet requirement; fails_when=file written before the gate, or requirements_unmet dropped; why_new=only path refusals tested; seam=none; no_claim=a state read at a later revision
   // The export's own refusal (a requirement not met) reaches the agent through the file tool, nothing written; saying
   // `proceed` writes the file, and its record names the requirement it went out with unmet, as the app's exports do.
@@ -176,7 +200,8 @@ describe("exports written by the MCP host", () => {
     const { listTools } = await import("../src/lib/mcp.js");
     const listed = await listTools(tools, ctx);
     const file = listed.find((t) => t.name === "file")!;
-    expect(file.description).toMatch(/write an export to a file \((file\.save_mesh|sketch\.export_dxf), (file\.save_mesh|sketch\.export_dxf) with `path`/);
+    const exports = /write an export to a file \(([^)]*?) with `path`/.exec(file.description ?? "")?.[1]?.split(", ").sort();
+    expect(exports).toEqual(["file.export_step", "file.save_mesh", "sketch.export_dxf"]);
     expect(file.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
   });
 });
@@ -218,14 +243,21 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(fs.existsSync(path.join(dir, "rev 1.2.stl"))).toBe(true);
   });
 
-  // STEP is one of upstream's three formats, so the property takes it, but file.export_step is not ported yet: the row
-  // says so and the other formats are still written. (When the STEP export lands, this test writes plate.step instead.)
-  it("says STEP cannot be exported yet, writing the other formats", async () => {
-    const { dir, tools, ctx } = await plate();
+  // Also save as STEP writes plate.step beside plate.nuocad, the product named after the design file's stem (upstream
+  // takes it from the path), with its record in the design file the same save writes.
+  it("writes a STEP file beside the design with its record", async () => {
+    const { dir, file, tools, ctx, revision } = await plate();
+    const rev = await revision();
     const r = await callTool(tools, "file", { id: "file.save", params: { also_export: ["step", "stl"] } }, ctx);
-    expect(r.structured).toMatchObject({ also_exported: [{ format: "stl", path: "plate.stl" }, { format: "step", path: "plate.step", error: "this build cannot export STEP yet (file.export_step is not ported)" }] });
-    expect(fs.existsSync(path.join(dir, "plate.stl"))).toBe(true);
-    expect(fs.existsSync(path.join(dir, "plate.step"))).toBe(false);
+    expect(r.structured).toMatchObject({ also_exported: [{ format: "stl", path: "plate.stl", evidence: "x1" }, { format: "step", path: "plate.step", evidence: "x2" }] });
+    expect(r.structured).not.toHaveProperty("also_exported.1.error");
+    const step = new Uint8Array(fs.readFileSync(path.join(dir, "plate.step")));
+    expect(new TextDecoder().decode(step)).toContain("FILE_NAME('plate.step'");
+    const { records } = recordsIn(file);
+    expect(records.map((x) => [x.command, x.rev, x.params, x.files[0]!.name, x.files[0]!.sha256])).toEqual([
+      ["file.save_mesh", rev, { format: "stl", name: "plate", path: "plate.stl" }, "plate.stl", sha256Bytes(new Uint8Array(fs.readFileSync(path.join(dir, "plate.stl"))))],
+      ["file.export_step", rev, { name: "plate", path: "plate.step" }, "plate.step", sha256Bytes(step)],
+    ]);
   });
 
   // A requirement not met skips the files with the export's refusal as the reason (owner, 2026-12-20): the design is

@@ -5,9 +5,11 @@
 // AP242 with millimetres; the header carries the design's author, organization and description (src/ops/step.ts).
 //
 // Where NuoCAD differs:
-// - The core writes no files, so it is a read (no log entry), as file.save_mesh is: `path` is refused and the file comes
-//   back as `data`, its text, which the app saves (File › Export › STEP…). With no path to name the file, `name` gives
-//   the product's name and the header's file name (upstream: the path's file stem).
+// - The core writes no files, so it is a read (no log entry), as file.save_mesh is: the file comes back as `data`, its
+//   text, which the app saves (File › Export › STEP…). A `path` is refused here; a host that writes files takes it
+//   through its `file` tool (src/mcp/files.ts: nuocad-mcp writes the file inside its directory, the product's name from
+//   the file stem, as upstream). With no path to name the file, `name` gives the product's name and the header's file
+//   name (upstream: the path's file stem).
 // - OCCT writes the entities (STEPCAFControl_Writer), not upstream's own writer: no colours (NuoCAD's bodies have none),
 //   layers or materials, and the solid's order is the design's.
 // - Not ported: `structure: products` (a product per body), face names and persistent face names, the provenance stamp
@@ -30,13 +32,14 @@ import { ROOT_COMPONENT } from "../../log/document.js";
 import { AUTHOR, DESCRIPTION, ORGANIZATION, PART_NUMBER, PROJECT, REVISION, textOf, utcTime } from "../metadata.js";
 import { partText } from "../partprops.js";
 import { defineCommand } from "../registry.js";
-import { array, flag, integer, literal, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
+import { array, flag, integer, nullable, object, oneOf, optional, string, text, type Infer } from "../schema.js";
 import { withProductData, withStepHeader } from "../step.js";
+import { EXPORT_PATH, pathRefused } from "../exportPath.js";
 
 const ID = "file.export_step";
 
 const params = object({
-  path: optional(literal(null, "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Export › STEP…)")),
+  path: optional(nullable(text(1000, EXPORT_PATH))),
   bodies: optional(nullable(array(text(), { max: 10_000 }, "the bodies to export, by name (default: every body), each a named solid of the one product"))),
   name: optional(nullable(text(200, "the product's name and the file name the header gives (`<name>.step`), as the path's file stem would give them; default the component's name when every body is in one component, else the design's project, else the one body's name, else \"design\""))),
   proceed: optional(nullable(flag("true: export although a requirement fails, conflicts or is unknown (ask the user first); without it such an export writes nothing and lists them (requirements_not_met)"))),
@@ -62,9 +65,8 @@ export const fileExportStep = defineCommand({
   summary: "The bodies as a STEP file (AP242, mm), each a named solid of one product, the header from the design properties, returned for the caller to save; refused while a step does not build.",
   params,
   result,
-  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's or the one component's properties (NuoCAD's)", "surface bodies as named surface models"],
+  supported: ["bodies (default all)", "name (the product's name, for the path's file stem)", "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)", "product data: part number, description and revision from the design's or the one component's properties (NuoCAD's)", "surface bodies as named surface models", "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"],
   rejected: [
-    "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
     "structure: products (a product per body)",
     "face_names, persistent_face_names (named faces)",
     "stamp (the provenance stamp waits for file.verify_export)",
@@ -72,6 +74,8 @@ export const fileExportStep = defineCommand({
     "writer: cadmpeg",
   ],
   read: (p, doc) => {
+    // Checked here, not in `check`: the host's file tool checks the same params before it runs this read without them.
+    if (typeof p.path === "string") return fail(pathRefused(ID, p.path));
     // The gate answers before the bodies are looked up, as file.save_mesh's does.
     const intents = new Map(doc.folded.steps.map((s) => [s.stepId, s.intent]));
     const gate = exportGateError(doc.state.steps.map((s) => ({ stepId: s.stepId, command: s.command, status: s.status, intent: intents.get(s.stepId) ?? "" })), ID);

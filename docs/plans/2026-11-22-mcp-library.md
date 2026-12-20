@@ -91,7 +91,7 @@ the parts below talk to the runtime through the protocol only, so stage 2 enrich
   as one) and `owner`/`local`. The tests: `tests/extensions.test.ts`, `tests/mcp-extensions.test.ts` (the extension half
   of "Testing").
 - **Built 2026-12-20, exports to a path:** the `file` tool also takes a read-only export whose handler the host passes
-  in `files` (`nodeFileHandlers` holds `file.save_mesh` and `sketch.export_dxf`): the read runs without `path` and the
+  in `files` (`nodeFileHandlers` holds `file.save_mesh`, `sketch.export_dxf` and `file.export_step`): the read runs without `path` and the
   handler writes its file inside the root, with an export record kept with the design. `read` refuses a path for such a
   command, naming the file tool, so its `readOnlyHint` stays true. `file.save` takes upstream's `also_export`. The
   extensions plan's "Exports written to files" has the details.

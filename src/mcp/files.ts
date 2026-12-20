@@ -4,7 +4,7 @@
 // file and opens it in the runtime. Every path is resolved inside one directory (`root`), symbolic links followed, so an
 // agent never reads or writes outside it. Node only: nuocad/mcp/server exports it.
 //
-// The exports with a `path` (file.save_mesh, sketch.export_dxf; src/ops/exportPath.ts) run here too, through the file
+// The exports with a `path` (file.save_mesh, sketch.export_dxf, file.export_step; src/ops/exportPath.ts) run here too, through the file
 // tool: the export read runs without the path, and its file is written there, replacing one already there in one rename
 // (upstream file.export), with an export record (src/project/evidence.ts) kept with the design and written into its file
 // at the next file.save, as the app's exports do. file.save also writes the design's Also save as files beside it
@@ -262,14 +262,14 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     const call: Record<string, unknown> = { ...params };
     delete call["path"];
     // The format from the extension when none is given, and a format that disagrees with it refused (upstream: the
-    // extension decides); the solid's name from the file stem, as upstream's.
+    // extension decides); the solid's or product's name from the file stem, as upstream's.
     const byExt = kind.extensions[ext];
     if (byExt != null) {
       const format = typeof call["format"] === "string" ? call["format"].trim().toLowerCase() : null;
       if (format !== null && format !== byExt) return refuse(`${given} is a .${byExt} file, but format is ${String(call["format"])}: give a matching extension or leave format out`, "/format", call["format"]);
       call["format"] = byExt;
-      if (call["name"] == null) call["name"] = [...path.basename(given, path.extname(given))].slice(0, 200).join("").trim() || "design";
     }
+    if (kind.stemName && call["name"] == null) call["name"] = [...path.basename(given, path.extname(given))].slice(0, 200).join("").trim() || "design";
     const design = opened;
     const r = await ctx.read(id, call);
     if (!r.ok) return { structured: null, error: r.error };

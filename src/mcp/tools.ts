@@ -73,7 +73,7 @@ export interface NuocadToolsOptions {
   readonly override?: Partial<Record<DefaultToolName, ToolOverride>>;
   /** Handlers of file-io commands (`file.save`, `doc.open`), by command id: the `file` tool runs them. Without any, the
    *  tool is left out; a file-io command without a handler is hidden from list_commands and describe_command. A handler
-   *  of a read-only export (`file.save_mesh`, `sketch.export_dxf`: nodeFileHandlers has them) lets the file tool write
+   *  of a read-only export (`file.save_mesh`, `sketch.export_dxf`, `file.export_step`: nodeFileHandlers has them) lets the file tool write
    *  its file to a `path`; `read` still returns the file, and refuses a path, naming the file tool. */
   readonly files?: Readonly<Record<string, CommandHandler>>;
   /** Handlers of external commands an extension registered, by command id: the `external` tool runs them. Without any,

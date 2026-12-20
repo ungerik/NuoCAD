@@ -883,11 +883,11 @@ which is what Studio's `src/cad/build/recipes.ts` does with replicad today. It n
 NuoCAD's core writes no files: every export is a read that returns the file. Two places now write one.
 
 - **A host's `file` tool** writes an export to a `path`. `nodeFileHandlers` (`src/mcp/files.ts`, which `nuocad-mcp`
-  serves) holds a handler for `file.save_mesh` and `sketch.export_dxf` (and `file.export_step` once the STEP export is
-  on `main`); `nuocadTools` lets the file tool take a read-only command with such a handler, keeping the tool
+  serves) holds a handler for `file.save_mesh`, `sketch.export_dxf` and `file.export_step` (a `.step` or `.stp` file);
+  `nuocadTools` lets the file tool take a read-only command with such a handler, keeping the tool
   annotations true (`read` stays read-only, `file` is destructive). The read runs without the path; its file is written
   inside the server's root, replacing one there by one rename (upstream's `file.export`). The extension picks the format
-  when none is given and must agree with one that is; the solid's name defaults to the file stem. The design's own file
+  when none is given and must agree with one that is; the solid's (a STEP file's product's) name defaults to the file stem. The design's own file
   and a folder are refused. The export record (naming the path from the root) goes into the open project and reaches
   the disk at the next `file.save`, as the app's do. `read` with a path is refused, naming the file tool (`src/ops/exportPath.ts`).
 - **Also save as** (`also_export`, a design property and a `file.save` param) writes `part.stl`, `part.3mf` or
@@ -900,8 +900,7 @@ NuoCAD's core writes no files: every export is a read that returns the file. Two
   Save, or another design's Open, overtook writes nothing more, and none are written during a replay, which shows
   another design. Design Properties has upstream's three checkboxes.
 
-Left: STEP in Also save as and in the file tool until the STEP export merges (until then a STEP ticked is reported as
-"this build cannot export STEP yet"); upstream's check that an Also save as
+STEP joined both once the STEP export (X1) was on `main`, the same day. Left: upstream's check that an Also save as
 file never replaces a file the design links (NuoCAD has no linked files until A3); an agent's own `proceed` for Also
 save as (upstream has none).
 
