@@ -435,7 +435,6 @@ export function createRelay(options: RelayOptions): Relay {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        waiting.delete(id);
         // Dropped here, so the upper bound's timer goes too.
         const w = waiting.get(id);
         waiting.delete(id);

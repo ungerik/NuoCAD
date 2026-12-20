@@ -327,8 +327,10 @@ function followDesktop(d: DesktopApi, s: ComputeSettings): void {
 {
   const d = desktop();
   if (d) {
+    // Subscribed first: a token moved out of the page's storage at the start changes the settings, and the subscription
+    // then tells the main process the provider and its fields.
+    useCompute.subscribe((n, p) => n.settings !== p.settings && followDesktop(d, n.settings));
     followDesktop(d, computeSettings());
     void d.compute.tokenState().then((t) => useCompute.getState().desktopToken === null && useCompute.setState({ desktopToken: t }));
-    useCompute.subscribe((n, p) => n.settings !== p.settings && followDesktop(d, n.settings));
   }
 }

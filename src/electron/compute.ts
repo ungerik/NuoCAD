@@ -91,23 +91,25 @@ const TOKEN_FILE = "compute-token.json";
 export function createDesktopCompute(o: DesktopComputeOptions): DesktopCompute {
   let config: DesktopComputeConfig = { provider: "none", endpointUrl: "", endpointModel: "", space: "" };
   let token: string | null = null;
-  let tokenLoaded = false;
+  /** The one load of the kept token: every caller waits for it, so none sees the token or `encrypted` before it ends. */
+  let tokenLoad: Promise<void> | null = null;
   let encrypted = false;
   const jobs = new Map<string, AbortController>();
   const owned = new Set<ChildProcess>();
   const file = path.join(o.userData, TOKEN_FILE);
 
   const loadToken = async (): Promise<string> => {
-    if (tokenLoaded) return token ?? "";
-    tokenLoaded = true;
-    encrypted = await o.box.available().catch(() => false);
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown };
-      if (typeof saved.data !== "string") return "";
-      token = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
-    } catch {
-      token = null;
-    }
+    tokenLoad ??= (async () => {
+      encrypted = await o.box.available().catch(() => false);
+      try {
+        const saved = JSON.parse(fs.readFileSync(file, "utf8")) as { data?: unknown; encrypted?: unknown };
+        if (typeof saved.data !== "string") return;
+        token = saved.encrypted === true ? await o.box.decrypt(Buffer.from(saved.data, "base64")) : saved.data;
+      } catch {
+        token = null;
+      }
+    })();
+    await tokenLoad;
     return token ?? "";
   };
   const state = (): TokenState => ({ hasToken: !!token, encrypted });

@@ -4,8 +4,8 @@
 // downloaded, Restart to Update (or, where the app cannot replace itself, the new version's download), and says in the
 // status bar when one is ready.
 //
-// Not offered to agents: an update is the installed app's, not the design's or the view's, and no agent reaches the
-// desktop app before EL6 (TODOS.md).
+// Not offered to agents: an update is the installed app's, not the design's or the view's, and preferences have no MCP
+// tool in either edition (TODOS.md, the electron-edition entry).
 
 import { create } from "zustand";
 import type { DesktopApi, UpdateState } from "../electron/api.js";

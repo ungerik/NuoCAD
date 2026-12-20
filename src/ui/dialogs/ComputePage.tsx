@@ -3,7 +3,7 @@
 // bridge, or in the desktop app's window through the app's own listener, EL6). Tokens are typed into password fields
 // and kept in this browser's storage only; the desktop app keeps its own outside the page.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
 import { DEFAULT_SPACE } from "../../compute/hfSpace";
 import { agentLinkText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
@@ -215,6 +215,9 @@ function DesktopAgentAccess() {
   const server = useAgent((a) => a.server);
   const debugProblem = useAgent((a) => a.debugProblem);
   const [port, setPort] = useState(String(s.agentPort));
+  // The setting changed from elsewhere (Cancel, Restore page defaults, another window): the field shows it, so a later
+  // blur does not put the old port back.
+  useEffect(() => setPort(String(s.agentPort)), [s.agentPort]);
   const [setup, setSetup] = useState<{ text: string; copied: boolean } | null>(null);
   const said = agentLinkText(link);
   const heard = server ? serverText(server) : null;
