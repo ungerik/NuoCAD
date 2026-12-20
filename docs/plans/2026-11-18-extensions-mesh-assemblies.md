@@ -878,8 +878,11 @@ move's `translate`/`origin` as typed), which old logs simply lack.
   checks in `src/ops/cadops.ts` and `src/ops/replay.ts` whose messages named step A2; A2 lifts them
   as upstream has it at `b01cd951`. **Built 2026-12-20:** reads, writes, `component.move_features`
   and `component.delete` below, with `tests/cross-component.test.ts` and the recorded session
-  `tests/sessions/cross-component`. **Waiting for A1:** the frame mapping (every frame is still
-  the identity), the occurrence path and the captured frame. **The STEP case** below was built
+  `tests/sessions/cross-component`. **The frame mapping** (the frames below, the occurrence path and
+  the captured frame) was left for A1, which landed (#80) without it; the owner chose on
+  2026-12-20 to build it in A2's PR (#78) rather than refuse references into placed components
+  meanwhile. Until it lands, a reference into a component placed away from its parent's origin
+  reads the geometry where it was modelled. **The STEP case** below was built
   the same day, after X2 reached `main`. One thing stays refused: `canvas.frame_sketch` into an open sketch of another
   component, which would write that sketch's steps.
   - **Reads:** a sketch on another component's face, a projection of its edges, corners or
@@ -893,9 +896,40 @@ move's `translate`/`origin` as typed), which old logs simply lack.
     (upstream `apply_traced_with`), so placing parts side by side never merges them.
   - **The reference** stays `(stepId, index, role)` where the target component has one
     occurrence; a component placed more than once needs the occurrence path, `(path, stepId,
-    role)` above. A reference written before the second placement has no path; it reads the first
+    role)` above: a list of occurrence ids from the root down, as upstream's `FaceAnchor.path`
+    and `GeoRef::PlacedEdge.path`; an empty or absent path reads the first placement
+    (`component_transform`). A combine refuses to consume a tool whose component is placed more
+    than once, as upstream does, since that would take it from every placement. A reference written before the second placement has no path; it reads the first
     occurrence, and placing a component a second time asks nothing of the references into it
     [recommended, to settle with A1's occurrence ids].
+  - **Frames, as upstream at `b01cd951`** (`crates/doc/src/assembly.rs` `component_transform`,
+    `common_ancestor`, `component_transform_in`; `crates/doc/src/eval.rs`). `W(c)` is a
+    component's world transform through its first placement and its parents' first placements
+    (the root and a component placed nowhere: the identity). Bodies stay in their component's own
+    coordinates; what a step reads from another component is moved into the reading step's
+    component. Each kind of read keeps upstream's rule:
+    - **Live** (`profile_in_frame`, `state_in_frame`): `inv(W(reader)) · W(source)` at every
+      replay, so the read follows both placements. Every read by a step in the root, and every
+      read whose reader is the lowest component holding both (`common_ancestor`), is live: a root
+      bracket on a moved part's face moves with the part.
+    - **Frozen at the pick** (`FaceAnchor.placement`, `capture_sketch_plane_placement`,
+      `Link.sketch_placements`, `PickedPlacement`): a sketch on another component's face, a
+      plane of another component, a projection of another component's geometry, and an extrude's
+      To or From face, made by a step below that ancestor, record the whole source-to-reader
+      transform when made (in the step's recorded decisions) and keep it, so moving either part
+      later leaves the sketch where it was in its own part; the face's own shape stays live.
+    - **The reader's frame captured** (`Feature::profile_frame`, `ReadFrames`): an extrude,
+      revolve, surface extrude or sweep of another component's sketch, made below the ancestor,
+      records its own component's transform relative to the ancestor when made, and again when an
+      amend changes its sketch; replay uses `inv(captured) · live source-in-ancestor`, so the body
+      follows the sketch's component and not its own. Where the step's sources have different
+      ancestors, each is read live.
+    - **Writes:** the tool a step makes (a cut, join, hole, emboss or engrave) and a combine's
+      tool bodies are moved into each target body's component (`ToolFrames::install`,
+      `inv(W(target)) · W(tool)`), live; a hole at sketch points and an emboss with no face build
+      their tool in the sketch's component. A fillet's edges are its body's own, untransformed.
+    - The memo keys of steps that read across components include the transforms (upstream
+      `hash_placement` on a quantised grid), so a move rebuilds what depends on it.
   - **A feature's own frame:** upstream captures the frame of the reading step's component when
     the step is made (`Feature::profile_frame`), so a body built from a sketch of another
     component moves with its own component when the other is moved. A2 takes that rule with the
