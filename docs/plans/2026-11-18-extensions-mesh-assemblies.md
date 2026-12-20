@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, A1 (occurrences) and STEP assemblies built 2026-12-20, A2 (references across components) designed 2026-12-20 (decisions 39 to 41), the rest not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -246,6 +246,25 @@ Numbered after the mesh decisions 42 to 45 above.
     `transform` together (the world position kept). Undo takes a move back as it takes back any
     amend. The placement keys are not what an extension's builder owns, so an imported or
     generated component is moved like any other; its rebuild leaves them alone.
+
+## Decisions (owner, 2026-12-20): references across components (A2)
+
+Asked when STEP import (X2) landed: an import gets a component of its own, so until A2 a part
+modelled elsewhere cannot use the imported faces. The design is "References across components
+(A2)" under "Assemblies".
+
+39. **A2 waits for A1,** as its row says. Building the part that needs no placements first (every
+    component sits once at its parent's origin, so a reference across components is already
+    unambiguous) was offered and declined: A2 is built whole once occurrences exist.
+40. **A step may change a body of another component,** as upstream allows when the body is named
+    (a fillet made in the root on an imported motor's edges, a cut through a placed part,
+    upstream #21156). The body stays in its own component and the step in the one it was made in.
+41. **Deleting a component deletes only the steps nothing outside it uses** (reference counting),
+    and warns, naming the components that still use the rest. The kept steps stay in the deleted
+    component in the history before the delete: from the delete onwards the component and its
+    bodies are gone, while what was built on them keeps its shape and still follows a change to
+    them. Neither refused, nor a conflict, nor a cascade into other components (the three
+    alternatives offered).
 
 ## Decision numbers reserved for open branches (2026-12-20)
 
@@ -836,8 +855,9 @@ move's `translate`/`origin` as typed), which old logs simply lack.
 - **An assembly is components placed in their parents:** each component is placed once or several
   times (occurrences), as upstream has it.
 - **A reference across components** names the placement path with the entity:
-  `(path, stepId, role)`. When the component or the step is gone the reference is a conflict, as
-  any reference that stops resolving is today.
+  `(path, stepId, role)`. When the step is gone (retracted) the reference is a conflict, as any
+  reference that stops resolving is today. Deleting the component keeps the steps others use
+  (decision 41, "References across components (A2)" below).
 - **Placement is rigid** (decision 45, which replaced decision 23's mirrored placement). A
   mirror is upstream's `component.mirror`: the same part placed again where its mirror image
   stands, or a new opposite-hand part. A hinge is a joint and comes later.
@@ -848,6 +868,45 @@ move's `translate`/`origin` as typed), which old logs simply lack.
   Python sidecar) sees where every component is. Recommended: the placement entry's `decided`,
   refreshed by an `amend` in the change's unit. Replay checks the stored transform against the one
   it resolves and raises a conflict when they disagree.
+- **References across components (A2)** (decisions 39 to 41, 2026-12-20). C1 refuses every
+  reference from a step to a body, face, edge, corner or sketch of another component, about forty
+  checks in `src/ops/cadops.ts` and `src/ops/replay.ts` whose messages name step A2; A2 lifts them
+  as upstream has it at `b01cd951`:
+  - **Reads:** a sketch on another component's face, a projection of its edges, corners or
+    sketches, an extrude or revolve of its sketch, an extent up to its face or corner, its body as
+    a kept tool, a canvas anchored to its sketch, emboss and engrave from its sketch. The geometry
+    is moved into the reading step's frame through both components' placements (upstream
+    `profile_in_frame`, `ReadFrames` in `crates/doc/src/eval.rs`).
+  - **Writes** (decision 40): a fillet, chamfer, hole, emboss, engrave, push or pull, combine or
+    extrude that names a body of another component changes that body, which stays in its
+    component. A join or cut that names no target still takes only its own component's bodies
+    (upstream `apply_traced_with`), so placing parts side by side never merges them.
+  - **The reference** stays `(stepId, index, role)` where the target component has one
+    occurrence; a component placed more than once needs the occurrence path, `(path, stepId,
+    role)` above. A reference written before the second placement has no path; it reads the first
+    occurrence, and placing a component a second time asks nothing of the references into it
+    [recommended, to settle with A1's occurrence ids].
+  - **A feature's own frame:** upstream captures the frame of the reading step's component when
+    the step is made (`Feature::profile_frame`), so a body built from a sketch of another
+    component moves with its own component when the other is moved. A2 takes that rule with the
+    resolved transforms below.
+  - **`component.move_features`** no longer refuses a move that splits a reference across
+    components: step ids, and so references, survive the move.
+  - **`component.delete`** (decision 41): the delete keeps every step of the deleted tree that a
+    live step outside it uses, directly or through other kept steps (a STEP body's `file.insert_step`
+    with its `file.import_body`), and deletes the rest from the whole history as C1 does. The
+    count is taken again on every replay, so retracting the last user lets the next replay delete
+    the kept steps too. Kept steps keep their component and run where they stand; at the delete
+    the component, its bodies and sketches leave the design as in C1. The result carries a
+    warning naming each component that uses a kept step and the kept steps. C1's two refusals
+    (a body moved out of the tree, a body outside consumed by a step inside) become kept steps by
+    the same rule. Undoing the delete restores everything. Retracting a step another component
+    uses is unchanged: its users become orphan conflicts.
+  - **The STEP case:** a bracket modelled in the root on an imported motor's face `f3`, filleted
+    along the motor's edges named by their faces, and the import amended to a longer motor: the
+    bracket follows. Lands with a test beside `tests/step-import.test.ts` and a recorded session,
+    and A2 removes the "activate the import's component first" workaround from the STEP docs, the
+    STEP tests and the refusal messages.
 - **A design linked into another** (`component.insert_design`) is how one part kept in a file of
   its own is used in several designs; a part from a library is not a link ("Part libraries").
   With parameters (P1) the link carries values for the linked design's parameters, which is how
@@ -1191,7 +1250,7 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **M5** | Mesh bodies in STEP: a STEP file's tessellated bodies (AP242 `TESSELLATED_SOLID`, `TESSELLATED_SHELL`, `TRIANGULATED_FACE`, read by OCCT with `read.step.tessellated`) imported as mesh bodies by `file.insert_step`; a mesh body exported by `file.export_step` as tessellated geometry beside the B-rep solids (upstream skips mesh bodies); `mesh.convert` as far as the faceted solid and `file.stl_to_step` (decision 44). Checked 2026-12-20 in replicad-opencascadejs 1.2.1: both `read.step.tessellated` and `write.step.tessellated` work, and a mesh reaches the writer as a solid of faces that hold only triangles, read back from a small tessellated STEP that NuoCAD writes (`BRep_Builder`, which makes such a face directly, is not bound). Both statics are on by default (`read.step.tessellated` 1, `write.step.tessellated` 2), so a STEP file's tessellated bodies already reach `readStep` as faces with no surface: M5 must turn them into mesh bodies rather than name their faces. The mesh to shape and back (`meshShape`, `triangulatedMesh` in `src/kernel/replicad.ts`, `src/mesh/step.ts`) is built and tested. **Done** 2026-12-20 (`CHANGELOG.md`): `readStep` turns a tessellated solid or shell into a mesh body or surface named from the file, `writeStep` writes a mesh body as `TESSELLATED_SOLID` (a mesh surface as `TESSELLATED_SHELL`) beside the B-rep solids, and `file.stl_to_step` is a read as `file.export_step` is (the STL an asset, the STEP text returned; `units` required, decision 45). Open: an app command for `file.stl_to_step` (`TODOS.md`) | M3, the STEP import and export (X1, X2) | M |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree. **Done** 2026-12-20 ("Occurrences (A1)", `CHANGELOG.md`): `occurrence.copy`, `.move`, `.ground`, `.reparent`, `.properties`, `component.paste_new` and `component.mirror` ported at `b01cd9515700`, mirroring as upstream's `component.mirror` (decision 46), moves as amends (decision 47), placements drawn and exported in the world, a Placements folder and Move dialog in the browser | C1 | L |
-| **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
+| **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log. Designed 2026-12-20 ("References across components (A2)", decisions 39 to 41): C1's refusals lifted for reads and named writes; the occurrence path where a component is placed twice; the reading step's captured frame; `component.move_features` no longer refused for a split reference; `component.delete` by reference counting with a warning; the STEP bracket case with its test and session, and the "activate the import's component" workaround removed | A1 | M |
 | **A3** | Linked designs with parameter values | A1, P1 | M |
 | **X1** | STEP export (`file.export_step`), upstream's flat structure: one product named after the file, each body a named solid (a surface body a named surface model), AP242 in millimetres, the header from the design properties (author, organization, description) with an empty time stamp so the same design gives the same bytes, characters past ASCII as the standard's escapes. A read like `file.save_mesh` (the text returned for the app to save, File › Export STEP…, an evidence record per saved file), refused while a step does not build or a requirement is not met. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the product's part number, description and revision and the header's time stamp ("Design properties in exports"); assemblies, `structure: products` and `instance_suffix` built 2026-12-20 ("STEP assemblies (after A1)"). Open: face names, colours and materials (NuoCAD's bodies have none), the provenance stamp (waits for `file.verify_export`) | nothing | S |
 | **X2** | STEP import (`file.insert_step`), owner decisions 2026-12-20: **one body per solid**, each a step of its own (`file.import_body`, NuoCAD's own) that the import owns and locks as an extension step owns its steps (E3), in a component of the import's own named after the file; an imported body's faces named `f1`, `f2`… in the file's order and its edges and corners by their faces, and **later steps may reference them** (a sketch on a face, a fillet on an edge); each such reference records the file it was picked on (its sha256 and solid), so an amend of the import to another file asks again for it as a conflict. The file is a design asset (`assets/<sha256>.step`) saved in the project, so the design replays from the same bytes; names as upstream's `names: auto`; `up: y` for a Y-up file; `body_index` for one body; the MCP server reads a file path, the app's Insert STEP picks a file. **Done** 2026-12-20 (`CHANGELOG.md`). 2026-12-20: the import's component takes the file's top product's part number, description and revision ("Design properties in exports"); an assembly's product structure (nested components, a repeated part placed several times, `flatten`) built 2026-12-20 ("STEP assemblies (after A1)"). Open: colours, `names` other than auto, IGES (OCCT's reader in NuoCAD's build reads STEP only), opening a STEP file as a new design (`doc.open`), a demo | E3, C1 | M |
@@ -1243,6 +1302,9 @@ external commands in the one registry, and the change report of its steps.
   leaves those steps alone.
 - An STL file imported with a unit and a gap becomes a `MeshBody`, measures a volume and exports
   again; one with a hole becomes a `MeshSurface` and says where it is open.
+- A bracket modelled in the root on the faces of a motor imported from STEP follows an amend of
+  the import to another file. Deleting the motor's component keeps the import steps the bracket
+  uses, warns naming the root, and the bracket keeps its shape (A2).
 - An aircraft is an assembly of components, each placed in its parent, and a part attached to a
   face of another component follows it. A reader without the kernel finds the attached part's new
   transform in the log.

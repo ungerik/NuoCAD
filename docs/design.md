@@ -1767,6 +1767,10 @@ distinction between "edit a past step" and "append a correction," or a coalescin
    and step C1 of that plan). Every step belongs to a component; an extension step that makes a
    part owns a component of its own. This brings upstream's component tree into the ledger's scope
    when C1 starts.)*
+   *(2026-12-20: what happens when a referenced part is deleted is decided: a component delete
+   keeps the steps other components use, with a warning, and deletes the rest (decision 41 of that
+   plan, "References across components (A2)"); a step may change a body of another component, as
+   upstream allows (decision 40).)*
 3. **skills/ versus knowledge/.** The split was agreed in principle (model-specific adapters
    on top of model-agnostic domain knowledge) but no skill file was designed, and it is not
    clear what actually differs per model beyond prompt phrasing.
