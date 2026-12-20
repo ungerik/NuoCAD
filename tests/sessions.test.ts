@@ -222,8 +222,8 @@ describe("demos", () => {
 // The plan-scans commands (docs/plans/2026-12-13-plan-scans.md) landed on main while the demos were built: their demo
 // waits (TODOS.md, "Feature demos").
 const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
-  // 3D sketch curves (docs/plans/2026-12-18-3d-sketches.md): their demo comes with the 3D moves (step W2), which make
-  // them something to show.
+  // 3D sketch curves (docs/plans/2026-12-18-3d-sketches.md): their demo waits for the Pipe and Sweep dialogs, which
+  // make them something to build on (the 3D moves of step W2 landed without one).
   "sketch.options",
   "sketch.point3d",
   "sketch.line3d",

@@ -80,6 +80,24 @@ describe("solid.pipe along planar curves", () => {
     expect(ops.getState().steps.filter((s) => s.command === "solid.pipe")).toHaveLength(0);
   });
 
+  // Value: protects=an amend of the path after a Break of it takes the pieces it names; fails_when=the amend records no
+  // splits_seen, so replay follows the Break again and the pipe keeps every piece (volume unchanged).
+  it("an amend of its path after a Break of the path takes only the piece it names", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const path = must(ops.sketch.create({ plane: "XZ", name: "Path" }, meta(ops, "the path"))).feature!;
+    const l = must(ops.sketch.line({ points: [[0, 0], [0, -40]] }, meta(ops, "up"))).created!.curves![0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.solid.pipe({ path_sketch: "Path", path: [l], diameter: 4 }, meta(ops, "a rod")));
+    must(ops.sketch.edit({ sketch: path }, meta(ops, "back into the path")));
+    must(ops.sketch.line({ points: [[-5, -10], [5, -10]], construction: true }, meta(ops, "a construction line across it")));
+    must(ops.sketch.break({ curve: l, at: [0, -20] }, meta(ops, "break the line")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 4 * 40)).toBeLessThan(1e-9);
+    must(ops.amend(r.feature!, { path: [l] }, meta(ops, "only the first piece")));
+    expect(ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["path"]).toEqual([l]);
+    expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 4 * 10)).toBeLessThan(1e-9);
+  });
+
   it("follows an amend of its diameter, and undo takes the pipe back", () => {
     const ops = new PilotCadOps(kernel, solver);
     must(ops.sketch.create({ plane: "XZ", name: "Path" }, meta(ops, "the path")));
@@ -155,6 +173,43 @@ describe("solid.pipe along 3D wires", () => {
     must(ops.sketch.finish({}, meta(ops, "done")));
     must(ops.solid.pipe({ path_sketch: "Route", path: [l.created!.curves![0]!, "w1"], diameter: 2 }, meta(ops, "a bent rod")));
     expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 50)).toBeLessThan(1e-6);
+  });
+
+  // Value: protects=a circle stood off its plane by sketch.move spatial is piped along its exact circle (a torus 20π² about
+  // its new centre); fails_when=wirePieces skips a promoted curve's exact pieces and pipes its sampled polyline (or
+  // nothing); why_new=W2 promotion and W9 paths were tested apart, no pipe or sweep followed a promoted curve; seam=none;
+  // no_claim=promoted splines and ellipses (exact Bézier pieces).
+  it("follows a circle stood up off its plane by a world move as its exact circle", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Route" }, meta(ops, "a flat sketch")));
+    const c = must(ops.sketch.circleCenter({ center: [10, 10], radius: 10 }, meta(ops, "a ring"))).created!.curves![0]!;
+    must(ops.execute("sketch.move", { entities: [c], spatial: { rotation: [90, 0, 0] } }, meta(ops, "stood up on XZ")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.pipe({ path_sketch: "Route", path: [c], diameter: 2 }, meta(ops, "a ring of wire")));
+    const m = measured(ops, "Body1");
+    // A torus of R 10, r 1: 2π²·R·r², centred where the turn about X took the circle's centre (10, 10, 0) to.
+    expect(rel(m.volume_mm3!, 20 * Math.PI ** 2)).toBeLessThan(1e-6);
+    expectClose(m.center_of_mass!, [10, 0, 10], 1e-6);
+    expectClose(m.bbox.min, [-1, -1, -1], 1e-6);
+    expectClose(m.bbox.max, [21, 1, 21], 1e-6);
+  });
+});
+
+describe("solid.pipe amends refused", () => {
+  // Value: protects=an amend of a pipe's path to a curve its sketch lacks is refused with nothing changed, as the op is;
+  // fails_when=amendError's solid.pipe branch goes and the amend lands a pipe step that fails on replay (the body gone);
+  // why_new=pipe amend tests send only good paths; seam=none; no_claim=the wording of the refusal beyond the curve id.
+  it("refuses an amend of the path to an unknown curve or another sketch, leaving the pipe as it was", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Path" }, meta(ops, "the path")));
+    const l = must(ops.sketch.line({ points: [[0, 0], [30, 0]] }, meta(ops, "along X"))).created!.curves![0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.solid.pipe({ path_sketch: "Path", path: [l], diameter: 2 }, meta(ops, "a rod")));
+    const rev = ops.getState().revision;
+    expect(refused(ops.amend(r.feature!, { path: ["nope"] }, meta(ops, "a typo")), "BadParams").what).toMatch(/unknown path curve `nope`/);
+    refused(ops.amend(r.feature!, { path_sketch: "no-such-step" }, meta(ops, "a sketch that is not there")), "UnresolvedReference");
+    expect(ops.getState().revision).toBe(rev);
+    expect(rel(measured(ops, "Body1").volume_mm3!, Math.PI * 30)).toBeLessThan(1e-6);
   });
 });
 

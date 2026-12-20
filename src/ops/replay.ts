@@ -137,9 +137,10 @@ export interface StepResult {
   readonly sketch?: { readonly report?: SolveReport; readonly curves: readonly string[]; readonly created?: Created; readonly scaled?: number; readonly dragged?: Dragged; readonly moved?: string; readonly trimmedPath?: Omit<TrimmedPath, "removed">; readonly pattern?: PatternMade; readonly merged?: string; readonly spatial?: SpatialMoved };
   /** canvas.straighten: the turn it made, in radians. */
   readonly turned?: number;
-  /** A surface extrude or engrave whose listed curves a later Break or Trim cut: the curves it swept or cut, each cut
-   *  curve's pieces in its place (followSplits); what an edit dialog shows as picked. Absent when that is its list. */
-  readonly followed?: readonly string[];
+  /** A surface extrude, engrave, pipe or sweep whose listed curves a later Break or Trim cut: the curves it swept or cut,
+   *  each cut curve's pieces in its place (followSplits); what an edit dialog shows as picked. A sweep's `{sketch, curve}`
+   *  entries stay in that form. Absent when that is its list. */
+  readonly followed?: readonly (string | { readonly sketch: string; readonly curve: string })[];
   /** Tapped solid.hole: cosmetic threads recorded by this step. Absent when not tapped. */
   readonly threads?: readonly ThreadInfo[];
   /** Component tree step results (C1): create, rename, delete, move_features, move_bodies. */
@@ -2968,8 +2969,7 @@ export class Replayer {
       }
       return followSplits([String(e)], used.get(pathSketch)!.model.splits, after);
     });
-    const plain = entries.every((e) => typeof e === "string");
-    const shown = (r: { result: StepResult }) => (plain ? followedIn(entries.map(String), followed as string[], r) : r);
+    const shown = (r: { result: StepResult }) => followedIn(entries, followed, r);
     const failed = (error: string) => shown(stepFailed(base, error));
     const operation = p["operation"] ?? "new";
     if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return failed(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
@@ -5009,7 +5009,7 @@ export function sweepOrientationOf(v: unknown): SweepOrientation | string {
 }
 
 /** A surface extrude's or engrave's result with the curves it followed (StepResult.followed) when a cut changed its list. */
-function followedIn(listed: readonly string[] | null, followed: readonly string[] | null, r: { result: StepResult }): { result: StepResult } {
+function followedIn(listed: readonly unknown[] | null, followed: StepResult["followed"] | null, r: { result: StepResult }): { result: StepResult } {
   if (!listed || !followed || canonical(listed) === canonical(followed)) return r;
   return { result: { ...r.result, followed } };
 }

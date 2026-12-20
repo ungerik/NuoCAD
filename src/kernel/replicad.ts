@@ -1460,7 +1460,10 @@ export class ReplicadKernel implements GeometryKernel {
       const props = measureShapeVolumeProperties(shape);
       const volume = props.volume;
       props.delete();
-      if (!(Math.abs(volume) > MIN_LENGTH_MM ** 3)) {
+      // No volume against the walls' area too: a section carried flat along the path (or one far off it) closes a shell
+      // of real area round nothing. A real solid's volume is far above 1e-9 of its area to the 3/2 (a tube of the
+      // thinnest section along the longest path is still 1e-7 of it).
+      if (!(Math.abs(volume) > Math.max(MIN_LENGTH_MM ** 3, 1e-9 * measureArea(shape) ** 1.5))) {
         free(shape);
         throw new KernelFailure("sweep", "the profile lies in the path's own plane, so carried along the path it would stay in that plane and sweep no volume: draw the profile across the path", summary);
       }

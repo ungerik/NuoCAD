@@ -22,7 +22,14 @@ lists what moved since the ledger pin, and the porting guide §13.3–13.4 says 
   each refused by name: a body face as the profile (`face`), a path of body edges, `twist`, `scale`, guide rails,
   `whole_curves`, `keep_removed`, `new_component`.
 - **A pipe's path as later cuts left it** is now shown under `path` (it showed under `curves`), and an amend that sends
-  that list back changes nothing, as an engrave's does.
+  that list back changes nothing, as an engrave's does. A sweep's `{sketch, curve}` entries show their pieces in the
+  same form.
+- **Review fixes for pipes and sweeps:** an amend of the path after a Break takes the pieces it names (the cuts it saw
+  are recorded, as a surface extrude's amend records them); an amend names sketches by step id as the op does; an
+  amend between a new body and a cut drops or gives the body name as an extrude's amend does; a sweep that would close
+  round no volume (a section far off a ring path) is refused, measured against the body's area rather than an absolute
+  1e-18 mm³; a curve named both bare and as `{sketch: path_sketch, curve}` counts as listed twice; moving a sweep cut
+  into another component than the body it cut is refused, as for an extrude's cut.
 - **Tests:** `tests/sweep.test.ts` (sweep_options_tests.rs and sketch_3d_frame_tests.rs oracles: a circle and a square
   up a line, parallel and directed along a leaning line, a path across two sketches, round a closed rounded rectangle
   from the profile, a groove turned into a rib and back, a circle along a 3D line, the refusals), the recording

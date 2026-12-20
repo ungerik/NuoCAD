@@ -3088,7 +3088,7 @@ export class PilotCadOps implements CadOps {
       }
       // Implicit-target modifying ops (cut/join/intersect/emboss/engrave/thicken without explicit `targets`):
       // check every existing body this step modified.
-      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
+      const modifies = s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || ((s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "solid.sweep" || s.command === "surface.thicken") && (s.params["operation"] ?? "new") !== "new");
       if (modifies) {
         const sr = this.state.steps.find((x) => x.stepId === s.stepId);
         if (sr?.bodies?.length) {
@@ -3894,7 +3894,24 @@ export class PilotCadOps implements CadOps {
       if (NON_AMENDABLE_COMPONENT_COMMANDS.has(target.value.command)) {
         return fail(disabled("amend", `step ${stepId} (${target.value.command}) cannot be amended`, "undo or retract the step instead"));
       }
-      if (target.value.command === "solid.extrude" || target.value.command === "surface.thicken") params = this.extrudeAmendName(stepId, params);
+      // A pipe's or a sweep's sketches named by their names are recorded by their step ids, as the op records them, and a
+      // sweep's {sketch, curve} entry on `path_sketch` as the bare curve id.
+      if ((target.value.command === "solid.pipe" || target.value.command === "solid.sweep") && params !== null && typeof params === "object" && !Array.isArray(params)) {
+        const cur = this.folded.steps.find((s) => s.stepId === stepId)!.params;
+        const next: Record<string, unknown> = { ...params };
+        for (const k of ["sketch", "path_sketch"]) if (typeof next[k] === "string") next[k] = this.sketchByKey(next[k] as string) ?? next[k];
+        const home = String(next["path_sketch"] ?? cur["path_sketch"]);
+        if (target.value.command === "solid.sweep" && Array.isArray(next["path"])) {
+          next["path"] = next["path"].map((e: unknown) => {
+            if (typeof e !== "object" || e === null || Array.isArray(e) || typeof (e as Record<string, unknown>)["sketch"] !== "string") return e;
+            const o = e as Record<string, unknown>;
+            const sketch = this.sketchByKey(o["sketch"] as string) ?? (o["sketch"] as string);
+            return sketch === home ? o["curve"] : { ...o, sketch };
+          });
+        }
+        params = next;
+      }
+      if (["solid.extrude", "solid.pipe", "solid.sweep", "surface.thicken"].includes(target.value.command)) params = this.extrudeAmendName(stepId, params);
       const bad = this.amendError(target.value.command, stepId, params);
       if (bad) return fail(bad);
       // A new To object is recorded as the extrude records it (a point as the corner or face there), and must come before
@@ -5163,10 +5180,16 @@ export class PilotCadOps implements CadOps {
   /** A sweep's path entries its sketches do not have: a bare id is a curve or 3D wire of `pathSketch`, `{sketch, curve}`
    *  one of that sketch. */
   private sweepPathError(id: string, pathSketch: string, path: readonly SweepPathEntry[]): ErrorBase | null {
+    const home = this.sketchByKey(pathSketch) ?? pathSketch;
+    const listed = new Set<string>();
     for (let i = 0; i < path.length; i++) {
       const e = path[i]!;
       const sketch = typeof e === "string" ? pathSketch : e.sketch;
       const curve = typeof e === "string" ? e : e.curve;
+      // Each curve once, however it is named: a bare id and {sketch: path_sketch, curve} (by id or by name) are one curve.
+      const key = canonical([typeof e === "string" ? home : (this.sketchByKey(e.sketch) ?? e.sketch), curve]);
+      if (listed.has(key)) return badParams(id, `/path/${i}`, "each curve once", typeof e === "string" ? e : brief(e));
+      listed.add(key);
       const sk = this.state.sketches.get(sketch);
       if (!sk || sk.model.curves.some((x) => x.id === curve) || wireById(sk.model, curve)) continue;
       const have = [...sk.model.curves.map((x) => x.id), ...(sk.model.wires ?? []).map((w) => w.id)];
@@ -5309,12 +5332,14 @@ export class PilotCadOps implements CadOps {
         return changed("edges") ? this.filletDecision(merged["edges"], step) : step.decided;
       case "solid.pipe": {
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        return composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        const decided = composeDecided(undefined, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "solid.sweep": {
         const profiles = changed("profiles") || changed("sketch") ? this.extrudeDecision(merged)?.["profiles"] : step.decided?.["profiles"];
         const kept = keptMakers(step.params["targets"], step.decided?.["targets"]);
-        return composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        const decided = composeDecided(profiles, changed("targets") || changed("operation") ? this.targetsDecision(merged, kept) : step.decided?.["targets"]);
+        return withSplitsSeen(decided, this.pathSplitsSeen(step, merged, params, changed("path_sketch")));
       }
       case "mesh.convert": {
         const held = changed("body") ? this.state.bodies.get(String(merged["body"])) : undefined;
@@ -5410,6 +5435,18 @@ export class PilotCadOps implements CadOps {
     if (!Array.isArray(params["curves"])) return undefined;
     const splits = this.state.sketches.get(String(params["sketch"]))?.model.splits ?? [];
     const seen = splits.flatMap((x) => (x.step === undefined ? [] : [{ curve: x.curve, pieces: [...x.pieces], step: x.step }]));
+    return seen.length ? seen : undefined;
+  }
+
+  /** splitsSeen for a pipe's or a sweep's `path`: an amend that sends the path names the pieces of every cut its sketches
+   *  hold, so replay follows only a Break or Trim that runs after the amend, not one the amended path already reflects. */
+  private pathSplitsSeen(step: FoldedStep, params: Record<string, unknown>, sent: Record<string, unknown>, sketchChanged: boolean): readonly CurveSplit[] | undefined {
+    const had = splitsSeenOf(step.decided);
+    if (!("path" in sent) && !sketchChanged) return had;
+    const path = params["path"];
+    const entries: unknown[] = Array.isArray(path) ? path : typeof path === "string" ? [path] : [];
+    const sketches = new Set([String(params["path_sketch"]), ...entries.flatMap((e) => (typeof e === "object" && e !== null ? [String((e as Record<string, unknown>)["sketch"])] : []))]);
+    const seen = [...sketches].flatMap((id) => (this.state.sketches.get(id)?.model.splits ?? []).flatMap((x) => (x.step === undefined ? [] : [{ curve: x.curve, pieces: [...x.pieces], step: x.step }])));
     return seen.length ? seen : undefined;
   }
 

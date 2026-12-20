@@ -267,11 +267,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Open from the pipe and the sweep:** the Pipe and Sweep dialogs and their demo (an agent reaches both through
   `execute`; the person through no dialog yet, `tests/sessions.test.ts` DEMO_UNCOVERED). A path of model edges
   (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. The sweep's body face profile
-  (`face`), `twist`, `scale`, guide rails and `whole_curves`. A sweep's `{sketch, curve}` path entries are followed
-  through a Break or Trim but not shown as followed (the reply lists them as given). A section drawn slanted to its
+  (`face`), `twist`, `scale`, guide rails and `whole_curves`. A section drawn slanted to its
   path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
   assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
   only for a path that runs partly along the direction.
+- **Open from the pre-landing review (2026-12-20):** the volume of a body is integrated at a fixed order when any face is
+  a rational B-spline (the pipe's walls, where adaptive integration takes about 10 s a face), so a body that also has
+  non-rational trimmed B-spline faces (an emboss joined to a sweep, a STEP import) is measured less closely there:
+  integrate face by face, each by its own rule. No test sweeps or pipes in a placed (non-root) component yet: a
+  component's frame is the identity until step A1, so such a test could not tell it from the root.
+- **Agent parity, pictures:** the view tools' sketch labels (`sketchCandidates` in `src/view/labels.ts`) tag planar
+  curves and points only, so a picture puts no `w`/`q` tag on a 3D wire or point; an agent reads their ids through
+  `sketch.inspect` (`wires`) and reaches every 3D command through `execute`. Labels for wires need `SketchView` to
+  carry them and the highlight and selection refs to name them.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

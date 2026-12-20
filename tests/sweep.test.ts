@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { PilotCadOps } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
-import { box, expectClose, kernel, meta, must, solver } from "./support.js";
+import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 
 const measured = (ops: PilotCadOps, body: string) => must(ops.inspect.measure({ body })).bodies[0]!.measures;
 const rel = (a: number, b: number) => Math.abs(a - b) / Math.abs(b);
@@ -148,6 +148,8 @@ describe("solid.sweep along planar curves", () => {
       [{ path: ["nope"] }, "unknown path curve `nope`"],
       [{ path: [{ sketch: "P" }] }, "a curve id or {sketch, curve}"],
       [{ path: [up, up] }, "each curve once"],
+      // The same curve named bare and by its sketch's name (the review's case: both read as one curve).
+      [{ path: [up, { sketch: "P", curve: up }] }, "each curve once"],
       [{ twist: 90 }, "twist along the path is not ported"],
       [{ scale: 0.5 }, "end scale is not ported"],
       [{ rails: [] }, "guide rails are not ported"],
@@ -158,6 +160,143 @@ describe("solid.sweep along planar curves", () => {
       no(sweep(extra), what);
     }
     expect(ops.entries().length).toBe(count);
+  });
+});
+
+describe("solid.sweep under later edits (pre-landing review findings)", () => {
+  // Value: protects=an amend of the path after a Break of it takes the pieces it names; fails_when=the amend records no
+  // splits_seen, so replay follows the Break again and the path keeps every piece (volume unchanged).
+  it("an amend of its path after a Break of the path takes only the piece it names", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { up } = setup(ops);
+    const path = ops.foldedSteps().find((s) => s.command === "sketch.create" && s.params["name"] === "P")!.stepId;
+    const r = must(ops.solid.sweep({ sketch: "C", path_sketch: "P", path: [up] }, meta(ops, "a rod")));
+    must(ops.sketch.edit({ sketch: path }, meta(ops, "back into the path")));
+    must(ops.sketch.line({ points: [[-5, 10], [5, 10]], construction: true }, meta(ops, "a construction line across it")));
+    must(ops.sketch.break({ curve: up, at: [0, 20] }, meta(ops, "break the line")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    expect(rel(measured(ops, "Body1").volume_mm3!, 4000 * Math.PI)).toBeLessThan(1e-6);
+    must(ops.amend(r.feature!, { path: [up] }, meta(ops, "only the first piece")));
+    const shown = ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["path"];
+    expect(shown).toEqual([up]);
+    expect(rel(measured(ops, "Body1").volume_mm3!, 1000 * Math.PI)).toBeLessThan(1e-6);
+  });
+
+  // Value: protects=a {sketch, curve} path entry follows a later Break of that sketch's curve, both pieces in its place;
+  // fails_when=sweep replay skips followSplits for object entries and keeps only the piece that kept the id (45, not 60);
+  // why_new=the Break tests name bare ids of path_sketch only; seam=none; no_claim=an amend naming one piece afterwards.
+  it("follows a Break of another sketch's path curve with both pieces", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { up } = setup(ops);
+    const s2 = must(ops.sketch.create({ plane: { origin: [0, 0, 0], x_dir: [0, 1, 0], y_dir: [0, 0, 1] }, name: "S2" }, meta(ops, "a second path sketch, on YZ"))).feature!;
+    const seg = must(ops.sketch.line({ points: [[0, 40], [0, 60]] }, meta(ops, "on up to 60"))).created!.curves![0]!;
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const r = must(ops.solid.sweep({ sketch: "C", path_sketch: "P", path: [{ sketch: "S2", curve: seg }, up], name: "Across" }, meta(ops, "across both")));
+    must(ops.sketch.edit({ sketch: s2 }, meta(ops, "back into S2")));
+    must(ops.sketch.line({ points: [[-5, 45], [5, 45]], construction: true }, meta(ops, "a construction line across it")));
+    must(ops.sketch.break({ curve: seg, at: [0, 50] }, meta(ops, "break the segment")));
+    must(ops.sketch.finish({}, meta(ops, "done again")));
+    // Both pieces are followed: the body still runs from 0 to 60, with a wall for each piece.
+    const m = measured(ops, "Across");
+    expect(rel(m.volume_mm3!, 60 * 100 * Math.PI)).toBeLessThan(2e-3);
+    expect(m.bbox.max[2]).toBeCloseTo(60, 6);
+    // The path reads with the pieces in the entry's own form, as upstream rewrites the list at a cut; an amend naming the
+    // first piece alone takes only it (the review's finding: the amend was dropped as unchanged).
+    const shown = () => ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["path"] as unknown[];
+    expect(shown()).toHaveLength(3);
+    expect(shown()[0]).toEqual({ sketch: s2, curve: seg });
+    must(ops.amend(r.feature!, { path: [{ sketch: "S2", curve: seg }, up] }, meta(ops, "only the first piece")));
+    expect(rel(measured(ops, "Across").volume_mm3!, 45 * 100 * Math.PI)).toBeLessThan(2e-3);
+    expect(measured(ops, "Across").bbox.max[2]).toBeCloseTo(45, 6);
+  });
+
+  // Value: protects=a sweep takes every profile of its sketch by default (one body of both), and a {point} pick only the
+  // one picked; fails_when=the swept profiles are not joined (only the first kept) or the pick is ignored; why_new=every
+  // other sweep test's sketch has a single profile; seam=none; no_claim=a profile with holes, or profiles that overlap.
+  it("sweeps every profile of its sketch into one body, and a picked one alone", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { up } = setup(ops);
+    must(ops.sketch.create({ plane: "XY", name: "Two" }, meta(ops, "two separate circles")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 10 }, meta(ops, "a big one on the path")));
+    must(ops.sketch.circleCenter({ center: [30, 0], radius: 5 }, meta(ops, "a small one off it")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.solid.sweep({ sketch: "Two", path_sketch: "P", path: [up], name: "Both" }, meta(ops, "both up the line")));
+    const both = measured(ops, "Both");
+    expect(rel(both.volume_mm3!, 40 * (100 + 25) * Math.PI)).toBeLessThan(1e-6);
+    expectClose(both.bbox.max, [35, 10, 40], 1e-6);
+    must(ops.solid.sweep({ sketch: "Two", profiles: [{ point: [30, 0] }], path_sketch: "P", path: [up], name: "Small" }, meta(ops, "the small one alone")));
+    const small = measured(ops, "Small");
+    expect(rel(small.volume_mm3!, 40 * 25 * Math.PI)).toBeLessThan(1e-6);
+    expectClose(small.center_of_mass!, [30, 0, 20], 1e-6);
+  });
+
+  // Value: protects=an amend of a sweep to a path it cannot take is refused with nothing changed, as the op is;
+  // fails_when=amendError's solid.sweep branch goes and the amend lands a step that fails on replay (the body gone);
+  // why_new=sweep amend tests send only good params; seam=none; no_claim=amends of the profile sketch.
+  it("refuses an amend to an unknown curve, a curve listed twice or an unknown entry sketch, leaving the sweep as it was", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const { up } = setup(ops);
+    const r = must(ops.solid.sweep({ sketch: "C", path_sketch: "P", path: [up], name: "Rod" }, meta(ops, "a rod")));
+    const p = ops.foldedSteps().find((s) => s.stepId === r.feature)!.params["path_sketch"] as string;
+    const rev = ops.getState().revision;
+    expect(refused(ops.amend(r.feature!, { path: ["nope"] }, meta(ops, "a typo")), "BadParams").what).toMatch(/unknown path curve `nope`/);
+    expect(refused(ops.amend(r.feature!, { path: [up, { sketch: p, curve: up }] }, meta(ops, "twice")), "BadParams").what).toMatch(/each curve once/);
+    refused(ops.amend(r.feature!, { path: [{ sketch: "no-such-step", curve: up }] }, meta(ops, "a sketch that is not there")), "UnresolvedReference");
+    expect(ops.getState().revision).toBe(rev);
+    expect(rel(measured(ops, "Rod").volume_mm3!, 4000 * Math.PI)).toBeLessThan(1e-6);
+  });
+
+  // Value: protects=a sweep whose section is far off a closed path is refused rather than landing a body of no volume;
+  // fails_when=the kernel's check is the absolute 1e-18 mm³ and a shell of real area round nothing passes it.
+  it("refuses a section far off a ring path, which would close round no volume", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.sketch.create({ plane: "XY", name: "Ring" }, meta(ops, "the ring")));
+    const c = must(ops.sketch.circleCenter({ center: [0, 0], radius: 20 }, meta(ops, "a circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: { origin: [0, 100, 0], x_dir: [1, 0, 0], y_dir: [0, 0, 1] }, name: "Off" }, meta(ops, "far off the ring")));
+    must(ops.sketch.circleCenter({ center: [0, 0], radius: 2 }, meta(ops, "a small circle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const count = ops.entries().length;
+    no(ops.solid.sweep({ sketch: "Off", path_sketch: "Ring", path: [c.created!.curves![0]!] }, meta(ops, "a sweep of nothing")), "sweep no volume");
+    expect(ops.entries().length).toBe(count);
+  });
+
+  // Value: protects=a new sweep amended into a cut drops its body name, and back into a new body takes a fresh one, as
+  // an extrude's amend does; fails_when=the recorded name stays and the amend is refused (a cut makes no body to name).
+  it("amended from a new body into a cut and back, as an extrude's amend names it", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { p1: [40, 20], distance: 10, name: "Plate" });
+    must(ops.sketch.create({ plane: "YZ", name: "Section" }, meta(ops, "the groove's section")));
+    must(ops.sketch.circleCenter({ center: [10, 10], radius: 2 }, meta(ops, "on the top edge's middle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Path" }, meta(ops, "the groove's line")));
+    const l = must(ops.sketch.line({ points: [[0, 10], [40, 10]] }, meta(ops, "along the top")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const before = measured(ops, "Plate").volume_mm3!;
+    const r = must(ops.solid.sweep({ sketch: "Section", path_sketch: "Path", path: [l.created!.curves![0]!] }, meta(ops, "a rod")));
+    expect(ops.getState().bodies.map((b) => b.name).sort()).toEqual(["Body1", "Plate"]);
+    must(ops.amend(r.feature!, { operation: "cut" }, meta(ops, "a groove instead")));
+    expect(ops.getState().bodies.map((b) => b.name)).toEqual(["Plate"]);
+    expect(rel(before - measured(ops, "Plate").volume_mm3!, 2 * Math.PI * 40)).toBeLessThan(1e-6);
+    must(ops.amend(r.feature!, { operation: "new" }, meta(ops, "a rod again")));
+    expect(ops.getState().bodies).toHaveLength(2);
+  });
+
+  // Value: protects=moving a sweep cut away from the body it cut is refused, as for an extrude cut; fails_when=the move
+  // check's list of implicit-target modifiers lacks solid.sweep and the cut lands in another component.
+  it("refuses moving an implicit-target sweep cut into another component than the body it cut", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(ops.component.create({ name: "Holder" }, meta(ops, "holder")));
+    box(ops, { p1: [40, 20], distance: 10, name: "Plate" });
+    const section = must(ops.sketch.create({ plane: "YZ", name: "Section" }, meta(ops, "the groove's section"))).feature!;
+    must(ops.sketch.circleCenter({ center: [10, 10], radius: 2 }, meta(ops, "on the top edge's middle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const path = must(ops.sketch.create({ plane: { origin: [0, 0, 10], x_dir: [1, 0, 0], y_dir: [0, 1, 0] }, name: "Path" }, meta(ops, "the groove's line"))).feature!;
+    const l = must(ops.sketch.line({ points: [[0, 10], [40, 10]] }, meta(ops, "along the top")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    const cut = must(ops.solid.sweep({ sketch: "Section", path_sketch: "Path", path: [l.created!.curves![0]!], operation: "cut" }, meta(ops, "a groove"))).feature!;
+    const other = must(ops.component.create({ name: "Other", parent: "root" }, meta(ops, "other"))).component!;
+    no(ops.component.moveFeatures({ features: [section, path, cut], component: other }, meta(ops, "split the groove")), "across components");
   });
 });
 
