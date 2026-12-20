@@ -2,7 +2,7 @@
 // from ui-egui sketch_move_ui.rs (Pose, rows, default_center, parameters, drag, rotated_angles, anchor_on_line,
 // anchor_on_grid) and gizmo.rs (rotation, turn_of, axis_angle) with dialogs_move.rs euler_from_axis_angle at solidcraft
 // b01cd951. The dialog's state is in sketchMove.ts; this file holds the rules of its 3D side, the handles are in
-// viewport/SketchMoveTriad.tsx.
+// viewport/SketchMoveHandles.tsx and viewport/Triad.tsx.
 //
 // The pose: a pivot `c` and a move `t` in world millimetres and the turns `r` in degrees about world X, then Y, then Z
 // through the pivot (the order `sketch.move` `spatial` takes, wireGeom.ts spatialMotion). The handles stand at c + t.
