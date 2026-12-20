@@ -6,14 +6,48 @@ import { useState } from "react";
 import { DEFAULT_BRIDGE_URL } from "../../compute/bridgeProtocol";
 import { DEFAULT_SPACE } from "../../compute/hfSpace";
 import { agentLinkText, openDebugWindow, takeOverAgentLink, useAgent } from "../agent/agent";
-import { forgetToken, pairWithBridge, setComputeSettings, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
+import { desktopProviders, forgetToken, pairWithBridge, setComputeSettings, setDesktopToken, testConnection, useCompute, type Check, type ProviderChoice } from "../compute";
+import { desktop } from "../desktop";
 
 const CHOICES: readonly { value: ProviderChoice; label: string; sub?: string }[] = [
   { value: "none", label: "None" },
   { value: "hfEndpoint", label: "HF Endpoint", sub: "your own GPU endpoint" },
   { value: "hfSpace", label: "HF Space", sub: "free, queued" },
   { value: "bridge", label: "Local bridge", sub: "nuocad-bridge" },
+  // The desktop edition's own (src/electron/compute.ts): the bridge config's programs, run by the app.
+  { value: "local", label: "This computer", sub: "bridge.json's programs" },
 ];
+
+/** The providers this edition offers: the browser reaches local programs through nuocad-bridge, the desktop app runs
+ *  them itself. */
+const choices = () => (desktop() ? CHOICES.filter((c) => desktopProviders.includes(c.value)) : CHOICES.filter((c) => c.value !== "local"));
+
+/** The HF token in the desktop app: typed once and handed to its main process, which keeps it (the system's keychain
+ *  encrypts it where there is one); the page never reads it back. */
+function DesktopToken(props: { help: string }) {
+  const kept = useCompute((c) => c.desktopToken);
+  const [typed, setTyped] = useState("");
+  if (kept?.hasToken) {
+    return (
+      <div className="prow" title={props.help}>
+        <span className="plabel">Hugging Face token</span>
+        <span className="psample">{kept.encrypted ? "Kept in the system keychain" : "Kept in a file only your account can read"}</span>
+        <button className="btn" title="Remove the Hugging Face token from this computer" onClick={() => void setDesktopToken("")}>
+          Forget Token
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="prow" title={props.help}>
+      <span className="plabel">Hugging Face token</span>
+      <input className="pwide" type="password" autoComplete="off" spellCheck={false} aria-label="Hugging Face token" placeholder="hf_…" value={typed} onChange={(e) => setTyped(e.target.value)} />
+      <button className="btn" disabled={!typed.trim()} onClick={() => void setDesktopToken(typed).then(() => setTyped(""))}>
+        Keep
+      </button>
+    </div>
+  );
+}
 
 function Field(props: { label: string; value: string; placeholder?: string; secret?: boolean; help?: string; set: (v: string) => void }) {
   return (
@@ -51,7 +85,7 @@ export function ComputePage() {
       <div className="prow">
         <span className="plabel">Run Unlimited-SVG on</span>
         <div className="pseg" role="radiogroup" aria-label="Compute provider">
-          {CHOICES.map((o) => (
+          {choices().map((o) => (
             <button key={o.value} role="radio" aria-checked={s.provider === o.value} className={s.provider === o.value ? "on" : ""} onClick={() => set({ provider: o.value })}>
               {o.label}
               {o.sub && <small>{o.sub}</small>}
@@ -63,17 +97,29 @@ export function ComputePage() {
         <>
           <Field label="Endpoint URL" value={s.endpointUrl} placeholder="https://….endpoints.huggingface.cloud" help="A dedicated Inference Endpoint running vLLM with baidu/Unlimited-SVG (docs/compute-bridge.md says how to deploy one)." set={(v) => set({ endpointUrl: v })} />
           <Field label="Model name" value={s.endpointModel} placeholder="baidu/Unlimited-SVG" help="The name the server serves the model under (vLLM's --served-model-name)." set={(v) => set({ endpointModel: v })} />
-          <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_…" help="Sent as the bearer token. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
+          {desktop() ? <DesktopToken help="Sent as the bearer token. Kept by this app, never in the page." /> : <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_…" help="Sent as the bearer token. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />}
         </>
       )}
       {s.provider === "hfSpace" && (
         <>
           <Field label="Space" value={s.space} placeholder={DEFAULT_SPACE} help="The Space's id (owner/name) or its URL. The default is the demo Space the model's README links." set={(v) => set({ space: v })} />
-          <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_… (optional)" help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
+          {desktop() ? (
+            <DesktopToken help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept by this app, never in the page." />
+          ) : (
+            <Field label="Hugging Face token" value={s.hfToken} secret placeholder="hf_… (optional)" help="Bills the Space's GPU time to your account's ZeroGPU quota instead of the small anonymous one. Kept in this browser only." set={(v) => set({ hfToken: v.trim() })} />
+          )}
           <div className="prow pnote">The Space is a free public demo: calls queue, a long drawing takes several GPU windows, and its API may change.</div>
         </>
       )}
-      {s.provider === "bridge" && <BridgeRows />}
+      {s.provider === "bridge" && !desktop() && <BridgeRows />}
+      {s.provider === "local" && desktop() && (
+        <div className="prow pnote">
+          <span>
+            NuoCAD runs the programs of nuocad-bridge's config file itself (<code>~/.config/nuocad/bridge.json</code>; without one, a local <code>vllm serve</code> on port 10000). No bridge
+            needs to run. docs/compute-bridge.md says how to write the file.
+          </span>
+        </div>
+      )}
       {s.provider !== "none" && (
         <>
           <div className="prow" title="0 follows the drawing most exactly (the model card: 0 to 0.3 for CAD and diagrams).">
@@ -85,7 +131,7 @@ export function ComputePage() {
             <button className="btn" disabled={check.state === "busy"} onClick={() => void testConnection()}>
               Test Connection
             </button>
-            {s.hfToken && s.provider !== "bridge" && (
+            {s.hfToken && s.provider !== "bridge" && !desktop() && (
               <button className="btn" title="Remove the Hugging Face token from this browser" onClick={() => forgetToken("hfToken")}>
                 Forget Token
               </button>
@@ -95,7 +141,11 @@ export function ComputePage() {
         </>
       )}
       <AgentAccess />
-      <div className="prow pnote">Tokens stay in this browser's storage: never in a design file, the log, a recorded session or a session track.</div>
+      <div className="prow pnote">
+        {desktop()
+          ? "The Hugging Face token stays with this app, outside the page: never in a design file, the log, a recorded session or a session track."
+          : "Tokens stay in this browser's storage: never in a design file, the log, a recorded session or a session track."}
+      </div>
     </div>
   );
 }

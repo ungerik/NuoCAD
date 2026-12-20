@@ -11,13 +11,14 @@
 //                    APIs the app needs that the window has ("smoke: apis {…}"), then "smoke: ready" or
 //                    "smoke: failed: <why>", and exits 0 or 1 (tests/electron.test.ts)
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, type IpcMainEvent, type WebContents } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell, type IpcMainEvent, type WebContents } from "electron";
 import { mkdtempSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHANNELS, MAX_TITLE } from "./api.js";
+import { createDesktopCompute } from "./compute.js";
 import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, isAppUrl, opensInWindow, opensOutside } from "./appFiles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -47,7 +48,7 @@ if (!smoke && !app.requestSingleInstanceLock()) {
 let win: BrowserWindow | null = null;
 
 /** Whether an IPC message comes from the app's own page in its own window: the main frame, at the app's URL. */
-function fromApp(e: IpcMainEvent): boolean {
+function fromApp(e: Pick<IpcMainEvent, "sender" | "senderFrame">): boolean {
   const frame = e.senderFrame;
   return win !== null && e.sender === win.webContents && frame !== null && frame === win.webContents.mainFrame && isAppUrl(frame.url, devOrigin);
 }
@@ -165,6 +166,29 @@ ipcMain.on(CHANNELS.document, (e, doc: unknown) => {
   win.setTitle(process.platform === "darwin" || !edited ? `${shown} — NuoCAD` : `• ${shown} — NuoCAD`);
   win.setDocumentEdited(edited);
 });
+
+// Compute in the main process (EL3): the page sends tasks; the HF token stays here, encrypted by the system's keychain
+// where there is one.
+const compute = createDesktopCompute({
+  userData: app.getPath("userData"),
+  fetch: (input, init) => net.fetch(input as string, init),
+  box: {
+    available: () => safeStorage.isAsyncEncryptionAvailable(),
+    encrypt: (text) => safeStorage.encryptStringAsync(text),
+    decrypt: async (data) => (await safeStorage.decryptStringAsync(data)).result,
+  },
+});
+const refused = { ok: false, code: "auth", message: "not the app's own page", retryable: false } as const;
+ipcMain.on(CHANNELS.computeConfig, (e, config: unknown) => fromApp(e) && compute.configure(config));
+ipcMain.handle(CHANNELS.computeToken, (e, token: unknown) => (fromApp(e) ? compute.setToken(token) : { hasToken: false, encrypted: false }));
+ipcMain.handle(CHANNELS.computeTokenState, (e) => (fromApp(e) ? compute.tokenState() : { hasToken: false, encrypted: false }));
+ipcMain.handle(CHANNELS.computeRun, (e, job: unknown, task: unknown) => {
+  if (!fromApp(e) || typeof job !== "string" || job.length > 100) return refused;
+  return compute.run(job, task, (progress) => !e.sender.isDestroyed() && e.sender.send(CHANNELS.computeProgress, { job, progress }));
+});
+ipcMain.on(CHANNELS.computeCancel, (e, job: unknown) => fromApp(e) && typeof job === "string" && compute.cancel(job));
+ipcMain.handle(CHANNELS.computeCheck, (e) => (fromApp(e) ? compute.check() : refused));
+app.on("before-quit", () => compute.close());
 
 const SMOKE_APIS = `({
   showOpenFilePicker: typeof showOpenFilePicker === "function",

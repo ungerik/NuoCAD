@@ -66,8 +66,9 @@ export function contentType(file: string): string {
 }
 
 /** The window's Content-Security-Policy, sent with the app's HTML. Scripts only from the app folder, and WASM compiled
- *  ('wasm-unsafe-eval', which OCCT and planegcs need); no frames, no plugins, no form posts. `connect-src` keeps what
- *  the browser edition reaches today: the compute providers over https and nuocad-bridge on loopback. */
+ *  ('wasm-unsafe-eval', which OCCT and planegcs need); no frames, no plugins, no form posts. The page reaches no web
+ *  server: compute goes through the main process (EL3, compute.ts). `connect-src` keeps loopback for nuocad-bridge's
+ *  agent link until the main process serves agents itself (EL6). */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -77,7 +78,7 @@ export const CONTENT_SECURITY_POLICY = [
   "media-src 'self' data: blob:",
   "font-src 'self' data:",
   "worker-src 'self' blob:",
-  "connect-src 'self' data: blob: https: http://127.0.0.1:* http://localhost:*",
+  "connect-src 'self' data: blob: http://127.0.0.1:* http://localhost:*",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

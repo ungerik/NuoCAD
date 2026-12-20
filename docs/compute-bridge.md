@@ -453,9 +453,20 @@ so a replay never runs the solver again.
 
 ## Electron
 
-The Electron edition (not built yet) runs the same `ComputeHost` in its main process: `src/compute/` uses no DOM and
-no Bun globals, and takes `fetch` as a parameter (`createComputeHost(config, {fetch})`). The main process spawns
-local programs itself with the subprocess adapter's code (`src/bridge/adapters.ts`) and reaches a local vLLM with the
-openai-chat client, so there is no port, no pairing and no CORS. The renderer calls it over the narrow preload IPC
-design.md describes (`compute.run(task)` with progress events and a cancel, the IPC sender and payload validated);
-the main process holds the tokens, which the renderer then never sees.
+The desktop edition (`docs/plans/2026-12-20-electron-edition.md`, step EL3; `src/electron/compute.ts`) runs the same
+`ComputeHost` in its main process: `src/compute/` uses no DOM and no Bun globals, and takes `fetch` as a parameter
+(`createComputeHost(config, {fetch})`, here Electron's `net.fetch`). The renderer calls it over the narrow preload
+IPC design.md describes (`window.nuocadDesktop.compute`: `run(job, task, onProgress)`, `cancel(job)`, `check()` and
+`configure(fields)`; the IPC sender, the app's main frame, and every payload are checked in the main process). The
+main process holds the tokens, which the renderer then never sees:
+
+- **The HF token** is typed once in Preferences › Compute and handed to the main process, which keeps it encrypted by
+  the system's keychain (`safeStorage`) in `compute-token.json` in the app's user data, or, where the system has no
+  keychain, in that file readable by the user's account only (mode 0600). The page holds no copy; one an earlier
+  browser-side setting left in the page's storage moves there at start.
+- **This computer** replaces the Local bridge provider: the main process runs the adapters of nuocad-bridge's config
+  file (above, "Config"; without a file, the README's local `vllm serve`) with the bridge's own code
+  (`src/bridge/adapters.ts`), so there is no port, no pairing and no CORS. The file is read at each job. A program
+  started there is stopped when its job is cancelled and when the app quits.
+- **The page's policy** lets it reach no web server any more (`connect-src` keeps loopback only, for the agent link
+  through nuocad-bridge until EL6).

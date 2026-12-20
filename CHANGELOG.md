@@ -4,9 +4,9 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: the desktop edition's window (Electron, steps EL1 and EL2) (2026-12-20)
+## Unreleased: the desktop edition (Electron, steps EL1 to EL3) (2026-12-20)
 
-Steps **EL1** and **EL2** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
+Steps **EL1** to **EL3** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
 (macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
 without the agent link). Not a port iteration: no solidcraft commit.
 
@@ -34,6 +34,14 @@ without the agent link). Not a port iteration: no solidcraft commit.
   file for the visitor's system (`releases/latest/download/NuoCAD-mac-arm64.dmg`, `NuoCAD-win-x64.exe`,
   `NuoCAD-linux-x64.AppImage`), or the release page where there is none; About lists all three. Only the app's own web
   edition offers it, not an embedding app or the desktop app. The files appear with EL4's first release.
+- **Compute in the main process (EL3, `src/electron/compute.ts`; docs/compute-bridge.md "Electron"):** the
+  `ComputeHost` runs there over Electron's `net.fetch`; the page sends the provider's fields and its tasks over IPC and
+  gets the results, progress and cancel as before. The HF token goes to the main process once and stays there,
+  encrypted by the system's keychain (`safeStorage`), or in a file only the user can read where there is none; a token
+  left in the page's storage moves there at start. **This computer** replaces Local bridge in the desktop app: the
+  programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
+  lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and
+  the desktop alike.
 
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 

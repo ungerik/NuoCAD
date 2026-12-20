@@ -12,6 +12,7 @@ import { build } from "vite";
 import { describe, expect, it } from "vitest";
 import { appFile, CONTENT_SECURITY_POLICY, contentType, isAppUrl, opensInWindow, opensOutside } from "../src/electron/appFiles.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
+import type { DesktopApi } from "../src/electron/api.js";
 
 const root = path.resolve("/srv/nuocad-app");
 
@@ -66,6 +67,8 @@ describe("app files", () => {
     expect(CONTENT_SECURITY_POLICY).not.toContain("'unsafe-eval'");
     expect(CONTENT_SECURITY_POLICY).toContain("object-src 'none'");
     expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'");
+    // Compute runs in the main process: the page reaches no web server.
+    expect(CONTENT_SECURITY_POLICY).not.toMatch(/https:/);
   });
 });
 
@@ -92,7 +95,7 @@ describe("desktop downloads in the web edition", () => {
 
   it("knows the desktop edition by its preload's API only", () => {
     expect(desktop({})).toBeNull();
-    expect(desktop({ nuocadDesktop: { edition: "desktop", version: "0.1.0", platform: "darwin", ready: () => undefined, document: () => undefined } })?.platform).toBe("darwin");
+    expect(desktop({ nuocadDesktop: { edition: "desktop", version: "0.1.0", platform: "darwin" } as unknown as DesktopApi })?.platform).toBe("darwin");
   });
 });
 

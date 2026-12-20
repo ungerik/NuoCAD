@@ -73,7 +73,7 @@ export interface ComputeHost {
   check(options?: { readonly signal?: AbortSignal }): Promise<string>;
 }
 
-export type ProviderKind = "hfEndpoint" | "hfSpace" | "bridge";
+export type ProviderKind = "hfEndpoint" | "hfSpace" | "bridge" | "local";
 
 /** A dedicated Hugging Face Inference Endpoint (vLLM, OpenAI-compatible), or any OpenAI-compatible server. */
 export interface HfEndpointConfig {
@@ -102,6 +102,10 @@ export interface BridgeConfig {
 }
 
 export type ProviderConfig = HfEndpointConfig | HfSpaceConfig | BridgeConfig;
+
+/** The desktop edition's own provider (src/electron/compute.ts): the bridge config file's adapters run in the app's main
+ *  process, so there is no bridge to pair with. Not a ProviderConfig: only the main process runs it. */
+export const LOCAL_PROVIDER = "local" as const;
 
 /** What the host is given from its surroundings: `fetch` (the browser's, Node's, Electron's), and a clock and timers so
  *  tests can drive them. */

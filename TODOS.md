@@ -10,9 +10,9 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 ## P1 — The desktop edition on Electron (the plan)
 
 - **What:** `docs/plans/2026-12-20-electron-edition.md`. EL1 (the window: `src/electron/`, `app://nuocad/`, the
-  guards, `--smoke`) and EL2 (title, closing with unsaved changes, the download link) built 2026-12-20. Left for the
-  first release: EL3 (compute and its
-  tokens in the main process, compute-bridge.md "Electron"), EL4 (electron-builder, macOS Apple silicon signed and
+  guards, `--smoke`), EL2 (title, closing with unsaved changes, the download link) and EL3 (compute and the HF
+  token in the main process, This computer running bridge.json's programs) built 2026-12-20. Left for the first
+  release: EL4 (electron-builder, macOS Apple silicon signed and
   notarized, Windows x64 and Linux x64 unsigned, version-free asset names on a draft release published once complete),
   EL5 (electron-updater, installing in place). Next release: EL6, the agent link (agent views V6).
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a

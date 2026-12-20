@@ -5,9 +5,15 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import { version } from "../../package.json";
-import { CHANNELS, MAX_TITLE, type DesktopApi } from "./api.js";
+import { CHANNELS, MAX_TITLE, type DesktopApi, type JobAnswer, type JobProgress, type TokenState } from "./api.js";
 
 let readySent = false;
+/** The progress listener of each running job. */
+const progress = new Map<string, (p: JobProgress) => void>();
+ipcRenderer.on(CHANNELS.computeProgress, (_e, m: { job?: unknown; progress?: unknown }) => {
+  if (typeof m?.job === "string") progress.get(m.job)?.(m.progress as JobProgress);
+});
+
 const api: DesktopApi = {
   edition: "desktop",
   version,
@@ -19,6 +25,32 @@ const api: DesktopApi = {
   },
   document(name, edited) {
     ipcRenderer.send(CHANNELS.document, { name: String(name).slice(0, MAX_TITLE), edited: edited === true });
+  },
+  compute: {
+    configure(config) {
+      ipcRenderer.send(CHANNELS.computeConfig, config);
+    },
+    setToken(token) {
+      return ipcRenderer.invoke(CHANNELS.computeToken, typeof token === "string" ? token : null) as Promise<TokenState>;
+    },
+    tokenState() {
+      return ipcRenderer.invoke(CHANNELS.computeTokenState) as Promise<TokenState>;
+    },
+    async run(job, task, onProgress) {
+      const id = String(job);
+      progress.set(id, onProgress);
+      try {
+        return (await ipcRenderer.invoke(CHANNELS.computeRun, id, task)) as JobAnswer;
+      } finally {
+        progress.delete(id);
+      }
+    },
+    cancel(job) {
+      ipcRenderer.send(CHANNELS.computeCancel, String(job));
+    },
+    check() {
+      return ipcRenderer.invoke(CHANNELS.computeCheck) as Promise<JobAnswer>;
+    },
   },
 };
 
