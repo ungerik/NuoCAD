@@ -590,7 +590,7 @@ describe("the Navigation preferences", () => {
     expect(PAGES[page + 1]!.id).toBe("Shortcuts");
     expect(pagePath(page)).toBe("Input > Navigation");
     const settings = PAGES[page]!.sections.flatMap((s) => s.rows.map((r) => ("setting" in r ? r.setting : null)));
-    expect(new Set(settings)).toEqual(new Set(["free_orbit", "arcball_orbit", "arcball_sensitivity", "free_orbit_upright", "free_orbit_key", "upright_orbit_unrolls", "nav_drag_keeps_mode"]));
+    expect(new Set(settings)).toEqual(new Set(["free_orbit", "arcball_orbit", "arcball_sensitivity", "free_orbit_upright", "free_orbit_key", "upright_orbit_unrolls", "nav_drag_keeps_mode", "browser_scroll_wheel"]));
     expect(searchHits("Turntable").map((h) => h.page)).toContain(page);
     resetPage("Navigation");
     expect([prefs().free_orbit, prefs().free_orbit_key, prefs().arcball_sensitivity]).toEqual([false, "none", 2]);

@@ -375,6 +375,22 @@ input, select, textarea { font: inherit; }
 .demo-banner .demo-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: demo-pulse 1.2s ease-in-out infinite; }
 @keyframes demo-pulse { 50% { opacity: 0.25; } }
 @media (prefers-reduced-motion: reduce) { .demo-banner .demo-badge .dot { animation: none; } }
+/* The one-time smooth-wheel notice (WheelHintNotice.tsx), above the nav bar: its text, two buttons and a close whose ring
+   counts the 30 s down, held while the pointer is on the notice. */
+.wheel-hint { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 6px 6px 6px 10px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 3px 12px rgba(0,0,0,0.3); color: var(--text); font-size: 12.5px; }
+.wheel-hint-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.wheel-hint-text { min-width: 0; }
+.wheel-hint-btn { flex: none; height: 26px; padding: 0 10px; border-radius: 4px; border: 1px solid var(--border); background: var(--panel_header); color: var(--text); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.wheel-hint-btn:hover { background: var(--hover); }
+.wheel-hint-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.wheel-hint-btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, #fff); }
+.wheel-hint-close { flex: none; width: 26px; height: 26px; padding: 0; display: flex; align-items: center; justify-content: center; border: none; border-radius: 4px; background: none; color: var(--text_dim); cursor: pointer; }
+.wheel-hint-close:hover { background: var(--hover); color: var(--text); }
+.wheel-hint-close svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.wheel-hint-ring { stroke: var(--accent); stroke-dasharray: 100; stroke-dashoffset: 0; transform: rotate(-90deg); transform-origin: center; animation: wheel-hint-countdown linear forwards; }
+.wheel-hint-ring.held { animation-play-state: paused; }
+@keyframes wheel-hint-countdown { to { stroke-dashoffset: 100; } }
+@media (prefers-reduced-motion: reduce) { .wheel-hint-ring { animation: none; } }
 .demo-banner .demo-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .demo-banner .demo-step { color: var(--text_dim); font-variant-numeric: tabular-nums; }
 .demo-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel_header); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }

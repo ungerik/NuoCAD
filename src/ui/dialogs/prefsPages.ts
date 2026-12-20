@@ -17,7 +17,7 @@ type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyo
 export type Row =
   | { readonly kind: "check"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly enabledBy?: BoolKey }
   | { readonly kind: "whole"; readonly setting: "length_decimals" | "angle_decimals"; readonly label: string; readonly min: number; readonly max: number; readonly sample: (p: Prefs) => string }
-  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view" | "free_orbit_key"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
+  | { readonly kind: "choice"; readonly setting: "theme" | "sketch_exit_view" | "free_orbit_key" | "browser_scroll_wheel"; readonly label: string; readonly help?: string; readonly options: readonly { readonly value: string; readonly label: string; readonly sub?: string }[] }
   /** A setting that is on or off, shown as two segments (prefs/navigation.rs Turntable | Free). */
   | { readonly kind: "toggle"; readonly setting: BoolKey; readonly label: string; readonly help?: string; readonly off: string; readonly on: string }
   | { readonly kind: "combo"; readonly setting: "suppress_sketch_snap"; readonly label: string; readonly help?: string; readonly options: readonly ModifierCombo[] }
@@ -186,6 +186,24 @@ export const PAGES: readonly Page[] = [
             setting: "nav_drag_keeps_mode",
             label: "A drag keeps the navigation it started with",
             help: "A middle drag goes on orbiting or panning as it began until the button is released, whatever keys are pressed or let go meanwhile. Off: Shift held at each moment of a middle drag decides.",
+          },
+        ],
+      },
+      {
+        // prefs/navigation.rs wheel at b01cd951 (upstream 0efc31d7 #16464), the texts of en.json's prefs.browser_scroll_wheel*;
+        // the help names NuoCAD's modifiers (Shift+swipe orbits here, gestures.ts).
+        title: "Wheel and trackpad",
+        rows: [
+          {
+            kind: "choice",
+            setting: "browser_scroll_wheel",
+            label: "Scroll wheel in the browser",
+            help: "Automatic pans with two-finger scrolling, as trackpads expect, and offers once to make the wheel zoom when it sees a smooth-scroll mouse wheel. Always zoom makes vertical scrolling zoom, including smooth mouse wheels; hold Shift to orbit or Alt/Option to pan with two fingers. Always pan never asks.",
+            options: [
+              { value: "automatic", label: "Automatic" },
+              { value: "always_zoom", label: "Always zoom" },
+              { value: "always_pan", label: "Always pan" },
+            ],
           },
         ],
       },

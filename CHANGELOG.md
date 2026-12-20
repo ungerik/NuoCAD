@@ -89,6 +89,33 @@ says how it works.
   copy of a mesh body is marked `mesh` for the app. The two occurrence decisions are numbered 46 and 47, after the mesh
   decisions 42 to 45.
 
+## Unreleased: a smooth-scrolling mouse wheel can zoom, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin), upstream 0efc31d7d3 (#16464,
+2026-11-21). No ledger row moves: it is UI only.
+
+Browsers do not say whether a wheel event comes from a mouse or a trackpad. The viewport guesses (gestures.ts, since
+#28): a small vertical step is a two-finger swipe and pans, a step of 40 px or more is a wheel notch and zooms. A mouse
+whose wheel scrolls smoothly (Logitech MX and the like, or smoothing turned on in the system) sends the small steps a
+swipe does, so its wheel panned the view where its owner expected a zoom.
+
+- **Preferences › Navigation › Wheel and trackpad › Scroll wheel in the browser:** Automatic (the default, as before),
+  Always zoom (every vertical step with no key held zooms, a smooth wheel too; Shift+swipe still orbits and Alt+swipe
+  pans) and Always pan (as Automatic, never asked). Stored under upstream's key `browser_scroll_wheel`.
+- **A one-time notice** above the nav bar, on Automatic, when the first scrolls in the view look like a steady mouse
+  wheel: "Make the wheel zoom" sets Always zoom, "Don't ask again" and the close never ask again
+  (`browser_wheel_hint_dismissed`, no row of its own; Navigation's Restore page defaults asks again). Unanswered, it
+  goes after 30 s for this visit only; the pointer on it holds it, and a ring around the close counts down. The
+  detector (`src/ui/viewport/wheelHint.ts`, wheel_hint.rs) takes the browser's legacy `wheelDeltaY` first (a notched
+  wheel reports multiples of 120 that are not `-3 × deltaY`, which a trackpad reports; Chrome and Safari have it,
+  Firefox does not), then the timing: four same-size steps 4 to 40 ms apart within 20% of the first gap. A step that
+  drifts, comes unevenly, moves sideways or has a key held is a swipe, and after three swipes it stops looking, so a
+  trackpad user is never asked. Nothing changes how the view moves until the user answers.
+- Not ported: upstream's Windows touchpad fix of the desktop app (155c077966, #15353), which the browser does not
+  need. No agent reaches the setting yet, as no preference has an MCP route (TODOS "Upstream changes found at
+  b01cd951"). Checked with `tests/wheel-hint.test.ts` (upstream's detector, routing and notice tests, in ms), not yet
+  with a real smooth-scrolling mouse.
+
 ## Unreleased: mesh bodies, mesh import and mesh bodies in STEP (steps M2, M3 and M5), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **M2 (mesh

@@ -1066,6 +1066,11 @@ be9ecd4d0c) were checked again by hand. `ui.baseline` moved to `b01cd951`.
 saving each sketch's grid choice with the design (no `sketch.options`), and 7e99baf300's 3D manipulator (`spatial`
 and `rotation`, the Z arrow and the X/Y rings), as `TODOS.md` "Upstream changes found at b01cd951" lists.
 
+**Ported 2026-12-20** (CHANGELOG "a smooth-scrolling mouse wheel can zoom"): 0efc31d7d3 (#16464, Preferences ›
+Navigation › Scroll wheel in the browser and the one-time smooth-wheel notice), from the 0d753a90 WAITS "Web app"
+bucket, read at b01cd951. No agent reaches the setting yet: no preference has an MCP route (upstream's `ui.prefs`
+control), as `TODOS.md` "Upstream changes found at b01cd951" says.
+
 ### PORT (10)
 
 - **f44cc19ede** double Esc no longer finishes a sketch by default: `src/ui/prefs.ts` `escape_twice_finishes_sketch`
