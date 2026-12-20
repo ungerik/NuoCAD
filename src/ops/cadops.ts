@@ -72,7 +72,7 @@ import { MAX_MESH_GAP, MESH_UNITS, type MeshImportOptions, type MeshUnit } from 
 import { validate, type ObjectSchema } from "./schema.js";
 import { SELECTION_DELETE_KEYS, selectionDeleteError } from "./selectionops.js";
 import { isMetadataCommand, metadataCall, metadataParamsError, METADATA_KEYS, type LogDates, type Metadata, type MetadataCommand } from "./metadata.js";
-import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
+import { applyParameterCall, drivenOf, EMPTY_TABLE, findParam, isParameterCommand, MAX_EXPRESSION_BYTES, PARAMETER_KEYS, recordedCall, type CallEnv, type DrivenName, type ParameterCommand } from "./parameters.js";
 import { definitionsIn, evaluateField, evaluateStep, exprFields, HAND_FIELDS, registryTakesExpressions, renameInStep, renamer, replaceAt, valueAt, type ExprField } from "./exprFields.js";
 import { extensionSchema, parameterRefused, parameterReply, retractedSteps, stepUsers, type FailedFeature, type ParameterReply } from "./paramops.js";
 import { references, type Lookup } from "./expr.js";
@@ -2229,8 +2229,9 @@ export class PilotCadOps implements CadOps {
       const ev = parameterValues(now);
       return ok({ revision: this.log.revision, head: this.log.head, feature: "", created_bodies: [], changed_bodies: [], removed_bodies: [], evaluation: { status: "ok" }, warnings: [], operationId: meta.operationId, ...this.parameterNames(id, params, applied), ...parameterReply(id, params, applied, before, ev, { recomputed: 0, errors: [] }, 0) });
     }
-    // A driven dimension's sketch is recorded by its step id, which a rename of the sketch leaves alone.
-    const recorded = id === "parameters.name_driven" ? { ...params, sketch: applied.table.driven.at(-1)!.sketch } : params;
+    // A driven dimension's sketch is recorded by its step id, which a rename of the sketch leaves alone; a unit the call
+    // worked out is recorded too (recordedCall).
+    const recorded = id === "parameters.name_driven" ? { ...params, sketch: applied.table.driven.at(-1)!.sketch } : recordedCall(id, params, before, applied.table);
     const stored = this.rawFolded ?? this.folded;
     const lookupBefore = this.paramLookup(now);
     const stepsBefore = new Map(stored.steps.map((s) => [s.stepId, s.params]));

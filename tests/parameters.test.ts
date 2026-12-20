@@ -551,6 +551,86 @@ describe("the plan's log rules", () => {
     expect(near("gap - 1")).toBe(0);
     expect(refused(ops.read("inspect.clearance", { clearance: "nope" }), "BadParams").what).toContain("/clearance");
   });
+});
+
+// Found by the pre-landing review of 2026-12-20 (the gstack ship run), each checked against upstream at the ledger pin.
+describe("pre-landing review findings", () => {
+  const list = (ops: PilotCadOps) => must(ops.read("parameters.list")) as { parameters: Record<string, unknown>[] };
+  const row = (ops: PilotCadOps, name: string) => list(ops).parameters.find((r) => r["name"] === name);
+
+  // Value: protects=a number parameter a step reads can't become a text parameter (upstream set_text_param: "is a
+  // number parameter"); fails_when=the change lands and the extrude fails with "unknown parameter"; why_new=only the
+  // text-to-number direction was refused; seam=none.
+  it("refuses turning a number parameter into a text parameter", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "h", expression: "20 mm" }));
+    box(ops, { distance: "h" as unknown as number });
+    expect(reason(call(ops, "parameters.change", { name: "h", expression: "hello", unit: "text" }))).toContain("`h` is a number parameter");
+    expect(reason(call(ops, "parameters.import", { text: "name,unit,expression\nh,text,hello\n" }))).toContain("`h` is a number parameter");
+    expect(ops.getState().steps.filter((s) => s.status === "failed")).toEqual([]);
+  });
+
+  // Value: protects=a parameter whose unit is worked out from a named driven angle keeps that unit through replay, which
+  // folds the parameter steps before any sketch is measured; fails_when=the log keeps the call without the unit and
+  // replay guesses mm, so the parameter errors right after the add, and again after a save and load; why_new=driven
+  // names were only read by steps, never by a unit-less parameter; seam=none; no_claim=the import path, covered below.
+  it("a parameter worked out from a named driven angle keeps its unit through replay", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    const sk = must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.line({ points: [[20, 0], [0, 0], [10, 10]], infer: false }, meta(ops, "two sides meeting at the origin")));
+    const ref = must(ops.sketch.dimension({ entities: ["l1", "l2"], type: "angle", driven: true }, meta(ops, "a reference angle")));
+    must(ops.sketch.finish({}, meta(ops, "done")));
+    must(call(ops, "parameters.name_driven", { name: "top_angle", sketch: sk.feature, constraint: ref.created!.dimensions![0] }));
+    must(call(ops, "parameters.add", { name: "half", expression: "top_angle / 2" }));
+    expect(row(ops, "half")).toMatchObject({ unit: "deg", error: null });
+    expect(row(ops, "half")!["value"]).toBeCloseTo(22.5, 6);
+    expect(ops.foldedSteps().find((s) => s.command === "parameters.add")!.params["unit"]).toBe("deg");
+    const parsed = parseLog(serializeLog(ops.entries(), "2026-12-20T00:00:00.000Z"), loadableCommands(), loadedParamsError);
+    if (!parsed.ok) throw new Error(parsed.error.what);
+    const again = PilotCadOps.fromEntries(kernel, solver, parsed.log.entries.map((e) => e.entry));
+    expect(row(again, "half")).toMatchObject({ unit: "deg", error: null });
+  });
+
+  // Value: protects=an import records the units it worked out, as an add does; fails_when=a unit-less import row
+  // reading a driven angle comes back from replay as mm; why_new=the add test above covers only parameters.add;
+  // seam=none.
+  it("an import records the units it worked out", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.import", { text: "name,expression\nw,40 mm\nturn,15 deg\n" }));
+    const text = ops.foldedSteps().find((s) => s.command === "parameters.import")!.params["text"] as string;
+    expect(JSON.parse(text)).toEqual([{ name: "w", expression: "40 mm", unit: "mm" }, { name: "turn", expression: "15 deg", unit: "deg" }]);
+    expect(row(ops, "turn")).toMatchObject({ unit: "deg", value: 15 });
+  });
+
+  // Value: protects=a unit-less parameter survives a CSV export and import (upstream passes an empty unit field
+  // through); fails_when=the empty field is read as no unit and the import guesses mm; why_new=the round-trip test
+  // imports only lengths; seam=none.
+  it("a unit-less parameter survives a CSV round trip", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "n", expression: "4", unit: "" }));
+    const { text } = must(ops.read("parameters.export", { format: "csv" })) as { text: string };
+    const other = new PilotCadOps(kernel, solver);
+    must(call(other, "parameters.import", { text }));
+    expect(row(other, "n")).toMatchObject({ unit: "", value: 4 });
+  });
+
+  // Value: protects=the CSV guard skips only a whole plain number, as upstream's plain_number does, and a formula behind
+  // spaces or a full-width sign is guarded too; fails_when=a comment `-1+HYPERLINK(…)` goes out unguarded because it
+  // starts with a minus and a digit; why_new=the guard test above starts with `=`; seam=csvField (the export's own
+  // writer, which every CSV export calls).
+  it("guards a formula that starts like a negative number", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "w", value: -5, comment: "-1+HYPERLINK(\"http://x\")" }));
+    must(call(ops, "parameters.add", { name: "v", value: 1, comment: " ＝1+1" }));
+    const { text } = must(ops.read("parameters.export", { format: "csv" })) as { text: string };
+    expect(text).toContain("'-1+HYPERLINK");
+    expect(text).toContain(",' ＝1+1,");
+    expect(text).toMatch(/^w,.*,-5,/m);
+    const other = new PilotCadOps(kernel, solver);
+    must(call(other, "parameters.import", { text }));
+    expect(row(other, "w")).toMatchObject({ value: -5, comment: "-1+HYPERLINK(\"http://x\")" });
+    expect(row(other, "v")).toMatchObject({ comment: " ＝1+1" });
+  });
 
   // Value: protects=a published schema says a number takes an expression only where a call can send one; fails_when=a
   // component given by name or index (`assembly.bom`, `component.metadata`) advertises an expression that the call reads

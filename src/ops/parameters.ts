@@ -357,6 +357,29 @@ export function nuocadUnitProblem(unit: string): string | null {
 
 // --- Changing the table ----------------------------------------------------------------------------------------------
 
+/** A parameters call as the log keeps it, given the table before and after it. A unit the call worked out from the
+ *  expression is written in: the expression may read a named driven dimension, whose measured value replay doesn't have
+ *  when it folds the parameter steps first, and a replay that guessed again would make an angle a length. */
+export function recordedCall(command: ParameterCommand, p: Record<string, unknown>, before: ParamTable, after: ParamTable): Record<string, unknown> {
+  const settled = (name: string): string | undefined => {
+    const x = findParam(after, name);
+    return x && !findParam(before, name) && !isText(x) ? x.unit : undefined;
+  };
+  if (command === "parameters.add" || command === "parameters.change") {
+    if (p["unit"] !== undefined || p["changes"] !== undefined || typeof p["name"] !== "string") return p;
+    const created = after.params.filter((x) => !findParam(before, x.name));
+    const unit = created.length === 1 ? settled(created[0]!.name) : undefined;
+    return unit === undefined ? p : { ...p, unit };
+  }
+  if (command === "parameters.import" && typeof p["text"] === "string") {
+    const rows = importRows(p["text"]);
+    if ("error" in rows || rows.every((r) => r.unit !== undefined || settled(r.name.trim()) === undefined)) return p;
+    const filled = rows.map((r) => (r.unit !== undefined ? r : { ...r, ...(settled(r.name.trim()) !== undefined ? { unit: settled(r.name.trim()) } : {}) }));
+    return { ...p, text: JSON.stringify(filled) };
+  }
+  return p;
+}
+
 /** A change of `t`, refused with upstream's words, or the table after it. `mode: "call"` checks everything a live call
  *  checks (the result evaluates, nothing reads a deleted name); `"replay"` applies what the step recorded and refuses
  *  only what can no longer apply (a parameter an undone step made is gone). */
@@ -458,6 +481,7 @@ function setParam(t: ParamTable, name: string, expression: string, unit: string 
   const existing = findParam(t, name);
   const text = unit !== undefined ? isTextUnit(unit) : isText(existing);
   if (unit !== undefined && !isTextUnit(unit) && isText(existing)) return { error: `\`${name}\` is a text parameter` };
+  if (text && existing && !isText(existing)) return { error: `\`${name}\` is a number parameter` };
   if (drivenOf(t, name)) return { error: `\`${name}\` is a read-only driven dimension parameter and cannot be edited` };
   const ns = userNamespace(t, name);
   if ("error" in ns) return ns;
@@ -780,11 +804,16 @@ function splitCsv(text: string, sep: string): string[] {
   return out;
 }
 
-/** A field a spreadsheet would run as a formula is written with a `'` before it (upstream crates/doc/src/csv.rs). */
-const FORMULA_START = /^[=+\-@\t\r]/;
+/** A field a spreadsheet would run as a formula is written with a `'` before it (upstream crates/doc/src/csv.rs). The
+ *  full-width forms act as formulas in some locales. Leading `'` and spaces don't hide a formula: a spreadsheet may trim
+ *  the spaces as it reads. */
+const FORMULA_START = /^['\s]*[=+\-@\t\r\n＝＋－＠]/;
+/** A whole finite number and nothing else (upstream plain_number: Rust's f64 parse), which a spreadsheet reads as that
+ *  number, so it needs no guard: `-5`, `+1e-9`. */
+const PLAIN_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 export function csvField(s: string): string {
-  const guarded = FORMULA_START.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
-  return /[",\n\r]/.test(guarded) || guarded !== guarded.trim() ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+  const guarded = FORMULA_START.test(s) && !PLAIN_NUMBER.test(s) ? `'${s}` : s;
+  return /[",;\t\n\r]/.test(guarded) || guarded !== guarded.trim() ? `"${guarded.replace(/"/g, '""')}"` : guarded;
 }
 function unguard(s: string): string {
   return s.startsWith("'") && FORMULA_START.test(s.slice(1)) ? s.slice(1) : s;
@@ -842,7 +871,8 @@ function importRows(text: string): { name: string; expression: string; unit?: st
   for (const record of records.slice(1).filter((r) => r.trim()).slice(0, MAX_PARAMS + 1)) {
     const f = csvFields(record);
     if ("error" in f) return f;
-    rows.push({ name: f[ni] ?? "", expression: f[ei] ?? "", ...(ui >= 0 && f[ui] ? { unit: f[ui] } : {}), ...(ci >= 0 && f[ci] !== undefined ? { comment: f[ci] } : {}) });
+    // An empty unit field is a unit-less parameter, as upstream reads it, not a unit to guess.
+    rows.push({ name: f[ni] ?? "", expression: f[ei] ?? "", ...(ui >= 0 && f[ui] !== undefined ? { unit: f[ui] } : {}),...(ci >= 0 && f[ci] !== undefined ? { comment: f[ci] } : {}) });
   }
   return rows;
 }

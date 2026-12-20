@@ -55,6 +55,14 @@ porting guide. Upstream: `crates/doc/src/expr.rs`, `crates/doc/src/text_params.r
   cancelled Edit Sketch session or a deleted component counted as a parameter's users and could fail; a whole-number
   extension value rounded a fraction instead of refusing it; a namespace could be renamed to a parameter's name; the
   `include_model` CSV export did not guard formula-like fields.
+- **Found in the pre-landing review, 2026-12-20:** a parameter whose unit is worked out from a named driven angle
+  (`half = top_angle / 2`) came back from replay as a broken length, because replay folds the parameter steps before any
+  sketch is measured: the log now records the unit a `parameters.add`, `change` or `import` worked out. A number
+  parameter could be turned into a text parameter under the steps that read it (refused now, as upstream does). A
+  CSV round trip turned a unit-less parameter into mm. The CSV formula guard let through a field that starts with a minus
+  and a digit (`-1+HYPERLINK(…)`): it now skips only a whole plain number and sees through leading spaces and the
+  full-width signs, as upstream's does. An import still checks only the rows it imports for errors, as upstream does;
+  `parameters.change` with `changes` refuses new errors anywhere.
 - **Acceptance (the workshop plate's oracle cases 85 and 86, copied from upstream):** the plate whose sketch dimensions,
   extrude and bores are parameters builds to upstream's analytic values at `width` 100 and at `bore1_d` 12, and the plate
   built at 80 (or 10) and changed in one `parameters.change` measures the same (`tests/oracle.test.ts`). The recipe
