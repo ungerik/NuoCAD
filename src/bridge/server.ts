@@ -119,8 +119,10 @@ export interface BridgeOptions {
   readonly now?: () => number;
   /** The MCP client credential (tests); by default the one kept in the state directory (mcpToken.ts). */
   readonly mcpToken?: string;
-  /** How long the relay waits for the tab (tests); default 60 s. */
+  /** How long the relay waits for the tab before a call answers Running (tests); default 60 s. */
   readonly relayTimeoutMs?: number;
+  /** The same for a batch (tests); default an hour. */
+  readonly relayBatchTimeoutMs?: number;
   /** How long a list waits for the tab before the kept list answers (tests); default 5 s. */
   readonly relayListTimeoutMs?: number;
   /** MCP sessions kept at once (tests); default 64. */
@@ -421,7 +423,7 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs.
       try {
         const { createRelay } = await import("./relay.js");
-        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
+        relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayBatchTimeoutMs !== undefined ? { batchTimeoutMs: options.relayBatchTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
       } catch (e) {
         relayProblem = `the MCP relay needs @modelcontextprotocol/sdk installed beside NuoCAD (npm install @modelcontextprotocol/sdk): ${errorText(e)}`;
       }

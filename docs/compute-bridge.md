@@ -234,14 +234,18 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
   (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked, and every call answers
   `Unavailable`. Codex does not follow `tools/list_changed`, and an error from `tools/list` loses the server for a
   client's session, so the list never fails. A mutation is never queued for a tab that comes back.
-- **Timeouts.** A request the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
+- **Timeouts.** A tool call the tab does not answer in 60 s (an hour for `batch`) answers the refusal `Running` and
+  goes on: the relay keeps its reply for the session's `pending`, refuses the session's design changes `Busy` until it
+  lands, and passes `cancel` (and a client's `notifications/cancelled`) to the tab, which removes a change still
+  waiting its turn; `running` lists every outstanding call (2026-12-20, V7 of the agent-views plan). A resource read
+  the tab does not answer in 60 s, or a tab that goes mid-request, answers `Unavailable` with
   `sideEffects: "unknown"`: the agent reads the state before calling again. A list (`tools/list`, `resources/list`,
   `resources/templates/list`) waits 5 s for the tab, then answers the kept list: a client's own timeout must not pass
   first.
 - **Unpairing** (`nuocad-bridge --unpair`) reaches a tab already linked at the next request: the relay ends its link
   instead of sending the request, the agent gets `Unavailable` with `sideEffects: "none"`, and the tab, connecting
   again, is told to pair. A call the tab was running at that moment cannot post its answer (the token is refused) and
-  answers `Unavailable` with its side effects unknown when its 60 s pass, or at the next request.
+  answers `Unavailable` with its side effects unknown at the next request, which ends the link (until then it answers `Running` past its wait).
 - **Sessions.** At most 64 agent sessions; the least recently used is closed past that (Claude Code never ends its
   own).
 - **The MCP SDK** is an optional peer: a bridge without it runs compute jobs and says at start that MCP is off.

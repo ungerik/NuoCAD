@@ -484,7 +484,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   form of the compare (how far a sketch's curves lie from its canvas image's edges: the number an agent tracing a
   drawing corrects against), upstream's two JPEG-only compare tests (NuoCAD has no JPEG encoder to draw them), and the
   order labels are written in, which may differ between the renderers for entities of about one size and so decide
-  differently which of two crowded labels gets room. Next: V7 (long calls), when the owner says so.
+  differently which of two crowded labels gets room. V7 (long calls: `Running` past the wait, `pending`, `cancel`,
+  `running`, `Busy`) the same day. Left from V7: `cancel` never answers `stopped` (the worker cannot drop a change it
+  computes), and `running` has no `queued` (the relay does not see the tab's line). Next: V8 (UI input), V9 (the port
+  file), V10 (headless to tab). V6 (Electron) waits for an Electron edition, which no one is building yet.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
     reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and
