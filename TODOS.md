@@ -489,8 +489,8 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   computes), and `running` has no `queued` (the relay does not see the tab's line). V8 (UI input: the `ui` tool's clicks,
   drags, keys, text and toolbar starts, behind the "Let the agent use the mouse and keyboard" preference; input steps
   in calls files, replayed in the browser lane) the same day. Left from V8: `ui.move`, `ui.scroll` and upstream's
-  hold, chord and lasso options; a box selection to drag (not ported). Next: V9 (the port file), V10 (headless to
-  tab). V6 (Electron) waits for an Electron edition, which no one is building yet.
+  hold, chord and lasso options; a box selection to drag (not ported). V9 (the port range, `bridge-current.port`,
+  `--mcp-setup` reading it, the tab's look for the bridge) the same day. Next: V10 (headless to tab). V6 (Electron) waits for an Electron edition, which no one is building yet.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
     reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and

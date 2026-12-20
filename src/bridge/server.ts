@@ -420,8 +420,9 @@ export function createBridge(settings: BridgeSettings, options: BridgeOptions): 
       return relayProblem;
     },
     async listen(p = settings.port) {
-      // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs.
-      try {
+      // The relay needs the MCP SDK, an optional dependency: without it the bridge still runs compute jobs. Made once:
+      // a listen tried again on the next port (cli.ts) keeps it.
+      if (!relay && !relayProblem) try {
         const { createRelay } = await import("./relay.js");
         relay = createRelay({ version: options.version, log, tap, maxAnswerBytes: settings.maxRequestBytes, stillPaired: (t) => pairing.accepts(t), toolsFile: toolsFile(settings.stateFile), ...(options.relayTimeoutMs !== undefined ? { timeoutMs: options.relayTimeoutMs } : {}), ...(options.relayBatchTimeoutMs !== undefined ? { batchTimeoutMs: options.relayBatchTimeoutMs } : {}), ...(options.relayListTimeoutMs !== undefined ? { listTimeoutMs: options.relayListTimeoutMs } : {}), ...(options.maxMcpSessions !== undefined ? { maxSessions: options.maxMcpSessions } : {}) });
       } catch (e) {

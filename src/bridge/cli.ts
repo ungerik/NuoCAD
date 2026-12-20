@@ -5,20 +5,24 @@
 //
 //   --config <file>     the config (default ~/.config/nuocad/bridge.json; none: one openai-chat adapter to
 //                       http://127.0.0.1:10000/v1, the README's `vllm serve`)
-//   --port <n>          the port (default the config's, else 8765)
+//   --port <n>          exactly this port (default the config's, else 8765, or the next free one of the 10 from
+//                       there; the port taken is written to bridge-current.port beside the state file)
 //   --unpair            forgets every paired app (a running bridge too, at its next request), then exits
 //   --example-config    prints an example config, then exits
 //   --mcp-setup         prints the commands that add the bridge's MCP endpoint to Claude Code and Codex (with its
-//                       client credential, kept in the state directory), then exits
+//                       client credential, kept in the state directory), then exits; the port is --port's, else
+//                       the running bridge's (bridge-current.port), else the config's
 //
 // It prints a pairing code; NuoCAD's Preferences › Compute takes it once and keeps the token it gets. Ctrl+C stops the
 // bridge: running jobs are cancelled and the programs it started are killed.
-// Exit 0 stopped · 1 the config is refused, the port is taken or --unpair cannot write the state file · 2 usage.
+// Exit 0 stopped · 1 the config is refused, the port (or every port of the range) is taken or --unpair cannot write
+// the state file · 2 usage.
 
 import fs from "node:fs";
 import { version } from "../../package.json";
 import { defaultConfigPath, defaultSettings, EXAMPLE_CONFIG, parseSettings, type BridgeSettings } from "./config.js";
 import { mcpClientToken, mcpSetupText, mcpTokenFile } from "./mcpToken.js";
+import { listenInRange, portFile, readPortFile, removePortFile, writePortFile } from "./portFile.js";
 import { createBridge } from "./server.js";
 import { Pairing } from "./pairing.js";
 import { errorText } from "../util/error.js";
@@ -101,7 +105,10 @@ export async function main(argv: readonly string[]): Promise<number | null> {
       return 1;
     }
     if (settings.stateFile === null) process.stderr.write("nuocad-bridge: the config has no stateFile, so this credential is new each start: give the config a stateFile to keep it\n");
-    process.stdout.write(mcpSetupText(port ?? settings.port, token));
+    // The running bridge's port, when one wrote it: it may have taken one past the config's.
+    const running = port === null ? readPortFile(portFile(settings.stateFile)) : null;
+    if (running !== null && running !== settings.port) process.stderr.write(`nuocad-bridge: the running bridge listens on ${running} (its config's ${settings.port} was taken); it may take another when it starts again\n`);
+    process.stdout.write(mcpSetupText(port ?? running ?? settings.port, token));
     return 0;
   }
   if (unpair) {
@@ -121,11 +128,24 @@ export async function main(argv: readonly string[]): Promise<number | null> {
   const bridge = createBridge(settings, { version });
   let bound: number;
   try {
-    bound = await bridge.listen(port ?? settings.port);
+    bound = await listenInRange((p) => bridge.listen(p), port ?? settings.port, port !== null);
   } catch (e) {
     const busy = (e as NodeJS.ErrnoException).code === "EADDRINUSE";
-    process.stderr.write(busy ? `port ${port ?? settings.port} is taken (another bridge, or the Electron edition?): choose another with --port\n` : `cannot listen: ${errorText(e)}\n`);
+    const tried = (e as { tried?: [number, number] }).tried;
+    const which = tried && tried[1] !== tried[0] ? `ports ${tried[0]} to ${tried[1]} are all taken` : `port ${port ?? settings.port} is taken`;
+    process.stderr.write(busy ? `${which} (another bridge, or the Electron edition?): choose another with --port\n` : `cannot listen: ${errorText(e)}\n`);
     return 1;
+  }
+  if (port === null && bound !== settings.port) process.stderr.write(`nuocad-bridge: port ${settings.port} is taken, so this bridge took ${bound}\n`);
+  // The port taken, for local programs (--mcp-setup, nuocad-mcp); never a token. Removed at exit if still ours.
+  const current = portFile(settings.stateFile);
+  if (current) {
+    try {
+      writePortFile(current, bound);
+    } catch (e) {
+      process.stderr.write(`nuocad-bridge: cannot write the port to ${current} (--mcp-setup and nuocad-mcp will not find this bridge): ${errorText(e)}\n`);
+    }
+    process.on("exit", () => removePortFile(current, bound));
   }
   process.stderr.write(`nuocad-bridge ${version} on http://127.0.0.1:${bound} (config: ${loaded.from ?? "built-in defaults"})\n`);
   for (const [name, a] of Object.entries(settings.adapters)) process.stderr.write(`  adapter ${name}: ${a.type} for ${a.kinds.join(", ")}${a.type === "openai-chat" ? ` → ${a.baseUrl}` : ` → ${a.command.join(" ")}`}\n`);

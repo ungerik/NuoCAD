@@ -17,6 +17,9 @@ export const BRIDGE_NAME = "nuocad-bridge";
 /** The port design.md gives the local MCP listener: the bridge serves compute and (later) MCP on one port. */
 export const DEFAULT_BRIDGE_PORT = 8765;
 export const DEFAULT_BRIDGE_URL = `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`;
+/** Ports the bridge tries from its config's when that one is taken, the first included (V9 of the agent-views plan);
+ *  the app looks for it among the same ones. */
+export const BRIDGE_PORT_RANGE = 10;
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
