@@ -108,6 +108,12 @@ fs.writeFileSync(
   ) + "\n",
 );
 
+// An empty signing variable is no secret (the release workflow passes empty ones on a manual run and until the owner
+// adds them): electron-builder would take an empty CSC_LINK for a certificate's path.
+for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER", "APPLE_ID", "APPLE_APP_SPECIFIC_PASSWORD", "APPLE_TEAM_ID"]) {
+  if (process.env[name] === "") delete process.env[name];
+}
+
 // What the build may do about new versions (src/electron/updates.ts).
 const signed = system === "--mac" && !!process.env["CSC_LINK"];
 const updates = !release ? "off" : system === "--mac" && !signed ? "notify" : "install";
