@@ -585,7 +585,7 @@ describe("Also save as from the MCP server's file.save", () => {
     fs.renameSync(path.join(dir, "d"), path.join(dir, "d.old"));
     fs.symlinkSync(outside, path.join(dir, "d"));
     release();
-    expect((await saving).structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("outside") } });
+    expect((await saving).structured).toMatchObject({ error: { code: "BadParams", what: expect.stringContaining("its directory changed while the design was saved") } });
     expect(fs.readdirSync(outside)).toEqual([]);
     expect(fs.statSync(outside).mtimeMs).toBe(past.getTime());
     expect(fs.readdirSync(path.join(dir, "d.old"))).toEqual([]);

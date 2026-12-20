@@ -165,6 +165,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     // Resolved here for the Also save as names, and again right before the write.
     const target = inside(given, "/path", false);
     if (typeof target !== "string") return target;
+    // The path resolved again after an await: a directory swapped meanwhile (for a link out of the root, say) is refused.
+    const moved = () => (inside(given, "/path", false) === target ? null : refuse(`${given}: its directory changed while the design was saved`, "/path", given));
     // The images the canvases show and the STEP files the imports read go beside the log: a bare log cannot carry them.
     const assets = Object.entries(r.assets ?? {});
     if (ext === ".jsonl" && assets.length) {
@@ -202,9 +204,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
         }
         // Past the last await, the directory is resolved again before anything is staged in it: one swapped for a link
         // out of the root while the exports ran gets no file. Nothing below awaits, so it is the one the design goes to.
-        const here = inside(given, "/path", false);
-        if (typeof here !== "string") return here;
-        if (here !== target) throw new Error(`${given} resolves elsewhere than when the save began; nothing was written`);
+        const swapped = moved();
+        if (swapped) return swapped;
         // Each file staged beside its target first; one that cannot be gets no record.
         for (const f of made) {
           if ("error" in f) continue;
@@ -241,14 +242,13 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     }
     if (ext === ".jsonl" && saved.files.has(EVIDENCE_INDEX)) warnings.push(`${given}: a bare log holds no export records (evidence.jsonl): they stay with the design until it is saved as a project (.nuocad)`);
     // Resolved again after the awaits, right before the write, so the directory is the one written in.
-    const again = inside(given, "/path", false);
-    if (typeof again !== "string") {
+    const swapped = moved();
+    if (swapped) {
       unstage();
-      return again;
+      return swapped;
     }
     let bytes: Uint8Array;
     try {
-      if (again !== target) throw new Error(`${given} resolves elsewhere than when the save began; nothing was written`);
       bytes = ext === ".nuocad" ? writeProject(saved) : new TextEncoder().encode(r.log);
       if (bytes.length > MAX_PART_BYTES) throw new ProjectBoundsError(`the log is ${bytes.length} bytes, more than the ${MAX_PART_BYTES} a log may be`);
       writeAtomic(target, bytes);
