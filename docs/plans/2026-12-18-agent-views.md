@@ -6,7 +6,7 @@ V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointin
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
 renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
 sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
-`running`, `Busy`) the same day; V8 to V10 follow, as the owner asked on 2026-12-20 (all planned steps not waiting for
+`running`, `Busy`) and V8 (UI input: the `ui` tool, input steps in calls files) the same day; V9 and V10 follow, as the owner asked on 2026-12-20 (all planned steps not waiting for
 other work). V6 (Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
@@ -628,6 +628,38 @@ Choices of the build, departing from the text above:
 - **No `queued` in `running`:** the relay does not see the tab's line; a call waiting its turn shows as running.
 - **No recorded session:** the three tools are the relay's, not registry commands, and calls files run without a
   relay; the end-to-end test stands in for one.
+
+**V8 built 2026-12-20:**
+- **The `ui` tool** (`src/mcp/ui.ts`), NuoCAD's own like `view`, `{id, params}`: `ui.click {at, button?, double?,
+  modifiers}`, `ui.drag {from, to, via?, steps?, button?, modifiers}`, `ui.key {key, modifiers}`, `ui.text {text}`,
+  `ui.intent {command}`. A point is `{x, y}` (CSS pixels of the window), `{world: [x, y, z]}` (through the user's
+  camera) or `{sketch: [x, y]}` (on the open sketch). The reply gives the window points, the element the input went
+  to and the app's state after (tool, dialog, selection count, revision). Listed everywhere; without a tab it answers
+  `Unavailable`.
+- **The tab's endpoint** (`src/ui/agent/input.ts`): `PointerEvent`s and their mouse twins at the element under the
+  point, one an animation frame; a drag's moves and release go to the pressed element, as pointer capture sends them
+  (a synthetic pointer's capture fails in a headless browser, so the endpoint lets that failure pass); keys to what
+  has focus; typed text through the field's native value setter so React sees it; `ui.intent` calls the toolbar's
+  `start`. A point behind the camera, outside the user's view or on no open sketch is refused `BadParams`.
+- **The switch, as decided:** off unless development mode or Preferences › Compute › Agent access › "Let the agent use
+  the mouse and keyboard" (`agentInput`, off by default); otherwise `Disabled` with that path as the fix. The debug
+  window's token reaches only its own screenshots (`relay.look`), never the `ui` tool.
+- **Input steps in calls files** (`RecordedInput` in `src/runtime/record.ts`): they replay in the app, in the browser
+  lane (`tests/browser-input.test.ts`, the files in `tests/sessions/browser/`), through `src/ui/agent/replayInput.ts`,
+  which sends calls through the store, input through the endpoint and checks reads' `expect`. The headless recorder
+  refuses such a file, naming the lane. A read's `tolerance` compares its numbers within it. The debug window's Export
+  writes `ui` calls as input steps and says where the file goes.
+- Tested: `tests/mcp-ui.test.ts` (params, refusals, Export, the recorder's refusal, tolerance) and the browser lane's
+  two sessions: a rectangle drawn with the Rectangle tool's two clicks and ended with Escape, and its corner dragged.
+
+Choices of the build, departing from the text above:
+- **Dialogs and keys replay in the browser lane too, not under happy-dom:** one replayer in the real app serves both,
+  and happy-dom draws no viewport for a click to land on.
+- **`ui.intent` starts a command** as its toolbar button does; upstream's `ui.intent` addresses its described-UI nodes,
+  which NuoCAD has no counterpart of yet.
+- **`nuocad-mcp` does not list `ui`:** it has no window; the bridge lists it with or without a tab.
+- **No box selection to drag:** NuoCAD's left drag moves sketch geometry (a box selection is not ported), so the drag
+  session drags a corner.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

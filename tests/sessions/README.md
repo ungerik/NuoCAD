@@ -48,6 +48,15 @@ with `expect` from the replies, step ids as `$<n>`. It leaves out what reads the
 (`get_state`, `get_history`, the selection, the user's view), file and external commands, and a batch whose steps name
 each other. Save it as `<name>.calls.json` here and record it as below.
 
+**With a person's input** (step V8 of `docs/plans/2026-12-18-agent-views.md`). An input step,
+`{"input": "ui.click", "params": {"at": {"sketch": [0, 0]}}, "intent": "..."}`, is a click, drag, key, typed text or
+toolbar start as the `ui` tool sends it (`src/mcp/ui.ts`; a point is `{x, y}` in the window, `{world: [x, y, z]}` or
+`{sketch: [x, y]}`). It needs the app, so a calls file with one goes in `browser/` here and replays in a headless
+Chrome (`tests/browser-input.test.ts`, skipped where no Chrome is installed): its calls through the app's store, its
+input as a person's events, its reads' `expect` checked. It has no `.nuocad` or golden; the headless recorder refuses
+it. A read's `tolerance` (a number) lets the result's numbers lie that far from `expect`'s, for solved positions. The
+debug window's Export writes the agent's `ui` calls as input steps.
+
 **By hand in the app.** `bun run dev`, build the design, File › Save into `tests/sessions/<name>.nuocad`, then
 
 ```sh

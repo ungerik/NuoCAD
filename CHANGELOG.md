@@ -4,6 +4,19 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the agent clicks and types for tests and debugging (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V8 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's `ui.click`, `ui.drag`, `ui.key`, `ui.text` and `ui.intent`.
+
+- **A new `ui` tool sends a person's input to the open tab:** clicks, drags, keys, typed text and toolbar starts, at a
+  point in the window, in the world or on the open sketch, so an agent can check what a person's clicks do. It is off
+  unless the app runs in development mode or Preferences › Compute › Agent access › "Let the agent use the mouse and
+  keyboard" is on.
+- **Recorded sessions take input steps**, replayed in the real app in a headless Chrome (`tests/sessions/browser/`),
+  so a bug a person's clicks show stays a test. A read's `tolerance` compares solved positions. The debug window's
+  Export writes the agent's input as such steps.
+
 ## Unreleased: long calls go on past their wait (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V7 of `docs/plans/2026-12-18-agent-views.md`, after

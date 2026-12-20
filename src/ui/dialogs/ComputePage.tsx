@@ -166,6 +166,14 @@ function AgentAccess() {
           </label>
         </div>
       )}
+      {s.agentAccess && (
+        <div className="prow" title="For tests and debugging: the agent clicks, drags, presses keys and types in this tab as you would, to check what a person's input does. It moves your pointer focus and types into whatever has focus. Development builds allow it regardless.">
+          <label className="pcheck">
+            <input type="checkbox" checked={s.agentInput} onChange={(e) => setComputeSettings({ agentInput: e.target.checked })} />
+            <span>Let the agent use the mouse and keyboard</span>
+          </label>
+        </div>
+      )}
       {s.agentAccess && s.provider !== "bridge" && <BridgeRows />}
       {s.agentAccess && (
         <div className={`prow pnote ${said.good ? "good" : link.state === "connecting" ? "" : "bad"}`} role="status">
