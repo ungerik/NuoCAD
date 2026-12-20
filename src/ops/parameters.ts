@@ -924,6 +924,51 @@ function importRows(text: string): { name: string; expression: string; unit?: st
   return rows;
 }
 
+/** Whether each import row is a text parameter: its unit says so, else the row before it of that name, else the design's
+ *  parameter (upstream import_params' `text_rows`). */
+function importTextRows(rows: readonly { name: string; unit?: string }[], t: ParamTable): boolean[] {
+  const last = new Map<string, boolean>();
+  return rows.map((r) => {
+    const name = r.name.trim();
+    const was = last.get(name) ?? isText(findParam(t, name));
+    const text = r.unit !== undefined ? isTextUnit(r.unit) : was;
+    last.set(name, text);
+    return text;
+  });
+}
+
+/** The order import rows apply in, or null for a cycle (upstream params_import_order::order): a row waits for the rows
+ *  whose final definitions its expression reads (only a name's last row contributes its references; a text is literal),
+ *  and a duplicate row for the row before it of that name, so the last write wins. Kahn's algorithm, ready rows in input
+ *  order. */
+export function importOrder(rows: readonly { name: string; expression: string; text: boolean }[], refs: (expression: string) => string[]): number[] | null {
+  const last = new Map<string, number>();
+  const previous: (number | undefined)[] = rows.map((r, i) => {
+    const before = last.get(r.name);
+    last.set(r.name, i);
+    return before;
+  });
+  const dependents: number[][] = rows.map(() => []);
+  const counts = rows.map((r, i) => {
+    const deps = new Set<number>();
+    if (last.get(r.name) === i && !r.text) for (const n of refs(r.expression)) {
+      const d = last.get(n);
+      if (d !== undefined) deps.add(d);
+    }
+    if (previous[i] !== undefined) deps.add(previous[i]!);
+    for (const d of deps) dependents[d]!.push(i);
+    return deps.size;
+  });
+  const ready = counts.flatMap((c, i) => (c === 0 ? [i] : []));
+  const ordered: number[] = [];
+  for (let head = 0; head < ready.length; head++) {
+    const i = ready[head]!;
+    ordered.push(i);
+    for (const d of dependents[i]!) if (--counts[d]! === 0) ready.push(d);
+  }
+  return ordered.length === rows.length ? ordered : null;
+}
+
 function importParams(p: Record<string, unknown>, t: ParamTable, mode: "call" | "replay", env?: CallEnv): Outcome {
   if (p["path"] !== undefined && p["text"] === undefined) return { error: "`path` is not read by the design: the host reads the file and passes its `text`" };
   const text = str(p["text"]);
@@ -932,43 +977,51 @@ function importParams(p: Record<string, unknown>, t: ParamTable, mode: "call" | 
   const rows = importRows(text);
   if ("error" in rows) return rows;
   if (rows.length > MAX_PARAMS) return { error: "too many parameters" };
-  // The table is built once (upstream import_params): each row looked up by name, and a new row given no unit takes it
-  // from the values so far, which each row adds its own to (upstream import_row's `vals`), rather than the whole table
-  // worked out again per row.
-  const params = [...t.params];
-  const at = new Map(params.map((x, i) => [x.name, i]));
+  // The rows apply in dependency order (upstream params_import_order), each looked up by name, and a new row given no unit
+  // takes it from the values so far, which each row adds its own to (upstream import_row's `vals`): the table is built
+  // once, not worked out again per row. Existing parameters keep their places, new ones follow their first row.
+  const texts = importTextRows(rows, t);
+  const order = importOrder(rows.map((r, i) => ({ name: r.name.trim(), expression: r.expression, text: texts[i]! })), references);
+  if (order === null) return { error: "circular parameter references in import" };
+  const params: (Param | undefined)[] = [...t.params];
+  const at = new Map(params.map((x, i) => [x!.name, i]));
+  for (const row of rows) {
+    const name = row.name.trim();
+    if (!at.has(name)) {
+      at.set(name, params.length);
+      params.push(undefined);
+    }
+  }
   const members: Record<string, number> = { ...t.members };
   const vals = new Map<string, Value>();
   let valued = false;
   const lookup: Lookup = (n) => vals.get(n) ?? { error: `unknown parameter \`${n}\`` };
-  const imported: string[] = [];
-  for (const row of rows) {
+  for (const index of order) {
+    const row = rows[index]!;
     const name = row.name.trim();
-    const i = at.get(name);
-    const existing = i === undefined ? undefined : params[i];
+    const i = at.get(name)!;
+    const existing = params[i];
     if (!existing && nameTaken(t, name)) return { error: `parameter \`${name}\`: there is already a parameter \`${name}\`` };
     const made = paramFor(t, name, row.expression, row.unit, row.comment, existing, (e) => {
       if (!valued) {
         // The first row that needs it works out the table as imported so far, once; later rows add theirs.
-        for (const [k, v] of evaluateTable({ ...t, params, members }, env?.driven).values) vals.set(k, v);
+        const sofar = params.filter((x): x is Param => x !== undefined);
+        for (const [k, v] of evaluateTable({ ...t, params: sofar, members }, env?.driven).values) vals.set(k, v);
         valued = true;
       }
       return unitOfValue(e, lookup);
     });
     if ("error" in made) return { error: `parameter \`${name}\`: ${made.error}` };
-    if (i === undefined) {
-      at.set(name, params.length);
-      params.push(made.param);
-    } else params[i] = made.param;
+    params[i] = made.param;
     if (made.group !== null) members[name] = made.group;
     if (valued && !isText(made.param)) {
       const v = evaluateDef({ name, expression: made.param.expression, unit: made.param.unit }, lookup);
       if (v.ok) vals.set(name, v.value);
       else vals.delete(name);
     }
-    imported.push(name);
   }
-  const table: ParamTable = { ...t, params, members };
+  const imported = rows.map((r) => r.name.trim());
+  const table: ParamTable = { ...t, params: params as Param[], members };
   if (mode === "call") {
     const ev = evaluateTable(table, env?.driven);
     for (const name of imported) {

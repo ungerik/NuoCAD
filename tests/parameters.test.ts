@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps, type OpResult } from "../src/ops/cadops.js";
 import type { Result } from "../src/ops/errors.js";
-import { cycleNames, EMPTY_TABLE, MAX_IMPORT_BYTES, type ParamTable } from "../src/ops/parameters.js";
+import { cycleNames, EMPTY_TABLE, importOrder, MAX_IMPORT_BYTES, type ParamTable } from "../src/ops/parameters.js";
 import { withExpressionsJson } from "../src/ops/exprFields.js";
 import { box, expectClose, kernel, meta, must, refused, solver } from "./support.js";
 import { PLATE, registerFixture } from "./extension-fixture.js";
@@ -586,6 +586,23 @@ describe("pre-landing review findings", () => {
     expect(ops.getState().steps.find((s) => s.stepId === side.feature)).toMatchObject({ status: "failed", error: "value: `w`: expected a length, got an angle" });
   });
 
+  // Value: protects=an amend that makes a length dimension an angle one, or back, is judged by the kind it measures now;
+  // fails_when=the amend is checked against the step's old decision and `turn` on two lines is refused as "expected a
+  // length"; why_new=the kind test above amends nothing; seam=none.
+  it("judges an amended dimension by what it measures now", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "turn", expression: "30 deg" }));
+    must(call(ops, "parameters.add", { name: "w", expression: "40 mm" }));
+    must(ops.sketch.create({ plane: "XY" }, meta(ops, "a sketch")));
+    must(ops.sketch.line({ points: [[0, 0], [40, 0], [30, 20]], infer: false }, meta(ops, "two sides")));
+    const dim = must(ops.execute("sketch.dimension", { entities: ["l1"], value: "w" }, meta(ops, "a side")));
+    must(ops.amend(dim.feature, { entities: ["l1", "l2"], value: "turn" }, meta(ops, "the angle instead")));
+    must(ops.amend(dim.feature, { entities: ["l1"], value: "w" }, meta(ops, "back to the side")));
+    expect(reason(ops.amend(dim.feature, { entities: ["l1", "l2"], value: "w" }, meta(ops, "an angle to a length")))).toContain("expected an angle, got a length");
+    expect(reason(ops.amend(dim.feature, { value: "turn" }, meta(ops, "a length to an angle")))).toContain("expected a length, got an angle");
+    expect(ops.getState().steps.filter((x) => x.status === "failed")).toEqual([]);
+  });
+
   // Value: protects=a parameter step can't be retracted around the parameters.* checks (as it can't be amended);
   // fails_when=retracting the add of a parameter an extrude reads, or a rename step, returns ok and fails the steps that
   // read it; why_new=only amend was refused; seam=none.
@@ -752,5 +769,34 @@ describe("pre-landing review findings", () => {
     const json = withExpressionsJson({ type: "object", properties: { component: { anyOf: [text, integer] }, limit: integer } }) as { properties: Record<string, { anyOf: Record<string, unknown>[] }> };
     expect(json.properties["component"]).toEqual({ anyOf: [text, integer] });
     expect(json.properties["limit"]!.anyOf[1]).toMatchObject({ type: "string", "x-kind": "expression" });
+  });
+
+  // Value: protects=import rows apply in upstream's dependency order (params_import_order.rs, its six tests ported);
+  // fails_when=a duplicate row overwrites the final value, an overwritten expression counts as a cycle, or a text is
+  // scanned for names; why_new=the import applied rows in input order; seam=importOrder.
+  it("orders import rows as upstream does", () => {
+    const refs = (text: string) => text.split(/\s+/).filter((w) => /^[a-z]+$/i.test(w));
+    const rows = (...r: [string, string, boolean?][]) => r.map(([name, expression, text]) => ({ name, expression, text: text ?? false }));
+    expect(importOrder(rows(["a", "b"], ["b", "1"]), refs)).toEqual([1, 0]);
+    expect(importOrder(rows(["a", "b"], ["b", "a"], ["a", "1"]), refs)).toEqual([0, 2, 1]);
+    const dup = rows(["a", "c"], ["a", "5"], ["c", "7"]);
+    expect(importOrder(dup, refs)!.filter((i) => dup[i]!.name === "a").map((i) => dup[i]!.expression).at(-1)).toBe("5");
+    expect(importOrder(rows(["label", "label", true], ["n", "label", true]), () => { throw new Error("text must not be scanned"); })).toEqual([0, 1]);
+    expect(importOrder(rows(["a", "b"], ["b", "a"]), refs)).toBeNull();
+    expect(importOrder(rows(["a", "a"]), refs)).toBeNull();
+    expect(importOrder(rows(["a", "1"], ["a", "2"], ["a", "3"]), refs)).toEqual([0, 1, 2]);
+  });
+
+  // Value: protects=a unit-less import row reading a row further down takes that row's unit, and the rows keep their
+  // input order in the table; fails_when=the rows apply in input order, `c` (twice an angle defined later) comes in as mm
+  // and the import is refused; why_new=the inference test above reads only rows before it; seam=none.
+  it("an import reads a row further down", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    must(call(ops, "parameters.add", { name: "keep", expression: "2 mm" }));
+    const text = JSON.stringify([{ name: "first", expression: "1 mm" }, { name: "x", expression: "5" }, { name: "ang", expression: "later", unit: "deg" }, { name: "later", expression: "30 deg" }, { name: "c", expression: "ang * 2" }]);
+    must(call(ops, "parameters.import", { text }));
+    expect(row(ops, "c")).toMatchObject({ unit: "deg", value: 60 });
+    expect(list(ops).parameters.map((r) => r["name"])).toEqual(["keep", "first", "x", "ang", "later", "c"]);
+    expect(reason(call(ops, "parameters.import", { text: JSON.stringify([{ name: "p", expression: "q" }, { name: "q", expression: "p" }]) }))).toContain("circular parameter references in import");
   });
 });

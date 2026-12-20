@@ -2429,8 +2429,12 @@ export class PilotCadOps implements CadOps {
     if (!mine) return null;
     const step = x.stepId === undefined ? undefined : (this.rawFolded ?? this.folded).steps.find((s) => s.stepId === x.stepId);
     const params = { ...(step?.params ?? {}), ...(entry.params as Record<string, unknown>) };
+    // An amend is judged by the decision it records: a sketch edit's trial append records none (it may measure something
+    // else now, so the step's old decision says nothing), and the append after it records the trial's.
+    const decided = "decided" in entry ? entry.decided : undefined;
+    if (x.command === "sketch.dimension" && x.stepId !== undefined && decided === undefined) return null;
     const angle = x.command === "sketch.dimension"
-      ? decidedDimensionIsAngle(("decided" in entry ? entry.decided : undefined) ?? step?.decided)
+      ? decidedDimensionIsAngle(decided ?? step?.decided)
       : this.sketches().find((s) => s.stepId === params["sketch"])?.constraints.find((c) => c.id === params["constraint"])?.kind;
     const isAngleDim = typeof angle === "boolean" ? angle : angle && isDimension(angle) ? isAngle(angle) : undefined;
     if (isAngleDim === undefined) return null;
