@@ -7,7 +7,7 @@
 // design, and the answers' shapes.
 
 import type { ErrorBase } from "../ops/errors.js";
-import { answer, refusal, type ToolAnnotations, type ToolResult } from "./tool.js";
+import { answer, defineTool, refusal, type Tool, type ToolAnnotations, type ToolResult } from "./tool.js";
 import { viewTools } from "./view.js";
 
 /** What the relay's instructions add about long calls. */
@@ -137,4 +137,15 @@ export function relayRefusal(e: ErrorBase): Record<string, unknown> {
 export function relayAnswer(structured: Record<string, unknown>): Record<string, unknown> {
   const r = answer(structured);
   return relayResult(structured, r.text);
+}
+
+/** `pending`, `cancel` and `running` where every call answers before its wait ends (nuocad-mcp's own runtime, V10):
+ *  listed so the tool list is the same headless and relayed, and answering that nothing is outstanding. */
+export function localLongCallTools(): Tool[] {
+  const answers: Record<LongCallTool, () => ToolResult> = {
+    pending: () => answer({ pending: null }, "Nothing is pending: every call here answers when it finishes."),
+    cancel: () => answer({ cancelled: null, note: "nothing to cancel: every call here answers when it finishes" }),
+    running: () => answer({ running: [] }),
+  };
+  return LONG_CALL_TOOLS.map((t) => defineTool({ ...t, inputSchema: { ...t.inputSchema }, annotations: { ...t.annotations }, handler: async () => answers[t.name]() }));
 }

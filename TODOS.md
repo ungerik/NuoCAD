@@ -490,7 +490,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   drags, keys, text and toolbar starts, behind the "Let the agent use the mouse and keyboard" preference; input steps
   in calls files, replayed in the browser lane) the same day. Left from V8: `ui.move`, `ui.scroll` and upstream's
   hold, chord and lasso options; a box selection to drag (not ported). V9 (the port range, `bridge-current.port`,
-  `--mcp-setup` reading it, the tab's look for the bridge) the same day. Next: V10 (headless to tab). V6 (Electron) waits for an Electron edition, which no one is building yet.
+  `--mcp-setup` reading it, the tab's look for the bridge) the same day. V10 (headless to tab: the bridge's own headless
+  runtime, `/mcp/status`, `nuocad-mcp`'s auto mode) the same day. Left from V10: the bridge's headless runtime has no
+  file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves. V6
+  (Electron) waits for an Electron edition, which no one is building yet.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB
     reply read again and again (the design log, an export) can hold gigabytes. Count replies against a byte budget and

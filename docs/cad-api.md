@@ -338,7 +338,8 @@ upstream at `b01cd951`):
   `control.cancel` and `control.running`): answered by `nuocad-bridge`'s relay itself, after a call past its wait (60
   s, an hour for `batch`) answered the refusal `Running`. `cancel` answers `removed` or `cancellable: false`, never
   `stopped` yet; while a call is pending its session's design changes are refused `Busy`. In `src/mcp/longCalls.ts`
-  and `src/bridge/relay.ts`; `nuocad-mcp` has no waits, so it lists none of them.
+  and `src/bridge/relay.ts`. `nuocad-mcp` has no waits: it lists them only in auto mode, where a move to the tab
+  must not change the names, and there they answer that nothing is pending (`localLongCallTools`).
 
 ## 7. Seams
 

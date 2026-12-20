@@ -23,8 +23,8 @@ import { agent, bridge, cad, cleanUp, closers, CREDENTIAL, description, structur
 afterEach(cleanUp);
 
 describe("the MCP relay", () => {
-  it("lists NuoCAD's tools before any tab linked, and answers a call Unavailable", async () => {
-    const { url } = await bridge();
+  it("lists NuoCAD's tools before any tab linked, and answers a call Unavailable without a headless runtime", async () => {
+    const { url } = await bridge({ headlessRuntime: false });
     const c = await agent(url);
     const names = (await c.listTools()).tools.map((t) => t.name);
     expect(names).toEqual([...nuocadTools(), ...viewTools(null), ...uiTools(null), ...LONG_CALL_TOOLS].map((t) => t.name));
@@ -52,7 +52,7 @@ describe("the MCP relay", () => {
   });
 
   it("keeps the list the last tab sent, and refuses calls once the tab is gone", async () => {
-    const { url, token } = await bridge();
+    const { url, token } = await bridge({ headlessRuntime: false });
     const t = tab(url, token, toolContext(await cad()));
     await t.reach("linked");
     const c = await agent(url);

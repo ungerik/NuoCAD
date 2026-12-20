@@ -26,6 +26,12 @@
 // for the session's `pending`, refuses the session's further design changes Busy until it lands, forwards `cancel`
 // (and MCP's notifications/cancelled) to the tab, and lists every outstanding call in `running`. The relay answers
 // these three tools itself.
+//
+// Step V10 (owner's decision 7) gives the relay a headless runtime of its own (`headless`, loaded on the first call that
+// needs it): a session that calls while no tab is linked works on that runtime's design instead of answering
+// Unavailable, and moves to the tab once one links, as long as it changed nothing there (no change landed, no file
+// opened), upstream's rule. A session that did design work headless stays there for the rest of the session, and its
+// next reply after a tab links says so.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -46,7 +52,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import type { ErrorBase } from "../ops/errors.js";
 import type { ToolContext } from "../mcp/context.js";
-import { callToolResult, resourceList, resourceTemplateList } from "../mcp/dispatch.js";
+import { answerMcp, callToolResult, McpRequestError, resourceList, resourceTemplateList, type McpSurface } from "../mcp/dispatch.js";
 import { matchTemplate, nuocadResources, type Resource } from "../mcp/resources.js";
 import { BATCH_WAIT_MS, busyRefusal, CALL_WAIT_MS, CANCEL_METHOD, changesDesign, isLongCallTool, LONG_CALL_INSTRUCTIONS, LONG_CALL_TOOLS, pendingAnswer, relayAnswer, relayRefusal, relayResult, runningRefusal, type CancelOutcome, type PendingCall } from "../mcp/longCalls.js";
 import { listTools, refusal, type ToolAnnotations } from "../mcp/tool.js";
@@ -82,6 +88,9 @@ export interface RelayOptions {
   readonly maxSessions?: number;
   /** Where each call is recorded for the debug window; none records nothing. */
   readonly tap?: Tap;
+  /** A headless runtime's tools (V10), made on the first call with no tab linked; absent: such a call answers
+   *  Unavailable. */
+  readonly headless?: () => Promise<McpSurface>;
 }
 
 export interface RelayStatus {
@@ -155,6 +164,12 @@ interface Session {
   readonly subscribed: Set<string>;
   /** Its calls that answered Running, oldest first, until `pending` hands each reply over (or `cancel` removes it). */
   readonly pending: PendingCall[];
+  /** Where its calls go (V10): the tab ("tab"), the relay's headless runtime while no tab is linked and it changed
+   *  nothing there ("headless"), or that runtime for good, since it did ("pinned"). */
+  where: "tab" | "headless" | "pinned";
+  /** Its replies said it works headless, and (pinned) that a tab linked since. */
+  toldHeadless: boolean;
+  toldPinned: boolean;
 }
 
 /** A tool call sent to the tab and not answered yet, for `running`. */
@@ -514,7 +529,40 @@ export function createRelay(options: RelayOptions): Relay {
   const asMcpError = (e: unknown): McpError => {
     if (e instanceof McpError) return e;
     if (e instanceof TabRefused) return new McpError(e.code ?? ErrorCode.InternalError, e.message);
+    if (e instanceof McpRequestError) return new McpError(e.code, e.message, e.data);
     return new McpError(ErrorCode.InternalError, e instanceof TabUnavailable ? `Unavailable: ${e.message}` : errorText(e));
+  };
+
+  // The headless runtime (V10), made once on first need; a start that failed is tried again on the next call.
+  let headlessSurface: Promise<McpSurface> | null = null;
+  const headlessNow = (): Promise<McpSurface> => (headlessSurface ??= options.headless!().catch((e: unknown) => ((headlessSurface = null), Promise.reject(e))));
+  /** Whether a session's requests go to the headless runtime now: it did design work there, or no tab is linked. */
+  const headlessFor = (s: Session | undefined): boolean => options.headless !== undefined && s !== undefined && (s.where === "pinned" || !tab);
+  /** A reply with a line added after its text. */
+  const noted = (result: unknown, note: string): unknown => {
+    if (!isRecord(result) || !Array.isArray(result["content"])) return result;
+    return { ...result, content: [...result["content"], { type: "text", text: note }] };
+  };
+  /** A tool call on the headless runtime, for session `s`: a change that lands there pins the session to it. */
+  const headlessCall = async (name: string, args: unknown, s: Session, session: string): Promise<Answer> => {
+    let surface: McpSurface;
+    try {
+      surface = await headlessNow();
+    } catch (e) {
+      return unavailable(name, new TabUnavailable(`${NO_TAB}; the bridge's own CAD runtime did not start either (${errorText(e)})`, "none"));
+    }
+    const result = (await answerMcp(surface, "tools/call", { name, arguments: args }, session)) as { isError?: boolean };
+    const first = s.where === "tab";
+    if (s.where !== "pinned") s.where = changes(name) && result.isError !== true ? "pinned" : "headless";
+    let reply: unknown = result;
+    if (s.where === "pinned" && tab && !s.toldPinned) {
+      s.toldPinned = true;
+      reply = noted(reply, "A NuoCAD tab is linked now, but this session stays on the bridge's own design: it changed that design, which the tab does not have. Save it (file.save) or start a new session to work in the tab.");
+    } else if (first && !s.toldHeadless) {
+      s.toldHeadless = true;
+      reply = noted(reply, "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.");
+    }
+    return { result: reply, revision: null };
   };
 
   const mcpServer = (): Server => {
@@ -529,6 +577,10 @@ export function createRelay(options: RelayOptions): Relay {
       const session = extra.sessionId;
       const answer = (): Promise<Answer> => {
         if (isLongCallTool(name)) return longCall(name, args, session);
+        const s = session !== undefined ? sessions.get(session) : undefined;
+        if (headlessFor(s)) return headlessCall(name, args, s!, session!);
+        // A tab linked since: a session that changed nothing headless moves to it.
+        if (s && s.where === "headless") s.where = "tab";
         // Nothing lands unseen behind a call still running for this session: its design changes wait for it.
         const busy = session !== undefined ? sessions.get(session)?.pending.find((p) => !p.reply) : undefined;
         if (busy && changes(name)) return Promise.resolve({ result: callToolResult(busyRefusal(name, busy.id, busy.tool)), revision: null });
@@ -553,7 +605,9 @@ export function createRelay(options: RelayOptions): Relay {
     server.setRequestHandler(ListResourceTemplatesRequestSchema, listOr("resources/templates/list", () => resourceTemplateList(resources)) as () => Promise<{ resourceTemplates: [] }>);
     server.setRequestHandler(ReadResourceRequestSchema, async (req, extra) => {
       try {
-        return (await tapped(extra.sessionId, "resources/read", req.params.uri, req.params, () => forwardAnswer("resources/read", req.params))) as { contents: [] };
+        const s = extra.sessionId !== undefined ? sessions.get(extra.sessionId) : undefined;
+        const read = async (): Promise<Answer> => (headlessFor(s) ? { result: await answerMcp(await headlessNow(), "resources/read", req.params, extra.sessionId), revision: null } : forwardAnswer("resources/read", req.params));
+        return (await tapped(extra.sessionId, "resources/read", req.params.uri, req.params, read)) as { contents: [] };
       } catch (e) {
         throw asMcpError(e);
       }
@@ -694,7 +748,7 @@ export function createRelay(options: RelayOptions): Relay {
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [] });
+          sessions.set(id, { transport, server, no: ++sessionsOpened, lastUsed: Date.now(), subscribed: new Set(), pending: [], where: "tab", toldHeadless: false, toldPinned: false });
           // The client's name comes with the initialize this session answers next: recorded once it is known.
           tap?.sessionOpened(id, null);
           server.oninitialized = () => {

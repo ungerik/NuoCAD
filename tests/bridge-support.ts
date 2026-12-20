@@ -29,7 +29,7 @@ export async function cad(): Promise<CadRuntime> {
   return runtime;
 }
 
-export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; maxMcpSessions?: number } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
+export async function bridge(over: { relayTimeoutMs?: number; relayBatchTimeoutMs?: number; relayListTimeoutMs?: number; maxMcpSessions?: number; headlessRuntime?: boolean } = {}): Promise<{ bridge: Bridge; url: string; token: string; lines: string[] }> {
   const lines: string[] = [], codes: string[] = [];
   const b = createBridge(
     { ...defaultSettings(), stateFile: null },

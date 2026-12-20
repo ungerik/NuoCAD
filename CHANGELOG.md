@@ -4,6 +4,19 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: an agent starts without the app and moves into it (2026-12-20)
+
+Not a port iteration, so the solidcraft pin is unchanged. Step V10 of `docs/plans/2026-12-18-agent-views.md`, after
+upstream's auto mode of `solidcraft-cli mcp`.
+
+- **`nuocad-bridge` answers an agent before any tab is open:** a call works on a design of the bridge's own, drawn in
+  software, instead of answering `Unavailable`. When a tab links, the agent's session moves into it as long as it
+  changed nothing on its own design; otherwise it stays, and says so once.
+- **`nuocad-mcp` with no design file finds the open app:** it relays to the tab linked to the running
+  `nuocad-bridge` (its port and credential from the bridge's state folder), or starts on a design of its own and moves
+  into the tab later under the same rule. `--headless` never moves.
+- **`GET /mcp/status`** tells a local program whether a tab is linked.
+
 ## Unreleased: the bridge finds a free port, and the app finds the bridge (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step V9 of `docs/plans/2026-12-18-agent-views.md`, after

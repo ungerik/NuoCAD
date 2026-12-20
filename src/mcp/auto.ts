@@ -1,0 +1,205 @@
+// nuocad-mcp's auto mode (docs/plans/2026-12-18-agent-views.md, step V10), after upstream's `solidcraft-cli mcp`
+// modes (`docs/mcp.md` "Choosing a mode"): with no design file, nuocad-mcp relays to nuocad-bridge when a NuoCAD tab is
+// linked to it (stdio in, the bridge's /mcp out, the port from bridge-current.port and the client credential from the
+// bridge's state folder); otherwise it serves a headless runtime of its own, and before a later call looks again and
+// moves to the tab, but only while that headless session has done no design work (no change landed, no file opened):
+// moving would leave that work behind. After design work it stays headless, and its next reply after a tab appears
+// says so. The move sends tools/list_changed; the tool names are the same either way (the headless list carries `ui`
+// and the long-call tools too), so a client that does not follow the notice (Codex) needs none.
+//
+// The front is an MCP server over stdio whose every request goes to the upstream of the moment, an MCP client: of the
+// headless server in memory, or of the bridge over Streamable HTTP. Notifications come back the same way.
+
+import fs from "node:fs";
+import path from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import {
+  CallToolRequestSchema,
+  CallToolResultSchema,
+  ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+  ResourceUpdatedNotificationSchema,
+  SubscribeRequestSchema,
+  ToolListChangedNotificationSchema,
+  UnsubscribeRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import { BRIDGE_NAME } from "../compute/bridgeProtocol.js";
+import { BATCH_WAIT_MS, changesDesign } from "./longCalls.js";
+import { createServer, type ServerOptions } from "./server.js";
+import type { ToolAnnotations } from "./tool.js";
+import { errorText } from "../util/error.js";
+
+/** Where requests go now: the headless server in memory, or the bridge's relay to the tab. */
+export interface Upstream {
+  readonly kind: "headless" | "tab";
+  readonly client: Client;
+  /** Where, for the log. */
+  readonly where: string;
+  close(): Promise<void>;
+}
+
+/** The bridge as a local program finds it: its address and the MCP client credential. */
+export interface BridgeAddress {
+  readonly url: string;
+  readonly token: string;
+}
+
+/** The bridge's address from its state folder (bridge-current.port and bridge-mcp-token beside `stateFile`), or null
+ *  when it wrote none (it is not running, or keeps no state). */
+export function bridgeAddress(stateFile: string | null): BridgeAddress | null {
+  if (!stateFile) return null;
+  const dir = path.dirname(stateFile);
+  try {
+    const port = Number(fs.readFileSync(path.join(dir, "bridge-current.port"), "utf8").trim());
+    const token = fs.readFileSync(path.join(dir, "bridge-mcp-token"), "utf8").trim();
+    if (!Number.isInteger(port) || port <= 0 || port > 65535 || !/^[A-Za-z0-9_-]{32,}$/.test(token)) return null;
+    return { url: `http://127.0.0.1:${port}`, token };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the bridge at `a` has a NuoCAD tab linked (its /mcp/status), within a second; false when it does not answer. */
+export async function tabLinked(a: BridgeAddress, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis)): Promise<boolean> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 1000);
+  try {
+    const res = await fetchImpl(`${a.url}/mcp/status`, { headers: { Authorization: `Bearer ${a.token}` }, signal: ctl.signal });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { name?: unknown; linked?: unknown };
+    return body.name === BRIDGE_NAME && body.linked === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const CLIENT_INFO = { name: "nuocad-mcp", version: "auto" };
+
+/** An upstream of the headless server `options` describes, over an in-memory pair. */
+export async function headlessUpstream(options: ServerOptions): Promise<Upstream> {
+  const server = createServer(options);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client(CLIENT_INFO);
+  await client.connect(b);
+  return { kind: "headless", client, where: "a design of its own", close: async () => (await client.close(), await server.close()) };
+}
+
+/** An upstream of the bridge at `a`, relaying to its linked tab. */
+export async function tabUpstream(a: BridgeAddress): Promise<Upstream> {
+  const client = new Client(CLIENT_INFO);
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${a.url}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${a.token}` } } }));
+  return { kind: "tab", client, where: `the NuoCAD tab linked to nuocad-bridge at ${a.url}`, close: () => client.close() };
+}
+
+export interface AutoOptions {
+  readonly name: string;
+  readonly version: string;
+  /** The headless upstream, made when first needed. */
+  readonly headless: () => Promise<Upstream>;
+  /** The tab's upstream when a tab is linked now, else null; absent: never moves (--headless). */
+  readonly tab?: () => Promise<Upstream | null>;
+  /** Tool annotations by name, to know which calls are design work. */
+  readonly annotations: ReadonlyMap<string, ToolAnnotations>;
+  /** How often a headless session looks for a tab, at most. Default 2 s. */
+  readonly lookEveryMs?: number;
+  readonly log?: (line: string) => void;
+}
+
+/** The longest a relayed call may take: the relay answers Running past its own wait (an hour for a batch) first. */
+const LONGEST_MS = BATCH_WAIT_MS + 60_000;
+
+/** The front server: every request to the upstream of the moment. */
+export async function createAutoServer(o: AutoOptions): Promise<{ server: Server; upstream: () => Upstream }> {
+  const log = o.log ?? (() => undefined);
+  const lookEveryMs = o.lookEveryMs ?? 2000;
+  let up: Upstream = (o.tab ? await o.tab().catch(() => null) : null) ?? (await o.headless());
+  log(`nuocad-mcp: serving ${up.where}${up.kind === "headless" && o.tab ? "; moves to a NuoCAD tab when one links, while nothing changed here" : ""}`);
+  let designWork = false;
+  let lastLook = Date.now();
+  let note: string | null = null;
+  let toldStays = false;
+  const subscribed = new Set<string>();
+
+  const server = new Server(
+    { name: o.name, version: o.version },
+    { capabilities: { tools: { listChanged: true }, resources: { subscribe: true, listChanged: false } }, ...(up.client.getInstructions() ? { instructions: up.client.getInstructions()! } : {}) },
+  );
+  const wire = (u: Upstream) => {
+    u.client.setNotificationHandler(ToolListChangedNotificationSchema, async () => void server.sendToolListChanged().catch(() => undefined));
+    u.client.setNotificationHandler(ResourceUpdatedNotificationSchema, async (n) => void server.sendResourceUpdated(n.params).catch(() => undefined));
+  };
+  wire(up);
+
+  /** Before a request: a headless session that did no design work moves to a tab that linked since. */
+  const maybeMove = async () => {
+    if (!o.tab || up.kind === "tab" || Date.now() - lastLook < lookEveryMs) return;
+    lastLook = Date.now();
+    const next = await o.tab().catch(() => null);
+    if (!next) return;
+    if (designWork) {
+      await next.close().catch(() => undefined);
+      if (!toldStays) {
+        toldStays = true;
+        note = "A NuoCAD tab is linked to nuocad-bridge now, but this session stays on its own design: it changed that design, which the tab does not have. Save it (file.save) or start a new session to work in the tab.";
+      }
+      return;
+    }
+    const old = up;
+    up = next;
+    wire(next);
+    for (const uri of subscribed) await next.client.subscribeResource({ uri }).catch(() => undefined);
+    await old.close().catch(() => undefined);
+    note = `Moved to ${next.where}: this session now works on the design open there, which the user sees.`;
+    log(`nuocad-mcp: moved to ${next.where}`);
+    void server.sendToolListChanged().catch(() => undefined);
+  };
+  const withNote = <T extends { content?: unknown[] }>(r: T): T => {
+    if (!note) return r;
+    const text = note;
+    note = null;
+    return { ...r, content: [...(r.content ?? []), { type: "text", text }] };
+  };
+
+  server.setRequestHandler(ListToolsRequestSchema, async (req) => {
+    await maybeMove();
+    return up.client.listTools(req.params);
+  });
+  server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+    await maybeMove();
+    const at = up;
+    const r = await at.client.request({ method: "tools/call", params: req.params }, CallToolResultSchema, { signal: extra.signal, timeout: LONGEST_MS });
+    const annotations = o.annotations.get(req.params.name);
+    if (at.kind === "headless" && r.isError !== true && changesDesign({ name: req.params.name, ...(annotations ? { annotations } : {}) })) designWork = true;
+    return withNote(r);
+  });
+  server.setRequestHandler(ListResourcesRequestSchema, async (req) => up.client.listResources(req.params));
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async (req) => up.client.listResourceTemplates(req.params));
+  server.setRequestHandler(ReadResourceRequestSchema, async (req) => {
+    await maybeMove();
+    return up.client.readResource(req.params);
+  });
+  server.setRequestHandler(SubscribeRequestSchema, async (req) => {
+    await up.client.subscribeResource(req.params);
+    subscribed.add(req.params.uri);
+    return {};
+  });
+  server.setRequestHandler(UnsubscribeRequestSchema, async (req) => {
+    subscribed.delete(req.params.uri);
+    await up.client.unsubscribeResource(req.params).catch((e: unknown) => log(`nuocad-mcp: unsubscribe: ${errorText(e)}`));
+    return {};
+  });
+  const onclose = server.onclose;
+  server.onclose = () => {
+    void up.close().catch(() => undefined);
+    onclose?.();
+  };
+  return { server, upstream: () => up };
+}

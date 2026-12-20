@@ -314,6 +314,12 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
   pictures are drawn in software ("Pictures without a
   browser" above); `--tools` names those two as well. It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
   `npm install` line and exits 1. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
+  With no design file, `--commands`, `--tools` or `--headless` it runs in **auto mode** (`src/mcp/auto.ts`): when a
+  NuoCAD tab is linked to the running `nuocad-bridge` (its port in `bridge-current.port` and the client credential in
+  `bridge-mcp-token`, beside the bridge's state file), it relays to that tab; otherwise it starts on an empty design of
+  its own and moves to a tab that links later, while no change landed on its own design (then it stays and says so
+  once). The move sends `tools/list_changed`; the names stay the same (the headless list carries `ui`, `pending`,
+  `cancel` and `running` too). `--headless` never moves. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp`.
 
 ## Building and checking the package
 

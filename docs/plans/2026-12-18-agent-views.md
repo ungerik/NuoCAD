@@ -6,8 +6,9 @@ V2 (pictures: the view endpoint, the agent canvas, `screenshot`) and V3 (pointin
 the named views and `agent_cursor`, which are left for ports of their own, and V4 (headless views: the software
 renderer, the view tools in `nuocad-mcp`, view reads in calls files, Export as a calls file) the same day, and V5 (the
 sketch-plane picture, `compare_picture`, the renderer parity test) too, and V7 (long calls: `pending`, `cancel`,
-`running`, `Busy`) V8 (UI input: the `ui` tool, input steps in calls files) and V9 (the port file and the port range) the same day; V10 follows, as the owner asked on 2026-12-20 (all planned steps not waiting for
-other work). V6 (Electron) waits for an Electron edition.
+`running`, `Busy`) V8 (UI input: the `ui` tool, input steps in calls files) and V9 (the port file and the port range) and V10 (headless to tab: the bridge's own headless runtime, `nuocad-mcp`'s
+auto mode) the same day, as the owner asked on 2026-12-20 (all planned steps not waiting for other work). V6
+(Electron) waits for an Electron edition.
 This is the spec of stage 6 of `2026-11-21-agent-interface.md` ("Vision and shared pointing": a render with entity ids
 drawn on it; reading the user's selection and highlighting entities, when a UI is attached), widened by the owner's
 requests of 2026-12-18:
@@ -678,6 +679,34 @@ Choices of the build, departing from the text above:
 
 Choices of the build, departing from the text above: the file holds the port only, no process id (the port alone tells
 two bridges apart); the tab looks only from the agent link, not from a compute job's failure.
+
+**V10 built 2026-12-20:**
+- **The bridge's headless runtime** (`src/bridge/headless.ts`, the relay's sessions in `src/bridge/relay.ts`): a call
+  or resource read while no tab is linked runs on a CAD runtime in the bridge, loaded on the first such call, with the
+  tab's tool names (the view tools drawn in software, `ui` answering `Unavailable`). Its first reply says the session
+  works on the bridge's own design. When a tab links, a session that changed nothing there moves to it; one whose
+  design change landed there is pinned to the headless design for the rest of the session, and its first reply after
+  the tab linked says so. A new session goes to the tab. `createBridge({headlessRuntime: false})` keeps the old
+  `Unavailable` (two relay tests use it).
+- **`GET /mcp/status`** answers `{name, linked, sessions}` behind the MCP client credential (no `Origin`): how a local
+  program learns whether a tab is linked without starting an MCP session.
+- **`nuocad-mcp`'s auto mode** (`src/mcp/auto.ts`, wired in `src/mcp/cli.ts`): with no design file and no
+  `--commands`, `--tools` or `--headless`, it reads `bridge-current.port` and `bridge-mcp-token` beside the bridge's
+  state file (the bridge's config's `stateFile`), asks `/mcp/status`, and relays stdio to the bridge's `/mcp` when a
+  tab is linked; otherwise it serves a headless runtime of its own and, before a later request (at most every 2 s),
+  looks again and moves while no design change landed. The move closes the headless upstream, subscribes the same
+  resources again, sends `tools/list_changed`, and its next reply says where it went. The headless list carries `ui`
+  (`Unavailable`) and `pending`, `cancel`, `running` (answering that nothing is pending) so the names match the tab's.
+- Tested in `tests/bridge-headless.test.ts` (the bridge's sessions and `/mcp/status`) and `tests/mcp-auto.test.ts`
+  (`bridgeAddress`, `tabLinked`, the front's start, move and stay, and the built-in `nuocad-mcp` over stdio with a
+  state folder under a temporary `XDG_CONFIG_HOME`).
+
+Choices of the build, departing from the text above: "design work" is a call that landed and that the tool's
+annotations call a change (`readOnlyHint` not true, the view tools aside), so a refused change or a read never pins a
+session; a `file` call counts (it is not read-only), as `doc.open` should. The bridge's headless runtime has no file
+handlers (it has no design folder), so `file` answers `Unavailable` there. `nuocad-mcp` looks for a tab at most every
+2 s, not before every call. With `--commands` or `--tools`, `nuocad-mcp` stays headless: the tab's list is not
+filtered, and the names would change on the move.
 
 Each step lands with its tests (porting guide §10): V0 and V1 with a fake tab in vitest (an endpoint that answers
 the relayed requests from a headless runtime), V2 and V3 with the view handlers tested against a stub canvas and

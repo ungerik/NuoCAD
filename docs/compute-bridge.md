@@ -238,10 +238,15 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
   prints the commands that add the endpoint to Claude Code (`claude mcp add --transport http … --header
   "Authorization: Bearer …"`) and Codex (`codex mcp add … --bearer-token-env-var NUOCAD_MCP_TOKEN`). A request with
   an `Origin` is refused: `/mcp` is for local programs, not web pages.
-- **No tab, no call, but always the tools.** Without a linked tab, `tools/list` answers the list the last tab sent
-  (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked, and every call answers
-  `Unavailable`. Codex does not follow `tools/list_changed`, and an error from `tools/list` loses the server for a
-  client's session, so the list never fails. A mutation is never queued for a tab that comes back.
+- **No tab: the bridge's own design, and always the tools.** Without a linked tab, `tools/list` answers the list the
+  last tab sent (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked. Codex does not follow
+  `tools/list_changed`, and an error from `tools/list` loses the server for a client's session, so the list never
+  fails. A call (and a resource read) works on a headless runtime of the bridge's own, loaded on the first such call:
+  the view tools draw in software, `ui` and `file` answer `Unavailable` (no window, no design folder), and the first
+  reply says the session works on the bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links,
+  a session that changed nothing there moves to it; one that did stays on the bridge's design for the rest of the
+  session, and says so once. A mutation is never queued for a tab that comes back. `GET /mcp/status` (the client
+  credential, no `Origin`) answers `{name: "nuocad-bridge", linked, sessions}`, which `nuocad-mcp`'s auto mode asks.
 - **Timeouts.** A tool call the tab does not answer in 60 s (an hour for `batch`) answers the refusal `Running` and
   goes on: the relay keeps its reply for the session's `pending`, refuses the session's design changes `Busy` until it
   lands, and passes `cancel` (and a client's `notifications/cancelled`) to the tab, which removes a change still
