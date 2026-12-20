@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { selectionNow } from "../src/ui/agent/selection.js";
 import { AgentCameras, destination, orbitCamera, tabViewEndpoint, turned, viewCamera } from "../src/ui/agent/view.js";
 import { refsBounds, resolveRef } from "../src/ui/agent/refs.js";
-import { pickRay } from "../src/ui/agent/pick.js";
+import { pickRay, screenOf } from "../src/ui/agent/pick.js";
+import { labelledSketches, labelTable, pixelCandidates, sketchCandidates, type LabelCandidate } from "../src/ui/agent/labels.js";
+import { cameraFor } from "../src/ui/viewport/view.js";
 import { useAgentMarks } from "../src/ui/agent/marks.js";
 import * as THREE from "three";
 import { setComputeSettings } from "../src/ui/compute.js";
@@ -253,5 +255,47 @@ describe("pointing in the tab", () => {
     expect(useAgentMarks.getState().marks?.note).toBe("this one");
     expect(await e.highlight(null, null)).toEqual({ lit: 0, missing: [] });
     expect(useAgentMarks.getState().marks).toBeNull();
+  });
+});
+
+describe("a picture's labels", () => {
+  const store = {
+    snapshot: {
+      state: { activeSketch: null },
+      bodies: [{ name: "Plate", faces: [{ ref: { step: "s4", role: "top" } }, { ref: null }], edges: [{ ref: { step: "s4", role: "top|side:l1" } }] }],
+      steps: [{ stepId: "s5", command: "solid.extrude", params: { sketch: "s2" } }],
+      sketches: [
+        { stepId: "s2", finished: true, frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, points: [], curves: [] },
+        { stepId: "s9", finished: true, frame: { origin: [0, 0, 0], xDir: [1, 0, 0], yDir: [0, 1, 0], normal: [0, 0, 1] }, points: [{ id: "l1.start", pos: [-10, 0] }, { id: "l1.end", pos: [10, 0] }, { id: "p1", pos: [0, 10] }], curves: [{ id: "l1", type: "line", start: "l1.start", end: "l1.end" }], constraints: [] },
+      ],
+    },
+  } as never;
+
+  it("are the largest first, faces F1, F2…, at most 60, with what had no room listed", () => {
+    const c = (size: number, index: number): LabelCandidate => ({ entity: { kind: "face", body: "Plate", index, ref: null }, size, anchor: [index, 0] });
+    const t = labelTable([c(10, 0), c(50, 1), c(30, 2)], (_tag, at) => at[0] !== 2); // face 2 finds no room
+    expect(t.labelled.map((l) => [l.label, l.index])).toEqual([["F1", 1], ["F2", 0]]);
+    expect(t.unlabelled).toEqual([{ kind: "face", body: "Plate", index: 2, ref: null }]);
+    const many = labelTable(Array.from({ length: 65 }, (_, i) => c(100 - i, i)), () => true);
+    expect([many.labelled.length, many.more, many.labelled.at(-1)!.label]).toEqual([60, 5, "F60"]);
+  });
+
+  it("name a face or edge by its ref, and leave out what shows too few pixels", () => {
+    const faces = pixelCandidates("faces", [{ body: "Plate", index: 0, count: 400, anchor: [5, 5] }, { body: "Plate", index: 1, count: 11, anchor: [9, 9] }], store);
+    expect(faces).toEqual([{ entity: { kind: "face", body: "Plate", index: 0, ref: { step: "s4", role: "top" } }, size: 400, anchor: [5, 5] }]);
+    expect(pixelCandidates("edges", [{ body: "Plate", index: 0, count: 4, anchor: [1, 1] }], store)[0]!.entity.ref).toEqual({ step: "s4", role: "top|side:l1" });
+    expect(pixelCandidates("bodies", [{ body: "Plate", count: 12, anchor: [1, 1] }], store)[0]).toMatchObject({ tag: "Plate", entity: { kind: "body", body: "Plate" } });
+  });
+
+  it("tag sketch curves at their middle and the points no curve holds, of the sketches drawn", () => {
+    expect(labelledSketches(store).map((k) => k.stepId)).toEqual(["s9"]); // s2 is used up by the extrude
+    const cam = cameraFor(orbitCamera({ target: [0, 0, 0], yaw: 0, pitch: 90, distance: 100 }), 200, 200, null);
+    const got = sketchCandidates(labelledSketches(store), screenOf(cam, 200, 200), 200, 200);
+    expect(got.map((g) => [g.tag, g.entity.kind, g.entity.ref])).toEqual([
+      ["l1", "sketch_curve", { sketch: "s9", id: "l1" }],
+      ["p1", "sketch_point", { sketch: "s9", id: "p1" }],
+    ]);
+    near(got[0]!.anchor, [100, 100], 1);
+    expect(got[1]!.anchor[1]).toBeLessThan(100); // +y is up the picture
   });
 });

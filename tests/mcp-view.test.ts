@@ -10,7 +10,7 @@ import { nuocadResources } from "../src/mcp/resources.js";
 import { callTool } from "../src/mcp/tool.js";
 import { nuocadTools } from "../src/mcp/tools.js";
 import { wrapTools } from "../src/mcp/tool.js";
-import { moveRequest, pickRequest, ViewRefused, renderRequest, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type PickRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
+import { MAX_LABELS, moveRequest, pickRequest, ViewRefused, renderRequest, renderResult, selectionBlock, viewResources, viewTools, withSelection, type RenderAnswer, type MoveRequest, type PickRequest, type RenderRequest, type SelectionAnswer, type ViewEndpoint } from "../src/mcp/view.js";
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEBUG_SESSION } from "../src/bridge/relay.js";
 import { agent, bridge, cad, cleanUp, structured, tab, text } from "./bridge-support.js";
@@ -85,7 +85,7 @@ describe("screenshot's arguments", () => {
   });
 
   it("refuses what it cannot draw, saying what is wrong", () => {
-    for (const args of [{ source: "window" }, { view: "diagonal" }, { width: 8 }, { height: 4096 }, { width: 100.5 }, { labels: "faces" }, { grid: "yes" }, { camera: { target: [0, 0], yaw: 0, pitch: 0, distance: 1 } }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 0 } }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1, fov: 180 } }]) {
+    for (const args of [{ source: "window" }, { view: "diagonal" }, { width: 8 }, { height: 4096 }, { width: 100.5 }, { labels: "vertices" }, { grid: "yes" }, { camera: { target: [0, 0], yaw: 0, pitch: 0, distance: 1 } }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 0 } }, { camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1, fov: 180 } }]) {
       const r = renderRequest(args, null);
       expect(isRefusal(r) && r.structured.error.code, JSON.stringify(args)).toBe("BadParams");
     }
@@ -362,5 +362,35 @@ describe("pointing", () => {
       const bad = callToolResult(await callTool(tools, "view", { id: "view.highlight", params: p }, ctx()));
       expect((bad.structuredContent["error"] as { code: string }).code, JSON.stringify(p)).toBe("BadParams");
     }
+  });
+});
+
+describe("labels on a picture", () => {
+  it("takes bodies, faces, edges or sketch on the agent's canvas", () => {
+    for (const labels of ["bodies", "faces", "edges", "sketch", "none"]) expect(renderRequest({ labels }, null)).toMatchObject({ labels });
+    expect("structured" in renderRequest({ labels: "faces", source: "viewport" }, null)).toBe(true);
+  });
+
+  it("answers a table that turns each tag into its ref, and says what got no label", () => {
+    const r = renderResult({
+      png: PNG,
+      width: 960,
+      height: 600,
+      source: "model",
+      camera: { target: [0, 0, 0], yaw: -45, pitch: 35.3, distance: 200 },
+      renderer: "webgl",
+      labelled: [
+        { label: "F1", kind: "face", body: "Plate", index: 3, ref: { step: "s4", role: "top" }, pixel: [480, 300] },
+        { label: "l1", kind: "sketch_curve", ref: { sketch: "s9", id: "l1" }, pixel: [100, 50] },
+      ],
+      unlabelled: [{ kind: "face", body: "Plate", index: 5, ref: null }],
+      more: 7,
+      hidden: [],
+    });
+    expect(r.structured).toMatchObject({ labelled: [{ label: "F1", ref: { step: "s4", role: "top" } }, { label: "l1" }], more: 7 });
+    expect(r.text).toContain("Plate face 3 {step: s4, role: top}");
+    expect(r.text).toContain("sketch s9 curve l1");
+    expect(r.text).toContain("unlabelled (no room): Plate face 5");
+    expect(r.text).toContain(`7 more seen, past the ${MAX_LABELS} labels`);
   });
 });

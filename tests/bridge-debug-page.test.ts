@@ -152,7 +152,7 @@ describe("the MCP debug window's page", () => {
     expect(document.getElementById("canvases-empty")!.hidden).toBe(true);
 
     (document.getElementById("look-view") as HTMLSelectElement).value = "top";
-    (document.getElementById("look-labels") as HTMLInputElement).checked = true;
+    (document.getElementById("look-labels") as HTMLSelectElement).value = "edges";
     document.getElementById("look")!.click();
     await settle();
     expect(bridge.requests).toContain("POST /debug/look Bearer debug-token");

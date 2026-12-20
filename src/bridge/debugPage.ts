@@ -46,7 +46,7 @@ export const DEBUG_PAGE_HTML = `<!doctype html>
       <span class="grow"></span>
       <select id="look-view" aria-label="View"><option value="">Same camera</option><option>iso</option><option>front</option><option>back</option><option>left</option><option>right</option><option>top</option><option>bottom</option><option>fit</option></select>
       <select id="look-source" aria-label="Source"><option value="model">Own camera</option><option value="viewport">User's viewport</option></select>
-      <label><input id="look-labels" type="checkbox"> Labels</label>
+      <select id="look-labels" aria-label="Labels"><option value="">No labels</option><option value="bodies">Body labels</option><option value="faces">Face labels</option><option value="edges">Edge labels</option><option value="sketch">Sketch labels</option></select>
       <button id="look" type="button">Look</button>
     </div>
     <div id="look-out" class="canvases" hidden></div>
@@ -535,7 +535,8 @@ export function debugPage(): void {
     const view = byId<HTMLSelectElement>("look-view").value, source = byId<HTMLSelectElement>("look-source").value;
     const args: Record<string, unknown> = { source };
     if (source === "model" && view) args["view"] = view;
-    if (source === "model" && byId<HTMLInputElement>("look-labels").checked) args["labels"] = "bodies";
+    const labels = byId<HTMLSelectElement>("look-labels").value;
+    if (source === "model" && labels) args["labels"] = labels;
     const r = await fetch("/debug/look", { method: "POST", headers: { Authorization: `Bearer ${token ?? ""}`, "Content-Type": "application/json" }, body: JSON.stringify(args), cache: "no-store" });
     if (r.status === 401) return lost(r);
     out.hidden = false;

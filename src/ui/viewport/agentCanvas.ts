@@ -16,6 +16,7 @@ import { back, type OrbitCamera } from "./camera";
 import { lineResolution, setLineResolution } from "./lines";
 import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, withViewDir } from "./scene";
 import { cameraFor, view } from "./view";
+import type { DisplayTessellation } from "../../kernel/types";
 
 interface Host {
   readonly gl: THREE.WebGLRenderer;
@@ -72,23 +73,31 @@ function canvas2d(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Canva
   return { canvas, ctx };
 }
 
-/** What a body shows in a picture: its visible pixels and where its label goes (picture pixels from the top left). */
-export interface BodyPixels {
+/** What an entity shows in a picture: its visible pixels and where its label goes (picture pixels from the top left). */
+export interface EntityPixels {
+  readonly body: string;
+  /** The face's or edge's index in the body; absent for a body. */
+  readonly index?: number;
   readonly count: number;
   readonly anchor: readonly [number, number];
 }
+
+/** What the labels' pass counts: whole bodies, each face, or each edge (drawn 1 px wide, behind nothing in front). */
+export type IdKind = "bodies" | "faces" | "edges";
 
 export interface ModelOptions {
   readonly width: number;
   readonly height: number;
   readonly grid: boolean;
   readonly axes: boolean;
-  /** Count each body's visible pixels (the labels' pass). */
-  readonly bodies: boolean;
+  /** Count each entity's visible pixels (the labels' pass), or not. */
+  readonly ids: IdKind | null;
+  /** A body's display mesh: the faces' and edges' passes draw from it. */
+  readonly meshOf?: (body: string) => DisplayTessellation | undefined;
 }
 
-/** The scene drawn from `c` at width × height, and, when asked, each body's visible pixels. */
-export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvasElement; bodies: Map<string, BodyPixels> | null } {
+/** The scene drawn from `c` at width × height, and, when asked, each entity's visible pixels. */
+export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvasElement; pixels: EntityPixels[] | null } {
   const { gl, scene } = need();
   const cam = cameraFor(c, o.width, o.height);
   const size = gl.getSize(new THREE.Vector2());
@@ -107,7 +116,7 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
     const { canvas, ctx } = canvas2d(o.width, o.height);
     paintBackground(ctx, viewportElement(gl), o.width, o.height);
     ctx.drawImage(gl.domElement, 0, 0, gl.domElement.width, gl.domElement.height, 0, 0, o.width, o.height);
-    return { canvas, bodies: o.bodies ? bodyPixels(gl, scene, cam, o.width, o.height) : null };
+    return { canvas, pixels: o.ids ? entityPixels(gl, scene, cam, o.width, o.height, o.ids, o.meshOf ?? (() => undefined)) : null };
   } finally {
     for (const x of off) x.visible = true;
     gl.setSize(size.x, size.y, false);
@@ -117,31 +126,89 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
   }
 }
 
-const ID_VERTEX = /* glsl */ `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-// No colour conversion: the id arrives in the render target as written.
-const ID_FRAGMENT = /* glsl */ `uniform vec3 id; void main() { gl_FragColor = vec4(id, 1.0); }`;
+// No colour conversion: an id arrives in the render target as written. Id k is its 24 bits in red, green and blue.
+const ID_VERTEX = /* glsl */ `attribute vec3 idc; varying vec3 vId; void main() { vId = idc; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const ID_FRAGMENT = /* glsl */ `varying vec3 vId; void main() { gl_FragColor = vec4(vId, 1.0); }`;
 
-/** Each body's visible pixels from `cam`: the bodies' faces drawn flat, body k in colour k + 1, into a render target
- *  read back; a label goes on the body's pixel nearest the middle of its pixels. */
-function bodyPixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number): Map<string, BodyPixels> {
-  const names: string[] = [];
+const idColour = (k: number): [number, number, number] => [(k & 255) / 255, ((k >> 8) & 255) / 255, ((k >> 16) & 255) / 255];
+
+/** A geometry of `positions` (xyz per vertex) whose every vertex carries the id colour `ids` gives it. */
+function idGeometry(positions: number[], ids: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  const c = new Float32Array(ids.length * 3);
+  ids.forEach((k, i) => c.set(idColour(k), 3 * i));
+  g.setAttribute("idc", new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
+/** The visible pixels of each body, face or edge from `cam`: the entities drawn flat, entity k in id colour k, into a
+ *  render target read back. Faces of the edges' pass are drawn into depth only, pushed back, so an edge in front shows
+ *  and one behind a face does not. A label goes on the entity's pixel nearest the middle of its pixels. */
+function entityPixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: (body: string) => DisplayTessellation | undefined): EntityPixels[] {
+  const keys: { body: string; index?: number }[] = [];
   const ids = new THREE.Scene();
-  const materials: THREE.ShaderMaterial[] = [];
+  const geometries: THREE.BufferGeometry[] = [];
+  const material = new THREE.ShaderMaterial({ vertexShader: ID_VERTEX, fragmentShader: ID_FRAGMENT, side: THREE.DoubleSide });
+  const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const place = (o: THREE.Object3D, x: THREE.Object3D) => {
+    x.updateWorldMatrix(true, false);
+    o.matrixAutoUpdate = false;
+    o.matrix.copy(x.matrixWorld);
+    ids.add(o);
+  };
   scene.traverseVisible((x) => {
     const name = x.userData["body"], geometry = x.userData["geometry"];
     if (typeof name !== "string" || !(geometry instanceof THREE.BufferGeometry)) return;
-    names.push(name);
-    const k = names.length;
-    const m = new THREE.ShaderMaterial({ uniforms: { id: { value: new THREE.Vector3((k & 255) / 255, ((k >> 8) & 255) / 255, 0) } }, vertexShader: ID_VERTEX, fragmentShader: ID_FRAGMENT, side: THREE.DoubleSide });
-    materials.push(m);
-    const mesh = new THREE.Mesh(geometry, m);
-    x.updateWorldMatrix(true, false);
-    mesh.matrixAutoUpdate = false;
-    mesh.matrix.copy(x.matrixWorld);
-    ids.add(mesh);
+    if (kind === "bodies") {
+      keys.push({ body: name });
+      // A copy: disposing a geometry that shared the body's buffers would take them from the user's frame.
+      const g = geometry.clone();
+      const c = idColour(keys.length), cs = new Float32Array(g.attributes["position"]!.count * 3);
+      for (let i = 0; i < cs.length; i += 3) cs.set(c, i);
+      g.setAttribute("idc", new THREE.BufferAttribute(cs, 3));
+      geometries.push(g);
+      place(new THREE.Mesh(g, material), x);
+      return;
+    }
+    const mesh = meshOf(name);
+    if (!mesh) return;
+    const P = mesh.positions;
+    if (kind === "faces") {
+      const pos: number[] = [], id: number[] = [];
+      mesh.faces.forEach((f, index) => {
+        keys.push({ body: name, index });
+        for (let i = f.start; i < f.start + f.count; i++) {
+          const v = mesh.indices[i]!;
+          pos.push(P[3 * v]!, P[3 * v + 1]!, P[3 * v + 2]!);
+          id.push(keys.length);
+        }
+      });
+      const g = idGeometry(pos, id);
+      geometries.push(g);
+      place(new THREE.Mesh(g, material), x);
+      return;
+    }
+    place(new THREE.Mesh(geometry, depthOnly), x);
+    const pos: number[] = [], id: number[] = [];
+    mesh.edges.forEach((e, index) => {
+      keys.push({ body: name, index });
+      for (let i = e.start; i < e.start + e.count; i++) {
+        pos.push(mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!);
+        id.push(keys.length);
+      }
+    });
+    const g = idGeometry(pos, id);
+    geometries.push(g);
+    const lines = new THREE.LineSegments(g, material);
+    lines.renderOrder = 1;
+    place(lines, x);
   });
-  const out = new Map<string, BodyPixels>();
-  if (!names.length) return out;
+  if (!keys.length) {
+    material.dispose();
+    depthOnly.dispose();
+    return [];
+  }
   const target = new THREE.WebGLRenderTarget(w, h);
   const before = gl.getRenderTarget();
   const clear = gl.getClearColor(new THREE.Color());
@@ -157,46 +224,48 @@ function bodyPixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Came
     gl.setRenderTarget(before);
     gl.setClearColor(clear, clearAlpha);
     target.dispose();
-    for (const m of materials) m.dispose();
+    material.dispose();
+    depthOnly.dispose();
+    for (const g of geometries) g.dispose();
   }
+  const n = keys.length;
   // Rows come bottom first: y below is from the top.
-  const count = new Array<number>(names.length + 1).fill(0), sx = new Array<number>(names.length + 1).fill(0), sy = new Array<number>(names.length + 1).fill(0);
   const idAt = (x: number, y: number) => {
     const i = ((h - 1 - y) * w + x) * 4;
-    return px[i + 3]! > 0 ? px[i]! + 256 * px[i + 1]! : 0;
+    return px[i + 3]! > 0 ? px[i]! + 256 * px[i + 1]! + 65536 * px[i + 2]! : 0;
   };
+  const count = new Float64Array(n + 1), sx = new Float64Array(n + 1), sy = new Float64Array(n + 1);
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const k = idAt(x, y);
-      if (k > 0 && k <= names.length) (count[k]!++, (sx[k]! += x), (sy[k]! += y));
+      if (k > 0 && k <= n) (count[k]!++, (sx[k]! += x), (sy[k]! += y));
     }
   const anchor = new Map<number, [number, number]>();
-  const far: number[] = [];
-  for (let k = 1; k <= names.length; k++) {
+  const far = new Map<number, number>();
+  for (let k = 1; k <= n; k++) {
     if (!count[k]) continue;
     const cx = Math.round(sx[k]! / count[k]!), cy = Math.round(sy[k]! / count[k]!);
     if (idAt(cx, cy) === k) anchor.set(k, [cx, cy]);
-    else far.push(k);
+    else far.set(k, Infinity);
   }
-  // A body whose middle is not its own (a ring, an L): its pixel nearest the middle.
-  for (const k of far) {
-    const cx = sx[k]! / count[k]!, cy = sy[k]! / count[k]!;
-    let best: [number, number] = [0, 0], d = Infinity;
+  // An entity whose middle is not its own (a ring, an L, a curved edge): its pixel nearest the middle, all in one sweep.
+  if (far.size)
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
-        if (idAt(x, y) !== k) continue;
-        const e = (x - cx) ** 2 + (y - cy) ** 2;
-        if (e < d) (d = e), (best = [x, y]);
+        const k = idAt(x, y);
+        const best = far.get(k);
+        if (best === undefined) continue;
+        const d = (x - sx[k]! / count[k]!) ** 2 + (y - sy[k]! / count[k]!) ** 2;
+        if (d < best) (far.set(k, d), anchor.set(k, [x, y]));
       }
-    anchor.set(k, best);
-  }
-  names.forEach((name, i) => {
-    const k = i + 1;
-    const a = anchor.get(k);
-    // A body drawn twice (a preview over it) counts once: the larger.
-    if (a && (out.get(name)?.count ?? 0) < count[k]!) out.set(name, { count: count[k]!, anchor: a });
+  // An entity drawn twice (a preview over a body) counts once: the larger.
+  const out = new Map<string, EntityPixels>();
+  keys.forEach((key, i) => {
+    const k = i + 1, a = anchor.get(k);
+    const id = key.index === undefined ? key.body : `${key.body}\u0000${key.index}`;
+    if (a && (out.get(id)?.count ?? 0) < count[k]!) out.set(id, { ...key, count: count[k]!, anchor: a });
   });
-  return out;
+  return [...out.values()];
 }
 
 /** Writes `text` at `at` on a dark pill, and adds its box to `taken`; false, writing nothing, when it would overlap a

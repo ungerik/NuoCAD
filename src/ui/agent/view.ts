@@ -3,12 +3,13 @@
 // the user's view. Pictures come from the viewport's renderer (viewport/agentCanvas.ts).
 
 import * as THREE from "three";
-import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type MoveRequest, type MoveTo, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../../mcp/view.js";
+import { VIEW_NAMES, ViewRefused, type HighlightAnswer, type MoveAnswer, type PickAnswer, type PickRequest, type PictureEntity, type MoveRequest, type MoveTo, type PictureLabel, type RenderAnswer, type RenderRequest, type ViewCamera, type ViewEndpoint, type ViewName } from "../../mcp/view.js";
 import { agentCanvasReady, drawModel, drawViewport, pngOf, writeLabel } from "../viewport/agentCanvas.js";
 import { camera, fit, fovOf, rollOf, type OrbitCamera } from "../viewport/camera.js";
 import { standardView } from "../viewport/gestures.js";
 import { cameraFor, userGesture, view } from "../viewport/view.js";
 import { useCompute } from "../compute.js";
+import { labelledSketches, labelTable, MIN_PIXELS, pixelCandidates, sketchCandidates } from "./labels.js";
 import { setAgentMarks } from "./marks.js";
 import { pickRay, screenOf } from "./pick.js";
 import { refsBounds, resolveRef } from "./refs.js";
@@ -19,8 +20,6 @@ const DEG = 180 / Math.PI;
 const PITCH_LIMIT = Math.PI / 2 - 1e-4;
 /** Cameras kept at most: the oldest session's goes first. */
 const MAX_CAMERAS = 32;
-/** A body with fewer visible pixels is "covered". */
-const MIN_PIXELS = 12;
 
 const round = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d;
 
@@ -152,23 +151,28 @@ export function tabViewEndpoint(o: TabViewOptions = {}): ViewEndpoint {
       cameras.sized(r.session, r.width, r.height);
       cameras.shoot(r.session, c, r.width, r.height);
       const s = useStore.getState();
-      const { canvas, bodies } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, bodies: r.labels === "bodies" });
-      const labelled: PictureLabel[] = [], unlabelled: { body: string }[] = [], hidden: RenderAnswer["hidden"][number][] = [];
-      if (bodies) {
+      const meshOf = (body: string) => {
+        const b = s.snapshot?.bodies.find((x) => x.name === body);
+        return b ? s.meshes.get(b.meshId) : undefined;
+      };
+      const ids = r.labels === "none" || r.labels === "sketch" ? null : r.labels;
+      const { canvas, pixels } = drawModel(c, { width: r.width, height: r.height, grid: r.grid, axes: r.axes, ids, meshOf });
+      let table: { labelled: PictureLabel[]; unlabelled: PictureEntity[]; more: number } = { labelled: [], unlabelled: [], more: 0 };
+      const hidden: RenderAnswer["hidden"][number][] = [];
+      if (r.labels !== "none") {
         const ctx = canvas.getContext("2d")!;
         const taken: { x: number; y: number; w: number; h: number }[] = [];
-        const seen = [...bodies].filter(([, p]) => p.count >= MIN_PIXELS).sort((a, b) => b[1].count - a[1].count);
-        for (const [body, p] of seen) {
-          if (writeLabel(ctx, body, p.anchor, taken)) labelled.push({ label: body, kind: "body", body, pixel: p.anchor });
-          else unlabelled.push({ body });
-        }
+        const candidates = ids ? pixelCandidates(ids, pixels ?? [], s) : sketchCandidates(labelledSketches(s), screenOf(cameraFor(c, r.width, r.height), r.width, r.height), r.width, r.height);
+        table = labelTable(candidates, (tag, at) => writeLabel(ctx, tag, at, taken));
+        const seen = new Map((r.labels === "bodies" ? (pixels ?? []) : []).map((p) => [p.body, p.count]));
         for (const b of s.snapshot?.state.bodies ?? []) {
           if (s.hiddenBodies.has(b.name)) hidden.push({ body: b.name, why: "hidden by the user" });
-          else if ((bodies.get(b.name)?.count ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: "covered" });
+          else if (r.labels === "bodies" && (seen.get(b.name) ?? 0) < MIN_PIXELS) hidden.push({ body: b.name, why: "covered" });
         }
       }
+      const { labelled, unlabelled, more } = table;
       const warning = s.snapshot?.state.activeSketch ? "a sketch is open: its dimensions and constraints are drawn in viewport pictures only (source \"viewport\")" : undefined;
-      return { png: await pngOf(canvas), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "webgl", labelled, unlabelled, hidden, ...(warning ? { warning } : {}) };
+      return { png: await pngOf(canvas), width: r.width, height: r.height, source: "model", camera: viewCamera(c), renderer: "webgl", labelled, unlabelled, ...(more ? { more } : {}), hidden, ...(warning ? { warning } : {}) };
     },
 
     async pick(r: PickRequest): Promise<PickAnswer> {

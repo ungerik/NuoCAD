@@ -40,16 +40,36 @@ export interface RenderRequest {
   readonly camera?: ViewCamera;
   readonly width: number;
   readonly height: number;
-  readonly labels: "bodies" | "none";
+  readonly labels: LabelKind | "none";
   readonly grid: boolean;
   readonly axes: boolean;
 }
 
-/** A label drawn on the picture: what it names and where (pixels of the picture, from its top left). */
-export interface PictureLabel {
+/** What a picture's labels name: the bodies (by name), their faces (F1, F2…), their edges (E1, E2…), or the points and
+ *  curves of the open sketch, or with none open of the sketches drawn (by their ids). */
+export type LabelKind = "bodies" | "faces" | "edges" | "sketch";
+export const LABEL_KINDS: readonly LabelKind[] = ["bodies", "faces", "edges", "sketch"];
+/** Labels written on one picture at most: the largest seen first. */
+export const MAX_LABELS = 60;
+
+/** A sketch entity: the sketch's step and the point's or curve's id in it. */
+export interface SketchEntityRef {
+  readonly sketch: string;
+  readonly id: string;
+}
+
+/** What a label names: a body, a face or edge of one (its index, and its stable ref when the step names one), or a
+ *  sketch point or curve. */
+export interface PictureEntity {
+  readonly kind: "body" | "face" | "edge" | "sketch_point" | "sketch_curve";
+  readonly body?: string;
+  readonly index?: number;
+  readonly ref?: Ref | SketchEntityRef;
+}
+
+/** A label drawn on the picture: its tag, what it names and where (pixels of the picture, from its top left). */
+export interface PictureLabel extends PictureEntity {
   readonly label: string;
-  readonly kind: "body";
-  readonly body: string;
   readonly pixel: readonly [number, number];
 }
 
@@ -63,8 +83,10 @@ export interface RenderAnswer {
   /** What drew it: "webgl" (the tab's renderer). */
   readonly renderer: string;
   readonly labelled: readonly PictureLabel[];
-  /** Drawn, but with no room for a label. */
-  readonly unlabelled: readonly { readonly body: string }[];
+  /** Seen, but with no room for a label. */
+  readonly unlabelled: readonly PictureEntity[];
+  /** Seen, but past the cap of labels (MAX_LABELS). */
+  readonly more?: number;
   /** Not seen in this picture: behind other bodies or under 12 visible pixels ("covered"), or hidden by the user. */
   readonly hidden: readonly { readonly body: string; readonly why: "covered" | "hidden by the user" }[];
   readonly warning?: string;
@@ -220,12 +242,12 @@ export function renderRequest(args: Record<string, unknown>, session: string | n
   if (typeof width !== "number") return width;
   if (typeof height !== "number") return height;
   const labels = args["labels"] ?? "none";
-  if (labels !== "bodies" && labels !== "none") return bad(`labels is "bodies" (names on the visible bodies, with a table of them) or "none"`, "/labels", labels);
+  if (labels !== "none" && !LABEL_KINDS.includes(labels as LabelKind)) return bad(`labels is "bodies", "faces", "edges" or "sketch" (tags on what is seen, with a table of what each names), or "none"`, "/labels", labels);
   for (const k of ["grid", "axes"] as const) if (args[k] !== undefined && typeof args[k] !== "boolean") return bad(`${k} is true or false`, `/${k}`, args[k]);
   if (source === "viewport" && (view !== undefined || camera !== undefined || labels !== "none" || args["grid"] !== undefined || args["axes"] !== undefined)) {
     return bad("a viewport picture is what the user sees: view, camera, labels, grid and axes are for the agent's own canvas (source \"model\")", "/source", source);
   }
-  return { session, source, ...(view !== undefined ? { view: view as ViewName } : {}), ...(camera ? { camera } : {}), width, height, labels, grid: args["grid"] !== false, axes: args["axes"] !== false };
+  return { session, source, ...(view !== undefined ? { view: view as ViewName } : {}), ...(camera ? { camera } : {}), width, height, labels: labels as LabelKind | "none", grid: args["grid"] !== false, axes: args["axes"] !== false };
 }
 
 const round = (v: number, d = 3) => Math.round(v * 10 ** d) / 10 ** d;
@@ -243,12 +265,14 @@ export function renderResult(a: RenderAnswer): ToolResult {
     camera: a.camera,
     labelled: a.labelled,
     unlabelled: a.unlabelled,
+    ...(a.more ? { more: a.more } : {}),
     hidden: a.hidden,
     ...(a.warning ? { warning: a.warning } : {}),
   };
   const lines = [`${a.source === "model" ? "The agent's canvas" : "The user's viewport"}: ${a.width} × ${a.height} px PNG (${a.png.length} bytes), from ${cameraText(a.camera)}.`];
-  if (a.labelled.length) lines.push(renderCompact({ labelled: a.labelled.map((l) => ({ label: l.label, body: l.body, x: l.pixel[0], y: l.pixel[1] })) }));
-  if (a.unlabelled.length) lines.push(`unlabelled (no room): ${a.unlabelled.map((u) => u.body).join(", ")}`);
+  if (a.labelled.length) lines.push(renderCompact({ labelled: a.labelled.map((l) => ({ label: l.label, ...(l.kind === "body" ? { body: l.body } : { names: entityText(l) }), x: l.pixel[0], y: l.pixel[1] })) }));
+  if (a.unlabelled.length) lines.push(`unlabelled (no room): ${a.unlabelled.map(entityText).join(", ")}`);
+  if (a.more) lines.push(`${a.more} more seen, past the ${MAX_LABELS} labels a picture takes: narrow the view, or use view.pick`);
   if (a.hidden.length) lines.push(`not seen: ${a.hidden.map((h) => `${h.body} (${h.why})`).join(", ")}`);
   if (a.warning) lines.push(`warning: ${a.warning}`);
   return { structured, text: lines.join("\n"), images: [{ mimeType: "image/png", data: a.png }] };
@@ -265,7 +289,7 @@ const SCREENSHOT_PROPERTIES = {
   source: { type: "string", enum: ["model", "viewport"], description: "model (default): your own canvas, from your own camera; viewport: exactly what the user sees now, overlays included" },
   width: { type: "integer", minimum: MIN_SIDE, maximum: MAX_SIDE, description: `Picture width in pixels (default ${DEFAULT_WIDTH})` },
   height: { type: "integer", minimum: MIN_SIDE, maximum: MAX_SIDE, description: `Picture height in pixels (default ${DEFAULT_HEIGHT})` },
-  labels: { type: "string", enum: ["bodies", "none"], description: "bodies: write each visible body's name on it, and answer which bodies are labelled, unlabelled (no room) and not seen" },
+  labels: { type: "string", enum: [...LABEL_KINDS, "none"], description: `Write tags on what is seen, at most ${MAX_LABELS}, largest first, and answer a table of what each tag names (its ref for commands): bodies (their names; also which bodies are not seen), faces (F1, F2…), edges (E1, E2…), sketch (the ids of the open sketch's points and curves, or of the sketches drawn)` },
   grid: { type: "boolean", description: "false: leave the ground grid out (default true)" },
   axes: { type: "boolean", description: "false: leave the origin's axes out (default true)" },
 } as const;
@@ -273,7 +297,7 @@ const SCREENSHOT_PROPERTIES = {
 /** Instructions that come with the view tools (the relay adds them to the server instructions). */
 export const VIEW_INSTRUCTIONS = [
   "Look before you claim: after a change you describe to the user, take a screenshot and check it shows what you say. screenshot draws your own canvas, from your own camera (view or camera turn it; it keeps where you left it), and never moves the user's view; source \"viewport\" shows exactly what the user sees.",
-  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there.",
+  "labels: \"bodies\" names the bodies on the picture and tells which are not seen from there; \"faces\", \"edges\" or \"sketch\" tag those (F3, E12, l1) and the reply's table gives each tag's ref, which view.fit, view.highlight and the commands take. view.pick says what a pixel of your last picture shows.",
   "Move the user's view only to show the user your work (a body you built beside the old one, a feature on the back): view.fit with target \"user\", the refs you made and a short why. A reply says what the user has selected while something is: \"this edge\" is the one listed there.",
 ].join("\n");
 
@@ -294,6 +318,13 @@ const KIND_HEADINGS: Readonly<Record<string, string>> = {
   canvas: "Canvases",
   component: "Components",
 };
+
+/** What a label names, in a few words: "Plate", "Plate face 3 {step: s4, role: top}", "sketch s9 curve l1". */
+function entityText(e: PictureEntity): string {
+  if (e.kind === "body") return e.body ?? "";
+  if (e.ref && "sketch" in e.ref) return `sketch ${e.ref.sketch} ${e.kind === "sketch_point" ? "point" : "curve"} ${e.ref.id}`;
+  return `${e.body} ${e.kind} ${e.index}${e.ref ? ` ${refText(e.ref)}` : ""}`;
+}
 
 const refText = (r: NonNullable<SelectionItem["ref"]>) => `{step: ${r.step}${r.role !== undefined ? `, role: ${r.role}` : ""}${r.index !== undefined ? `, index: ${r.index}` : ""}}`;
 
