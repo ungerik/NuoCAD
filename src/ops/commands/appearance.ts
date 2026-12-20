@@ -6,8 +6,9 @@
 // appearance.paste then gives: the ops keep it for the session (cadops.ts), never in the log.
 
 import { ROOT_COMPONENT } from "../../log/document.js";
-import { category, componentIdOf, DEFAULT_LOOK, LIBRARY, lookParam, sameLook, type Look } from "../appearance.js";
+import { category, DEFAULT_LOOK, LIBRARY, lookParam, sameLook, type Look } from "../appearance.js";
 import { chainParams, copyParams, favoriteParams, libraryParams, listParams, paintParams, pickUpParams, type ChainTarget } from "../appearance-params.js";
+import { resolveComponent } from "../components.js";
 import { badParams, fail, ok, type Result } from "../errors.js";
 import { defineCommand, type ReadContext } from "../registry.js";
 import { nameOfMaker } from "../requirements.js";
@@ -30,7 +31,7 @@ export const appearanceLibrary = defineCommand({
 /** A target of chain, copy and pick_up as the design has it now: the body (its maker and component) or the component. */
 function targetOf(id: string, t: ChainTarget, doc: ReadContext): Result<{ body?: { name: string; maker: string; component: string; face?: number }; component?: string }> {
   if ("component" in t) {
-    const c = componentIdOf(doc.state, t.component);
+    const c = resolveComponent(doc.state, t.component);
     return "error" in c ? fail(badParams(id, "/target/component", c.error, t.component)) : ok({ component: c.id });
   }
   const b = doc.state.bodies.get(t.body);
@@ -53,7 +54,11 @@ function chainOf(id: string, target: ChainTarget, doc: ReadContext): Result<{ st
   if (t.value.component !== undefined) steps.push({ step: "component", look: a.components.get(t.value.component) ?? null });
   else {
     const b = t.value.body!;
-    if (b.face !== undefined) steps.push({ step: "face", look: doc.state.looks.get(b.name)?.faces.get(b.face) ?? null });
+    if (b.face !== undefined) {
+      // The face's own look: the design's, never a colour the file it was imported from gives it (outside the chain).
+      const shown = doc.state.looks.get(b.name);
+      steps.push({ step: "face", look: shown?.importedFaces?.has(b.face) ? null : (shown?.faces.get(b.face) ?? null) });
+    }
     steps.push({ step: "body", look: a.bodies.get(b.maker)?.look ?? null }, { step: "component", look: a.components.get(b.component) ?? null });
   }
   steps.push({ step: "material", look: null });

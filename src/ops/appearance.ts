@@ -151,14 +151,18 @@ export function lookParam(p: Readonly<Record<string, unknown>>): { readonly look
   const hasColor = color !== undefined && color !== null, hasAppearance = appearance !== undefined && appearance !== null;
   if (name !== undefined && name !== null && (!hasColor || hasAppearance)) return { refused: { pointer: "/name", expected: "`name` requires an explicit color and cannot be combined with `appearance`", got: name } };
   if (hasAppearance && typeof appearance !== "string") return { refused: { pointer: "/appearance", expected: "a library appearance's name (appearance.library)", got: appearance } };
-  const o = p["opacity"];
+  // `opacity: null` is no opacity, as the schema's nullable says.
+  const o = p["opacity"] === null ? undefined : p["opacity"];
   if (o !== undefined && (typeof o !== "number" || !Number.isFinite(o))) return { refused: { pointer: "/opacity", expected: "`opacity` must be 0…1", got: o } };
   let look: Look | null;
   if (hasAppearance && hasColor) {
     // A colour with a name: that colour, called that (a name not in the library is fine).
     const c = colorParam(color);
     if (!c) return { refused: { pointer: "/color", expected: COLOR_EXPECTED, got: color } };
-    look = { name: [...(appearance as string)].slice(0, MAX_LOOK_NAME).join(""), color: hex(c), opacity: clamp01(typeof o === "number" ? o : 1) };
+    const called = [...(appearance as string)].slice(0, MAX_LOOK_NAME).join("");
+    // The name is kept as a look's name, so it is a label as `name` is (appearance.replace takes back what list gives).
+    if (!isLabel(called)) return { refused: { pointer: "/appearance", expected: "with `color`, a nonempty name without controls", got: appearance } };
+    look = { name: called, color: hex(c), opacity: clamp01(typeof o === "number" ? o : 1) };
   } else if (hasAppearance) {
     const lib = libraryLook(appearance as string);
     if (!lib) return { refused: unknownAppearance(appearance as string) };
@@ -371,16 +375,6 @@ export function bodyLookOf(a: Appearances, maker: string, component: string): { 
   if (own) return { look: own, source: "body" };
   const comp = a.components.get(component);
   return comp ? { look: comp, source: "component" } : { look: null, source: null };
-}
-
-/** A component by name or id, as appearance.assign's `components` takes it: `"root"` or the design's name for the root,
- *  else a created component's id or its name (a name several share is refused). */
-export function componentIdOf(state: { readonly components: ReadonlyMap<string, { readonly name: string }>; readonly rootName: string }, c: string): { readonly id: string } | { readonly error: string } {
-  if (c === "root" || c === state.rootName) return { id: "root" };
-  if (state.components.has(c)) return { id: c };
-  const named = [...state.components].filter(([, v]) => v.name === c);
-  if (named.length === 1) return { id: named[0]![0] };
-  return { error: named.length ? `${named.length} components are called \`${c}\`; give its id` : `no component \`${c}\`` };
 }
 
 /** A component's name now, by id. */

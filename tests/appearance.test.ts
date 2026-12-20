@@ -10,6 +10,7 @@ import { parseLog, serializeLog } from "../src/log/file.js";
 import { loadableCommands, loadedParamsError, PilotCadOps } from "../src/ops/cadops.js";
 import { colorParam, LIBRARY } from "../src/ops/appearance.js";
 import { displayColor, modelXml, THREEMF_MODEL } from "../src/ops/threemf.js";
+import { CadRuntime } from "../src/runtime/runtime.js";
 import { box, kernel, meta, must, refused, solver } from "./support.js";
 
 type LookReply = { name: string; color: string; opacity: number };
@@ -313,7 +314,7 @@ describe("appearance edges (ship coverage audit)", () => {
     must(ops.component.activate({ component: "root" }, meta(ops, "root")));
     must(ops.component.create({ name: "Twin" }, meta(ops, "second Twin")));
     must(ops.component.activate({ component: "root" }, meta(ops, "root again")));
-    expect(refused(ops.appearance.assign({ components: ["Twin"], appearance: "Copper" }, meta(ops, "which Twin")), "BadParams").what).toMatch(/2 components are called `Twin`; give its id/);
+    expect(refused(ops.appearance.assign({ components: ["Twin"], appearance: "Copper" }, meta(ops, "which Twin")), "BadParams").what).toMatch(/ambiguous component `Twin`; matching IDs: .*; use a component ID/);
   });
 
   // Value: protects=a clear at the point a face look was given takes it away even when no face is there any more (upstream
@@ -395,5 +396,75 @@ describe("appearance edges (ship coverage audit)", () => {
     must(ops.sketch.cancel({}, meta(ops, "cancel the sketch")));
     expect(ops.getState().steps.some((s) => s.command === "sketch.create")).toBe(true);
     expect(bodyLooks(ops, "Part").appearance?.name).toBe("ABS - Green");
+  });
+});
+
+describe("appearances the final review found wanting (2026-12-20)", () => {
+  // Value: protects=a component named as the design (the root) is refused as ambiguous, as component.activate refuses
+  // it, never taken for the root; fails_when=the appearance commands resolve names their own way and paint the root;
+  // why_new=the 2026-12-20 Codex review, finding 7; seam=resolveComponent in assignLook, replaceLook and targetOf;
+  // no_claim=none.
+  it("refuses a component name the root shares", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "A" });
+    const root = ops.getState().components?.find((c) => c.id === "root")?.name ?? "Untitled";
+    must(ops.component.create({ name: root }, meta(ops, "a child named as the root")));
+    must(ops.component.activate({ component: "root" }, meta(ops, "root")));
+    expect(refused(ops.appearance.assign({ components: [root], appearance: "Copper" }, meta(ops, "which one")), "BadParams").what).toMatch(/ambiguous component/);
+    expect(refused(ops.appearance.replace({ from: "Copper", to: "ABS - Red", scope: { components: [root] } }, meta(ops, "which one")), "BadParams").what).toMatch(/ambiguous component/);
+    expect(bodyLooks(ops, "A").appearance).toBeNull();
+  });
+
+  // Value: protects=`opacity: null` is no opacity, as the schema's nullable says (an MCP client sends null for an
+  // optional field), and a name given through `appearance` with `color` is a label as `name` is; fails_when=null is
+  // refused as out of range, or a control character is kept as a look's name that appearance.replace then refuses;
+  // why_new=the 2026-12-20 reviews (Claude 3 and 4, Codex 15); seam=lookParam; no_claim=none.
+  it("takes a null opacity as none and refuses a name with controls", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "A" });
+    assign(ops, { bodies: ["A"], color: "#ff0000", opacity: null });
+    expect(bodyLooks(ops, "A").appearance).toEqual({ name: "Custom", color: "#ff0000", opacity: 1 });
+    assign(ops, { bodies: ["A"], appearance: "Copper", opacity: null });
+    expect(bodyLooks(ops, "A").appearance?.name).toBe("Copper");
+    expect(refused(ops.appearance.assign({ bodies: ["A"], appearance: "A\nB", color: "#00ff00" }, meta(ops, "a control")), "BadParams").what).toMatch(/\/appearance/);
+    expect(bodyLooks(ops, "A").appearance?.name).toBe("Copper");
+  });
+
+  // Value: protects=a read answers with copies of the design's looks: changing what it returned changes neither the
+  // design, its export nor its next read; fails_when=a read hands out the looks the state holds and an in-process caller
+  // repaints the design without a step; why_new=the 2026-12-20 Codex review, finding 6; seam=PilotCadOps.read;
+  // no_claim=reads outside appearance.*.
+  it("answers reads with copies of the design's looks", () => {
+    const ops = new PilotCadOps(kernel, solver);
+    box(ops, { name: "A" });
+    assign(ops, { bodies: ["A"], appearance: "Copper" });
+    const copper = bodyLooks(ops, "A").appearance!;
+    bodyLooks(ops, "A").appearance!.color = "#00ff00";
+    (must(ops.appearance.chain({ target: { body: "A" } })) as { steps: { look: LookReply | null }[] }).steps[0]!.look!.color = "#00ff00";
+    (must(ops.appearance.copy({ target: { body: "A" } })) as { look: LookReply }).look.color = "#00ff00";
+    expect(bodyLooks(ops, "A").appearance).toEqual(copper);
+    must(ops.appearance.paste({ bodies: ["A"] }, meta(ops, "paste")));
+    expect(must(ops.file.exportStep({})).data).not.toMatch(/COLOUR_RGB\('Copper',0\.,1\.,0\.\)/u);
+    expect(bodyLooks(ops, "A").appearance).toEqual(copper);
+  });
+
+  // Value: protects=each client of a runtime keeps its own clipboard (the UI and an agent's server are two sessions of
+  // one runtime), as each keeps its own active component; fails_when=appearance.copy keeps the look on the shared
+  // document and one client's copy is pasted by another; why_new=the 2026-12-20 Codex review, finding 3;
+  // seam=CadRuntime.handle, RuntimeSession.lookClipboard; no_claim=a clipboard kept between runs.
+  it("keeps a clipboard per client of a runtime", () => {
+    const rt = new CadRuntime(kernel, solver);
+    const a = rt.connect();
+    const b = rt.connect();
+    box(rt.ops, { name: "Copper" });
+    box(rt.ops, { p0: [50, 0], p1: [60, 10], name: "Plain" });
+    box(rt.ops, { p0: [80, 0], p1: [90, 10], name: "Target" });
+    must(rt.ops.appearance.assign({ bodies: ["Copper"], appearance: "Copper" }, meta(rt.ops, "copper")));
+    const read = (session: typeof a, body: string) => rt.handle({ kind: "read", id: "appearance.copy", params: { target: { body } } }, session);
+    expect(read(a, "Copper")).toMatchObject({ ok: true, value: { look: { name: "Copper" } } });
+    expect(read(b, "Plain")).toMatchObject({ ok: true, value: { look: { name: "Default" } } });
+    const pasted = rt.handle({ kind: "mutate", mutation: { call: { op: "execute", id: "appearance.paste", params: { bodies: ["Target"] } }, intent: "paste A's", expectedRevision: rt.ops.revision } }, a);
+    expect(pasted).toMatchObject({ kind: "mutated", ok: true });
+    expect(bodyLooks(rt.ops, "Target").appearance?.name).toBe("Copper");
   });
 });

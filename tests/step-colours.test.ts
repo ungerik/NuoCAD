@@ -248,6 +248,20 @@ describe("STEP colours the final review found wanting (2026-12-20)", () => {
     expect([s.appearance?.name, s.faces.map((f) => f.appearance.name)]).toEqual(["ABS - Red", ["Custom(32,64,191,0.5)"]]);
   });
 
+  // Value: protects=a face colour the file gives stays outside the chain: appearance.chain reports no face look of its
+  // own (the design gave none, so no clear can take it), while copy still answers the colour it shows; fails_when=the
+  // chain reads the display's map and calls the file's colour the face's override; why_new=the 2026-12-20 reviews (Codex
+  // 13, Claude 5); seam=chainOf; no_claim=none.
+  it("keeps a file's face colour out of the chain", () => {
+    const { ops } = paintedBox();
+    const { ops: back, body } = imported(must(ops.file.exportStep({})).data);
+    const face = shown(back, body).faces[0]!.face;
+    const chain = must(back.appearance.chain({ target: { body, face } })) as { steps: { step: string; look: { name: string } | null }[]; active: string | null };
+    expect(chain.steps.map((x) => [x.step, x.look?.name ?? null])).toEqual([["face", null], ["body", null], ["component", null], ["material", null]]);
+    expect(chain.active).toBeNull();
+    expect((must(back.appearance.copy({ target: { body, face } })) as { look: { name: string } }).look.name).toBe("Custom(32,64,191,0.5)");
+  });
+
   // Value: protects=a hostile file's styles nested hundreds of thousands deep read as no colour, never a stack overflow
   // that fails an import of geometry that came in before colours were read; fails_when=stepParams recurses without a
   // bound (RangeError out of stepPaint); why_new=the 2026-12-20 adversarial review, finding 2; seam=stepParams'
