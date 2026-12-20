@@ -6,11 +6,13 @@
 
 import type { ChangeWatch, UserView } from "../../mcp/view.js";
 import { camera } from "../viewport/camera.js";
-import { cameraFor, view } from "../viewport/view.js";
+import { view } from "../viewport/view.js";
 import { useStore } from "../store.js";
-import { pickRay, screenOf, type Screen } from "./pick.js";
+import { pickRay } from "../../view/pick.js";
+import { screenFor, type Screen } from "../../view/project.js";
+import type { Bounds, ViewScene } from "../../view/scene.js";
 
-type Store = ReturnType<typeof useStore.getState>;
+type Store = ViewScene;
 
 /** Triangles a body is tried through, at most. */
 const SAMPLES = 64;
@@ -18,13 +20,14 @@ const SAMPLES = 64;
 const WAIT_MS = 3000;
 
 /** Where each body lies for the user looking through `screen` (width × height). */
-export function userViewOf(bodies: readonly string[], s: Store, screen: Screen, width: number, height: number): UserView {
+export function userViewOf(bodies: readonly string[], s: Store, screen: Screen, bounds: Bounds | null): UserView {
   const out = { visible: 0, outside: 0, hidden: 0 };
-  for (const name of bodies) out[whereIs(name, s, screen, width, height)]++;
+  for (const name of bodies) out[whereIs(name, s, screen, bounds)]++;
   return out;
 }
 
-function whereIs(name: string, s: Store, screen: Screen, width: number, height: number): keyof UserView {
+function whereIs(name: string, s: Store, screen: Screen, bounds: Bounds | null): keyof UserView {
+  const { width, height } = screen;
   if (s.hiddenBodies.has(name)) return "hidden";
   const b = s.snapshot?.bodies.find((x) => x.name === name);
   const mesh = b ? s.meshes.get(b.meshId) : undefined;
@@ -44,7 +47,7 @@ function whereIs(name: string, s: Store, screen: Screen, width: number, height: 
     const mid: [number, number, number] = [0, 1, 2].map((k) => (P[3 * v[0]! + k]! + P[3 * v[1]! + k]! + P[3 * v[2]! + k]!) / 3) as [number, number, number];
     const q = screen.toPixel(mid);
     if (!q) continue;
-    if (pickRay(screen.rayAt(q.x, q.y), s, { screen, x: q.x, y: q.y })?.body === name) return "visible";
+    if (pickRay(screen.rayAt(q.x, q.y), s, bounds, { screen, x: q.x, y: q.y })?.body === name) return "visible";
   }
   return "hidden";
 }
@@ -79,7 +82,7 @@ export function watchChange(): ChangeWatch {
       const bodies = changedBodies(before, s);
       if (!bodies.length) return { visible: 0, outside: 0, hidden: 0 };
       const w = Math.max(1, view.width), h = Math.max(1, view.height);
-      return userViewOf(bodies, s, screenOf(cameraFor(camera.goal(), w, h), w, h), w, h);
+      return userViewOf(bodies, s, screenFor(camera.goal(), w, h), view.bounds);
     },
   };
 }

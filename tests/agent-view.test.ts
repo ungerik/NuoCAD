@@ -1,17 +1,18 @@
-// The tab's view endpoint (src/ui/agent/view.ts, docs/plans/2026-12-18-agent-views.md step V2), the parts that need no
-// WebGL: cameras in the view tools' terms (degrees, fov 0 for parallel) and back, the standard views fitted to what is
-// drawn, and a camera per MCP session that never moves the user's.
+// The tab's view endpoint (src/ui/agent/view.ts, docs/plans/2026-12-18-agent-views.md steps V2 and V3) and the view
+// core it answers through (src/view/), the parts that need no WebGL: cameras in the view tools' terms (degrees, fov 0
+// for parallel) and back, the standard views fitted to what is drawn, a camera per MCP session that never moves the
+// user's, refs, picks, labels and where a change's bodies lie for the user.
 
 import { afterEach, describe, expect, it } from "vitest";
 import { selectionNow } from "../src/ui/agent/selection.js";
-import { AgentCameras, destination, orbitCamera, tabViewEndpoint, turned, viewCamera } from "../src/ui/agent/view.js";
-import { refsBounds, resolveRef } from "../src/ui/agent/refs.js";
-import { pickRay, screenOf } from "../src/ui/agent/pick.js";
-import { labelledSketches, labelTable, pixelCandidates, sketchCandidates, type LabelCandidate } from "../src/ui/agent/labels.js";
-import { cameraFor } from "../src/ui/viewport/view.js";
+import { tabViewEndpoint } from "../src/ui/agent/view.js";
+import { AgentCameras, destination, orbitCamera, turned, viewCamera } from "../src/view/cameras.js";
+import { refsBounds, resolveRef } from "../src/view/refs.js";
+import { pickRay } from "../src/view/pick.js";
+import { screenFor, type Ray } from "../src/view/project.js";
+import { labelledSketches, labelTable, pixelCandidates, sketchCandidates, type LabelCandidate } from "../src/view/labels.js";
 import { changedBodies, userViewOf } from "../src/ui/agent/userView.js";
 import { useAgentMarks } from "../src/ui/agent/marks.js";
-import * as THREE from "three";
 import { setComputeSettings } from "../src/ui/compute.js";
 import { useStore } from "../src/ui/store.js";
 import { ViewRefused } from "../src/mcp/view.js";
@@ -43,22 +44,22 @@ describe("the agent's camera", () => {
 
   it("turns to a standard view and frames what is drawn", () => {
     view.bounds = { min: [-10, -10, 0], max: [10, 10, 5] };
-    const top = turned(DEFAULT_CAMERA, "top", 1.6);
+    const top = turned(DEFAULT_CAMERA, "top", 1.6, view.bounds);
     near(back(top), [0, 0, 1], 1e-3);
     near(top.target, [0, 0, 2.5]);
     expect(top.distance).toBeLessThan(DEFAULT_CAMERA.distance);
-    const front = turned(DEFAULT_CAMERA, "front", 1.6);
+    const front = turned(DEFAULT_CAMERA, "front", 1.6, view.bounds);
     near(back(front), [0, -1, 0]);
-    const iso = turned({ ...DEFAULT_CAMERA, yaw: 1, pitch: 0.2 }, "iso", 1.6);
+    const iso = turned({ ...DEFAULT_CAMERA, yaw: 1, pitch: 0.2 }, "iso", 1.6, view.bounds);
     expect(iso.yaw).toBeCloseTo(HOME.yaw, 9);
     // fit keeps the direction and frames.
-    const fitted = turned({ ...DEFAULT_CAMERA, yaw: 1, pitch: 0.2 }, "fit", 1.6);
+    const fitted = turned({ ...DEFAULT_CAMERA, yaw: 1, pitch: 0.2 }, "fit", 1.6, view.bounds);
     expect([fitted.yaw, fitted.pitch]).toEqual([1, 0.2]);
     near(fitted.target, [0, 0, 2.5]);
   });
 
   it("is kept per session, starts where the user's is, and never moves the user's", () => {
-    const cams = new AgentCameras();
+    const cams = new AgentCameras(() => camera.get());
     const user = { ...DEFAULT_CAMERA, yaw: 0.3 };
     camera.set(user);
     expect(cams.get("a")).toEqual(camera.get());
@@ -71,7 +72,7 @@ describe("the agent's camera", () => {
   });
 
   it("keeps the cameras of the latest 32 sessions", () => {
-    const cams = new AgentCameras();
+    const cams = new AgentCameras(() => camera.get());
     for (let i = 0; i < 40; i++) cams.set(`s${i}`, { ...DEFAULT_CAMERA, yaw: i });
     expect(cams.has("s7")).toBe(false);
     expect(cams.has("s8")).toBe(true);
@@ -160,14 +161,14 @@ describe("moving a camera in the tab", () => {
 
   it("frames a fit of refs, and refuses one that names nothing", () => {
     useStore.setState({ snapshot: { state: { bodies: [{ name: "Plate", measures: { bbox: { min: [0, 0, 0], max: [40, 30, 12] } } }] }, bodies: [{ name: "Plate", faces: [], edges: [] }], sketches: [] } as never });
-    const d = destination(DEFAULT_CAMERA, { fit: ["Plate", "Pin"] }, 1.6);
+    const d = destination(DEFAULT_CAMERA, { fit: ["Plate", "Pin"] }, 1.6, useStore.getState(), null);
     near(d.camera.target, [20, 15, 6]);
     expect(d.framed).toEqual({ found: 1, missing: ["Pin"] });
-    expect(() => destination(DEFAULT_CAMERA, { fit: ["Pin"] }, 1.6)).toThrow(ViewRefused);
+    expect(() => destination(DEFAULT_CAMERA, { fit: ["Pin"] }, 1.6, useStore.getState(), null)).toThrow(ViewRefused);
   });
 
   it("moves the session's camera for target agent and leaves the user's where it is", async () => {
-    const cameras = new AgentCameras();
+    const cameras = new AgentCameras(() => camera.get());
     const e = tabViewEndpoint({ cameras });
     const a = await e.move({ session: "s1", target: "agent", to: { view: "top" }, why: null });
     expect(a.camera.pitch).toBeCloseTo(90, 1);
@@ -202,7 +203,8 @@ describe("pointing in the tab", () => {
     sketches: [],
   };
   const meshes = new Map([["m1", { positions: new Float32Array([10, 10, 12, 20, 10, 12, 20, 20, 12, 10, 20, 12]), indices: new Uint32Array([0, 1, 2, 0, 2, 3]), faces: [{ start: 0, count: 6 }], lines: new Float32Array([0, 0, 12, 40, 0, 12]), edges: [{ start: 0, count: 2 }] }]]);
-  const down = (x: number, y: number) => new THREE.Ray(new THREE.Vector3(x, y, 100), new THREE.Vector3(0, 0, -1));
+  const down = (x: number, y: number): Ray => ({ origin: [x, y, 100], dir: [0, 0, -1] });
+  const pick = (r: Ray) => pickRay(r, useStore.getState(), view.bounds);
   const before = useStore.getState();
   const setUp = () => {
     view.bounds = { min: [0, 0, 0], max: [40, 30, 12] };
@@ -215,7 +217,7 @@ describe("pointing in the tab", () => {
 
   it("meets a face first, with its ref, normal toward the ray and depth", () => {
     setUp();
-    const h = pickRay(down(15, 15))!;
+    const h = pick(down(15, 15))!;
     expect(h).toMatchObject({ body: "Plate", face: 0, face_ref: { step: "s4", role: "top" }, normal: [0, 0, 1] });
     near(h.point, [15, 15, 12], 1e-4);
     expect(h.depth).toBeCloseTo(88, 4);
@@ -224,16 +226,16 @@ describe("pointing in the tab", () => {
 
   it("meets an edge or a corner within the slack where no face is, and nothing beyond it", () => {
     setUp();
-    expect(pickRay(down(30, 0.3))).toMatchObject({ body: "Plate", face: null, edge: 0, edge_ref: { step: "s4", role: "top|side:l1" }, point: [30, 0, 12] });
-    expect(pickRay(down(39.8, 30.2))).toMatchObject({ face: null, vertex: 0, vertex_ref: { step: "s4", role: "a|b|c" }, point: [40, 30, 12] });
-    expect(pickRay(down(30, 2))).toBeNull();
+    expect(pick(down(30, 0.3))).toMatchObject({ body: "Plate", face: null, edge: 0, edge_ref: { step: "s4", role: "top|side:l1" }, point: [30, 0, 12] });
+    expect(pick(down(39.8, 30.2))).toMatchObject({ face: null, vertex: 0, vertex_ref: { step: "s4", role: "a|b|c" }, point: [40, 30, 12] });
+    expect(pick(down(30, 2))).toBeNull();
     useStore.setState({ hiddenBodies: new Set(["Plate"]) });
-    expect(pickRay(down(15, 15))).toBeNull();
+    expect(pick(down(15, 15))).toBeNull();
   });
 
   it("picks pixels of the session's last picture, or refuses before there is one", async () => {
     setUp();
-    const cameras = new AgentCameras();
+    const cameras = new AgentCameras(() => camera.get());
     const e = tabViewEndpoint({ cameras });
     await expect(e.pick({ session: "s1", pixels: [[100, 100]], frame: "model" })).rejects.toMatchObject({ code: "Disabled" });
     cameras.shoot("s1", orbitCamera({ target: [15, 15, 12], yaw: 0, pitch: 90, distance: 100 }), 200, 200);
@@ -290,8 +292,7 @@ describe("a picture's labels", () => {
 
   it("tag sketch curves at their middle and the points no curve holds, of the sketches drawn", () => {
     expect(labelledSketches(store).map((k) => k.stepId)).toEqual(["s9"]); // s2 is used up by the extrude
-    const cam = cameraFor(orbitCamera({ target: [0, 0, 0], yaw: 0, pitch: 90, distance: 100 }), 200, 200, null);
-    const got = sketchCandidates(labelledSketches(store), screenOf(cam, 200, 200), 200, 200);
+    const got = sketchCandidates(labelledSketches(store), screenFor(orbitCamera({ target: [0, 0, 0], yaw: 0, pitch: 90, distance: 100 }), 200, 200));
     expect(got.map((g) => [g.tag, g.entity.kind, g.entity.ref])).toEqual([
       ["l1", "sketch_curve", { sketch: "s9", id: "l1" }],
       ["p1", "sketch_point", { sketch: "s9", id: "p1" }],
@@ -321,18 +322,44 @@ describe("where a change's bodies lie for the user", () => {
       snapshot: { bodies: [{ name: "A", meshId: "a", faces: [], edges: [] }, { name: "B", meshId: "b", faces: [], edges: [] }, { name: "C", meshId: "c", faces: [], edges: [] }] },
       meshes: new Map([["a", box(0, 0, 0, 10)], ["b", box(-5, -5, 20, 20)], ["c", box(500, 0, 0, 10)]]),
     }) as never;
-  const cam = cameraFor(orbitCamera({ target: [5, 5, 0], yaw: 0, pitch: 90, distance: 200 }), 400, 400, { min: [-5, -5, 0], max: [15, 15, 30] });
-  const screen = screenOf(cam, 400, 400);
+  const screen = screenFor(orbitCamera({ target: [5, 5, 0], yaw: 0, pitch: 90, distance: 200 }), 400, 400);
+  const bounds = { min: [-5, -5, 0], max: [15, 15, 30] } as const;
 
   it("counts a body in sight, one behind another, and one outside the frame", () => {
     view.bounds = { min: [-5, -5, 0], max: [15, 15, 30] };
-    expect(userViewOf(["B"], s(), screen, 400, 400)).toEqual({ visible: 1, outside: 0, hidden: 0 });
-    expect(userViewOf(["A"], s(), screen, 400, 400)).toEqual({ visible: 0, outside: 0, hidden: 1 });
-    expect(userViewOf(["C"], s(), screen, 400, 400)).toEqual({ visible: 0, outside: 1, hidden: 0 });
-    expect(userViewOf(["A", "B"], s(["B"]), screen, 400, 400)).toEqual({ visible: 1, outside: 0, hidden: 1 });
+    expect(userViewOf(["B"], s(), screen, bounds)).toEqual({ visible: 1, outside: 0, hidden: 0 });
+    expect(userViewOf(["A"], s(), screen, bounds)).toEqual({ visible: 0, outside: 0, hidden: 1 });
+    expect(userViewOf(["C"], s(), screen, bounds)).toEqual({ visible: 0, outside: 1, hidden: 0 });
+    expect(userViewOf(["A", "B"], s(["B"]), screen, bounds)).toEqual({ visible: 1, outside: 0, hidden: 1 });
   });
 
   it("are the bodies with a new mesh, or new", () => {
     expect(changedBodies(new Map([["A", "a"], ["B", "old"]]), s())).toEqual(["B", "C"]);
+  });
+});
+
+describe("the view core's projection", () => {
+  // The tab draws through three.js (cameraFor) and picks and labels through screenFor: they must land on the same pixels.
+  it("puts a point where the tab's three.js camera does, parallel and in perspective, and casts rays through it", async () => {
+    const THREE = await import("three");
+    const { cameraFor } = await import("../src/ui/viewport/view.js");
+    const bounds = { min: [-20, -10, 0], max: [40, 30, 25] } as const;
+    for (const c of [
+      orbitCamera({ target: [10, 5, 6], yaw: -45, pitch: 35, distance: 150 }),
+      orbitCamera({ target: [10, 5, 6], yaw: 30, pitch: 20, roll: 15, distance: 120, fov: 40 }),
+    ]) {
+      const cam = cameraFor(c, 640, 400, bounds);
+      const screen = screenFor(c, 640, 400);
+      for (const p of [[0, 0, 0], [40, 30, 25], [-20, 10, 12]] as const) {
+        const v = new THREE.Vector3(...p).project(cam);
+        const q = screen.toPixel(p)!;
+        expect(q.x).toBeCloseTo(((v.x + 1) / 2) * 640, 6);
+        expect(q.y).toBeCloseTo(((1 - v.y) / 2) * 400, 6);
+        const r = screen.rayAt(q.x, q.y);
+        const w = [p[0] - r.origin[0], p[1] - r.origin[1], p[2] - r.origin[2]];
+        const t = w[0]! * r.dir[0] + w[1]! * r.dir[1] + w[2]! * r.dir[2];
+        expect(Math.hypot(w[0]! - r.dir[0] * t, w[1]! - r.dir[1] * t, w[2]! - r.dir[2] * t)).toBeLessThan(1e-6);
+      }
+    }
   });
 });

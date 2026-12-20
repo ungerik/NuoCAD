@@ -1,16 +1,17 @@
-// The entities an agent names, found in the tab's design (docs/plans/2026-12-18-agent-views.md, step V3): view.fit
+// The entities an agent names, found in the design (docs/plans/2026-12-18-agent-views.md, step V3): view.fit
 // frames them and view.highlight lights them. An agent names an entity as the commands and the label tables do: a body
 // by its name, a face, edge or corner by its stable reference ({step, role}, or {step, index}), alone or under the key
 // of its kind ({face: {step, role}}), a sketch by {sketch: step id}.
 
-import type { Vec3 } from "../../kernel/types.js";
-import type { BodyView, PickRef } from "../../runtime/protocol.js";
-import { useStore, type Sel } from "../store.js";
+import type { Vec3 } from "../kernel/types.js";
+import type { BodyView, PickRef } from "../runtime/protocol.js";
+import type { ViewScene } from "./scene.js";
 
-type Store = ReturnType<typeof useStore.getState>;
-
-/** An entity found: as the viewport selects it. */
-export type Found = Extract<Sel, { kind: "body" | "face" | "edge" | "vertex" | "sketch" }>;
+/** An entity found: as the viewport selects it (the store's `Sel` of these kinds). */
+export type Found =
+  | { readonly kind: "body"; readonly body: string }
+  | { readonly kind: "face" | "edge" | "vertex"; readonly body: string; readonly index: number }
+  | { readonly kind: "sketch"; readonly step: string };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -21,7 +22,7 @@ function names(p: PickRef | undefined, r: Record<string, unknown>): boolean {
 }
 
 /** What `ref` names in the design now: none, one, or more (a role two bodies share). */
-export function resolveRef(ref: unknown, s: Store = useStore.getState()): Found[] {
+export function resolveRef(ref: unknown, s: ViewScene): Found[] {
   const snap = s.snapshot;
   if (!snap) return [];
   if (typeof ref === "string") {
@@ -45,7 +46,7 @@ export function resolveRef(ref: unknown, s: Store = useStore.getState()): Found[
 }
 
 /** Points that bound `f` in world space (mm). */
-export function pointsOf(f: Found, s: Store = useStore.getState()): Vec3[] {
+export function pointsOf(f: Found, s: ViewScene): Vec3[] {
   const snap = s.snapshot;
   if (!snap) return [];
   if (f.kind === "sketch") {
@@ -80,7 +81,7 @@ export function pointsOf(f: Found, s: Store = useStore.getState()): Vec3[] {
 }
 
 /** The box around what `refs` names, with how many it found and the refs it found nothing for. */
-export function refsBounds(refs: readonly unknown[], s: Store = useStore.getState()): { box: { min: Vec3; max: Vec3 } | null; found: number; missing: unknown[] } {
+export function refsBounds(refs: readonly unknown[], s: ViewScene): { box: { min: Vec3; max: Vec3 } | null; found: number; missing: unknown[] } {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   let found = 0;
   const missing: unknown[] = [];

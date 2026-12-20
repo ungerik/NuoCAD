@@ -1,0 +1,151 @@
+// view.pick (docs/plans/2026-12-18-agent-views.md, steps V3 and V4; upstream crates/engine/src/cmd/view_pick.rs and the
+// app's pixels form at b01cd951): what a pixel of a picture, or a ray in the world, meets first, in the tab and headless
+// alike. It answers every kind at once: the body and its face, and the edge or corner the pixel lies on (within 4 and
+// 8 px) or the ray passes within the pick slack of (2% of half the bounds' diagonal). It meets the display meshes, so a
+// point is as exact as they are; upstream meets the exact geometry.
+
+import type { PickHit } from "../mcp/view.js";
+import type { DisplayTessellation, Vec3 } from "../kernel/types.js";
+import type { Ray, Screen } from "./project.js";
+import { boundsRadius, type Bounds, type ViewScene } from "./scene.js";
+
+const EDGE_PX = 4;
+const VERTEX_PX = 8;
+
+const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const along = (r: Ray, t: number): Vec3 => [r.origin[0] + r.dir[0] * t, r.origin[1] + r.dir[1] * t, r.origin[2] + r.dir[2] * t];
+/** Plain numbers, -0 as 0. */
+const clean = (v: Vec3): Vec3 => [v[0] + 0, v[1] + 0, v[2] + 0];
+
+/** The face a triangle of the mesh belongs to, or -1. */
+export function faceOfTriangle(mesh: DisplayTessellation, tri: number): number {
+  const at = tri * 3;
+  for (let k = 0; k < mesh.faces.length; k++) {
+    const f = mesh.faces[k]!;
+    if (at >= f.start && at < f.start + f.count) return k;
+  }
+  return -1;
+}
+
+/** Where `r` first meets the mesh, either side of a triangle: its distance along the ray, the triangle and its normal. */
+export function rayMesh(r: Ray, mesh: DisplayTessellation): { t: number; tri: number; normal: Vec3 } | null {
+  const P = mesh.positions, I = mesh.indices;
+  const at = (i: number): Vec3 => [P[3 * i]!, P[3 * i + 1]!, P[3 * i + 2]!];
+  let best: { t: number; tri: number; normal: Vec3 } | null = null;
+  for (let k = 0; k + 2 < I.length; k += 3) {
+    const a = at(I[k]!), b = at(I[k + 1]!), c = at(I[k + 2]!);
+    const e1 = sub(b, a), e2 = sub(c, a);
+    const p = cross(r.dir, e2);
+    const det = dot(e1, p);
+    if (Math.abs(det) < 1e-14) continue;
+    const s = sub(r.origin, a);
+    const u = dot(s, p) / det;
+    if (u < 0 || u > 1) continue;
+    const q = cross(s, e1);
+    const v = dot(r.dir, q) / det;
+    if (v < 0 || u + v > 1) continue;
+    const t = dot(e2, q) / det;
+    if (t < 0 || (best && t >= best.t)) continue;
+    const n = cross(e1, e2), len = Math.hypot(n[0], n[1], n[2]) || 1;
+    best = { t, tri: k / 3, normal: [n[0] / len, n[1] / len, n[2] / len] };
+  }
+  return best;
+}
+
+/** The point of the segment a–b nearest the line of `r`. */
+function segmentClosest(r: Ray, a: Vec3, b: Vec3): Vec3 {
+  const u = sub(b, a), w = sub(a, r.origin), d = r.dir;
+  const dd = dot(d, d), du = dot(d, u), uu = dot(u, u);
+  const den = dd * uu - du * du;
+  if (!(Number.isFinite(den) && den > 1e-12 * dd * uu)) return a;
+  const s = (du * dot(d, w) - dd * dot(u, w)) / den;
+  if (!Number.isFinite(s)) return a;
+  const t = Math.max(0, Math.min(1, s));
+  return [a[0] + u[0] * t, a[1] + u[1] * t, a[2] + u[2] * t];
+}
+
+/** How far `p` is from the line of `r`. */
+function rayDistance(r: Ray, p: Vec3): number {
+  const w = sub(p, r.origin);
+  const t = Math.max(0, dot(w, r.dir));
+  return Math.hypot(w[0] - r.dir[0] * t, w[1] - r.dir[1] * t, w[2] - r.dir[2] * t);
+}
+
+const segDist2 = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+  const abx = b.x - a.x, aby = b.y - a.y, l2 = abx * abx + aby * aby;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / l2)) : 0;
+  return Math.hypot(a.x + abx * t - p.x, a.y + aby * t - p.y);
+};
+
+/** What `ray` meets first among the shown bodies. `at` (a picture's screen and the pixel the ray came through) gives
+ *  the edge and corner tolerances in pixels; without it they are the pick slack in mm. `bounds`: what is drawn, for the
+ *  slack. */
+export function pickRay(ray: Ray, s: ViewScene, bounds: Bounds | null, at: { screen: Screen; x: number; y: number } | null = null): PickHit | null {
+  const snap = s.snapshot;
+  if (!snap) return null;
+  const n = Math.hypot(ray.dir[0], ray.dir[1], ray.dir[2]);
+  const r: Ray = { origin: ray.origin, dir: [ray.dir[0] / n, ray.dir[1] / n, ray.dir[2] / n] };
+  const slack = 0.02 * boundsRadius(bounds);
+  const bodies = snap.bodies.filter((b) => !s.hiddenBodies.has(b.name));
+  let face: { body: string; index: number; point: Vec3; normal: Vec3; depth: number } | null = null;
+  for (const b of bodies) {
+    const mesh = s.meshes.get(b.meshId);
+    if (!mesh || mesh.indices.length === 0) continue;
+    const hit = rayMesh(r, mesh);
+    if (hit && (!face || hit.t < face.depth)) {
+      const nn = dot(hit.normal, r.dir) > 0 ? ([-hit.normal[0], -hit.normal[1], -hit.normal[2]] as Vec3) : hit.normal;
+      face = { body: b.name, index: faceOfTriangle(mesh, hit.tri), point: along(r, hit.t), normal: nn, depth: hit.t };
+    }
+  }
+  const depthOf = (p: Vec3) => dot(sub(p, r.origin), r.dir);
+  const covered = (p: Vec3) => face !== null && depthOf(p) > face.depth + slack;
+  const near = (px: number) => (at ? px : slack);
+  let vertex: { body: string; index: number; d: number; point: Vec3 } | null = null;
+  let edge: { body: string; index: number; d: number; point: Vec3 } | null = null;
+  for (const b of bodies) {
+    (b.vertices ?? []).forEach((v, k) => {
+      let d: number;
+      if (at) {
+        const q = at.screen.toPixel(v.point);
+        d = q ? Math.hypot(q.x - at.x, q.y - at.y) : Infinity;
+      } else d = rayDistance(r, v.point);
+      if (d <= near(VERTEX_PX) && (!vertex || d < vertex.d) && !covered(v.point)) vertex = { body: b.name, index: k, d, point: v.point };
+    });
+    const mesh = s.meshes.get(b.meshId);
+    if (!mesh) continue;
+    mesh.edges.forEach((e, k) => {
+      for (let i = e.start; i + 1 < e.start + e.count; i += 2) {
+        const a: Vec3 = [mesh.lines[3 * i]!, mesh.lines[3 * i + 1]!, mesh.lines[3 * i + 2]!];
+        const c: Vec3 = [mesh.lines[3 * i + 3]!, mesh.lines[3 * i + 4]!, mesh.lines[3 * i + 5]!];
+        const p = segmentClosest(r, a, c);
+        let d: number;
+        if (at) {
+          const sa = at.screen.toPixel(a), sc = at.screen.toPixel(c);
+          if (!sa || !sc) continue;
+          d = segDist2({ x: at.x, y: at.y }, sa, sc);
+        } else d = rayDistance(r, p);
+        if (d <= near(EDGE_PX) && (!edge || d < edge.d) && !covered(p)) edge = { body: b.name, index: k, d, point: p };
+      }
+    });
+  }
+  const refOf = (body: string, kind: "faces" | "edges" | "vertices", index: number) => snap.bodies.find((b) => b.name === body)?.[kind]?.[index]?.ref ?? null;
+  const v = vertex as { body: string; index: number; point: Vec3 } | null;
+  const e = edge as { body: string; index: number; point: Vec3 } | null;
+  const body = face?.body ?? v?.body ?? e?.body;
+  if (body === undefined) return null;
+  // An edge or corner of another body than the face's, in front of it, is what the pick meets.
+  const onBody = (x: { body: string } | null) => x !== null && x.body === body;
+  const point = onBody(v) ? v!.point : onBody(e) ? e!.point : face!.point;
+  return {
+    body,
+    face: face?.body === body ? face.index : null,
+    ...(face?.body === body ? { face_ref: refOf(body, "faces", face.index) } : {}),
+    ...(onBody(e) ? { edge: e!.index, edge_ref: refOf(body, "edges", e!.index) } : {}),
+    ...(onBody(v) ? { vertex: v!.index, vertex_ref: refOf(body, "vertices", v!.index) } : {}),
+    point: clean(point),
+    ...(face?.body === body ? { normal: clean(face.normal) } : {}),
+    depth: depthOf(point),
+  };
+}

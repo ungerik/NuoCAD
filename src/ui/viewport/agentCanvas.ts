@@ -17,6 +17,7 @@ import { lineResolution, setLineResolution } from "./lines";
 import { AGENT_VIEW_AXES, AGENT_VIEW_GRID, withViewDir } from "./scene";
 import { cameraFor, view } from "./view";
 import type { DisplayTessellation } from "../../kernel/types";
+import { entityPixels, type EntityPixels, type IdKind } from "../../view/labels";
 
 interface Host {
   readonly gl: THREE.WebGLRenderer;
@@ -73,18 +74,6 @@ function canvas2d(w: number, h: number): { canvas: HTMLCanvasElement; ctx: Canva
   return { canvas, ctx };
 }
 
-/** What an entity shows in a picture: its visible pixels and where its label goes (picture pixels from the top left). */
-export interface EntityPixels {
-  readonly body: string;
-  /** The face's or edge's index in the body; absent for a body. */
-  readonly index?: number;
-  readonly count: number;
-  readonly anchor: readonly [number, number];
-}
-
-/** What the labels' pass counts: whole bodies, each face, or each edge (drawn 1 px wide, behind nothing in front). */
-export type IdKind = "bodies" | "faces" | "edges";
-
 export interface ModelOptions {
   readonly width: number;
   readonly height: number;
@@ -116,7 +105,7 @@ export function drawModel(c: OrbitCamera, o: ModelOptions): { canvas: HTMLCanvas
     const { canvas, ctx } = canvas2d(o.width, o.height);
     paintBackground(ctx, viewportElement(gl), o.width, o.height);
     ctx.drawImage(gl.domElement, 0, 0, gl.domElement.width, gl.domElement.height, 0, 0, o.width, o.height);
-    return { canvas, pixels: o.ids ? entityPixels(gl, scene, cam, o.width, o.height, o.ids, o.meshOf ?? (() => undefined)) : null };
+    return { canvas, pixels: o.ids ? idPass(gl, scene, cam, o.width, o.height, o.ids, o.meshOf ?? (() => undefined)) : null };
   } finally {
     for (const x of off) x.visible = true;
     gl.setSize(size.x, size.y, false);
@@ -145,7 +134,7 @@ function idGeometry(positions: number[], ids: number[]): THREE.BufferGeometry {
 /** The visible pixels of each body, face or edge from `cam`: the entities drawn flat, entity k in id colour k, into a
  *  render target read back. Faces of the edges' pass are drawn into depth only, pushed back, so an edge in front shows
  *  and one behind a face does not. A label goes on the entity's pixel nearest the middle of its pixels. */
-function entityPixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: (body: string) => DisplayTessellation | undefined): EntityPixels[] {
+function idPass(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, w: number, h: number, kind: IdKind, meshOf: (body: string) => DisplayTessellation | undefined): EntityPixels[] {
   const keys: { body: string; index?: number }[] = [];
   const ids = new THREE.Scene();
   const geometries: THREE.BufferGeometry[] = [];
@@ -228,44 +217,11 @@ function entityPixels(gl: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Ca
     depthOnly.dispose();
     for (const g of geometries) g.dispose();
   }
-  const n = keys.length;
   // Rows come bottom first: y below is from the top.
-  const idAt = (x: number, y: number) => {
+  return entityPixels((x, y) => {
     const i = ((h - 1 - y) * w + x) * 4;
     return px[i + 3]! > 0 ? px[i]! + 256 * px[i + 1]! + 65536 * px[i + 2]! : 0;
-  };
-  const count = new Float64Array(n + 1), sx = new Float64Array(n + 1), sy = new Float64Array(n + 1);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const k = idAt(x, y);
-      if (k > 0 && k <= n) (count[k]!++, (sx[k]! += x), (sy[k]! += y));
-    }
-  const anchor = new Map<number, [number, number]>();
-  const far = new Map<number, number>();
-  for (let k = 1; k <= n; k++) {
-    if (!count[k]) continue;
-    const cx = Math.round(sx[k]! / count[k]!), cy = Math.round(sy[k]! / count[k]!);
-    if (idAt(cx, cy) === k) anchor.set(k, [cx, cy]);
-    else far.set(k, Infinity);
-  }
-  // An entity whose middle is not its own (a ring, an L, a curved edge): its pixel nearest the middle, all in one sweep.
-  if (far.size)
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const k = idAt(x, y);
-        const best = far.get(k);
-        if (best === undefined) continue;
-        const d = (x - sx[k]! / count[k]!) ** 2 + (y - sy[k]! / count[k]!) ** 2;
-        if (d < best) (far.set(k, d), anchor.set(k, [x, y]));
-      }
-  // An entity drawn twice (a preview over a body) counts once: the larger.
-  const out = new Map<string, EntityPixels>();
-  keys.forEach((key, i) => {
-    const k = i + 1, a = anchor.get(k);
-    const id = key.index === undefined ? key.body : `${key.body}\u0000${key.index}`;
-    if (a && (out.get(id)?.count ?? 0) < count[k]!) out.set(id, { ...key, count: count[k]!, anchor: a });
-  });
-  return [...out.values()];
+  }, w, h, keys);
 }
 
 /** Writes `text` at `at` on a dark pill, and adds its box to `taken`; false, writing nothing, when it would overlap a

@@ -1,18 +1,67 @@
 // A picture's labels (docs/plans/2026-12-18-agent-views.md step V3, "The label table"): what is seen in the agent's
 // picture, largest first, each written as a short tag (a body's name, F1, E1, a sketch entity's id) where there is room,
-// and the table that turns a tag into the ref a command takes. The pixels come from the agent canvas's id pass
-// (viewport/agentCanvas.ts); sketch points and curves are projected from the sketch, with no test of what covers them.
+// and the table that turns a tag into the ref a command takes. The pixels come from an id pass (the tab's agent canvas,
+// ui/viewport/agentCanvas.ts, or the headless renderer, render.ts); sketch points and curves are projected from the
+// sketch, with no test of what covers them.
 
-import { MAX_LABELS, type LabelKind, type PictureEntity, type PictureLabel } from "../../mcp/view.js";
-import { toWorld } from "../../geom/frame.js";
-import { curvePolyline, standalonePoints } from "../sketch/geom.js";
-import type { EntityPixels } from "../viewport/agentCanvas.js";
-import type { Screen } from "./pick.js";
-import type { useStore } from "../store.js";
-import type { SketchView } from "../../ops/cadops.js";
+import { MAX_LABELS, type PictureEntity, type PictureLabel } from "../mcp/view.js";
+import { toWorld } from "../geom/frame.js";
+import { curvePolyline, standalonePoints } from "../ui/sketch/geom.js";
+import type { Screen } from "./project.js";
+import type { ViewScene } from "./scene.js";
+import type { SketchView } from "../ops/cadops.js";
 
-type Store = ReturnType<typeof useStore.getState>;
 type Px = readonly [number, number];
+
+/** What an entity shows in a picture: its visible pixels and where its label goes (picture pixels from the top left). */
+export interface EntityPixels {
+  readonly body: string;
+  /** The face's or edge's index in the body; absent for a body. */
+  readonly index?: number;
+  readonly count: number;
+  readonly anchor: Px;
+}
+
+/** What an id pass counts: whole bodies, each face, or each edge. */
+export type IdKind = "bodies" | "faces" | "edges";
+
+/** The visible pixels of each id of a picture `w` × `h` (`idAt`: the id drawn at a pixel, 0 for none, 1 to `keys.length`
+ *  for `keys`), and where each one's label goes: its pixel nearest the middle of its pixels. An entity drawn twice (a
+ *  preview over a body) counts once, the larger. */
+export function entityPixels(idAt: (x: number, y: number) => number, w: number, h: number, keys: readonly { readonly body: string; readonly index?: number }[]): EntityPixels[] {
+  const n = keys.length;
+  const count = new Float64Array(n + 1), sx = new Float64Array(n + 1), sy = new Float64Array(n + 1);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const k = idAt(x, y);
+      if (k > 0 && k <= n) (count[k]!++, (sx[k]! += x), (sy[k]! += y));
+    }
+  const anchor = new Map<number, [number, number]>();
+  const far = new Map<number, number>();
+  for (let k = 1; k <= n; k++) {
+    if (!count[k]) continue;
+    const cx = Math.round(sx[k]! / count[k]!), cy = Math.round(sy[k]! / count[k]!);
+    if (idAt(cx, cy) === k) anchor.set(k, [cx, cy]);
+    else far.set(k, Infinity);
+  }
+  // An entity whose middle is not its own (a ring, an L, a curved edge): its pixel nearest the middle, all in one sweep.
+  if (far.size)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const k = idAt(x, y);
+        const best = far.get(k);
+        if (best === undefined) continue;
+        const d = (x - sx[k]! / count[k]!) ** 2 + (y - sy[k]! / count[k]!) ** 2;
+        if (d < best) (far.set(k, d), anchor.set(k, [x, y]));
+      }
+  const out = new Map<string, EntityPixels>();
+  keys.forEach((key, i) => {
+    const k = i + 1, a = anchor.get(k);
+    const id = key.index === undefined ? key.body : `${key.body}\u0000${key.index}`;
+    if (a && (out.get(id)?.count ?? 0) < count[k]!) out.set(id, { ...key, count: count[k]!, anchor: a });
+  });
+  return [...out.values()];
+}
 
 /** A body, face or edge with fewer visible pixels is not counted as seen (bodies: upstream's threshold). */
 export const MIN_PIXELS = 12;
@@ -29,7 +78,7 @@ export interface LabelCandidate {
 }
 
 /** The candidates of an id pass: bodies by name, faces and edges with their refs. */
-export function pixelCandidates(kind: Exclude<LabelKind, "sketch">, pixels: readonly EntityPixels[], s: Store): LabelCandidate[] {
+export function pixelCandidates(kind: IdKind, pixels: readonly EntityPixels[], s: ViewScene): LabelCandidate[] {
   const min = kind === "edges" ? MIN_EDGE_PIXELS : MIN_PIXELS;
   const bodies = s.snapshot?.bodies ?? [];
   return pixels
@@ -43,7 +92,7 @@ export function pixelCandidates(kind: Exclude<LabelKind, "sketch">, pixels: read
 
 /** The sketches whose entities a "sketch" picture labels: the open one, or with none open those the viewport draws
  *  (finished and not used up by an extrude, emboss or engrave). */
-export function labelledSketches(s: Store): SketchView[] {
+export function labelledSketches(s: ViewScene): SketchView[] {
   const snap = s.snapshot;
   if (!snap) return [];
   const open = snap.sketches.find((k) => k.stepId === snap.state.activeSketch);
@@ -54,7 +103,8 @@ export function labelledSketches(s: Store): SketchView[] {
 
 /** The sketch points and curves on the picture: a curve at the middle of its length there, a point (one no curve
  *  holds) where it is. */
-export function sketchCandidates(sketches: readonly SketchView[], screen: Screen, width: number, height: number): LabelCandidate[] {
+export function sketchCandidates(sketches: readonly SketchView[], screen: Screen): LabelCandidate[] {
+  const { width, height } = screen;
   const inside = (p: { x: number; y: number } | null): p is { x: number; y: number } => p !== null && p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height;
   const out: LabelCandidate[] = [];
   for (const k of sketches) {
