@@ -52,7 +52,7 @@ None. The plugin asks for no credentials and stores none.
   - NuoCAD's release tarball for the plugin's version, from GitHub
     (`https://github.com/ungerik/NuoCAD/releases/download/v0.1.0/nuocad-0.1.0.tgz`);
   - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (about
-    23 MB), planegcs, and the packages they depend on, 104 in all.
+    23 MB), planegcs, and the packages they depend on: 103 packages, 104 with the release tarball.
 
   The cache folder is `NUOCAD_CACHE` when set (a relative path counts from the home folder), else `~/Library/Caches/nuocad` (macOS), `%LOCALAPPDATA%\nuocad\Cache`
   (Windows) or `~/.cache/nuocad` (elsewhere). Each lockfile gets its own `runtime-<version>-<hash>` folder there; an
@@ -91,7 +91,8 @@ export NUOCAD_MCP="$PWD/src/lib/nuocad-mcp.ts"   # runs under bun, no build need
 
 ## Where files go
 
-The server opens and saves `.nuocad` files in one folder and nowhere else:
+The server works in one folder and nowhere else: it opens and saves `.nuocad` projects and `.jsonl` logs there, and
+reads the image files an agent names for a canvas there. The folder is:
 
 1. `NUOCAD_WORKSPACE`, when it is set;
 2. else the folder the harness was started in (Claude Code gives it directly; Codex starts the server with a cleared

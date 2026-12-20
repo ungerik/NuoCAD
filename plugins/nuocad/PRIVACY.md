@@ -5,7 +5,8 @@ sends nothing to its author or to anyone else.
 
 - **What runs:** a launcher (`bin/nuocad-mcp.mjs`) and NuoCAD's MCP server, `nuocad-mcp`, both on your computer.
   The server talks only to the agent that started it, over that process's standard input and output.
-- **What it reads and writes:** `.nuocad` design files in one folder (README.md, "Where files go"), and, on the first
+- **What it reads and writes:** `.nuocad` designs and `.jsonl` logs in one folder, and image files an agent names for a
+  canvas in that folder (README.md, "Where files go"), and, on the first
   start, the runtime it installs into a cache folder (README.md, "What it runs and fetches"). Nothing else.
 - **What goes over the network:** on the first start only, npm downloads the packages `package-lock.json` pins, from
   registry.npmjs.org, and NuoCAD's release from github.com. Those requests carry what any npm install carries (your
