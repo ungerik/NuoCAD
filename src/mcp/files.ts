@@ -276,8 +276,10 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (design !== opened) note = { evidence_warning: "another design was opened meanwhile, so no export record was added" };
     else if (!requirements) note = { evidence_warning: "the design changed while it was exported, so no export record was added" };
     else {
+      // The record names the params the read ran with (the format and name the path gave) and the path from the root,
+      // as the agent may have typed an absolute one: the design file is shared, the host's folders are not.
       const unmet = requirements.filter((x) => isUnmet(x.status)).map((x) => x.step);
-      const added = addEvidence(current.project ?? newProject(""), { rev: r.value.revision, at: new Date().toISOString(), command: id, params, files: [file], ...(requirements.length ? { requirements } : {}), ...(unmet.length ? { requirements_unmet: unmet } : {}) });
+      const added = addEvidence(current.project ?? newProject(""), { rev: r.value.revision, at: new Date().toISOString(), command: id, params: { ...call, path: rel }, files: [file], ...(requirements.length ? { requirements } : {}), ...(unmet.length ? { requirements_unmet: unmet } : {}) });
       if (added.ok) {
         current = { ...current, project: added.project };
         note = { evidence: added.record.id };

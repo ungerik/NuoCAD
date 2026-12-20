@@ -157,6 +157,9 @@ export async function saveDesign(as = false): Promise<boolean> {
   let also: AlsoSave | null = null;
   if (formats.length && replaced === design) {
     also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
+    // An Open or New Design that landed while they were made has put its own design in the store: the files would be
+    // its exports, and their records would go into this file. None are written (the status line below says why).
+    if (replaced !== design) also = null;
     if (also && also.project !== project) {
       try {
         await io.save(written.name, writeProject(also.project), written.handle);

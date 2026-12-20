@@ -11,8 +11,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadCadRuntime, readProject } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext, type ToolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers } from "../src/lib/mcp-server.js";
-import { evidenceOf, findEvidence } from "../src/project/evidence.js";
-import { siblingName, stemOf } from "../src/project/alsoExport.js";
+import { EVIDENCE_INDEX, evidenceOf, findEvidence } from "../src/project/evidence.js";
+import { makeAlsoExports, recordAlsoExports, siblingName, stemOf, type ExportReader } from "../src/project/alsoExport.js";
+import { newProject } from "../src/project/container.js";
+import type { RequirementRow } from "../src/ops/requirements.js";
 import { sha256Bytes } from "../src/util/sha256.js";
 import type { Tool } from "../src/mcp/tool.js";
 
@@ -69,9 +71,9 @@ describe("exports written by the MCP host", () => {
     expect(threeMf.structured).toMatchObject({ format: "ThreeMf", units: "cm", path: "part.3MF", evidence: "x2" });
     expect(fs.readFileSync(path.join(dir, "part.3MF")).subarray(0, 2).toString()).toBe("PK");
 
-    // Replaced in one rename, no staging file left behind.
+    // Replaced in one rename, no staging file left behind; an absolute path inside the directory is taken too.
     fs.writeFileSync(path.join(dir, "old.stl"), "old");
-    await callTool(tools, "file", { id: "file.save_mesh", params: { path: "old.stl", ascii: true } }, ctx);
+    await callTool(tools, "file", { id: "file.save_mesh", params: { path: path.join(dir, "old.stl"), ascii: true } }, ctx);
     expect(fs.readFileSync(path.join(dir, "old.stl"), "utf8")).toMatch(/^solid old\n/);
     expect(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
 
@@ -84,13 +86,16 @@ describe("exports written by the MCP host", () => {
       ["x2", "file.save_mesh", rev, "part.3MF"],
       ["x3", "file.save_mesh", rev, "old.stl"],
     ]);
-    expect(records[0]!.params).toEqual({ path: "out/part.stl" });
+    // Each record names the params the export ran with and the path from the directory, never the host's own folders
+    // (the design file is shared).
+    expect(records[0]!.params).toEqual({ format: "stl", name: "part", path: "out/part.stl" });
+    expect(records[2]!.params).toEqual({ format: "stl", name: "old", ascii: true, path: "old.stl" });
     expect(findEvidence(project, written).map((f) => f.record.id)).toEqual(["x1"]);
   });
 
   // An agent that names a path the export can't write gets a refusal that says which and writes nothing: a mismatched
-  // format, an extension of another kind, the design's own file, a folder, a path outside the directory, or a path given
-  // to `read` (which returns the file and names the tool that writes it).
+  // format, an extension of another kind (the design's own .nuocad among them), a folder, a path outside the directory,
+  // or a path given to `read` (which returns the file and names the tool that writes it).
   it("refuses a path it would not write, writing nothing", async () => {
     const { dir, tools, ctx } = await plate();
     fs.mkdirSync(path.join(dir, "folder.stl"));
@@ -128,6 +133,38 @@ describe("exports written by the MCP host", () => {
     const text = fs.readFileSync(path.join(dir, "outline.DXF"), "utf8");
     expect(text).toContain("$INSUNITS");
     expect((await callTool(tools, "file", { id: "sketch.export_dxf", params: { path: "outline.svg" } }, ctx)).structured).toMatchObject({ error: { what: expect.stringContaining("a DXF file (.dxf)") } });
+  });
+
+  // Value: protects=an export its read refuses writes no file and no record; with proceed the record lists the unmet requirement; fails_when=file written before the gate, or requirements_unmet dropped; why_new=only path refusals tested; seam=none; no_claim=a state read at a later revision
+  // The export's own refusal (a requirement not met) reaches the agent through the file tool, nothing written; saying
+  // `proceed` writes the file, and its record names the requirement it went out with unmet, as the app's exports do.
+  it("passes the export's refusal through, and records an unmet requirement with proceed", async () => {
+    const { dir, file, tools, ctx, revision } = await plate();
+    const exec = async (id: string, params: Record<string, unknown>) => {
+      const r = await callTool(tools, "execute", { id, params, intent: id, expected_revision: await revision() }, ctx);
+      expect(r.isError, `${id}: ${JSON.stringify(r.structured)}`).toBeFalsy();
+      return r.structured as { stepId: string };
+    };
+    await exec("sketch.create", { plane: "XY" });
+    await exec("sketch.rectangle.two_point", { p0: [30, 25], p1: [38, 45] });
+    await exec("sketch.finish", {});
+    await exec("solid.extrude", { distance: 5, name: "C" });
+    await exec("requirement.no_overlap", { prose: "C sits beside the plate", a: "Body1", b: "C" });
+    const state = await ctx.state();
+    if (!state.ok) throw new Error(state.error.what);
+    // The requirement's step, as get_state lists it.
+    const req = { stepId: state.value.requirement_rows![0]!.step };
+    const refused = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "part.stl" } }, ctx);
+    expect(refused.structured).toMatchObject({ error: { what: expect.stringContaining("requirements_not_met") } });
+    expect(fs.existsSync(path.join(dir, "part.stl"))).toBe(false);
+
+    const r = await callTool(tools, "file", { id: "file.save_mesh", params: { path: "part.stl", proceed: true } }, ctx);
+    expect(r.structured).toMatchObject({ path: "part.stl", evidence: "x1", requirements_unmet: [expect.objectContaining({ step: req.stepId })] });
+    expect(fs.existsSync(path.join(dir, "part.stl"))).toBe(true);
+    expect((await callTool(tools, "file", { id: "file.save", params: {} }, ctx)).isError).toBeFalsy();
+    const [record] = recordsIn(file).records;
+    expect(record).toMatchObject({ id: "x1", params: { path: "part.stl", proceed: true }, requirements_unmet: [req.stepId] });
+    expect(record!.requirements?.map((x) => [x.step, x.status])).toEqual([[req.stepId, "fail"]]);
   });
 
   // The file tool's description says which exports it writes, so an agent finds the way without describe_command.
@@ -212,6 +249,81 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(empty.structured).toMatchObject({ path: "empty.nuocad" });
     expect(empty.structured).not.toHaveProperty("also_exported");
     expect(fs.existsSync(path.join(dir, "empty.stl"))).toBe(false);
+  });
+
+  // Value: protects=a sibling Also save as cannot stage fails only that row, the design and other formats still written; fails_when=staging error aborts save or records the failed file; why_new=folder catch untested; seam=none; no_claim=a rename failing after the design write
+  // A folder already named like a sibling (plate.stl) makes that one file fail with the reason, and no record of it goes
+  // into the design; the save and the other formats are written as usual, and the folder is left alone.
+  it("fails only the file whose name a folder holds, recording the others", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    fs.mkdirSync(path.join(dir, "plate.stl"));
+    const r = await callTool(tools, "file", { id: "file.save", params: { also_export: ["stl", "3mf"] } }, ctx);
+    expect(r.isError).toBeFalsy();
+    expect((r.structured as { also_exported: unknown[] }).also_exported).toEqual([
+      { format: "stl", path: "plate.stl", error: "a folder has that name" },
+      { format: "3mf", path: "plate.3mf", evidence: "x1" },
+    ]);
+    expect(fs.statSync(path.join(dir, "plate.stl")).isDirectory()).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "plate.3mf")).subarray(0, 2).toString()).toBe("PK");
+    expect(recordsIn(file).records.map((x) => x.files[0]!.name)).toEqual(["plate.3mf"]);
+    expect(fs.readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
+
+  // Value: protects=a bare-log save warns its export records are not in the file and keeps them for the next .nuocad save; fails_when=the jsonl warning or the kept records go; why_new=jsonl branch untested; seam=none; no_claim=a .jsonl holding assets
+  // A bare log (.jsonl) cannot hold the export records: the save says so, the sibling is still written beside it, and the
+  // records (an earlier export's and the sibling's) go into the design file at the next save as a project.
+  it("keeps the records of a save as a bare log for the next project save, and says so", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    expect((await callTool(tools, "file", { id: "file.save_mesh", params: { path: "part.stl" } }, ctx)).structured).toMatchObject({ evidence: "x1" });
+    const r = await callTool(tools, "file", { id: "file.save", params: { path: "plate.jsonl", also_export: ["stl"] } }, ctx);
+    expect(r.structured).toMatchObject({ path: "plate.jsonl", also_exported: [{ format: "stl", path: "plate.stl", evidence: "x2" }] });
+    expect((r.structured as { warnings: string[] }).warnings).toEqual([expect.stringContaining("a bare log holds no export records")]);
+    expect(fs.readFileSync(path.join(dir, "plate.jsonl"), "utf8").startsWith("{")).toBe(true);
+    expect(fs.existsSync(path.join(dir, "plate.stl"))).toBe(true);
+    const back = await callTool(tools, "file", { id: "file.save", params: { path: "plate.nuocad" } }, ctx);
+    expect(back.structured).not.toHaveProperty("warnings");
+    expect(recordsIn(file).records.map((x) => [x.id, x.files[0]!.name])).toEqual([
+      ["x1", "part.stl"],
+      ["x2", "plate.stl"],
+    ]);
+  });
+
+  // Value: protects=a sibling made at another revision or without a file is refused with a reason; records carry requirements and warn when the index is unreadable; fails_when=a stale or empty export is written; why_new=races untestable via tools; seam=none; no_claim=the real export reads
+  // makeAlsoExports with a stand-in reader, for what a running server only shows in a race: an export that answers for
+  // another revision than the save wrote, one that answers without a file, and a refusal (its command id dropped from the
+  // reason). recordAlsoExports keeps the requirements with each record, skips the files not made, and warns, writing the
+  // file all the same, when the design's export index is one it cannot add to.
+  it("makes and records the files only from exports of the saved revision", async () => {
+    const state = { revision: 7, bodies: [{}], requirement_rows: [{ step: "s1", status: "pass" }, { step: "s2", status: "fail" }] as unknown as RequirementRow[] };
+    const answers: Record<string, Awaited<ReturnType<ExportReader>>> = {
+      stl: { ok: true, value: { data: "c29saWQ=", encoding: "base64" }, revision: 7 },
+      "3mf": { ok: true, value: { data: "c29saWQ=", encoding: "base64" }, revision: 8 },
+    };
+    const read: ExportReader = async (_id, params) => answers[params["format"] as string]!;
+    const made = await makeAlsoExports(["stl", "3mf"], "part.nuocad", state, read);
+    expect(made[0]).toMatchObject({ format: "stl", name: "part.stl", command: "file.save_mesh", params: { format: "stl", name: "part" } });
+    expect(new TextDecoder().decode((made[0] as { bytes: Uint8Array }).bytes)).toBe("solid");
+    expect(made[1]).toEqual({ format: "3mf", name: "part.3mf", error: "the design changed while it was saved; save again" });
+    answers["stl"] = { ok: true, value: { format: "StlBinary" }, revision: 7 };
+    answers["3mf"] = { ok: false, what: "file.save_mesh: the body does not mesh" };
+    expect(await makeAlsoExports(["stl", "3mf"], "part.nuocad", state, read)).toEqual([
+      { format: "stl", name: "part.stl", error: "file.save_mesh answered without a file" },
+      { format: "3mf", name: "part.3mf", error: "the body does not mesh" },
+    ]);
+
+    const recorded = recordAlsoExports(newProject(""), made, state, (n) => `out/${n}`, "2026-12-20T00:00:00.000Z");
+    expect(recorded.ids).toEqual({ stl: "x1" });
+    expect(recorded.warnings).toEqual([]);
+    const [record] = evidenceOf(recorded.project).records;
+    expect(record).toMatchObject({ rev: 7, params: { format: "stl", name: "part", path: "out/part.stl" }, requirements_unmet: ["s2"] });
+    expect(record!.files[0]!.name).toBe("out/part.stl");
+    expect(record!.requirements).toHaveLength(2);
+
+    const unreadable = { ...newProject(""), files: new Map([[EVIDENCE_INDEX, new TextEncoder().encode('{"kind":"evidence","schema":99}\n')]]) };
+    const warned = recordAlsoExports(unreadable, made, state, (n) => n, "2026-12-20T00:00:00.000Z");
+    expect(warned.ids).toEqual({});
+    expect(warned.project).toBe(unreadable);
+    expect(warned.warnings).toEqual([expect.stringMatching(/^part\.stl: evidence\.jsonl is schema 99, newer than/)]);
   });
 
   it("names the files beside the design as upstream's sibling_path does", () => {
