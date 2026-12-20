@@ -597,8 +597,8 @@ export function createRelay(options: RelayOptions): Relay {
         tab
           ? "This answer comes from the bridge's own design: no NuoCAD tab was linked when the call came. One is now, and this session's next call goes there."
           : s.where === "pinned"
-            ? "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees and which ends when the bridge stops. It changed that design, so it stays there; start a new session to work in a tab."
-            : "No NuoCAD tab is linked: this session works on the bridge's own design, which no one sees. When a tab links, the session moves there as long as it has changed nothing here.",
+            ? "No NuoCAD tab is linked: this session works on the bridge's own design, which no tab shows, which other agents without a tab share, and which ends when the bridge stops. It changed that design, so it stays there; start a new session to work in a tab."
+            : "No NuoCAD tab is linked: this session works on the bridge's own design, which no tab shows and which other agents without a tab share. When a tab links, the session moves there as long as it has changed nothing here.",
       );
     }
     return { result: reply, revision: null };
@@ -618,11 +618,14 @@ export function createRelay(options: RelayOptions): Relay {
         if (isLongCallTool(name)) return longCall(name, args, session);
         const s = session !== undefined ? sessions.get(session) : undefined;
         if (headlessFor(s)) return headlessCall(name, args, s!, session!);
+        // A session that worked headless and moves now hears so once, with the tab's first answer.
+        const moved = s?.where === "headless";
         reachedTab(s);
         // Nothing lands unseen behind a call still running for this session: its design changes wait for it.
         const busy = session !== undefined ? sessions.get(session)?.pending.find((p) => !p.reply) : undefined;
         if (busy && changes(name)) return Promise.resolve({ result: callToolResult(busyRefusal(name, busy.id, busy.tool)), revision: null });
-        return callAnswer(name, args, session, extra.signal);
+        if (!moved) return callAnswer(name, args, session, extra.signal);
+        return callAnswer(name, args, session, extra.signal).then((a) => ({ ...a, result: noted(a.result, "This session moved to the NuoCAD tab, which linked since: it works on the design open there now, which the user sees.") }));
       };
       try {
         return (await tapped(session, "tools/call", name, args, answer)) as { content: [] };

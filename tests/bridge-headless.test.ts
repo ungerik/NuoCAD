@@ -38,6 +38,9 @@ describe("a session before any tab links", () => {
     expect(moved.isError).toBeFalsy();
     expect(t.calls).toContainEqual({ tool: "execute", intent: "in the tab" });
     expect(t.ctx.revision).toBe(1);
+    // Its first answer from the tab says it moved; said once.
+    expect((moved.content as { text?: string }[]).map((x) => x.text).join("\n")).toContain("This session moved to the NuoCAD tab");
+    expect(text(await c.callTool({ name: "get_state", arguments: {} }))).not.toContain("moved to");
   });
 
   it("stays headless once it changed the design there, and says so when a tab links", async () => {
@@ -269,6 +272,8 @@ describe("a session before any tab links", () => {
       return (JSON.parse(content.text) as { revision: number }).revision;
     };
     expect(await revision()).toBe(0);
+    // The view resources too: the selection of a design no tab shows is empty, not "no resource".
+    expect(JSON.parse(((await c.readResource({ uri: "nuocad://selection" })).contents[0] as { text: string }).text)).toBeDefined();
     expect((await c.callTool(sketch("headless work"))).isError).toBeFalsy();
     expect(await revision()).toBe(1);
     await expect(c.readResource({ uri: "nuocad://no-such-resource" })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });

@@ -7,7 +7,7 @@
 import type { McpSurface } from "../mcp/dispatch.js";
 
 export async function headlessSurface(): Promise<McpSurface> {
-  const [{ loadCadRuntime }, { toolContext }, { nuocadTools }, { nuocadResources }, { viewTools }, { uiTools }, { headlessViewEndpoint }] = await Promise.all([
+  const [{ loadCadRuntime }, { toolContext }, { nuocadTools }, { nuocadResources }, { viewResources, viewTools }, { uiTools }, { headlessViewEndpoint }] = await Promise.all([
     import("../runtime/load.js"),
     import("../mcp/context.js"),
     import("../mcp/tools.js"),
@@ -18,12 +18,11 @@ export async function headlessSurface(): Promise<McpSurface> {
   ]);
   const runtime = await loadCadRuntime();
   const context = toolContext(runtime);
-  const views = viewTools(
-    headlessViewEndpoint(async () => {
-      const r = await context.request({ kind: "snapshot" });
-      if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
-      return r.snapshot;
-    }),
-  );
-  return { tools: [...nuocadTools(), ...views, ...uiTools(null)], resources: nuocadResources(), context };
+  const endpoint = headlessViewEndpoint(async () => {
+    const r = await context.request({ kind: "snapshot" });
+    if (r.kind !== "snapshot") throw new Error(`the runtime answered ${r.kind} to a snapshot`);
+    return r.snapshot;
+  });
+  // The view resources too (the selection), as the relay lists them: none goes unanswered for want of a tab.
+  return { tools: [...nuocadTools(), ...viewTools(endpoint), ...uiTools(null)], resources: [...nuocadResources(), ...viewResources(endpoint)], context };
 }

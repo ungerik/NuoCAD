@@ -495,7 +495,13 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   file handlers, so `file` answers `Unavailable` there; `nuocad-mcp` with `--commands` or `--tools` never moves; a call
   already running in the tab when nuocad-bridge stops or restarts is not answered until the front's own timeout (about
   an hour: the bridge's SSE answer ends without an error the MCP SDK passes on), where it should answer `Unavailable` at
-  once: close the tab upstream when its stream ends, or give calls that are not long calls a shorter timeout. V6
+  once: close the tab upstream when its stream ends, or give calls that are not long calls a shorter timeout. Also
+  left from V10's ship review: every session without a tab shares the bridge's one headless design (one agent's undo
+  takes back another's step; the design is never reset), a design per session or a reset when none is pinned is the
+  owner's call; headless CAD work runs on the bridge's event loop, so a long rebuild delays the tab's answers to other
+  sessions (a worker thread); a session counts as having reached the tab when its call is sent, so a tab that lost its
+  pairing leaves it answering `Unavailable` rather than working headless; after a move `nuocad-mcp` keeps the headless
+  server's instructions. V6
   (Electron) waits for an Electron edition, which no one is building yet.
 - **Left from the V0–V4 ship review (2026-12-20), none blocking:**
   - The tap caps pictures (64 MB) but keeps every other reply and argument of the last 500 calls whole: a few-MB

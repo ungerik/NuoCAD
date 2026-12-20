@@ -241,7 +241,8 @@ session of its own; the bridge only forwards. Its transport is the one GATE-LOCA
 - **No tab: the bridge's own design, and always the tools.** Without a linked tab, `tools/list` answers the list the
   last tab sent (kept as `bridge-mcp-tools.json`), or the package's own before any tab linked. Codex does not follow
   `tools/list_changed`, and an error from `tools/list` loses the server for a client's session, so the list never
-  fails. A call (and a resource read) works on a headless runtime of the bridge's own, loaded on the first such call:
+  fails. A call (and a resource read) works on a headless runtime of the bridge's own, one design that every session
+  without a tab shares, loaded on the first such call:
   the view tools draw in software, `ui` and `file` answer `Unavailable` (no window, no design folder), and the first
   reply says the session works on the bridge's own design (2026-12-20, V10 of the agent-views plan). When a tab links,
   a session that changed nothing there moves to it; one that did stays on the bridge's design for the rest of the

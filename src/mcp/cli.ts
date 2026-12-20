@@ -177,6 +177,16 @@ export async function main(argv: readonly string[]): Promise<number | null> {
         log: (line) => process.stderr.write(`${line}\n`),
       });
       await server.connect(new StdioServerTransport());
+      // The client went (stdin ended) or stops this process (SIGTERM, how clients end a server): close, which ends
+      // the bridge session too, and exit. Nothing else would: the tab upstream's stream keeps the process alive.
+      let closing = false;
+      const end = () => {
+        if (closing) return;
+        closing = true;
+        void server.close().finally(() => process.exit(0));
+      };
+      process.stdin.once("end", end);
+      process.once("SIGTERM", end);
     } catch (e) {
       process.stderr.write(`${failed ?? errorText(e)}\n`);
       return 1;

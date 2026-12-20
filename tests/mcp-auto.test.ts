@@ -336,5 +336,11 @@ describe("nuocad-mcp with no design file, over stdio", () => {
     const moved = await client.callTool(sketch("from nuocad-mcp"));
     expect(all(moved)).toContain("Moved to the NuoCAD tab");
     expect(t.ctx.revision).toBe(1);
+    // The client goes (stdin ends): nuocad-mcp ends its bridge session and exits, and holds no place among the
+    // bridge's sessions (killed instead, it would never send the DELETE).
+    const sessions = async () => ((await (await fetch(`${url}/mcp/status`, { headers: { Authorization: `Bearer ${CREDENTIAL}` } })).json()) as { sessions: number }).sessions;
+    expect(await sessions()).toBe(1);
+    await client.close();
+    await expect.poll(sessions, { timeout: 10_000 }).toBe(0);
   }, 30_000);
 });
