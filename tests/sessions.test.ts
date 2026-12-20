@@ -230,6 +230,9 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   "sketch.arc3d",
   "sketch.spline3d",
   "sketch.spline3d.control_point",
+  // Pipe along 3D curves (docs/plans/2026-12-18-3d-sketches.md, step W9): its demo comes with its dialog, with the
+  // 3D curves' demo above.
+  "solid.pipe",
   "sketch.insert_svg",
   "sketch.insert_dxf",
   "solid.emboss",

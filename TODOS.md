@@ -262,6 +262,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Effort:** W1, W2 CC M each; W3, W4, W6 CC L; W5, W7, W8 CC M; P CC S–M. **Priority:** P2. **Depends on:** nothing;
   the owner answered the plan's questions on 2026-12-20 (as upstream: sweep and pipe right after W2, 3D curves stay put
   when the plane moves, Pierce ported).
+- **Done 2026-12-20:** W1, W2, and `solid.pipe` along planar and 3D curves (W9's first part: the kernel's `SpacePath`
+  and `sweepPath`, upstream's `path_points` resolver).
+- **Open from the pipe:** `solid.sweep` on the same path (next). The Pipe dialog and its demo (an agent reaches the
+  pipe through `execute`; the person through no dialog yet, `tests/sessions.test.ts` DEMO_UNCOVERED). A path of model
+  edges (`path_body`, `path_edges`), `keep_removed`, `new_component` and `participants`. A section drawn slanted to its
+  path along more than two pieces is refused: OCCT's RightCorner mitres leave an invalid solid there, and upstream
+  assembles its own mitres. The fixed `direction` orientation is OCCT's binormal mode, which differs from upstream's
+  only for a path that runs partly along the direction.
 
 ## P1 — Feature demos (the construction-replay plan's next part)
 

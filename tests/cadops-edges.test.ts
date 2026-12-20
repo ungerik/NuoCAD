@@ -243,6 +243,7 @@ describe("execute as the generic entry", () => {
       "solid.combine",
       "solid.emboss",
       "solid.hole",
+      "solid.pipe",
       "solid.engrave",
       "surface.extrude",
       "surface.thicken",

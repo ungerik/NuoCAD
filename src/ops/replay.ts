@@ -48,6 +48,8 @@ import { isCanvasCommand, runCanvasStep, type FaceBase } from "./canvasops.js";
 import type { CanvasState } from "./canvas.js";
 import { curveChains, profileChains, sheetChains } from "../sketch/sheets.js";
 import { followSplits } from "../sketch/modify.js";
+import { chainPath, pathCurves } from "./spacePath.js";
+import { pieceStart, pieceTangent } from "../kernel/spacePath.js";
 import { applyMetadataStep, BOM_QUANTITY, isMetadataCommand, VIRTUAL, type Metadata } from "./metadata.js";
 import { applyComponentMetadataStep } from "./partprops.js";
 import { appearanceDecidedError, applyAppearanceStep, bodyLookOf, emptyAppearances, importedLook, isAppearanceStep, type Appearances, type BodyLooks, type FaceLook, type ImportedPaint, type Look } from "./appearance.js";
@@ -860,6 +862,15 @@ export class Replayer {
       case "canvas.delete":
         // The canvas's insert (recorded by its step id): a step of a canvas whose insert waits for its face waits too.
         return withComp(typeof p["canvas"] === "string" ? [p["canvas"]] : []);
+      case "solid.pipe": {
+        // As solid.extrude: the path's sketch and its last finish; a new body waits for moves affecting the sketch and
+        // deletes of a reused body name, a join, cut or intersect for the bodies as they stand at its place in the log.
+        const sk = p["path_sketch"];
+        if (typeof sk !== "string") return withComp(bodyStepsBefore(step, folded));
+        const finish = folded.steps.filter((s) => s.command === "sketch.finish" && s.params["sketch"] === sk && !folded.retracted.has(s.stepId) && !sessionRetracted(folded, s)).at(-1);
+        const own = finish ? [sk, finish.stepId] : [sk];
+        return withComp((p["operation"] ?? "new") === "new" ? [...own, ...movesAffecting(step, folded, [sk]), ...deletesForName(step, folded)] : [...own, ...bodyStepsBefore(step, folded)]);
+      }
       case "surface.extrude": {
         // As solid.extrude: the sketch and its last finish on the path, plus targeted moves and reused-name deletes.
         if (typeof p["sketch"] !== "string") return withComp(deletesForName(step, folded));
@@ -1621,6 +1632,8 @@ export class Replayer {
         const key = hash([step.stepId, tolerance, ctx.stepHash.get(current.step) ?? made.hash]);
         return this.buildBody(step, ctx, key, name, maker, () => this.kernel.meshToSolid(current.body, tolerance));
       }
+      case "solid.pipe":
+        return this.pipe(step, folded, ctx);
       case "surface.extrude": {
         const target = ctx.sketches.get(String(p["sketch"]));
         if (!target) return noSketch();
@@ -2853,6 +2866,59 @@ export class Replayer {
    * runs on the sketch's plane into the bodies below it. A curved face, or a sketch tangent to a cylinder wall the curves
    * reach, is refused as not ported.
    */
+  /**
+   * Upstream solid.pipe (crates/doc/src/eval.rs at b01cd951, the Pipe tool and pipe_region): a circle of `diameter`, with
+   * a hole `wall` thick when given, swept along the path's curves (planar curves and 3D wires of `path_sketch`, chained
+   * end to end by chainPath), square to the path where it starts. Faces `start` and `end` (an open path's caps), `side`
+   * (the outside) and `inner` (a hollow pipe's bore). New body, or applied to the targets as an extrude's tool is.
+   */
+  private pipe(step: FoldedStep, folded: Folded, ctx: Ctx): { result: StepResult } {
+    const p = step.params;
+    const base = { stepId: step.stepId, command: step.command };
+    const ownComp = ctx.stepComponent.get(step.stepId) ?? step.component ?? ROOT_COMPONENT;
+    const id = String(p["path_sketch"]);
+    const target = ctx.sketches.get(id);
+    if (!target) return ctx.onPath.has(id) ? stepSkipped(base, `sketch ${id} did not build`) : stepFailed(base, `sketch ${id} is not on the path`);
+    if (target.component !== ownComp) return stepFailed(base, `sketch ${target.stepId} belongs to another component; cross-component references wait for step A2`);
+    if (!target.finished) return stepSkipped(base, "sketch is not finished or did not solve");
+    // A Break or Trim of a listed curve after this step lists every piece in its place, as an engrave's path follows them
+    // (upstream keeps a pipe whose path line is broken, sketch_modify_tests.rs:11601).
+    const listed = Array.isArray(p["path"]) ? p["path"].map(String) : [];
+    const ids = followSplits(listed, target.model.splits, splitsAfter(step, ctx));
+    const shown = (r: { result: StepResult }) => followedIn(listed, ids, r);
+    const failed = (error: string) => shown(stepFailed(base, error));
+    const diameter = p["diameter"];
+    if (!(typeof diameter === "number" && Number.isFinite(diameter) && diameter / 2 > MIN_LENGTH_MM)) return failed("pipe diameter must be positive");
+    const r = diameter / 2;
+    const wall = p["wall"] ?? null;
+    if (wall !== null && !(typeof wall === "number" && wall > 0 && wall < r)) return failed("the wall must be thinner than the radius");
+    const operation = p["operation"] ?? "new";
+    if (operation !== "new" && operation !== "join" && operation !== "cut" && operation !== "intersect") return failed(`unknown operation ${JSON.stringify(operation)} (new, join, cut, intersect)`);
+    const place = target.component === ROOT_COMPONENT ? null : componentFrame(ctx.components, target.component);
+    const resolved = pathCurves(target.model, target.frame, place, ids);
+    if (typeof resolved === "string") return failed(resolved);
+    const pieces = chainPath(resolved, null);
+    if (typeof pieces === "string") return failed(pieces);
+    // The section stands at the path's start, square to its first tangent (upstream start_of_path).
+    const start = pieceStart(pieces[0]!), tangent = pieceTangent(pieces[0]!, 0);
+    const xDir = normalize(Math.abs(tangent[0]) < 0.9 ? [0, -tangent[2], tangent[1]] : [-tangent[2], 0, tangent[0]]);
+    const yDir: Vec3 = [tangent[1] * xDir[2] - tangent[2] * xDir[1], tangent[2] * xDir[0] - tangent[0] * xDir[2], tangent[0] * xDir[1] - tangent[1] * xDir[0]];
+    const ring = (radius: number, curveId: string) => ({ segments: [{ kind: "circle" as const, center: [0, 0] as Vec2, r: radius, curveId }] });
+    const section = { frame: { origin: start, xDir, yDir, normal: tangent }, outer: ring(r, "side"), holes: wall !== null ? [ring(r - wall, "inner")] : [], wallRole: (c: string) => c };
+    const tool = () => this.kernel.sweepPath(section, { pieces }, "perpendicular");
+    const shape = [step.stepId, diameter, wall, ids, ctx.stepHash.get(target.stepId) ?? "", target.frame, place];
+    const scope = operation === "new" ? null : this.boolScope(step, folded, ctx, operation);
+    if (scope && "result" in scope) return shown(scope);
+    if (!scope || (operation === "join" && !scope.targets.length)) {
+      const name = typeof p["name"] === "string" ? p["name"] : freshName(ctx, folded);
+      const holder = ctx.bodies.get(name);
+      if (holder) return failed(`body name ${name} is already used by step ${holder.step}`);
+      return shown(this.buildBody(step, ctx, hash(shape), name, step.stepId, tool));
+    }
+    const key = hash([...shape, operation, scope.named, scope.targets.map((t) => [t.maker, ctx.stepHash.get(t.step) ?? ""])]);
+    return shown(this.buildBodies(step, ctx, key, scope.targets.map((t) => t.name), () => this.applyTool(ctx, step, operation as BooleanOperation, tool(), scope.targets, scope.named)));
+  }
+
   private engrave(step: FoldedStep, folded: Folded, ctx: Ctx, noSketch: () => { result: StepResult }): { result: StepResult } {
     const p = step.params;
     const base = { stepId: step.stepId, command: step.command };
@@ -4375,7 +4441,7 @@ function bodyStepsBefore(step: FoldedStep, folded: Folded): string[] {
 /** Whether `s` modifies or consumes existing bodies (as opposed to creating a fresh independent body). */
 function isBodyModifier(s: FoldedStep): boolean {
   if (s.command === "solid.fillet" || s.command === "solid.combine" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") return true;
-  if (s.command === "solid.extrude" || s.command === "surface.thicken") {
+  if (s.command === "solid.extrude" || s.command === "solid.pipe" || s.command === "surface.thicken") {
     return (s.params["operation"] !== undefined && s.params["operation"] !== "new") || throughAll(s.params) || s.params["through_all2"] === true;
   }
   return false;
@@ -4429,7 +4495,7 @@ function movesAffecting(step: FoldedStep, folded: Folded, refSteps: readonly str
     } else if (s.command === "solid.combine") {
       const t = s.decided?.["target"];
       if (typeof t === "string") queue.push(t);
-    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole") && Array.isArray(s.decided?.["targets"])) {
+    } else if ((s.command === "solid.extrude" || s.command === "solid.emboss" || s.command === "solid.engrave" || s.command === "solid.hole" || s.command === "solid.pipe") && Array.isArray(s.decided?.["targets"])) {
       for (const t of s.decided["targets"] as unknown[]) if (typeof t === "string") queue.push(t);
     }
   }
@@ -4615,6 +4681,7 @@ export const FEATURE_KIND_NAMES: Readonly<Record<string, string>> = {
   "solid.emboss": "Emboss",
   "solid.engrave": "Engrave",
   "solid.hole": "Hole",
+  "solid.pipe": "Pipe",
   "surface.extrude": "SurfaceExtrude",
   "surface.thicken": "Thicken",
   "file.import_body": "Import",
@@ -4711,7 +4778,7 @@ export function edgeDecision(refs: readonly EntityRef[], edgesOf: (step: string)
 }
 
 /** The commands that make a new body and name it with their `name` param. */
-export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh"]);
+export const BODY_MAKERS: ReadonlySet<string> = new Set(["solid.extrude", "solid.pipe", "surface.extrude", "surface.thicken", "file.import_body", "file.import_mesh"]);
 
 
 /** The step whose body a thicken reads, as its entry recorded it when it landed (cadops thickenDecision), or null for an

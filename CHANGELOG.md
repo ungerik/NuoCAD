@@ -4,6 +4,39 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: pipes along planar and 3D curves (the first part of step W9 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:
+`docs/plans/2026-12-18-3d-sketches.md`, step W9 (the consumers of 3D curves), whose first part is `solid.pipe` and
+`solid.sweep` on one path model; `solid.sweep` comes next.
+
+- **The kernel's path** (`src/kernel/spacePath.ts`, `GeometryKernel.sweepPath`): a `SpacePath` of world lines, exact
+  arcs and (rational) Bézier pieces, and a section (a frame, an outline and holes) swept along it by OCCT's
+  MakePipeShell with mitred corners. Orientations: `perpendicular` (the section turns with the path, corrected
+  Frenet), `parallel` (it keeps its plane; refused where the path comes within 5° of that plane, as upstream) and a
+  fixed `direction` (binormal mode). Each loop is swept on its own and the holes are cut, so a hole's walls keep their
+  own role. Refused with upstream's wording: an empty or over-long path (1 to 1000 pieces), a path piece with no
+  direction, a section lying along the path where it starts, a sweep that crosses itself.
+- **The path resolver** (`src/ops/spacePath.ts`, upstream's `path_points`): planar curves (lines, arcs, circles,
+  splines as Bézier pieces) and 3D curves of one sketch, listed in any order, chained end to end. 3D curves join within
+  1e-3 and are walked from the free end; planar ones within 1e-5 in upstream's chain order, the first curve running
+  toward the second. Fit point splines are upstream's Catmull–Rom Béziers, control point splines their Bézier spans.
+- **`solid.pipe`** (`path_sketch`, `path`, `diameter`, `wall`, `operation`, `targets`, `name`; the `Pipe` feature): a
+  round section at the path's start, square to it; `wall` makes it a tube. New body, join, cut or intersect, with
+  targets, as extrude. Faces: `start`, `end`, `side` and `inner`. It follows a renamed or split sketch, an amended
+  diameter, and the moved and deleted bodies before it. Refused as upstream: `diameter` not positive, a wall as thick
+  as the radius, an unknown curve ("unknown path curve"), curves that do not meet. Not ported yet: a path of model
+  edges (`path_body`, `path_edges`), `keep_removed`, `new_component`, `participants`.
+- **Measures:** a body with a rational B-spline face (a sweep's wall along a curve) is integrated by fixed-order Gauss,
+  which matches Gauss–Kronrod to 1e-7 there at a thousandth of its time; wrapped emboss faces keep Gauss–Kronrod.
+- **Not ported yet:** OCCT cannot mitre a section drawn slanted to its path at many corners (upstream assembles its
+  own mitres); such a sweep along more than two pieces is refused with its own message. The Pipe dialog comes later
+  (TODOS.md).
+- **Tests:** `tests/sweep-path.test.ts` (the kernel against upstream's oracles: an L, a torus, an arc, a square with a
+  hole, the three orientations, a cubic Bézier, the refusals), `tests/pipe.test.ts` (sketch_ux_tests.rs, tests.rs and
+  sketch_3d_frame_tests.rs oracles: a placed hollow pipe, line–arc–line, a groove cut, 3D lines, arcs and splines, a
+  planar and a 3D curve chained, amend and undo, the refusals), the recording `tests/sessions/pipes`.
+
 ## Unreleased: the 3D half of sketch Move/Copy (step W2 of the 3D sketches plan), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (ledger pin, v0.67.0). Plan:

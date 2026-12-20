@@ -220,6 +220,36 @@ export interface PlanarPath {
   readonly segments: readonly ProfileSegment[];
 }
 
+/** A piece of a path in space, in world coordinates, with the id of the curve it came from (upstream PathSpan):
+ *  - `line` from `from` to `to`;
+ *  - `arc` on the circle about `center` of `radius` in the plane of the unit axes `x` and `y`, from angle `start` to
+ *    `end` (radians, `start` < `end` ≤ `start` + 2π) counter-clockwise about x × y;
+ *  - `bezier`: one (rational with `weights`) Bézier piece of 2 to 10 points. */
+export type SpacePiece =
+  | { readonly kind: "line"; readonly from: Vec3; readonly to: Vec3; readonly curveId: string }
+  | { readonly kind: "arc"; readonly center: Vec3; readonly x: Vec3; readonly y: Vec3; readonly radius: number; readonly start: number; readonly end: number; readonly curveId: string }
+  | { readonly kind: "bezier"; readonly points: readonly Vec3[]; readonly weights?: readonly number[]; readonly curveId: string };
+
+/** A path in space: pieces end to end, each starting where the one before it ends (within the kernel's tolerance).
+ *  Closed when the last piece ends where the first starts. */
+export interface SpacePath {
+  readonly pieces: readonly SpacePiece[];
+}
+
+/** How a swept profile turns along its path (upstream SweepOrientation): `perpendicular` keeps it square to the path
+ *  without twisting it (a rotation-minimising frame), `parallel` only moves it, and `direction` keeps it square to the
+ *  path turned so that the direction's projection stays fixed. */
+export type SweepOrientation = "perpendicular" | "parallel" | { readonly direction: Vec3 };
+
+/** A closed region to sweep, on a frame's plane: its outer loop and its holes, in the frame's coordinates. `wallRole`
+ *  names the wall a section piece grows (default `side:<curveId>`). */
+export interface SweepSection {
+  readonly frame: Frame;
+  readonly outer: ProfileLoop;
+  readonly holes: readonly ProfileLoop[];
+  readonly wallRole?: (curveId: string) => string;
+}
+
 /** An axis in a frame's plane, in the frame's coordinates: a point on it and its direction. */
 export interface PlanarAxis {
   readonly origin: Vec2;
@@ -384,6 +414,14 @@ export interface GeometryKernel {
    *  piece sweeps (`#2`, `#3`… along a path of several pieces), `start` and `end` for the caps of an open path. A sweep
    *  that crosses itself (a path bending tighter than the section is wide) is a KernelFailure, never an invalid body. */
   sweep(section: ProfileLoop, path: PlanarPath, binormal: Vec3): { body: Body; topology: Topology };
+  /** A region swept along a path in space into a solid (upstream sweep_with, here OCCT BRepOffsetAPI_MakePipeShell): the
+   *  section is used where it lies, so the body passes through it and covers the whole path (a section part-way along
+   *  is carried back to the start); it turns by `orientation`, and every corner of the path is a mitre (the walls run
+   *  on and meet in the plane that halves the corner). Each loop is swept on its own and the holes cut from the outer
+   *  one. Faces: the section's `wallRole` per wall (`#2`, `#3`… along a path of several pieces), `start` and `end` for
+   *  the caps of an open path; a closed path has none. A sweep that crosses itself, or sweeps no volume, is a
+   *  KernelFailure, never an invalid body. */
+  sweepPath(section: SweepSection, path: SpacePath, orientation: SweepOrientation): { body: Body; topology: Topology };
   /** A closed section on a frame's plane turned `angle` degrees (0 < angle ≤ 360, counter-clockwise about the axis's
    *  direction) about an axis in that plane into a solid (OCCT BRepPrimAPI_MakeRevol). The section lies on one side of the
    *  axis; a piece on the axis grows no face. Faces: `side:<curveId>` for the face each section piece turns, `start` and

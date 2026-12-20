@@ -178,6 +178,66 @@ export function fitPolyline(fit: readonly Vec3[]): Vec3[] {
   return out;
 }
 
+/**
+ * The spline through `fit` (three or more points) exactly, one cubic Bézier per span from fit point to fit point
+ * (upstream catmull_rom::beziers): `P1`, `P1 + m1 h/3`, `P2 − m2 h/3`, `P2`, with `h = t2 − t1` and `m` the
+ * Barry–Goldman derivatives at the span's ends. Empty for fewer than three points; null when it does not come out finite.
+ */
+export function fitBeziers(fit: readonly Vec3[]): Vec3[][] | null {
+  const n = fit.length;
+  if (n < 3) return [];
+  const closed = fitClosed(fit);
+  const at = (i: number): Vec3 => {
+    if (i >= 0 && i < n) return fit[i]!;
+    if (i >= n) return closed ? fit[1]! : sub(mul(fit[n - 1]!, 2), fit[n - 2]!);
+    return closed ? fit[n - 2]! : sub(mul(fit[0]!, 2), fit[1]!);
+  };
+  const tj = (a: Vec3, b: Vec3) => Math.max(Math.sqrt(dist3(a, b)), 1e-9);
+  const out: Vec3[][] = [];
+  for (let k = 0; k + 1 < n; k++) {
+    const p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
+    const t0 = 0, t1 = t0 + tj(p0, p1), t2 = t1 + tj(p1, p2), t3 = t2 + tj(p2, p3);
+    const h = t2 - t1;
+    const m1 = addv(sub(mul(sub(p1, p0), 1 / (t1 - t0)), mul(sub(p2, p0), 1 / (t2 - t0))), mul(sub(p2, p1), 1 / h));
+    const m2 = addv(sub(mul(sub(p2, p1), 1 / h), mul(sub(p3, p1), 1 / (t3 - t1))), mul(sub(p3, p2), 1 / (t3 - t2)));
+    out.push([p1, addv(p1, mul(m1, h / 3)), sub(p2, mul(m2, h / 3)), p2]);
+  }
+  return out.every((b) => b.every(finite3)) ? out : null;
+}
+
+/**
+ * The control point spline of `degree` over `ctrl` exactly, as its Bézier pieces in order (upstream
+ * Wire::control_curve's spans): every interior knot of the clamped uniform knot vector inserted until it is as many times
+ * as the degree (Boehm's knot insertion), each piece then `degree` + 1 consecutive control points. Empty when it does not
+ * evaluate.
+ */
+export function controlBeziers(ctrl: readonly Vec3[], degree: number): Vec3[][] {
+  if (ctrl.length < 2 || degree < 1) return [];
+  const k = controlDegree(ctrl.length, degree);
+  const knots = controlKnots(ctrl.length, k);
+  let pts: Vec3[] = ctrl.slice();
+  for (const u of [...new Set(knots)].filter((u) => u > 0 && u < 1)) {
+    for (let m = knots.filter((x) => x === u).length; m < k; m++) {
+      // The span u lies in: the last knot at or before it.
+      let s = k;
+      while (s + 1 < knots.length && knots[s + 1]! <= u) s++;
+      const next: Vec3[] = [];
+      for (let i = 0; i <= pts.length; i++) {
+        if (i <= s - k) next.push(pts[i]!);
+        else if (i <= s - m) {
+          const a = (u - knots[i]!) / (knots[i + k]! - knots[i]!);
+          next.push(addv(mul(pts[i - 1]!, 1 - a), mul(pts[i]!, a)));
+        } else next.push(pts[i - 1]!);
+      }
+      knots.splice(s + 1, 0, u);
+      pts = next;
+    }
+  }
+  const out: Vec3[][] = [];
+  for (let j = 0; j + k < pts.length; j += k) out.push(pts.slice(j, j + k + 1));
+  return out.every((b) => b.every(finite3)) ? out : [];
+}
+
 // ---- exact records of curves promoted off the plane (plan D4) and world motions (sketch_spatial_move.rs) -------------
 
 /** A promoted curve's exact shape (plan 2026-12-18-3d-sketches D4: NuoCAD's own descriptors with upstream's semantics):
