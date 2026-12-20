@@ -241,10 +241,11 @@ describe("exports written by the MCP host", () => {
 
   // The file tool's description says which exports it writes, so an agent finds the way without describe_command.
   // A file name longer than an export's `name` may be (200 characters as the schema counts them, in UTF-16 units) names
-  // the solid with its first 200, never splitting a character: 120 emoji are 240 units, so the name keeps 100.
+  // the solid with its first 200, never splitting a character: 188 letters and 15 emoji are 218 units, so the name
+  // keeps 6 of the emoji. The stem is 248 bytes, so `.nuocad` still fits the 255 bytes a file name may have (ext4, APFS).
   it("names the solid after a long file name within the name's 200 characters", async () => {
     const { dir, tools, ctx } = await plate();
-    const stem = "😀".repeat(120);
+    const stem = "a".repeat(188) + "😀".repeat(15);
     const r = await callTool(tools, "file", { id: "file.save_mesh", params: { path: `${stem}.stl` } }, ctx);
     expect(r.isError).toBeFalsy();
     expect(r.structured).toMatchObject({ path: `${stem}.stl` });
@@ -252,7 +253,7 @@ describe("exports written by the MCP host", () => {
     // Also save as names its export from the design file's stem the same way.
     const saved = await callTool(tools, "file", { id: "file.save", params: { path: `${stem}.nuocad`, also_export: ["stl"] } }, ctx);
     expect(saved.structured).toMatchObject({ also_exported: [{ format: "stl", path: `${stem}.stl`, evidence: expect.any(String) }] });
-    expect(recordsIn(path.join(dir, `${stem}.nuocad`)).records.map((x) => x.params["name"])).toEqual(["😀".repeat(100), "😀".repeat(100)]);
+    expect(recordsIn(path.join(dir, `${stem}.nuocad`)).records.map((x) => x.params["name"])).toEqual(["a".repeat(188) + "😀".repeat(6), "a".repeat(188) + "😀".repeat(6)]);
     expect(stemName(`${"a".repeat(199)}😀`)).toBe("a".repeat(199));
     expect(stemName("  ")).toBe("design");
   });
