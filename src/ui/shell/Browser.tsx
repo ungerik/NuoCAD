@@ -668,5 +668,7 @@ export async function editFeature(step: string): Promise<void> {
   }
   // An imported body is its STEP file's as it is (file.insert_step owns its step): nothing to edit but what is built on it.
   if (params.command === "file.import_body" || params.command === "file.insert_step") return s.say("Edit Feature: an imported body is the STEP file's shape; build on its faces, or Insert STEP again for another file", true);
+  if (params.command === "mesh.convert") return s.say("Edit Feature: Convert Mesh has no dialog; Delete it to have the mesh body back (an agent amends its tolerance)", true);
+  if (params.command === "file.import_mesh" || params.command === "file.insert_mesh") return s.say("Edit Feature: an imported mesh is its file's, read with the unit and gap it was inserted with; Insert Mesh again for other values (an agent amends the import's units or gap)", true);
   void start(params.command);
 }

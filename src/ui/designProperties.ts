@@ -4,10 +4,13 @@
 // list of the data other tools keep in the design. OK applies every changed field through one document.metadata.set (one
 // step, one undo); Cancel changes nothing; a refusal stays in the error row until a field changes, and the window stays.
 // As upstream's, it is a window of its own beside the command dialog: starting a command keeps what was typed in it.
-// Not here: upstream's saved-model compression and Also save as rows (cache_level and also_export are not ported) and its
-// "not text" caption (a NuoCAD design holds only text under its own keys: every step was checked when it landed).
+// Also save as STL, 3MF and STEP (upstream also_save_rows, b01cd9515700): one checkbox each, for this design only, off
+// until ticked; OK saves them in the design (`also_export`) with the other properties, and every later Save also writes
+// those formats beside the design file (src/ui/alsoExport.ts). Not here: upstream's saved-model compression row
+// (cache_level is not ported) and its "not text" caption (a NuoCAD design holds only text under its own keys: every step
+// was checked when it landed).
 
-import { DESIGN_KEYS, others, type Metadata } from "../ops/metadata";
+import { ALSO_EXPORT, ALSO_EXPORT_FORMATS, alsoExportOf, DESIGN_KEYS, others, type AlsoExportFormat, type Metadata } from "../ops/metadata";
 import { useStore } from "./store";
 
 /** The window's fields (store `properties`): each property's text when the dialog opened and as edited, in
@@ -16,7 +19,17 @@ export interface DesignPropertiesState {
   readonly kind: "designProperties";
   readonly opened: readonly string[];
   readonly fields: readonly string[];
+  /** Also save as: the formats ticked when the dialog opened and as ticked now, in ALSO_EXPORT_FORMATS' order. */
+  readonly alsoOpened: readonly AlsoExportFormat[];
+  readonly also: readonly AlsoExportFormat[];
 }
+
+/** The Also save as row's label: what the applied record and the replay card call it. */
+export const ALSO_SAVE_LABEL = "Also save as";
+/** Each checkbox's label and tip (upstream ui.design_properties.also_save_*). */
+export const ALSO_SAVE_LABELS: Readonly<Record<AlsoExportFormat, string>> = { stl: "Also save as STL", "3mf": "Also save as 3MF", step: "Also save as STEP" };
+export const ALSO_SAVE_TIP =
+  "For this design only: every time you save it to its file, also export the whole design in this format to the same folder with the same name (Bracket.nuocad also writes Bracket.stl, Bracket.3mf or Bracket.step). A file already there with that name is replaced. In the browser, File > Choose Folder for Also Save As… grants the design's folder once while the page is open; nothing is written without it, or while the design has no file.";
 
 /** Longest preview of another tool's value in the list (upstream PREVIEW_CHARS). */
 export const PREVIEW_CHARS = 80;
@@ -24,13 +37,32 @@ export const PREVIEW_CHARS = 80;
 /** The dialog on the design's properties as they are now (upstream DesignProperties::new). */
 export function newDesignPropertiesDialog(m: Metadata = useStore.getState().snapshot?.state.metadata ?? {}): DesignPropertiesState {
   const opened = DESIGN_KEYS.map((k) => (typeof m[k.name] === "string" ? (m[k.name] as string) : ""));
-  return { kind: "designProperties", opened, fields: opened };
+  const also = alsoExportOf(m);
+  return { kind: "designProperties", opened, fields: opened, alsoOpened: also, also };
 }
 
 /** The fields that differ from what the dialog opened with, as document.metadata.set's `values` takes them (empty text
  *  removes the key; upstream changes()). */
 export function propertyChanges(d: Pick<DesignPropertiesState, "opened" | "fields">): Record<string, string> {
   return Object.fromEntries(DESIGN_KEYS.flatMap((k, i) => (d.opened[i] !== d.fields[i] ? [[k.name, d.fields[i] ?? ""]] : [])));
+}
+
+/** The Also save as formats OK sets, or null when they are as the dialog opened with ([]: none, which removes the key). */
+export function alsoExportChange(d: Pick<DesignPropertiesState, "alsoOpened" | "also">): AlsoExportFormat[] | null {
+  const now = ALSO_EXPORT_FORMATS.filter((f) => d.also.includes(f));
+  return now.join() === ALSO_EXPORT_FORMATS.filter((f) => d.alsoOpened.includes(f)).join() ? null : now;
+}
+
+/** The dialog with format `f` ticked or not. */
+export function withAlso(d: DesignPropertiesState, f: AlsoExportFormat, on: boolean): Pick<DesignPropertiesState, "also"> {
+  return { also: ALSO_EXPORT_FORMATS.filter((x) => (x === f ? on : d.also.includes(x))) };
+}
+
+/** What OK applies, as the session track's record of it (each changed property's text; Also save as as its formats, "stl,
+ *  step", empty when none). */
+export function appliedRecord(d: DesignPropertiesState): Record<string, string> {
+  const also = alsoExportChange(d);
+  return { ...propertyChanges(d), ...(also ? { [ALSO_EXPORT]: also.join(", ") } : {}) };
 }
 
 /** The dialog's fields with field `i` set to `text`. */
@@ -53,9 +85,16 @@ export function otherTools(m: Metadata): [string, string][] {
 /** The changed properties whose text in the design is no longer what the window opened with (an undo, or another client
  *  of the runtime, changed them since), by label: OK would overwrite that newer text. A field typed to the design's new
  *  text overwrites nothing. */
-export function staleFields(d: Pick<DesignPropertiesState, "opened" | "fields">, m: Metadata): string[] {
-  const now = newDesignPropertiesDialog(m).opened;
-  return DESIGN_KEYS.flatMap((k, i) => (d.opened[i] !== d.fields[i] && now[i] !== d.opened[i] && now[i] !== d.fields[i] ? [k.label] : []));
+export function staleFields(d: Pick<DesignPropertiesState, "opened" | "fields"> & Partial<Pick<DesignPropertiesState, "alsoOpened" | "also">>, m: Metadata): string[] {
+  const fresh = newDesignPropertiesDialog(m);
+  const now = fresh.opened;
+  const stale = DESIGN_KEYS.flatMap((k, i) => (d.opened[i] !== d.fields[i] && now[i] !== d.opened[i] && now[i] !== d.fields[i] ? [k.label] : []));
+  // Also save as, the same way: changed here, changed in the design, and not to what was ticked here.
+  if (d.alsoOpened && d.also) {
+    const key = (x: readonly string[]) => [...x].sort().join();
+    if (key(d.also) !== key(d.alsoOpened) && key(fresh.also) !== key(d.alsoOpened) && key(fresh.also) !== key(d.also)) stale.push(ALSO_SAVE_LABEL);
+  }
+  return stale;
 }
 
 /** OK (upstream apply): every changed field through one document.metadata.set, then the window closes; nothing changed
@@ -64,7 +103,8 @@ export function staleFields(d: Pick<DesignPropertiesState, "opened" | "fields">,
  *  window has one editor; NuoCAD's runtime may have others, and an undo can land while the window is open). */
 export async function applyDesignProperties(d: DesignPropertiesState): Promise<void> {
   const s = useStore.getState();
-  const values = propertyChanges(d);
+  const also = alsoExportChange(d);
+  const values: Record<string, unknown> = { ...propertyChanges(d), ...(also ? { [ALSO_EXPORT]: also.length ? also : null } : {}) };
   const gen = s.propertiesGen;
   if (!Object.keys(values).length) return s.openProperties(null);
   const stale = staleFields(d, s.snapshot?.state.metadata ?? {});
@@ -73,6 +113,6 @@ export async function applyDesignProperties(d: DesignPropertiesState): Promise<v
   // Close this opening only: the window may have been closed and opened again while the change was in flight.
   if (useStore.getState().propertiesGen !== gen) return;
   // A call whose values the design already held lands no step (an empty feature): nothing was applied.
-  if (r.ok) useStore.getState().openProperties(null, r.result.feature ? values : undefined);
+  if (r.ok) useStore.getState().openProperties(null, r.result.feature ? appliedRecord(d) : undefined);
   else useStore.getState().setPropertiesError(r.error.what.replace(/^document\.metadata\.set: /, ""));
 }

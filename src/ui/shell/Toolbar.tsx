@@ -22,7 +22,7 @@ export function tooltip(c: Command, why: string | null): string {
 }
 
 /** The command each dialog belongs to (every dialog kind has one). */
-const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", combine: "solid.combine", emboss: "solid.emboss", engrave: "solid.engrave", hole: "solid.hole", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", sketchMove: "sketch.move", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect", insertSvg: "sketch.insert_svg", insertCanvas: "canvas.insert", editCanvas: "canvas.edit", calibrateCanvas: "canvas.calibrate", straightenCanvas: "canvas.straighten", traceCanvas: "canvas.to_sketch", saveMesh: "file.save_mesh", interference: "inspect.interference" };
+const DIALOG_COMMAND: Readonly<Record<Dialog["kind"], string>> = { createSketch: "sketch.create", extrude: "solid.extrude", fillet: "solid.fillet", combine: "solid.combine", emboss: "solid.emboss", engrave: "solid.engrave", hole: "solid.hole", measure: "inspect.measure", sketchPattern: "sketch.pattern.rectangular", sketchMove: "sketch.move", offset: "sketch.offset", redefine: "sketch.redefine", intersect: "sketch.intersect", insertSvg: "sketch.insert_svg", insertCanvas: "canvas.insert", editCanvas: "canvas.edit", calibrateCanvas: "canvas.calibrate", straightenCanvas: "canvas.straighten", traceCanvas: "canvas.to_sketch", saveMesh: "file.save_mesh", insertMesh: "file.insert_mesh", interference: "inspect.interference" };
 
 /** The commands whose button a dialog presses: every dialog kind's, Insert DXF's (Insert SVG's dialog with a DXF) and
  *  Decal's (Insert Canvas's card placing a decal). */

@@ -255,10 +255,11 @@ export function readStepString(wrapped: string): string {
 
 /** What NuoCAD reads of a STEP file's text beside the kernel's shapes. */
 export interface StepText {
-  /** The names of the solids (MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS), in the file's order of entity numbers: how many
-   *  solids the file holds. */
+  /** The names of the solids (MANIFOLD_SOLID_BREP, BREP_WITH_VOIDS, and AP242's TESSELLATED_SOLID, a mesh body), in the
+   *  file's order of entity numbers: how many solids the file holds. */
   readonly solidNames: readonly string[];
-  /** Each solid's and surface model's (SHELL_BASED_SURFACE_MODEL) name by its entity number (`#n`): what names a body. */
+  /** Each solid's and surface model's (SHELL_BASED_SURFACE_MODEL, and TESSELLATED_SHELL, a mesh surface) name by its
+   *  entity number (`#n`): what names a body. */
   readonly named: ReadonlyMap<number, string>;
   /** Each PRODUCT's name, in the file's order. */
   readonly products: readonly string[];
@@ -346,8 +347,8 @@ export function readStepText(bytes: Uint8Array): StepText {
         }
         const first = strings[0];
         if (first !== undefined) {
-          if (type === "MANIFOLD_SOLID_BREP" || type === "BREP_WITH_VOIDS") solids.push([id, readStepString(first)]);
-          else if (type === "SHELL_BASED_SURFACE_MODEL") shells.push([id, readStepString(first)]);
+          if (type === "MANIFOLD_SOLID_BREP" || type === "BREP_WITH_VOIDS" || type === "TESSELLATED_SOLID") solids.push([id, readStepString(first)]);
+          else if (type === "SHELL_BASED_SURFACE_MODEL" || type === "TESSELLATED_SHELL") shells.push([id, readStepString(first)]);
           else if (type === "PRODUCT") products.push([id, readStepString(strings[1] ?? first)]);
         }
       }
@@ -410,6 +411,11 @@ export function stepBodyNames(text: StepText, entities: readonly (number | null)
     const own = id === null ? undefined : text.named.get(id);
     return clip(own !== undefined && !placeholderName(own) ? headerLine(own) : base);
   });
+  return uniqueBodyNames(wanted, taken);
+}
+
+/** `wanted` each made unique against `taken` and the ones before it with " 2", " 3"… (an import's body names). */
+export function uniqueBodyNames(wanted: readonly string[], taken: ReadonlySet<string>): string[] {
   const used = new Set(taken);
   return wanted.map((w) => {
     let name = w;
@@ -417,4 +423,9 @@ export function stepBodyNames(text: StepText, entities: readonly (number | null)
     used.add(name);
     return name;
   });
+}
+
+/** A name a file gives (a mesh's, an object's) as an import's body name: on one line, cut to MAX_IMPORTED_NAME. */
+export function importedName(name: string): string {
+  return clip(headerLine(name));
 }

@@ -47,7 +47,9 @@ NuoCAD is built around three pillars:
 - **Exports are reads, and leave evidence.** An export (STL, 3MF, DXF, and every format added after them)
   is a read: it writes no log entry, it is refused while any step fails, conflicts or is skipped,
   it writes nothing while a requirement is not met until the caller repeats it with `proceed: true`
-  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save. Each file saved adds a record to
+  (the app asks first), and NuoCAD's core returns the bytes for the app or host to save (`nuocad-mcp`'s `file` tool
+  writes them to a `path`; Also save as writes STL and 3MF beside the design file at every save, in the app into the
+  folder granted with File › Choose Folder for Also Save As…). Each file saved adds a record to
   `evidence.jsonl` in the `.nuocad` container: the command and its parameters, the log revision the
   file came from, and the file's name, size and SHA-256 (with each member's hash for a zip).
   `bun scripts/project.ts evidence design.nuocad part.stl` names the revision a file was made from.
@@ -109,7 +111,10 @@ knowledge-driven AI workflows on top ([docs/solidcraft-porting-guide.md](docs/so
   export (`file.save_mesh`: binary or ASCII STL or 3MF, chord quality, output units, one file or one per body),
   STEP export (`file.export_step`: each body a named solid or surface model of one AP242 product) and STEP import
   (`file.insert_step`: each solid of the file a body in a component of its own, which takes the file's part number,
-  description and revision, the file kept as a design asset, its faces and edges usable by later steps).
+  description and revision, the file kept as a design asset, its faces and edges usable by later steps), mesh bodies
+  (`file.insert_mesh`: STL, OBJ, PLY, 3MF and glTF meshes as mesh bodies, the file kept as a design asset;
+  `mesh.convert` rebuilds a closed one as a solid of flat faces; STEP files carry them as AP242 tessellated geometry
+  both ways; `file.stl_to_step` converts an STL file).
 - **Clearance, interference and requirements** (`src/ops/clearance.ts`, `src/ops/requirements.ts`,
   [docs/plans/2026-12-16-clearance-requirements.md](docs/plans/2026-12-16-clearance-requirements.md)):
   `inspect.clearance`, `inspect.interference` and NuoCAD's directional `inspect.gap`, measured on the exact faces;

@@ -113,6 +113,8 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   "file.save_mesh",
   "file.export_step",
   "file.insert_step",
+  "file.insert_mesh",
+  "mesh.convert",
   "document.metadata",
   "document.metadata.set",
   "sketch.insert_svg",

@@ -99,7 +99,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 ## P1 — Extensions, mesh bodies and assemblies (the plan)
 
-- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies) can start; M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built.
+- **What:** `docs/plans/2026-11-18-extensions-mesh-assemblies.md`: an extension SDK with two delivery routes (a signed zip, or an embedding app), extension steps that own ordinary generated steps in the log, `MeshBody` and `MeshSurface`, assemblies, and what Wingwright Studio waits for at each step. Three steps waited for nothing: E1 (packaging, done 2026-11-22: `docs/library.md`; the first release, `v0.1.0`, tagged 2026-12-20), M1 (`BodyMesh` renamed `Tessellation`, `tessellate` takes a purpose; done 2026-11-23, #39) and S1 (spline curves, done: see Completed). E2 (the step registry) and E3 (builders) are partly done with the MCP library (#41, 2026-11-23; the plan's table says what is open). M2 (mesh bodies), M3 (mesh import) and M5 (tessellated STEP, `file.stl_to_step`) are done (2026-12-20, below); M4 (mesh export) is done for STL and 3MF (2026-12-16); K4 (`solid.hole`, simple/drilled/counterbore/countersink, ISO 273 clearance + screw-head recesses, cosmetic tapped holes, sketch-point placement and Hole dialog) is done (2026-12-18). **C1 (components, decision 24) is done** (2026-12-18, `CHANGELOG.md`: component tree commands, `component` on non-root `op` entries, active component session state, single-component scoping, extension `component: "own" | "active"`, browser component tree), unblocking assemblies (A1 to A3), the rest of E3/E4/E5, and part libraries (L1 to L5). Part libraries were added to the plan 2026-12-01 (owner's decisions 25 to 38, its section "Part libraries", steps K4 and L1 to L6): stock parts and assemblies browsed, inserted and swapped, with mating features, fasteners and a bill of materials; K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) are done (2026-12-18), L5 (the bill of materials: part properties and `assembly.bom`, without part records) is done (2026-12-20), L1 to L4 remain. Design properties in exports (owner, 2026-12-20): 3MF CreationDate/ModificationDate and `partnumber`, STEP product data both ways and the STEP header's time stamp are built.
 - **Holes: what K4 left (2026-12-18):** `solid.hole` refuses `modeled: true` and `ease_out` (waiting on `solid.thread`), `far` (far-side counterbore/countersink seats), `bridge` (3D-print counterbore bridge layers), `references` (edge/vertex offset placement) and `measure_from` (`position` vs `entry_face`). Expression strings for hole dimensions wait on parameters (P1).
 - **Why:** Wingwright Studio moves onto NuoCAD (`docs/design.md`, phase 3), its wing builder as the first extension.
 - **Pros:** One mechanism serves Studio, other tools and user scripts.
@@ -120,6 +120,29 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   are one part.
 - **Depends on:** A1 for occurrences; body appearances for colours.
 
+## P2 — Mesh bodies: what the 2026-12-20 port left
+
+- **What:** mesh bodies, mesh import and conversion landed (steps M2, M3 and M5 of
+  `docs/plans/2026-11-18-extensions-mesh-assemblies.md`, `CHANGELOG.md`). Left:
+  - `mesh.convert`'s `method: reconstruct` (primitive fitting) and `repair`, and upstream's recognition of straight
+    extrusions; `mesh.reduce` and `mesh.section_stack`.
+  - OpenUSD files, `geometry: exact`, `origin`, `crease_angle_degrees` and the materials' looks on import.
+  - Clearance and interference skip a pair with a mesh body (listed in `unchecked`, with the reason): OCCT measures
+    distance between solids only.
+  - The app's Edit Feature on a mesh import (an agent amends `units`, `gap` and `up`; the app refuses the edit).
+  - Agent parity: the Insert Mesh dialog's preview (each mesh's kind, size and triangles for a unit and gap, before
+    anything lands) has no read an agent can call; an agent inserts, reads the result's warnings and undoes.
+    A read (`file.preview_mesh`, NuoCAD's own) would close it.
+  - An app command for `file.stl_to_step` (upstream's File › Convert STL to STEP, two file pickers and a unit).
+  - nuocad-mcp's `file` tool writes no `file.stl_to_step` output (it writes `file.save_mesh`, `sketch.export_dxf` and
+    `file.export_step` to a `path`): the read refuses `output` and returns the STEP text as `data`.
+  - A demo (`DEMO_UNCOVERED` in `tests/sessions.test.ts`; `tests/sessions/mesh-import` covers the commands).
+  - An insert reads the file twice: the builder's `meshFile` call leaves `units` out for a 3MF or glTF and the
+    generated `file.import_mesh` steps record it, so the replayer's cache keys differ (`src/ops/replay.ts` meshFile).
+    Key the cache by the unit and up axis the import took.
+- **Why:** scans and downloaded parts come as meshes; reconstruct turns them into editable features.
+- **Effort:** CC L for reconstruct, CC S to M for the rest.
+
 ## P3 — STEP: carry references across a changed file
 
 - **What:** an amend of `file.insert_step` to another file now turns every reference picked on the old file into a
@@ -137,10 +160,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   properties (`bom_type`, `bom_quantity`, `virtual`, upstream's `component.metadata` and `component.metadata.set`), which
   wait for components (step C1 of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`); `part_number_expression` (a
   part number that follows the parameters), which waits for parameters (P1); `cache_level` (how hard a save
-  compresses) and `also_export` (Also save as: STL, 3MF or STEP written beside the design file), which need the app to
-  write files beside the design. The STEP header (author, organization, description) came with the STEP export
-  (2026-12-20, as upstream's); the product data (part number, project, revision) upstream does not write, a candidate
-  in the plan's "Design properties in exports".
+  compresses). The STEP header (author, organization, description) came with the STEP export (2026-12-20, as
+  upstream's); the product data (part number, project, revision) upstream does not write, a candidate in the plan's
+  "Design properties in exports". `also_export` (Also save as) is done (2026-12-20) for STL, 3MF and
+  STEP.
 - **Decision open (owner):** which metadata beyond upstream's to add. The plan's section "Design properties in exports"
   weighs each candidate (the two dates, SPDX licence suggestions, `partnumber`, a revision trace, and what
   not to add) with its cost.
@@ -644,7 +667,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
     conics and open splines (af3fe2ee00); pattern spacing dimensions and driven offsets (d9264764d1,
     1bf65d3bf5); `solid.fillet` `overflow: keep_edges` built on OCCT, where OCCT fails today (#30567, #24737).
   - **Refused for now (overlay `rejectedModes`):** extrude `to_next`, `keep_removed`, `whole_curves` and the
-    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `also_export` and `cache_level`;
+    component keys; fillet `faces`, `overflow`, `type: two_distance`; `file.save` `cache_level`;
     DXF `curves`.
   - **UI:** the triage at `0d753a90` (9,890 commits since `2741cd9a`) put 267 commits in PORT, 4,134 in WAITS and
     5,489 in IRRELEVANT; the lists are in `docs/plans/2026-12-13-ui-port-backlog.md`. None of the PORT commits is

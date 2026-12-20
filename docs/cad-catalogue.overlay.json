@@ -4002,7 +4002,8 @@
       ],
       "rejectedModes": [
         "a STEP file as a new design (file.insert_step brings its bodies into the open one)",
-        "IGES, 3MF, STL, OBJ, drawings and point clouds (no imports of those yet)",
+        "IGES, drawings and point clouds (no imports of those yet)",
+        "a mesh file as a new design (file.insert_mesh brings its meshes into the open one)",
         "up, names, units, origin, folder, reuse_import, history, reader, read_only, verify"
       ],
       "dependencies": [],
@@ -4356,13 +4357,13 @@
         "key and value",
         "values: {key: value, …} (all or nothing, one step)",
         "NuoCAD's design properties as text (project, part_number, revision, author, organization, description, material, finish, license); \"\" or null removes one",
-        "another tool's data under its reverse-DNS key (com.example.tool): an object; null removes it"
+        "another tool's data under its reverse-DNS key (com.example.tool): an object; null removes it",
+        "also_export: a list of stl, 3mf, step (Also save as; any case, saved lower case in that order; null or [] removes it)"
       ],
       "rejectedModes": [
         "bom_type, bom_quantity, virtual (a component's part properties: component.metadata.set sets them)",
         "part_number_expression (the design's parameters are not ported)",
         "cache_level (NuoCAD's saves have no compression level to choose)",
-        "also_export (Also save as is not ported)",
         "param_warnings (the warn parameter-check mode is not ported: bad params are refused)"
       ],
       "dependencies": [],
@@ -4661,10 +4662,10 @@
         "name (the product's name, for the path's file stem)",
         "header from the design properties (author, organization, description), time stamp from the log (NuoCAD's)",
         "product data: part number, description and revision from the design's or the one component's properties (NuoCAD's)",
-        "surface bodies as named surface models"
+        "surface bodies as named surface models",
+        "path through the `file` tool of a host that writes files (nuocad-mcp): a .step or .stp file, the name from its stem"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
         "structure: products (a product per body)",
         "face_names, persistent_face_names (named faces)",
         "stamp (the provenance stamp waits for file.verify_export)",
@@ -4677,9 +4678,19 @@
         "additionalProperties": false,
         "properties": {
           "path": {
-            "const": null,
-            "x-kind": "literal",
-            "description": "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Export › STEP…)"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-kind": "text",
+                "description": "the file to write: only through the `file` tool of a host that writes files (nuocad-mcp, inside its directory; an existing file is replaced); `read` returns the file instead and refuses a path; null is absent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           },
           "bodies": {
             "anyOf": [
@@ -4915,22 +4926,155 @@
       "toolName": "file_insert_mesh",
       "method": "ops.file.insertMesh",
       "namespace": "file",
-      "effects": "file-io",
-      "batchable": false,
+      "effects": "mutating",
+      "batchable": true,
       "supportedVariants": [
-        "path: .3mf, .stl, .obj file",
-        "name",
-        "up: z|y"
+        "path (a mesh asset of the design: .stl, .obj, .ply, .3mf, .gltf, .glb)",
+        "name (the component's)",
+        "units mm|cm|m|in|ft (required for STL, OBJ and PLY; overrides a 3MF's or glTF's own)",
+        "gap (required: the weld's)",
+        "up z|y (glTF)"
       ],
       "rejectedModes": [
-        "glTF .glb/.gltf (node trees become components; out of scope)",
-        "materials as appearances"
+        "OpenUSD files (.usd, .usda, .usdc, .usdz) and geometry: exact",
+        "an STL, OBJ or PLY file without units (upstream takes millimetres)",
+        "origin, crease_angle_degrees"
       ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": true,
-      "note": "Immutable asset by content hash (guide §3)."
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the mesh file: an asset of this design, assets/<sha256>.stl, .obj, .ply, .3mf, .gltf or .glb (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the new component's name, and its bodies' where the file names none (default Import; the app and the MCP server give the file's name)"
+          },
+          "units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of",
+            "description": "the unit the file's coordinates are in: required for an STL, OBJ or PLY (the file does not say); for a 3MF or glTF, which states its own, it overrides that unit"
+          },
+          "gap": {
+            "type": "number",
+            "x-kind": "number",
+            "description": "points closer than this on every axis (mm, after scaling) become one vertex, from 0 to 10; 0 joins only equal points"
+          },
+          "up": {
+            "enum": [
+              "z",
+              "y"
+            ],
+            "x-kind": "one-of",
+            "description": "glTF only: y (default: the format's own, turned a quarter turn about X so Y becomes Z) or z (the file's axes are kept)"
+          }
+        },
+        "required": [
+          "path",
+          "gap"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the design's revision after the step"
+          },
+          "feature": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the step's id"
+          },
+          "created_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies the step and the steps it landed made"
+          },
+          "changed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies they changed"
+          },
+          "removed_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "the bodies they removed"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text"
+            },
+            "x-kind": "array",
+            "description": "what the steps warned of, and open conflicts elsewhere"
+          },
+          "generated": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {},
+            "x-kind": "object",
+            "description": "each local name of the builder: the step id it got"
+          },
+          "component": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the step's own component (component: own)"
+          }
+        },
+        "required": [
+          "revision",
+          "feature",
+          "created_bodies",
+          "changed_bodies",
+          "removed_bodies",
+          "warnings"
+        ],
+        "x-kind": "object",
+        "description": "the mutation's reply (OpResult); other keys may be present"
+      },
+      "authored": false,
+      "note": "Immutable asset by content hash (guide §3).",
+      "registry": true
     },
     "file.insert_step": {
       "canonicalId": "file.insert_step",
@@ -5133,7 +5277,8 @@
       "effects": "file-io",
       "batchable": false,
       "supportedVariants": [
-        "path (default the design's own file)"
+        "path (default the design's own file)",
+        "also_export: stl|3mf|step (upstream #30835: files written beside the design, each with an export record in the saved design)"
       ],
       "rejectedModes": [
         "format: container|json (NuoCAD writes its project container only)",
@@ -5142,7 +5287,6 @@
         "preview",
         "overwrite",
         "sign, signing_key",
-        "also_export: stl|3mf|step (files written beside the design, upstream #30835)",
         "cache_level (upstream #25968: NuoCAD keeps no model cache)"
       ],
       "dependencies": [],
@@ -5156,6 +5300,28 @@
             "maxLength": 1000,
             "x-kind": "text",
             "description": "where to save; default the design's own file. The host decides which paths it writes"
+          },
+          "also_export": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "stl",
+                    "3mf",
+                    "step"
+                  ]
+                },
+                "maxItems": 16,
+                "x-kind": "array",
+                "description": "once the design is written, also export it beside the design file with the same base name (part.nuocad: part.stl, part.3mf, part.step), as each export writes the whole design with its default options; files already there are replaced. An export that fails (a requirement not met, a body that does not mesh) is listed in also_exported and does not fail the save. Left out or null: the design's own choice (its also_export property, document.metadata.set); [] writes none"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           }
         },
         "x-kind": "object"
@@ -5179,6 +5345,56 @@
             "type": "integer",
             "x-kind": "integer",
             "description": "the revision saved"
+          },
+          "also_exported": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "format": {
+                  "enum": [
+                    "stl",
+                    "3mf",
+                    "step"
+                  ],
+                  "x-kind": "one-of"
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000,
+                  "x-kind": "text",
+                  "description": "the file beside the design"
+                },
+                "error": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "why it was not written; a file already at path is as it was"
+                },
+                "evidence": {
+                  "type": "string",
+                  "x-kind": "text",
+                  "description": "its export record's id in the saved design (evidence.jsonl)"
+                }
+              },
+              "required": [
+                "format",
+                "path"
+              ],
+              "x-kind": "object"
+            },
+            "x-kind": "array",
+            "description": "each file Also save as wrote, or failed to; absent when it wrote none (none asked for, or the design has no body)"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text",
+              "description": "something the file left out"
+            },
+            "x-kind": "array"
           }
         },
         "required": [
@@ -5237,10 +5453,10 @@
         "name (the solid's name, for the path's file stem)",
         "3MF model metadata from the design properties (Title, Designer, Description, LicenseTerms)",
         "3MF CreationDate and ModificationDate from the log (NuoCAD's)",
-        "3MF partnumber on each object: its body's component's, else the design's (NuoCAD's)"
+        "3MF partnumber on each object: its body's component's, else the design's (NuoCAD's)",
+        "path through the `file` tool of a host that writes files (nuocad-mcp): the format from its extension (.stl, .3mf), the name from its stem"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the file comes back as `data`, and the app saves it)",
         "format 3mf-tagged (3MF with each triangle's B-rep face is not ported)",
         "slicer, single_instance (no slicer hand-off: the app saves the file)",
         "objects (one 3MF object per body is all there is: `objects: component` waits for components)",
@@ -5255,9 +5471,19 @@
         "additionalProperties": false,
         "properties": {
           "path": {
-            "const": null,
-            "x-kind": "literal",
-            "description": "refused unless null: NuoCAD's core writes no files; the file comes back as `data`, and the app saves it (File › Save as mesh…)"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-kind": "text",
+                "description": "the file to write: only through the `file` tool of a host that writes files (nuocad-mcp, inside its directory; an existing file is replaced); `read` returns the file instead and refuses a path; null is absent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           },
           "format": {
             "anyOf": [
@@ -5572,14 +5798,153 @@
       "toolName": "file_stl_to_step",
       "method": "ops.file.stlToStep",
       "namespace": "file",
-      "effects": "file-io",
+      "effects": "read-only",
       "batchable": false,
-      "supportedVariants": [],
-      "rejectedModes": [],
+      "supportedVariants": [
+        "input (an STL asset of the design)",
+        "units mm|cm|m|in|ft (required)",
+        "tolerance (mm, default 0.05)",
+        "name (the product's name, for the output's file stem)"
+      ],
+      "rejectedModes": [
+        "output (NuoCAD's core writes no files: the STEP file comes back as `data`, and the caller saves it)",
+        "an STL without units (upstream takes millimetres)",
+        "tolerance as a length expression (a number of mm)"
+      ],
       "dependencies": [],
-      "paramsSchema": null,
-      "resultSchema": null,
-      "authored": false
+      "paramsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "x-kind": "text",
+            "description": "the STL file: an asset of this design, assets/<sha256>.stl (the runtime's asset.add puts a file's bytes in and names it; the MCP server does it for a file path)"
+          },
+          "output": {
+            "const": null,
+            "x-kind": "literal",
+            "description": "refused unless null: NuoCAD's core writes no files; the STEP file comes back as `data` for the caller to save"
+          },
+          "units": {
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in",
+              "ft"
+            ],
+            "x-kind": "one-of",
+            "description": "the unit the STL's coordinates are in (required: the file does not say)"
+          },
+          "tolerance": {
+            "anyOf": [
+              {
+                "type": "number",
+                "x-kind": "number",
+                "description": "how far the solid's flat faces may lie from the mesh's triangles, in mm, above 0 and at most 10 (default 0.05)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "x-kind": "text",
+                "description": "the product's name and the file name the header gives (`<name>.step`); default the one body's name, else \"design\" (the MCP server gives the input's file name)"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
+          }
+        },
+        "required": [
+          "input",
+          "units"
+        ],
+        "x-kind": "object"
+      },
+      "resultSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the STL asset converted"
+          },
+          "format": {
+            "enum": [
+              "Step"
+            ],
+            "x-kind": "one-of",
+            "description": "the file's format, as upstream names it"
+          },
+          "name": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the product's name"
+          },
+          "encoding": {
+            "enum": [
+              "text"
+            ],
+            "x-kind": "one-of",
+            "description": "`data` holds the file's text"
+          },
+          "data": {
+            "type": "string",
+            "x-kind": "text",
+            "description": "the STEP file"
+          },
+          "bytes": {
+            "type": "integer",
+            "x-kind": "integer",
+            "description": "the file's size in bytes"
+          },
+          "converted_bodies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text",
+              "description": "a solid of the file, named after its STL solid"
+            },
+            "x-kind": "array"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-kind": "text",
+              "description": "what the conversion changed: triangles the weld dropped or turned"
+            },
+            "x-kind": "array"
+          }
+        },
+        "required": [
+          "input",
+          "format",
+          "name",
+          "encoding",
+          "data",
+          "bytes",
+          "converted_bodies",
+          "warnings"
+        ],
+        "x-kind": "object"
+      },
+      "authored": false,
+      "registry": true
     },
     "file.verify_export": {
       "canonicalId": "file.verify_export",
@@ -14120,10 +14485,10 @@
       "batchable": false,
       "supportedVariants": [
         "sketch, units, layer, layers, join",
-        "proceed (NuoCAD's: the export warning for requirements not met)"
+        "proceed (NuoCAD's: the export warning for requirements not met)",
+        "path through the `file` tool of a host that writes files (nuocad-mcp): a .dxf file inside its directory"
       ],
       "rejectedModes": [
-        "path (NuoCAD's core writes no files: the DXF text is returned, and the app saves it)",
         "curves: exact|arcs (ellipses and splines as ELLIPSE/SPLINE entities or as arcs, upstream #28258)"
       ],
       "dependencies": [],
@@ -14172,9 +14537,19 @@
             "description": "write each profile's closed loops as one LWPOLYLINE with arc bulges instead of separate curves"
           },
           "path": {
-            "const": null,
-            "x-kind": "literal",
-            "description": "refused unless null: NuoCAD's core writes no files; the DXF text is returned, and the app saves it"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "x-kind": "text",
+                "description": "the file to write: only through the `file` tool of a host that writes files (nuocad-mcp, inside its directory; an existing file is replaced); `read` returns the file instead and refuses a path; null is absent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "x-kind": "nullable"
           },
           "proceed": {
             "anyOf": [

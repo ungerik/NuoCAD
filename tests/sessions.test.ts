@@ -242,6 +242,11 @@ const DEMO_UNCOVERED: ReadonlySet<string> = new Set([
   // in the app (TODOS.md, "Feature demos"); tests/sessions/step-import covers both.
   "file.insert_step",
   "file.import_body",
+  // Mesh import (same plan, steps M3 and M5): its demo waits for a look at Insert Mesh in the app (TODOS.md, "Feature
+  // demos"); tests/sessions/mesh-import covers all three.
+  "file.insert_mesh",
+  "file.import_mesh",
+  "mesh.convert",
 ]);
 
 describe("demo coverage", () => {

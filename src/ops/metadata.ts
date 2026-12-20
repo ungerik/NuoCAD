@@ -14,10 +14,12 @@
 //   one undo step; a call that changes nothing appends nothing, as upstream's leaves the undo stack alone. A step records
 //   only the keys it changed, as the values they take (empty text as null): `{values}` for set, `{keys}` for remove.
 // - A design refuses the part-only keys (bom_type, bom_quantity, virtual), naming component.metadata.set; both refuse
-//   part_number_expression (it follows the design's parameters), and a design cache_level (how hard a save compresses)
-//   and also_export (Also save as), with what NuoCAD lacks for them: parameters, a choice of compression and Also save
-//   as are not ported. A component's part properties (component.metadata.set, partprops.ts) are checked here too
-//   (checkValue's `owner`), as upstream's Metadata::set is told whose they are.
+//   part_number_expression (it follows the design's parameters), and a design cache_level (how hard a save compresses),
+//   with what NuoCAD lacks for them: parameters and a choice of compression are not ported. A component refuses the
+//   design-only keys (cache_level, also_export). also_export (Also save as) is upstream's: a list of stl, 3mf and step,
+//   saved lower case in that order; the saves that follow it are src/project/alsoExport.ts's. A component's part
+//   properties (component.metadata.set, partprops.ts) are checked here too (checkValue's `owner`), as upstream's
+//   Metadata::set is told whose they are.
 // - The limits on the whole object (MAX_KEYS, MAX_TOTAL_BYTES) are checked when a call lands, not on replay: a step that a
 //   retract of an earlier one leaves past them still applies. A property step has no row in the timeline, so a step
 //   failing there would block every export with nothing the person could amend or delete; what it holds is in the log
@@ -83,8 +85,37 @@ export type Owner = "design" | "component";
 export const NOT_PORTED_KEYS: Readonly<Record<string, string>> = {
   part_number_expression: "a part number built from the design's parameters, which are not ported to NuoCAD",
   cache_level: "how hard a save compresses the saved model; NuoCAD's saves have no compression level to choose",
-  also_export: "the files every save also writes beside the design (Also save as), which is not ported to NuoCAD",
 };
+
+/** The files every save of the design also writes beside it (Also save as STL, 3MF or STEP; upstream ALSO_EXPORT): a list
+ *  of ALSO_EXPORT_FORMATS, each once, in that order. Without it (or with an empty list) a save writes only the design. A
+ *  save that names its own `also_export` (the MCP server's file.save) wins. */
+export const ALSO_EXPORT = "also_export";
+/** The formats ALSO_EXPORT takes, in the order a save writes them (upstream ALSO_EXPORT_FORMATS). */
+export const ALSO_EXPORT_FORMATS = ["stl", "3mf", "step"] as const;
+export type AlsoExportFormat = (typeof ALSO_EXPORT_FORMATS)[number];
+
+/** A list of also-export formats as upstream reads one: each a word of ALSO_EXPORT_FORMATS in any ASCII case, kept once,
+ *  in ALSO_EXPORT_FORMATS' order; or null when the list is not one (`list` is not an array, or holds another word). */
+export function alsoExportFormats(list: unknown): AlsoExportFormat[] | null {
+  if (!Array.isArray(list)) return null;
+  const asked: string[] = [];
+  for (const item of list) {
+    const word = typeof item === "string" ? item.toLowerCase() : null;
+    if (word === null || !(ALSO_EXPORT_FORMATS as readonly string[]).includes(word)) return null;
+    asked.push(word);
+  }
+  return ALSO_EXPORT_FORMATS.filter((f) => asked.includes(f));
+}
+
+/** The formats every save of the design also writes beside it (upstream Metadata::also_export): none when the key is
+ *  missing or holds something else; a word this build does not know is skipped. */
+export function alsoExportOf(m: Metadata): AlsoExportFormat[] {
+  const list = m[ALSO_EXPORT];
+  if (!Array.isArray(list)) return [];
+  const asked = list.filter((x): x is string => typeof x === "string").map((x) => x.toLowerCase());
+  return ALSO_EXPORT_FORMATS.filter((f) => asked.includes(f));
+}
 
 /** Upstream's common finishes (ui-egui finish_field.rs COMMON, English): the dialog offers them, nothing enforces them. */
 export const COMMON_FINISHES: readonly string[] = ["Powder coat, matt", "Powder coat, gloss", "Zinc plate, clear", "Anodized, clear", "Anodized, black", "Passivated", "Brushed", "Mill finish"];
@@ -125,7 +156,7 @@ const isPlain = (v: unknown): v is Record<string, unknown> => isRecord(v) && [Ob
 
 /** A key NuoCAD reads as a design property. */
 export function isWellKnown(name: string): boolean {
-  return DESIGN_KEYS.some((k) => k.name === name) || (PART_ONLY as readonly string[]).includes(name) || Object.hasOwn(NOT_PORTED_KEYS, name);
+  return DESIGN_KEYS.some((k) => k.name === name) || name === ALSO_EXPORT || (PART_ONLY as readonly string[]).includes(name) || Object.hasOwn(NOT_PORTED_KEYS, name);
 }
 
 /** A reverse-DNS key another tool keeps its data under: two or more dot-separated labels of ASCII letters, digits, `-`
@@ -196,6 +227,13 @@ export function checkValue(key: string, value: unknown, owner: Owner = "design")
     return { error: `\`${key}\` is a component's part property: set it with component.metadata.set on the component` };
   }
   if (Object.hasOwn(NOT_PORTED_KEYS, key)) return { error: `\`${key}\` is ${NOT_PORTED_KEYS[key]}` };
+  if (key === ALSO_EXPORT) {
+    // Upstream's check: null or an empty list removes it, so saves write only the design again.
+    if (value === null) return { value: null };
+    const formats = alsoExportFormats(value);
+    if (!formats) return { error: `\`${ALSO_EXPORT}\` is a list of formats: ${ALSO_EXPORT_FORMATS.join(", ")}` };
+    return { value: formats.length ? formats : null };
+  }
   if (DESIGN_KEYS.some((k) => k.name === key)) return textValue(key, value);
   if (isNamespaced(key)) {
     if (value === null) return { value: null };

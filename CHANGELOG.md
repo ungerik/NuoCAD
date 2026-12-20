@@ -4,6 +4,111 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: mesh bodies, mesh import and mesh bodies in STEP (steps M2, M3 and M5), ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements steps **M2 (mesh
+bodies)**, **M3 (mesh import)** and **M5 (mesh bodies in STEP)** of `docs/plans/2026-11-18-extensions-mesh-assemblies.md`,
+with the owner's decisions 42 to 45 of 2026-12-20: the design stores the mesh file and imports it again on every replay
+(42); STL, OBJ, PLY, 3MF, glTF and GLB, a glTF flat (43); `mesh.convert` makes the faceted solid only, and
+`file.stl_to_step` goes through it (44); a unit is required for a file that does not state one (45).
+
+- **Mesh bodies (`src/mesh/`, `src/kernel/meshbody.ts`):** a closed triangle mesh is a `MeshBody`, an open one a
+  `MeshSurface` (upstream's `mesh_surface`), kept as welded, oriented triangles beside the B-rep bodies. Measure counts
+  triangles as faces and volume only when closed; the viewport draws them with smooth regions split at 30°; a picked
+  face selects the body. Fillet, booleans, thicken, a sketch on a face and distance refuse a mesh body in upstream's
+  words; clearance and interference list a pair with a mesh body as unchecked, with the reason. STL and 3MF export
+  (`file.save_mesh`) write mesh bodies as they are, and refuse a body (a mesh body or a solid) that is no closed solid
+  at the file's 32-bit float precision, naming it (a body thinner than a float resolves that far from the origin
+  flattens, and upstream writes it as an open surface without a word).
+- **`file.insert_mesh` and `file.import_mesh` (`src/ops/commands/file.insert_mesh.ts`, `src/ops/replay.ts`):** an owner
+  step as `file.insert_step` is: a component of its own named after the file, one locked `file.import_mesh` step per
+  mesh. The file is a design asset (`assets/<sha256>.<ext>`, deflated in the project file unless it is a 3MF), read
+  again on every replay. `units` (mm, cm, m, in, ft) is required for STL, OBJ and PLY (upstream takes millimetres) and
+  overrides the unit a 3MF or glTF states (decision 45; upstream refuses it there); `gap` (0 to 10 mm) is required (decision 14: 0 joins only equal
+  points, upstream's rule); `up` for glTF. An open mesh comes in as a mesh surface, its step warning of the open edges
+  and where the first are. App: Insert › Mesh… with a dialog that previews each mesh's kind, size and triangles for
+  the unit and gap chosen, the unit a 3MF or glTF states as its default. MCP: a mesh file path is read into the
+  design's assets and names the import. The import's warnings (a build item naming no object, a mesh the weld
+  emptied) come back in the result.
+- **Files built to hang a reader are refused:** each reader bounds its work, not only its triangles: a file holds at
+  most 5 million triangles and points (upstream 20 million: a V8 Map, in Chrome and Node, holds 2^24 entries, and the
+  import's edge checks keep one per triangle side), places objects or nodes at most a million times (a child shared at
+  every level doubles the work), and refuses an XML tag, comment or quote left open, a PLY list of negative length,
+  and a glTF accessor without data. A mirrored 3MF placement keeps its triangles facing out.
+- **`mesh.convert` (`src/ops/cadops.ts`, `GeometryKernel.meshToSolid`):** a closed mesh body rebuilt as a solid of flat
+  faces under its name (coplanar triangles merged within `tolerance`, default 0.05 mm), a feature of the mesh's
+  component, bound to the step that made the mesh so a rename keeps it. Its faces are named `f1`, `f2`… and its edges
+  by the faces they join, as an imported STEP body's are, so a sketch or a fillet can take them. Shells are added and
+  cut largest first (an island in a cavity stays), and a conversion that would lose a shell is refused. App: Convert
+  Mesh in a mesh face's context menu. Not ported: `method: reconstruct`, `repair`, the straight-extrusion recognition.
+- **Mesh bodies in STEP (`ReplicadKernel.readStep`, `writeStep`, `src/ops/step.ts`):** `file.insert_step` brings a STEP
+  file's AP242 tessellated solids and shells in as mesh bodies and surfaces, named from the file;
+  `file.export_step` writes a mesh body as `TESSELLATED_SOLID` (a mesh surface as `TESSELLATED_SHELL`) beside the exact
+  solids (upstream leaves mesh bodies out). Checked in replicad-opencascadejs 1.2.1: OCCT reads and writes tessellated
+  geometry by default.
+- **`file.stl_to_step` (`src/ops/commands/file.stl_to_step.ts`):** an STL file as a STEP file of solids, each closed
+  mesh converted as `mesh.convert` does, the open design unchanged. A read as `file.export_step` is: `input` is an STL
+  asset (the MCP server reads a file path into the assets for the read and lets it go again, leaving an STL the design
+  held before) and the STEP text comes
+  back as `data`; `output` is refused and `units` required (decision 45). No app command yet.
+- Tests: `tests/mesh.test.ts`, `tests/meshbody-kernel.test.ts`, `tests/mesh-step.test.ts`,
+  `tests/mesh-import.test.ts`; session `tests/sessions/mesh-import`. Ledger: `file.insert_mesh`, `mesh.convert`,
+  `file.stl_to_step` and the `MeshImport` and `MeshConvert` feature kinds ported at b01cd951. Left: `TODOS.md`, "Mesh
+  bodies: what the 2026-12-20 port left".
+
+## Unreleased: exports written to files and Also save as, ported from b01cd951 (2026-12-20)
+
+**solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Closes step **M4**'s open item (the
+MCP host writing the file) and ports upstream's `also_export` (Also save as, #30835) in
+`docs/plans/2026-11-18-extensions-mesh-assemblies.md` ("Exports written to files", owner's decisions 39 to 41).
+
+- **Exports to a path from the MCP server (`src/mcp/files.ts`, `src/mcp/tools.ts`, `src/ops/exportPath.ts`):**
+  - `nodeFileHandlers` (served by `nuocad-mcp`) writes `file.save_mesh`, `sketch.export_dxf` and `file.export_step` to
+    a `path` inside its root. The calls go through the `file` tool, whose annotations say it writes files. `read` keeps returning the file
+    and refuses a path, naming the file tool.
+  - The extension picks the format when none is given (`.stl`, `.3mf`), and a format that disagrees with it is refused.
+    A STEP file is `.step` or `.stp`. The solid's (a STEP file's product's) name defaults to the file stem, as
+    upstream's `file.export` names it.
+  - An existing file is replaced by one rename. The design's own file, a folder, another extension and a path outside
+    the root are refused.
+  - Each file leaves an export record (`evidence.jsonl`) kept with the design and written at the next `file.save`. A
+    save to a bare log (`.jsonl`) warns that the records stay unsaved.
+  - The exports' `path` param is now text in the registry (it was `null` only), described as a path for the host's
+    file tool; the core still writes no files.
+- **Also save as (`src/project/alsoExport.ts`, `src/ops/metadata.ts`, `src/ops/commands/file.ts`):**
+  - `document.metadata.set` takes `also_export` as upstream checks it: a list of `stl`, `3mf` and `step` in any case,
+    saved lower case and once each, in that order. `null` or `[]` removes it.
+  - Every save then writes `part.stl`, `part.3mf` and `part.step` beside `part.nuocad` (`rev 1.2.nuocad` gives `rev 1.2.stl`). Each
+    file comes from its export read with default options, at the revision the save wrote.
+  - A failed file is reported and never fails the save. A design with no body writes none (upstream).
+  - NuoCAD's adaptations (owner, 2026-12-20): a requirement that is not met skips the file and gives the export's
+    refusal as the reason. Each file's export record goes into the design file written by the same save.
+  - The MCP server's `file.save` also takes `also_export`, which wins over the property (`[]` writes none). It answers
+    `also_exported: [{format, path, error?, evidence?}]`. Each file is staged beside its name and renamed over it once
+    the design is written.
+  - The app's Save writes them into a folder the person grants with File > Choose Folder for Also Save As…
+    (`src/ui/alsoExport.ts`, `showDirectoryPicker`), kept while the page is open. Each Save checks that the design
+    file is in it. A browser lets one click open one picker, and Save's click goes to the design file, so Save itself
+    never asks. Upstream's browser build writes none. Without a folder picker (Firefox, Safari), without a granted
+    folder that holds the design, or for a downloaded design, none are written and the status line says why.
+  - Once the files are written, Save writes the design file again through its handle with a record of each file
+    written (none for a file that failed). The page writes design files and the files beside them one at a time. A
+    Save whose design a later Save has written over, or that another design's Open overtook, writes nothing more and
+    leaves the design on the later file. A later Save cancelled at its picker stops nothing. None are written during
+    a replay, which shows another design.
+  - The MCP server runs `file.save` calls one after another, so the later design is the one left on disk. A call that
+    waited while a `doc.open` landed is refused with a Conflict and writes nothing.
+  - An export named after its file keeps the first 200 characters of the stem, as the `name` schema counts them,
+    without splitting a character. An export or Also save as file never replaces the open design's file, even under
+    a name that differs only in case (macOS file systems ignore case).
+  - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
+    names the change.
+- **STEP** (`file.export_step`, step X1 in the entry below) is written both ways once it reached `main`: to a `.step` or
+  `.stp` path through the file tool, and as Also save as STEP.
+- **Not yet:** upstream's refusal to replace a file the design links has nothing to apply to until linked designs exist (A3).
+- **Tests:** `tests/mcp-export-paths.test.ts`, `tests/ui-also-export.test.ts`, `tests/design-properties.test.ts`;
+  recorded session `tests/sessions/also-export`.
+
 ## Unreleased: NuoCAD as a plugin for Claude Code, Codex and Antigravity (2026-12-20)
 
 Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans/2026-12-20-agent-plugin.md`.

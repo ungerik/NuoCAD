@@ -161,7 +161,7 @@ export function modelRef(sel: Sel, at?: readonly [number, number, number]): Foun
       const b = body(sel.body);
       const item = sel.kind === "edge" ? b?.edges[sel.index] : sel.kind === "face" ? b?.faces[sel.index] : b?.vertices?.[sel.index];
       if (!b || !item) return null;
-      if (!item.ref) return { refused: `${item.label}: this ${sel.kind} has no stable reference yet (it was not made by an extrude)` };
+      if (!item.ref) return { refused: b.mesh ? `\`${item.label}\` is a ${sel.kind} of mesh body \`${b.name}\` (a mesh, not a solid): use Convert Mesh to make it a solid first` : `${item.label}: this ${sel.kind} has no stable reference yet (it was not made by an extrude)` };
       const hover = sel.kind === "vertex" && at ? (() => { const q = project(at); return { x: q.x, y: q.y, label: item.label }; })() : undefined;
       // A face's pick carries its index beside its role: the role is what the core keeps (guide §6).
       const named = item.ref.role !== undefined ? { step: item.ref.step, role: item.ref.role } : { step: item.ref.step, index: item.ref.index };

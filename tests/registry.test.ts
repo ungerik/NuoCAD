@@ -172,8 +172,9 @@ describe("read(id, params)", () => {
       expect(untimed(ops.read(d.id)), d.id).toEqual(empty);
       expect(untimed(ops.read(d.id, null)), d.id).toEqual(empty);
       // file.save_mesh and file.export_step need a body, and sketch.drawing_bounds / sketch.sweep / inspect.gap /
-      // component.metadata (its component, required upstream) have required params: each refuses {} as absent.
-      if (!["sketch.drawing_bounds", "file.save_mesh", "file.export_step", "inspect.gap", "sketch.sweep", "component.metadata"].includes(d.id)) must(empty);
+      // file.stl_to_step and component.metadata (its component, required upstream) have required params: each refuses
+      // {} as absent.
+      if (!["sketch.drawing_bounds", "file.save_mesh", "file.export_step", "inspect.gap", "sketch.sweep", "file.stl_to_step", "component.metadata"].includes(d.id)) must(empty);
     }
   });
 });

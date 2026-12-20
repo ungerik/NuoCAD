@@ -367,4 +367,8 @@ export interface GeometryKernel {
    *  STEPCAFControl_Writer), the flat structure of upstream's step_export_bodies. The header is OCCT's: the caller writes
    *  its own (src/ops/step.ts). */
   writeStep(product: string, bodies: readonly { readonly name: string; readonly body: Body }[]): string;
+  /** A closed mesh body rebuilt as a solid (mesh.convert, decision 44): its coplanar triangles joined into flat faces,
+   *  sewn within `tolerance` mm, voids kept. A KernelFailure for a body that is no closed mesh, or a solid OCCT cannot
+   *  make of it. */
+  meshToSolid(body: Body, tolerance: number): { body: Body; topology: Topology };
 }

@@ -454,6 +454,8 @@ input, select, textarea { font: inherit; }
 .dialog.properties-dialog .lbl.changed { color: var(--accent); }
 .dialog.properties-dialog .lbl.changed::after { content: " •"; }
 .dialog.properties-dialog hr.group { border: none; border-top: 1px solid var(--border); margin: 0; }
+.dialog.properties-dialog .also-save { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.dialog.properties-dialog .also-save label { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
 .dialog.properties-dialog .footer .changes { font-size: 12.5px; color: var(--text_dim); }
 .dialog.properties-dialog .footer .changes.some { color: var(--text); }
 .dialog.properties-dialog .body { grid-template-columns: minmax(92px, max-content) 220px; }

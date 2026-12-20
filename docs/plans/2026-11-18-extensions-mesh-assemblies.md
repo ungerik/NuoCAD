@@ -4,7 +4,7 @@ Written 2026-11-18 from the code of PR #14 (construction replay), merged into `m
 this plan builds on its project file and log loader. Studio's side was read at `e76948d`. Status:
 planned; S1 (spline curves) built 2026-11-18, with ellipses and Curvature (`CHANGELOG.md`), E1 (packaging) built
 2026-11-22 (`docs/library.md`), M1 (`Tessellation`, `tessellate` with a purpose) built 2026-11-23, M4 (STL and 3MF export,
-`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, the rest not built.
+`file.save_mesh`) built 2026-12-16, C1 (components) built 2026-12-18 (`CHANGELOG.md`), K4 (`solid.hole`) and L6 (`sketch.sweep`, planar linkage motion check) built 2026-12-18, X1 and X2 (STEP export and import) and M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP) built 2026-12-20, L5 (the bill of materials: part properties and `assembly.bom`) built 2026-12-20, the rest not built.
 Revised 2026-12-01 (decision 24): components come first, as the base of assemblies and of extensions (step C1).
 Three of its parts are port units seen in one picture: solids (milestone 2 of the porting guide's roadmap, §16),
 parameters (milestone 3) and upstream's components, which come into the ledger's scope with C1. The rest is
@@ -189,6 +189,45 @@ Decided 2026-12-18, each an answer to a point under "Open" below, which keeps th
 38. **A user's own library is kept in the app's storage,** as an unsigned library every design
     of that user can insert from, exported as an ordinary library zip.
 
+## Decisions (owner, 2026-12-20): exports written to files
+
+Asked with M4's open item (the MCP host writing an export's file) and upstream's `also_export` (Also save as). The
+section "Exports written to files" below says what was built from them.
+
+39. **The browser app writes Also save as files in a folder the person grants.** A page is given the design's file,
+    never its folder, so the person grants the design's folder (`showDirectoryPicker`, Chromium) and the page keeps it
+    while it is open; each Save checks that the design file is in it. Where the browser has no folder picker (Firefox,
+    Safari), no folder holding the design was granted, or the design was downloaded, none are written and Save says
+    why. Upstream's browser build writes none. *Amended the same day:* the owner chose "the first Save asks", but a
+    browser lets one click open one picker and Save's click is spent on the design's save picker or write permission
+    (code review, 2026-12-20), so the folder is granted from its own menu item, File > Choose Folder for Also Save As…,
+    and Save names it when none is granted.
+40. **An Also save as file is skipped while a requirement is not met,** with the export's refusal as the reason; the
+    design is saved and a file already beside it stays as it was. Exporting anyway takes an explicit export, with its
+    confirm (the app) or `proceed` (an agent), as `docs/design.md` decided 2026-12-18.
+41. **Also save as files leave export records in the design file the same save writes:** the exports are made before
+    the design file is written, so the design does not count as changed right after a save. *Amended the same day:* the
+    app's Save makes them after the design file is written (its folder comes from its own menu item, decision 39), so
+    the same Save writes the design file a second time with the records, of the files written only; the MCP server
+    still makes them first.
+
+## Decisions (owner, 2026-12-20): mesh bodies and mesh import
+
+Decided 2026-12-20 for M2, M3 and M5 (mesh bodies, mesh import, mesh bodies in STEP), each as recommended:
+
+42. **The welded mesh is not stored.** The project keeps the imported file as an asset, and replay reads it again
+    and welds it with the unit and gap its step records: one source of truth and a smaller project, at about a second
+    of opening per million triangles [estimated]. NuoCAD's own binary mesh asset waits for the first mesh that comes
+    from no file (an extension's builder, the edits of decision 15).
+43. **Mesh import reads STL, OBJ, PLY, 3MF, glTF and GLB,** upstream's formats but OpenUSD. A glTF's node tree comes
+    in flat, one body per placed mesh with its transform applied, as a STEP assembly does until A1.
+44. **`file.stl_to_step` converts, as upstream's does:** the mesh rebuilt as a faceted solid (coplanar triangles
+    joined into flat faces, sewn within the tolerance) and written as B-rep STEP. `mesh.convert` is ported as far as
+    that faceted result, so it leaves "Not in this plan"; upstream's recognised cylinders and its `reconstruct`
+    method are refused as not ported.
+45. **`units` may be left out for a file that states its own** (3MF, glTF): the file's unit is used and recorded on
+    the step, and `units` overrides it. An STL, OBJ or PLY call without `units` is refused (decision 14).
+
 ## Open, with a recommendation each
 
 - **Whose app shell a Studio user sees.** *Studio's shell with NuoCAD's viewport and tools
@@ -245,8 +284,9 @@ Decided 2026-12-18, each an answer to a point under "Open" below, which keeps th
   and placing and mirroring happen outside the builder (decision 23). A script that drills a row
   of holes is `"active"`: its steps join the component the user works in. An extension's reads and
   external commands take none.
-- **The stored form of a mesh.** Recommended: one binary asset per mesh with every vertex once and
-  triangles indexing them; the format chosen in M2.
+- **The stored form of a mesh** *(decided 2026-12-20: an import stores no welded mesh, decision 42)*.
+  Recommended: one binary asset per mesh with every vertex once and triangles indexing them; the format chosen when
+  the first mesh comes from no file.
 
 The points below came with part libraries (2026-12-01). "Part libraries" is written to their
 recommendations.
@@ -568,9 +608,12 @@ exported as a zip is an ordinary extension.
 - **Unit and gap are required inputs** recorded on the step. A file that states its unit (3MF,
   glTF) pre-fills the dialog and does not lock it. A call without a unit is refused. The dialog
   shows, for the values chosen, the bounding box and the number of open edges left.
+  *(2026-12-20, decision 45: a call may leave the unit out for a 3MF or glTF file, which then takes the unit the file
+  states; an STL, OBJ or PLY call without one is still refused.)*
 - **The original file stays in the project as an asset** beside the welded mesh, so unit or gap
   can be amended and the import run again. An amend that renumbers vertices raises a conflict on
-  every later step that names vertices.
+  every later step that names vertices. *(2026-12-20, decision 42: no welded mesh is stored beside the file; replay
+  imports the file again with the unit and gap its step records.)*
 - **`Tessellation`** is what `tessellate` returns, and the call takes its purpose: display
   (normals, edge lines, per-face ranges), print (closed, checked before it is written), and later
   analysis. From a mesh primitive it is the stored triangles, split along sharp edges for display;
@@ -854,6 +897,34 @@ smooth. The kernel draws a closed interpolated curve through each list and lofts
 which is what Studio's `src/cad/build/recipes.ts` does with replicad today. It names the faces
 `start`, `end` and `skin`; finer names for a wing's skin are decided with K1.
 
+### Exports written to files (M4's MCP host, Also save as)
+
+*Built 2026-12-20 (`CHANGELOG.md`), from decisions 39 to 41.*
+
+NuoCAD's core writes no files: every export is a read that returns the file. Two places now write one.
+
+- **A host's `file` tool** writes an export to a `path`. `nodeFileHandlers` (`src/mcp/files.ts`, which `nuocad-mcp`
+  serves) holds a handler for `file.save_mesh`, `sketch.export_dxf` and `file.export_step` (a `.step` or `.stp` file);
+  `nuocadTools` lets the file tool take a read-only command with such a handler, keeping the tool
+  annotations true (`read` stays read-only, `file` is destructive). The read runs without the path; its file is written
+  inside the server's root, replacing one there by one rename (upstream's `file.export`). The extension picks the format
+  when none is given and must agree with one that is; the solid's (a STEP file's product's) name defaults to the file stem. The design's own file
+  and a folder are refused. The export record (naming the path from the root) goes into the open project and reaches
+  the disk at the next `file.save`, as the app's do. `read` with a path is refused, naming the file tool (`src/ops/exportPath.ts`).
+- **Also save as** (`also_export`, a design property and a `file.save` param) writes `part.stl`, `part.3mf` or
+  `part.step` beside `part.nuocad` at every save (`src/project/alsoExport.ts`): each made by its export read with
+  default options at the revision the save wrote, a failure reported and never the save's, none for a design without a
+  body. The MCP server stages each file beside its name and renames it over once the design is written (never over the
+  open design's own file), and runs `file.save` calls one after another, so the later design is the one left on disk.
+  The app's Save writes the design file, then the files in the folder File > Choose Folder for Also Save As… granted
+  (`src/ui/alsoExport.ts`), then the design file again with the records of the files written. A Save that a later
+  Save, or another design's Open, overtook writes nothing more, and none are written during a replay, which shows
+  another design. Design Properties has upstream's three checkboxes.
+
+STEP joined both once the STEP export (X1) was on `main`, the same day. Left: upstream's check that an Also save as
+file never replaces a file the design links (NuoCAD has no linked files until A3); an agent's own `proceed` for Also
+save as (upstream has none).
+
 ### Design properties in exports: candidates beyond upstream (for the owner's decision)
 
 *Written 2026-12-17 with the port of upstream's design properties (`CHANGELOG.md`). The table below was the proposal; the
@@ -959,9 +1030,10 @@ milestone 2 and P1 is milestone 3; decision 17 keeps them in that order.
 | **E8** | NuoCAD's viewport and tools as components a host places in its own shell (only if "whose app shell" is answered that way) | E7 | L |
 | **E9** | Scripts: the script as a user extension inside the file, the type stripper, the editor | E5 | M |
 | **M1** | Rename `BodyMesh` to `Tessellation`; `tessellate` takes a purpose. **Done** 2026-11-23: `tessellate(body, purpose, tolerance?)` with `display` and `print`; a print tessellation (`PrintTessellation`: positions, indices and face ranges only) is welded (`src/kernel/tessellation.ts`) and refused when it is not closed, is empty, or its weld gap passes the tolerance (a body far from the origin); `edgeDefects` is the closed-mesh rule M2's kind check can take | nothing | S |
-| **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals | M1 | M |
-| **M3** | Mesh import with unit, gap and the original kept; the dialog's preview | M2 | M |
-| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces`, and the MCP host writing the file. 2026-12-20: a 3MF's CreationDate and ModificationDate from the log and each object's `partnumber` (owner's decisions in "Design properties in exports") | M1 | S |
+| **M2** | `MeshBody` and `MeshSurface`: the stored form, the kind check, display, picking, measure for a `MeshBody`, the refusals. **Done** 2026-12-20 (`CHANGELOG.md`): `src/mesh/` (`TriMesh`, the weld, orientation, defects, display regions split at a 30° crease) and `src/kernel/meshbody.ts`; measure counts triangles as faces and distinct sides as edges, volume only when closed; a picked face selects the body and a tool that wants a face refuses it in upstream's words; fillet, booleans, thicken, sketch on face and distance refuse a mesh body. Clearance and interference with a mesh body come back unchecked (the distance refuses it) | M1 | M |
+| **M3** | Mesh import with unit, gap and the original kept; the dialog's preview. **Done** 2026-12-20 (`CHANGELOG.md`): the readers (STL, OBJ, PLY, 3MF, glTF, GLB; `src/mesh/read/`) and the import pipeline (`src/mesh/import.ts`); `file.insert_mesh`, an owner step as `file.insert_step` is, with one locked `file.import_mesh` step per mesh in a component of its own, the file a design asset read again on every replay (decision 42); `units` required for STL, OBJ and PLY and overriding the unit a 3MF or glTF states (decision 45), `gap` required (decision 14), `up` for glTF; the app's Insert Mesh dialog with its per-mesh preview; the MCP server reads a file path; `mesh.convert` (the faceted solid, decision 44) from the app's face menu (Convert Mesh) or an agent. Open (`TODOS.md`): reconstruct and repair, OpenUSD, the app's Edit Feature on an import, a demo; agents have no read for the dialog's preview (an agent inserts, reads the steps' warnings and undoes) | M2 | M |
+| **M4** | Mesh export (`file.save_mesh`) from the print `Tessellation`. **Done** 2026-12-16 for STL and 3MF (`CHANGELOG.md`): a read like `sketch.export_dxf` (no log entry, refused while a step fails, conflicts or is skipped, the bytes returned for the app to save); binary or ASCII STL, or 3MF with one object per body; upstream's quality chords or a chord in mm; the output unit named (STL has none; a 3MF says it in `<model unit>`); a body that is not closed refused with upstream's warning as the reason; the app's Save As Mesh dialog with a live triangle count and size, one file or one per body (a zip), its last settings kept in the preferences; each saved file recorded in the project's `evidence.jsonl` with its SHA-256 and log revision. 2026-12-17: a 3MF's Title, Designer, Description and LicenseTerms come from the design properties (`document.metadata.set`), as upstream's; more metadata is weighed in "Design properties in exports" above. 2026-12-18: those metadata texts and the object names read back as written (CR, and an attribute's tab and LF, as character references), characters XML cannot hold written as U+FFFD and invisible ones left out (`src/ops/unicode.ts`), each change named in the result's `warnings`; a deliberate deviation from upstream's `esc`. 2026-12-20: the MCP host writes the file (a `path` through the file tool, with an export record), and Also save as (`also_export`) writes STL and 3MF beside the design from the MCP server's `file.save` and the app's Save (decisions 39 to 41; "Exports written to files" above). 2026-12-20: a 3MF's CreationDate and ModificationDate from the log and each object's `partnumber` (owner's decisions in "Design properties in exports"). Open: `3mf-tagged`, 3MF objects with parts (after C1), upstream's per-format `file.export_stl` and `file.export_3mf`, `lay_on_print_faces` | M1 | S |
+| **M5** | Mesh bodies in STEP: a STEP file's tessellated bodies (AP242 `TESSELLATED_SOLID`, `TESSELLATED_SHELL`, `TRIANGULATED_FACE`, read by OCCT with `read.step.tessellated`) imported as mesh bodies by `file.insert_step`; a mesh body exported by `file.export_step` as tessellated geometry beside the B-rep solids (upstream skips mesh bodies); `mesh.convert` as far as the faceted solid and `file.stl_to_step` (decision 44). Checked 2026-12-20 in replicad-opencascadejs 1.2.1: both `read.step.tessellated` and `write.step.tessellated` work, and a mesh reaches the writer as a solid of faces that hold only triangles, read back from a small tessellated STEP that NuoCAD writes (`BRep_Builder`, which makes such a face directly, is not bound). Both statics are on by default (`read.step.tessellated` 1, `write.step.tessellated` 2), so a STEP file's tessellated bodies already reach `readStep` as faces with no surface: M5 must turn them into mesh bodies rather than name their faces. The mesh to shape and back (`meshShape`, `triangulatedMesh` in `src/kernel/replicad.ts`, `src/mesh/step.ts`) is built and tested. **Done** 2026-12-20 (`CHANGELOG.md`): `readStep` turns a tessellated solid or shell into a mesh body or surface named from the file, `writeStep` writes a mesh body as `TESSELLATED_SOLID` (a mesh surface as `TESSELLATED_SHELL`) beside the B-rep solids, and `file.stl_to_step` is a read as `file.export_step` is (the STL an asset, the STEP text returned; `units` required, decision 45). Open: an app command for `file.stl_to_step` (`TODOS.md`) | M3, the STEP import and export (X1, X2) | M |
 | **V1** | Results and overlays: stored results with their input hash and the stale mark, the three overlay kinds drawn from data, the results list | M2, E3 | M |
 | **A1** | Occurrences: the ledger's scope widened to placements, a component placed once or several times, rigid placement and mirrored placement, copies (Paste vs Paste New), grounding, occurrences in the browser tree | C1 | L |
 | **A2** | References across components, with their conflicts, and each occurrence's resolved transform in the log | A1 | M |
@@ -1094,7 +1166,8 @@ external commands in the one registry, and the change report of its steps.
 - **Materials of bodies** (upstream's `material.*`, in the ledger's scope but not a step of this
   plan), and with them mass from density and a tapping drill read from the body.
 - **Parts downloaded from suppliers,** and a kind that extends another kind.
-- **`mesh.convert`,** a closed mesh rebuilt as a solid.
+- **`mesh.convert` beyond the faceted solid** (decision 44): upstream's recognised cylinders and planar shoulders,
+  its `reconstruct` method and `repair`.
 - **Finer face names for lofts,** beyond `start`, `end` and `skin`.
 - **Animated overlays, slices and volumes** of results, beyond the three overlay kinds of V1.
 - **Incremental replay** and the kernel supervisor, which are their own `TODOS.md` items and

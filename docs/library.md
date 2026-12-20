@@ -40,7 +40,7 @@ script) installs `replicad`, `replicad-opencascadejs` and `@salusoft89/planegcs`
 | `nuocad/sdk` | Types: the protocol (`Request`, `Response`, `Snapshot`, `OpCall`), results and errors, and `Tessellation` (a body's triangles: `DisplayTessellation` or `PrintTessellation`; a snapshot's `meshes` carry the display kind); and how an extension defines its commands: `defineCommand` and the schema builder (`object`, `length`, `point2`, `optional`, …) ("Extensions") | no |
 | `nuocad/worker` | `serveRuntime`: serves a runtime from the host's Web Worker, to the page and to further clients over a `MessagePort`; `registerExtension` | no (a worker) |
 | `nuocad/mcp` | The MCP tools, resources and prompts as values, without the MCP SDK: `nuocadTools`, `viewTools`, `defineTool`, `wrapTools`, `toolContext`, `callTool`, `listTools`, `nuocadResources`, `defineResource`, `definePrompt`, `renderCompact`, `defaultInstructions` ("Agent tools") | no |
-| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `headlessViewEndpoint` ("An MCP server of your own", "Pictures without a browser"); Node only | no |
+| `nuocad/mcp/server` | An MCP server over them with the official SDK (an optional peer): `createServer`, `serveStdio`, `streamableHttpHandler`, `nodeFileHandlers`, `nodeImageReader`, `nodeStepReader`, `nodeMeshReader`, `headlessViewEndpoint` ("An MCP server of your own", "Pictures without a browser"); Node only | no |
 | `nuocad-mcp` (bin) | NuoCAD's own MCP server over stdio: `npx nuocad-mcp design.nuocad` ("An MCP server of your own") | no |
 | `nuocad-bridge` (bin) | The local bridge on 127.0.0.1: `npx --no-install nuocad-bridge` where the tarball is installed (a bare `npx` would fetch a public package of that name), paired from Preferences › Compute; runs Unlimited-SVG on a local vLLM and configured programs, and relays a local agent's MCP calls into the NuoCAD tab that turned on Agent access (needs the optional peer `@modelcontextprotocol/sdk`; `docs/compute-bridge.md`) | no |
 | `nuocad/ui` | `mountNuoCAD`: the app in an element of the host's page, with the options `runtime`, `theme` (`"dark"`, the default, or `"light"`; the user's choice in Preferences wins) and `preferences` (where the user's settings are kept, below) | yes |
@@ -173,7 +173,10 @@ const r = await callTool(tools, "cad_execute", { id: "sketch.create", params: { 
   `{structured, text?, revision?}` (the revision of the design it read or wrote) or `{error}`. The `file` and `external`
   tools are listed only with handlers, and a file-io or external command without one is hidden from `list_commands`
   and `describe_command` and refused as `Unavailable`. `nodeFileHandlers({root, file, project})` from
-  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root`.
+  `nuocad/mcp/server` are the file handlers over Node's file system, confined to `root`. A handler in `files` for a
+  read-only export (`nodeFileHandlers` has `file.save_mesh`, `sketch.export_dxf` and `file.export_step`) lets the `file` tool write that
+  export to a `path`, with an export record kept with the design; the export's read checks its params, and `read`
+  refuses a `path` for it, naming the `file` tool.
 - **Pictures:** `viewTools(endpoint)` gives `screenshot` and `view` (`view.state`, `view.render`), answered through a
   `ViewEndpoint` the host draws with: `render(request)` answers a PNG and the camera it was taken from, `state(session)`
   the view's state. The open NuoCAD tab is one (`docs/plans/2026-12-18-agent-views.md`, V2); `viewTools(null)` lists
@@ -297,10 +300,14 @@ http.createServer(streamableHttpHandler(options)).listen(8765, "127.0.0.1");
 - **`nuocad-mcp`** is the default assembly: `nuocad-mcp [design.nuocad | log.jsonl] [--commands sketch.*,inspect.*]
   [--tools read,execute,…]`. It opens the file in a headless runtime (without one it starts an empty design) and
   serves NuoCAD's tools and resources over stdio, with the `file` tool: `file.save` writes the design back (or to
-  another `.nuocad` or `.jsonl` path) and `doc.open` opens another, both only inside the design file's directory (else
-  the working directory). A `canvas.insert` or `file.insert_step` may name an image or a STEP file by its path in that
-  directory too (`nodeImageReader`, `nodeStepReader`): the server puts its bytes in the design's assets, and names an
-  import after its file when the call gives no `name`. With `screenshot` and `view`, their pictures are drawn in software ("Pictures without a
+  another `.nuocad` or `.jsonl` path) with its Also save as files (`also_export`) beside it, `doc.open` opens another,
+  and `file.save_mesh`, `sketch.export_dxf` and `file.export_step` write an export to a `path`, all only inside the design file's directory
+  (else the working directory). A `canvas.insert`, `file.insert_step` or `file.insert_mesh` may name an image, a STEP
+  file or a mesh file by its path in that directory too (`nodeImageReader`, `nodeStepReader`, `nodeMeshReader`): the
+  server puts its bytes in the design's assets, and names an import after its file when the call gives no `name`. The
+  read `file.stl_to_step` takes its `input` STL the same way, for the read only (the asset goes again after it, but an
+  STL the design held before stays), and names the STEP product after the file. With `screenshot` and `view`, their
+  pictures are drawn in software ("Pictures without a
   browser" above); `--tools` names those two as well. It needs the optional peer `@modelcontextprotocol/sdk` too: without it, it prints the
   `npm install` line and exits 1. For Claude Code: `claude mcp add nuocad -- npx nuocad-mcp design.nuocad`.
 
