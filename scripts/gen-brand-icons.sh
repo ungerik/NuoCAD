@@ -4,6 +4,9 @@
 #   src/ui/assets/brand/apple-touch-icon.png   180 px, the tile without its round corners (iOS rounds them itself)
 #   src/ui/public/favicon.ico                  16, 32 and 48 px, at the site's root for pages that link no icon
 #                                              (nuocad.com's legal pages) and browsers that ask for /favicon.ico
+#   src/electron/resources/icon.png            1024 px, the desktop app's icon (electron-builder makes the macOS,
+#                                              Windows and Linux icons from it): the tile at 824 px in the middle, as
+#                                              macOS's icon grid has it
 #
 # Run it after changing the master; the app's index.html links the master itself as the favicon.
 #
@@ -17,7 +20,7 @@ ROOT=$(cd "$HERE/.." && pwd)
 # shellcheck source=lib/errors.sh
 . "$HERE/lib/errors.sh"
 
-case "${1:-}" in -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
 [ $# -eq 0 ] || usage_fail "usage: scripts/gen-brand-icons.sh"
 need_tool rsvg-convert "brew install librsvg"
 need_tool magick "brew install imagemagick"
@@ -36,7 +39,11 @@ magick "$WORK/apple.png" -strip "$WORK/apple-touch-icon.png"
 
 for size in 16 32 48; do rsvg-convert -w "$size" -h "$size" "$BRAND/logo.svg" -o "$WORK/$size.png"; done
 magick "$WORK/16.png" "$WORK/32.png" "$WORK/48.png" "$WORK/favicon.ico"
+rsvg-convert -w 824 -h 824 "$BRAND/logo.svg" -o "$WORK/824.png"
+magick "$WORK/824.png" -background none -gravity center -extent 1024x1024 -strip "$WORK/icon.png"
 
-# Both icons go into place only once both are rendered, so a failed render leaves the committed pair as it was.
+# The icons go into place only once all are rendered, so a failed render leaves the committed ones as they were.
+mkdir -p "$ROOT/src/electron/resources"
 mv "$WORK/apple-touch-icon.png" "$BRAND/apple-touch-icon.png"
 mv "$WORK/favicon.ico" "$ROOT/src/ui/public/favicon.ico"
+mv "$WORK/icon.png" "$ROOT/src/electron/resources/icon.png"

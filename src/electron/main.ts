@@ -17,9 +17,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CHANNELS, MAX_TITLE } from "./api.js";
+import { CHANNELS, MAX_OPEN_BYTES, MAX_TITLE } from "./api.js";
 import { createDesktopCompute } from "./compute.js";
-import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, isAppUrl, opensInWindow, opensOutside } from "./appFiles.js";
+import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside } from "./appFiles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** The built browser app, beside this file in dist/ (and in the packaged app's resources). */
@@ -46,6 +46,47 @@ if (!smoke && !app.requestSingleInstanceLock()) {
 }
 
 let win: BrowserWindow | null = null;
+/** Whether the window's page set its handler for given designs and its runtime answered (the ready channel). */
+let pageReady = false;
+/** The designs the system handed the app before the page could take them. */
+const toOpen: string[] = [];
+
+/** Hands the page the designs the system asked the app to open, once it can take them: each read here, at most
+ *  MAX_OPEN_BYTES, and one that cannot be read named in a message box. */
+async function openGiven(): Promise<void> {
+  while (pageReady && win && toOpen.length) {
+    const file = toOpen.shift()!;
+    const target = win;
+    try {
+      const stat = await fs.stat(file);
+      if (!stat.isFile()) throw new Error("not a file");
+      if (stat.size > MAX_OPEN_BYTES) throw new Error(`larger than ${MAX_OPEN_BYTES / 2 ** 20} MiB`);
+      const bytes = new Uint8Array(await fs.readFile(file));
+      if (!target.isDestroyed()) target.webContents.send(CHANNELS.openFile, { name: path.basename(file), bytes });
+    } catch (err) {
+      if (!target.isDestroyed()) void dialog.showMessageBox(target, { type: "error", message: `${path.basename(file)} could not be opened.`, detail: err instanceof Error ? err.message : String(err) });
+    }
+  }
+}
+
+function given(files: readonly string[]): void {
+  if (!files.length) return;
+  toOpen.push(...files);
+  if (app.isReady() && !win) win = createWindow();
+  else if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+  void openGiven();
+}
+
+// macOS hands a file over by this event, even before ready (a file opened with the app starts it); Windows and Linux
+// pass its path as an argument, to this start or to the running app (second-instance below).
+app.on("open-file", (e, file) => {
+  e.preventDefault();
+  given(designPaths([file], "/"));
+});
+if (!smoke) given(designPaths(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd()));
 
 /** Whether an IPC message comes from the app's own page in its own window: the main frame, at the app's URL. */
 function fromApp(e: Pick<IpcMainEvent, "sender" | "senderFrame">): boolean {
@@ -144,14 +185,20 @@ function createWindow(): BrowserWindow {
     if (choice === 0) e.preventDefault();
   });
   w.on("closed", () => {
-    if (win === w) win = null;
+    if (win === w) (win = null), (pageReady = false);
+  });
+  // A reload starts a page that has not taken given designs yet: they wait for its ready.
+  w.webContents.on("did-start-navigation", (d) => {
+    if (d.isMainFrame && !d.isSameDocument) pageReady = false;
   });
   void w.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
   return w;
 }
 
 app.on("web-contents-created", (_e, contents) => guard(contents));
-app.on("second-instance", () => {
+app.on("second-instance", (_e, argv, cwd) => {
+  const files = designPaths(argv.slice(1), cwd);
+  if (files.length) return given(files);
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.focus();
@@ -204,7 +251,11 @@ const SMOKE_APIS = `({
 
 ipcMain.on(CHANNELS.ready, (e, problem: unknown) => {
   if (!fromApp(e)) return;
-  if (!smoke) return;
+  if (!smoke) {
+    pageReady = true;
+    void openGiven();
+    return;
+  }
   if (problem === null) {
     // What File, Also save as, voice notes and Copy use: a window without one would fail only when the user tries.
     void e.sender

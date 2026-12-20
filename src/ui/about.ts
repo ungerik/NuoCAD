@@ -28,6 +28,12 @@ export const NUOCAD_COM: LegalLinks = {
   privacy: "/privacy/",
 };
 
+/** The same pages for the desktop app, which nuocad.com's operator distributes: on the site, opened in the browser. */
+export const NUOCAD_COM_ONLINE: LegalLinks = {
+  legalNotice: "https://nuocad.com/legal-notice/",
+  privacy: "https://nuocad.com/privacy/",
+};
+
 export const useAbout = create<{ readonly open: boolean; readonly legal: LegalLinks | null; readonly downloads: boolean }>()(() => ({ open: false, legal: null, downloads: false }));
 
 export function openAbout(): void {

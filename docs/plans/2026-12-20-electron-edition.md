@@ -1,8 +1,10 @@
 # Plan: NuoCAD's desktop edition on Electron
 
 Written 2026-12-20 from `main` at `0898bad2`, at the owner's request ("implement NuoCAD's Electron edition"). Status:
-**started**; EL1 (the window), EL2 (what the desktop does differently, the download link) and EL3 (compute in the main process) built the same day. The owner chose the platforms, signing, updates and the first
-release's scope the same day (decisions 1 to 4). EL6, the agent link (step V6 of the agent-views plan), waits for PR #69
+**started**; EL1 (the window), EL2 (what the desktop does differently, the download link), EL3 (compute in the main
+process) and EL4 (packaging and the release workflow) built the same day. The owner chose the platforms, signing,
+updates and the first release's scope the same day (decisions 1 to 4), and the notices, legal links and wording of
+the release (decisions 5 to 7). EL6, the agent link (step V6 of the agent-views plan), waits for PR #69
 (`feat/agent-views-v10`: agent views V5 and V7 to V10) to reach `main`, since it builds on the relay that PR changes.
 
 ## Summary
@@ -15,9 +17,9 @@ release's scope the same day (decisions 1 to 4). EL6, the agent link (step V6 of
   and local programs in the main process with the tokens held there (compute-bridge.md "Electron"), and install as an
   app.
 - Six steps. EL1 (the window, its security, a smoke test), EL2 (what works differently in the window, and a
-  download link in the web edition) and EL3 (compute in the main process) are built. EL4 (packaging and releases for macOS, Windows
-  and Linux, macOS signed) and EL5 (updates installed in place) make the first release with them; EL6, the agent link, comes
-  after #69, in the next one (decisions 1 to 4).
+  download link in the web edition), EL3 (compute in the main process) and EL4 (packaging and releases for macOS,
+  Windows and Linux) are built. EL5 (updates installed in place) makes the first release with them; EL6, the agent
+  link, comes after #69, in the next one (decisions 1 to 4).
 - Builds come from GitHub Releases. The web app links straight to the file for the visitor's system through
   `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>`, with version-free asset names, and to the
   release page for all of them (owner, 2026-12-20).
@@ -81,8 +83,8 @@ No step here departs from a decided section.
 | EL1 The window | `src/electron/` (main, preload, the API, app files), `app://nuocad/`, the guards (navigation, new windows, webviews, permissions, IPC sender), the native menu (app, Edit, Window; developer tools unpackaged), one instance, `bun run electron` and `electron:dev`, `--smoke` and `tests/electron.test.ts` | — | ~3 days / ~0.5 day — **built 2026-12-20** |
 | EL2 Desktop differences | File › Open, Save, Save As, Choose Folder (Also save as) and drag-in checked in the window, fixed where Electron differs; About names the desktop edition; the window title follows the design; links in Help to the browser; the web edition's Help › Download the Desktop App (the visitor's system's file, and all downloads) | EL1 | ~3 days / ~0.5 day — **built 2026-12-20**: the pickers, the microphone, the clipboard and storage are there in the window (the smoke run checks); title and edited mark; closing with unsaved changes asks; licences in a window of their own; Help › Download the Desktop App and About's links |
 | EL3 Compute in main | compute-bridge.md "Electron": `ComputeHost` in main; `compute.run` / progress / cancel and the settings over IPC; tokens kept by main (`safeStorage`), never in the page's storage; the Local provider runs the bridge config's adapters (subprocess, openai-chat) in main; `connect-src` narrowed to the app | EL1 | ~1 week / ~1 day — **built 2026-12-20** (`src/electron/compute.ts`, compute-bridge.md "Electron") |
-| EL4 Packaging and releases | electron-builder; macOS (Apple silicon), Windows x64 and Linux x64 builds, macOS signed and notarized (decisions 1 and 2); version-free asset names; the release workflow builds on each version tag, uploads to a draft release and publishes it once every file is there; the LGPL notices and source archives as the static release has them; `.nuocad` files open the app | EL2 | ~1 week / ~1 day |
-| EL5 Updates | electron-updater from GitHub Releases, installing in place (decision 3): checked at start and daily, downloaded in the background, installed on quit or by Restart to Update; Help › Check for Updates; the app's own notice says what happens | EL4 | ~3 days / ~0.5 day |
+| EL4 Packaging and releases | electron-builder; macOS (Apple silicon), Windows x64 and Linux x64 builds, macOS signed and notarized (decisions 1 and 2); version-free asset names; the release workflow builds on each version tag, uploads to a draft release and publishes it once every file is there; the LGPL notices and source archives as the static release has them; `.nuocad` files open the app | EL2 | ~1 week / ~1 day — **built 2026-12-20** (`scripts/electron-package.ts`, `.github/workflows/release.yml`); macOS signed ad hoc until the owner's Apple secrets are in the repository (decision 2) |
+| EL5 Updates | electron-updater from GitHub Releases, installing in place (decision 3): checked at start and daily, downloaded in the background, installed on quit or by Restart to Update; Help › Check for Updates; the app's own notice says what happens. macOS installs in place only into an app signed with a Developer ID (Squirrel.Mac): an ad hoc build (decision 2, until the secrets are set) says a new version is out and links its download instead | EL4 | ~3 days / ~0.5 day |
 | EL6 Agent link (agent-views V6) | the relay's forwarder split from its HTTP tab routes, so a tab port comes over the fetch stream or IPC; `/mcp` and `/debug` on 127.0.0.1 in main with the bridge's Host check and client credential; the IPC link in the renderer answering through `mcp/dispatch.ts`; Agent access without pairing; the occupied port named and another offered; V9's port file and V10's headless runtime while no window is linked; every forwarded request bounded; checked with Claude Code and Codex, close and reopen | EL1, #69 in `main` | ~1 week / ~1.5 days |
 
 ### EL4 in more detail: hosting and licences
@@ -102,7 +104,33 @@ No step here departs from a decided section.
   electron-builder keeps them, and About links them.
 - **Privacy.** The desktop app talks to GitHub to check for and download updates; the download link sends visitors to
   github.com. nuocad.com's privacy policy says so if it describes the app.
-- Coordinated with the source-offer thread on 2026-12-20; its answer is recorded here when it comes.
+- **Electron's own LGPL libraries.** Electron ships FFmpeg as a library of its own (`libffmpeg.dylib`, `ffmpeg.dll`,
+  `libffmpeg.so`), and Blink holds LGPL files from WebKit and KHTML, so the desktop download conveys their object code
+  too, and the archives' release holds neither. The desktop's `licences.txt` makes a written offer (§6(c)) for FFmpeg's
+  and Chromium's source at the versions its Electron builds them from (decision 5; `electronNotice` in
+  `vite.config.ts`, modelled on nuocad.com's `sourceOffer` from PR #85, whose sibling it becomes once #85 is in
+  `main`).
+- **Which releases count.** The archives' tag is a hash of `licenses/sources.txt`, so several desktop versions share
+  one archives' release, and a library update starts a new one. Every release whose files can still be downloaded
+  keeps its archives' release up, not only the latest. The desktop build never uses `build:distribution`, which would
+  put the archives beside the app (§6(a)) and make each download far bigger.
+- **The release workflow** (`.github/workflows/release.yml`): on a version tag, the package check and one desktop job
+  per system (`macos-15`, `windows-latest`, `ubuntu-latest`, each running `bun run package:desktop --<system>
+  --release`); the publish job, which runs no dependency code, checks that the archives' release is public with every
+  pinned file, uploads the tarball and the desktop files to a draft, and then publishes it as the latest. A re-run
+  replaces a draft's desktop files but never a published release's, and never the tarball. The macOS job holds the
+  signing secrets (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`)
+  while electron-builder runs, which it needs; until they are set it signs ad hoc and warns.
+- **The packaged app** (`scripts/electron-package.ts`): the browser app built with `VITE_EDITION=desktop` (the
+  desktop's `licences.txt`, nuocad.com's legal links) and the main process staged with a `package.json` of their own,
+  so the npm package's dependencies stay out; the `.wasm` files unpacked; Chromium's licences beside the app's, which
+  About links; `.nuocad` files open the app (the system hands the path to the main process, which reads at most
+  512 MiB and gives the page the bytes; the page asks before dropping unsaved changes, as Open does). It runs under
+  Node (`node --import tsx`): electron-builder starts its helpers with the runtime it runs in, and its icon tool hangs
+  under bun.
+- Coordinated with the source-offer thread (PR #85) on 2026-12-20: it agreed with the §6(d) reading, the unpacked
+  WASM and the merge overlap, and raised Electron's LGPL libraries, the privacy policy and the wording, which the owner
+  decided (decisions 5 to 7).
 
 ### EL6 in more detail
 
@@ -139,6 +167,21 @@ Taken by the owner on 2026-12-20:
    with the download link only, and no update check.
 4. **The first release ships without the agent link**: EL1 to EL5 as soon as they work, EL6 (agent views V6) in the
    next version. Not taken: waiting for EL6.
+5. **Electron's own LGPL libraries get a written offer** in the desktop's `licences.txt` (LGPL 2.1 §6(c)): anyone who
+   received the app from GitHub Releases may ask for FFmpeg's and Chromium's complete source at the versions that
+   Electron release uses, at no more than the cost of distribution, for at least three years after the last day a
+   version with that Electron is offered, by writing to the address nuocad.com's offer names. OCCT and PlaneGCS stay
+   with the archives' release (§6(d)). Not taken: the Chromium and FFmpeg source on the release (several GB per
+   Electron version), and pointing at upstream only.
+6. **The desktop app links nuocad.com's legal notice and privacy policy** (Help and About, opened in the browser), and
+   the policy describes the app: the downloads in "Links to GitHub", a section on the desktop app, and from EL5 the
+   update checks (GitHub, Inc. in the USA gets the IP address, the version and the system; Art. 6(1)(f) GDPR, giving
+   security fixes in time; how to turn them off). Drafted in this branch for the owner to review before the first
+   release.
+7. **The release build never shows the developer wording.** The build for GitHub Releases (`--release`,
+   `VITE_DESKTOP_RELEASE=github`) words what is not ported yet for users, as nuocad.com does (PR #85's
+   `VISITOR_WORDING`); a local build keeps the developer wording ("not ported to NuoCAD yet (ledger: …)"). Wired once
+   #85 is in `main`, with a test that the release build bundles the visitor wording.
 
 Also the owner's, the same day: **the newest stable Electron** (above), and **builds come from GitHub Releases, linked
 straight from the web app** (the summary).

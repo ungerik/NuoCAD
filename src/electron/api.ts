@@ -23,7 +23,19 @@ export const CHANNELS = {
   computeCancel: "nuocad:compute.cancel",
   /** renderer ⇄ main: Test Connection. */
   computeCheck: "nuocad:compute.check",
+  /** main → renderer: a design the system asked the app to open (a `.nuocad` file opened with it, EL4). */
+  openFile: "nuocad:open-file",
 } as const;
+
+/** A design the system hands the app (double-clicked, dropped on its icon, Open With). */
+export interface GivenFile {
+  readonly name: string;
+  readonly bytes: Uint8Array;
+}
+
+/** The largest design file the app reads when the system hands it one: a project's largest whole size
+ *  (src/project/container.ts MAX_TOTAL_BYTES). */
+export const MAX_OPEN_BYTES = 512 * 2 ** 20;
 
 /** What the page tells the main process about the compute provider: everything but the token. */
 export interface DesktopComputeConfig {
@@ -77,6 +89,8 @@ export interface DesktopApi {
   /** The open design's name and whether it has changes not saved: the window's title, and on macOS its edited mark. */
   document(name: string, edited: boolean): void;
   readonly compute: DesktopCompute;
+  /** Where the designs the system hands the app go: set before `ready`, which tells the main process to send them. */
+  onOpenFile(open: (file: GivenFile) => void): void;
 }
 
 declare global {

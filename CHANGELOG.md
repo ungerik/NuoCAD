@@ -4,11 +4,12 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
-## Unreleased: the desktop edition (Electron, steps EL1 to EL3) (2026-12-20)
+## Unreleased: the desktop edition (Electron, steps EL1 to EL4) (2026-12-20)
 
-Steps **EL1** to **EL3** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
+Steps **EL1** to **EL4** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
 (macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
-without the agent link). Not a port iteration: no solidcraft commit.
+without the agent link, a written offer for Electron's LGPL libraries, nuocad.com's legal links in the app). Not a port
+iteration: no solidcraft commit.
 
 - **The window (`src/electron/main.ts`):** the browser app's build (`dist/app`) in an Electron 45.8.2 window, served
   from `app://nuocad/`, a standard and secure scheme, so storage, the module worker and WASM behave as on https. Node
@@ -42,6 +43,23 @@ without the agent link). Not a port iteration: no solidcraft commit.
   programs of nuocad-bridge's config file run in the app itself, no bridge, no pairing. The page's policy no longer
   lets it reach web servers. `wireOutput` (`src/compute/bridgeClient.ts`) reads a job's result for the bridge client and
   the desktop alike.
+- **Packaging (EL4, `bun run package:desktop [--mac | --win | --linux] [--dir] [--release]`,
+  `scripts/electron-package.ts`):** electron-builder 26.18.0 makes `NuoCAD-mac-arm64.dmg` and `.zip`,
+  `NuoCAD-win-x64.exe` (NSIS, for the user's account) and `NuoCAD-linux-x64.AppImage`, with the `latest*.yml` files
+  updates will read, from an app staged with its own `package.json` (no npm dependencies inside) and the `.wasm` files
+  unpacked beside `app.asar`. macOS is signed and notarized when the Apple secrets are there, else signed ad hoc;
+  Windows is not signed. The icon comes from the logo (`scripts/gen-brand-icons.sh` now also renders
+  `src/electron/resources/icon.png`).
+- **The release (`.github/workflows/release.yml`):** a version tag also builds the desktop app on macOS, Windows and
+  Linux runners; the release starts as a draft, gets the tarball and every desktop file, and is published as the latest
+  only once the source archives' release its `licences.txt` links is public.
+- **`.nuocad` files open the app:** the system hands the file to the main process (macOS's open-file event, the
+  arguments on Windows and Linux, also to the running app), which reads it and gives the page its bytes; the page asks
+  before dropping unsaved changes, as File › Open does (`openGiven` in `src/ui/file.ts`).
+- **The desktop's notices:** its `licences.txt` names the app as the place that ships the LGPL libraries, adds
+  Electron's licence and a written offer of FFmpeg's and Chromium's source (LGPL 2.1 §6(c)); About links Chromium's
+  licences, and Help and About link nuocad.com's legal notice and privacy policy, whose new section describes the
+  desktop app (`site/privacy/index.html`).
 
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 

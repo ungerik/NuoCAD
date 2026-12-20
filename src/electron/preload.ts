@@ -5,13 +5,18 @@
 
 import { contextBridge, ipcRenderer } from "electron";
 import { version } from "../../package.json";
-import { CHANNELS, MAX_TITLE, type DesktopApi, type JobAnswer, type JobProgress, type TokenState } from "./api.js";
+import { CHANNELS, MAX_TITLE, type DesktopApi, type GivenFile, type JobAnswer, type JobProgress, type TokenState } from "./api.js";
 
 let readySent = false;
 /** The progress listener of each running job. */
 const progress = new Map<string, (p: JobProgress) => void>();
 ipcRenderer.on(CHANNELS.computeProgress, (_e, m: { job?: unknown; progress?: unknown }) => {
   if (typeof m?.job === "string") progress.get(m.job)?.(m.progress as JobProgress);
+});
+/** The page's handler for the designs the system hands the app. */
+let opener: ((file: GivenFile) => void) | null = null;
+ipcRenderer.on(CHANNELS.openFile, (_e, f: { name?: unknown; bytes?: unknown }) => {
+  if (typeof f?.name === "string" && f.bytes instanceof Uint8Array) opener?.({ name: f.name, bytes: f.bytes });
 });
 
 const api: DesktopApi = {
@@ -51,6 +56,9 @@ const api: DesktopApi = {
     check() {
       return ipcRenderer.invoke(CHANNELS.computeCheck) as Promise<JobAnswer>;
     },
+  },
+  onOpenFile(open) {
+    opener = typeof open === "function" ? open : null;
   },
 };
 

@@ -1,14 +1,16 @@
 // The browser app's entry point: the CAD runtime worker and the app mounted on #root, through the package's UI entry
 // as an embedding app mounts it (docs/library.md); then the app's own demo gallery (src/ui/demoCatalog.ts) and, in
-// nuocad.com's release alone (scripts/build-release.sh sets VITE_LEGAL_LINKS), that site's legal notice and privacy
-// note in the Help menu (src/ui/about.ts) and its visitor wording for what is not there yet (src/ui/unported.ts): another
-// host of this build has its own operator and pages, and the package leaves them out too. Vite folds the test into a
-// constant, so no other build bundles either.
+// nuocad.com's release (scripts/build-release.sh sets VITE_LEGAL_LINKS) and the desktop app its operator distributes
+// (VITE_EDITION), that site's legal notice and privacy note in the Help menu (src/ui/about.ts), and in nuocad.com's
+// release its visitor wording for what is not there yet (src/ui/unported.ts): another host of this build has its own
+// operator and pages, and the package leaves them out too. Vite folds the tests into constants, so no other build
+// bundles either.
 
 import { mountNuoCAD } from "../lib/ui.js";
 import { appDemos } from "./demoCatalog";
 import { setDemoCatalog } from "./demos";
-import { NUOCAD_COM, setDesktopDownloads, setLegalLinks } from "./about";
+import { NUOCAD_COM, NUOCAD_COM_ONLINE, setDesktopDownloads, setLegalLinks } from "./about";
+import { openGiven } from "./file";
 import { unsaved, useStore } from "./store";
 import { setUnportedWording } from "./unported";
 import { VISITOR_WORDING } from "./unportedVisitor";
@@ -21,10 +23,13 @@ if (NUOCAD_COM_RELEASE) setUnportedWording(VISITOR_WORDING);
 const runtime = new Worker(new URL("../runtime/worker.ts", import.meta.url), { type: "module" });
 const mounted = mountNuoCAD(document.getElementById("root")!, { runtime });
 setDemoCatalog(appDemos());
-// The desktop edition (src/electron/) is told when the runtime answered or why it did not start.
+// The desktop edition (src/electron/) is told when the runtime answered or why it did not start, and then hands over
+// the designs the system asked it to open.
 // The web edition offers it for download (Help, About).
 const desktop = window.nuocadDesktop;
 if (desktop) {
+  // A design the system hands the app (a .nuocad file opened with it) opens as File › Open's would.
+  desktop.onOpenFile((file) => void openGiven(file));
   void mounted.ready.then(() => desktop.ready(useStore.getState().startError));
   // The window's title names the design and whether it has unsaved changes.
   let shown = "";
@@ -36,4 +41,7 @@ if (desktop) {
   tell();
   useStore.subscribe(tell);
 } else setDesktopDownloads(true);
-if (NUOCAD_COM_RELEASE) setLegalLinks(NUOCAD_COM);
+// The desktop app links them too, on the site: nuocad.com's operator distributes it (docs/plans/2026-12-20-electron-
+// edition.md, decision 6). Its build (scripts/electron-package.ts) sets VITE_EDITION.
+if (import.meta.env.VITE_EDITION === "desktop") desktop && setLegalLinks(NUOCAD_COM_ONLINE);
+else if (NUOCAD_COM_RELEASE) setLegalLinks(NUOCAD_COM);

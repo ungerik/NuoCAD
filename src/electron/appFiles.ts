@@ -109,13 +109,22 @@ export function opensOutside(url: string): boolean {
   }
 }
 
-/** Whether a link the page opens shows in a window of the app's own: a text file of the app (its licences.txt), shown
- *  without scripts and without the preload. */
+/** Chromium's licences, which the packaged app carries beside its own (scripts/electron-package.ts) and About links. */
+export const CHROMIUM_LICENCES = "LICENSES.chromium.html";
+
+/** Whether a link the page opens shows in a window of the app's own: a text file of the app (its licences.txt), or
+ *  Chromium's licences page, shown without scripts and without the preload. */
 export function opensInWindow(url: string): boolean {
   try {
     const u = new URL(url);
-    return u.protocol === `${APP_SCHEME}:` && u.host === APP_HOST && u.pathname.endsWith(".txt");
+    return u.protocol === `${APP_SCHEME}:` && u.host === APP_HOST && (u.pathname.endsWith(".txt") || u.pathname === `/${CHROMIUM_LICENCES}`);
   } catch {
     return false;
   }
+}
+
+/** The designs a start names: the arguments that are `.nuocad` files (Windows and Linux open a file with the app by
+ *  passing its path), resolved against the directory the start came from. Flags and anything else are left out. */
+export function designPaths(args: readonly string[], cwd: string): string[] {
+  return args.filter((a) => !a.startsWith("-") && /\.nuocad$/i.test(a)).map((a) => path.resolve(cwd, a));
 }

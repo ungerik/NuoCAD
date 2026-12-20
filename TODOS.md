@@ -11,14 +11,19 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `docs/plans/2026-12-20-electron-edition.md`. EL1 (the window: `src/electron/`, `app://nuocad/`, the
   guards, `--smoke`), EL2 (title, closing with unsaved changes, the download link) and EL3 (compute and the HF
-  token in the main process, This computer running bridge.json's programs) built 2026-12-20. Left for the first
-  release: EL4 (electron-builder, macOS Apple silicon signed and
-  notarized, Windows x64 and Linux x64 unsigned, version-free asset names on a draft release published once complete),
-  EL5 (electron-updater, installing in place). Next release: EL6, the agent link (agent views V6).
+  token in the main process, This computer running bridge.json's programs) and EL4 (`bun run package:desktop`, the
+  release workflow's desktop jobs and draft-then-publish, `.nuocad` files opening the app, the desktop's notices with
+  the written offer for Electron's LGPL libraries, nuocad.com's legal links) built 2026-12-20. Left for the first
+  release: EL5 (electron-updater, installing in place, and the policy's paragraph on update checks); the owner's Apple
+  secrets (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) for a
+  signed, notarized macOS build; review of the privacy policy's desktop section. Once PR #85 is in `main`: the release
+  build's visitor wording (decision 7, with its test) and `electronNotice` as a sibling of `sourceOffer`. Next
+  release: EL6, the agent link (agent views V6).
 - **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
   local agent in without `nuocad-bridge`.
 - **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's
-  decisions 1 to 4), and asked for the newest stable Electron (45.8.2) and downloads straight from GitHub Releases.
+  decisions 1 to 4), the notices, legal links and wording the same day (decisions 5 to 7), and asked for the newest
+  stable Electron (45.8.2) and downloads straight from GitHub Releases.
   EL6 waits for PR #69 (agent views V5, V7 to V10) in `main`. macOS signing needs the owner's Apple Developer ID and
   its secrets in the repository.
 - **Effort:** human ~4 weeks / CC ~4.5 days, per the plan's table. **Priority:** P1. **Depends on:** nothing for EL1 to

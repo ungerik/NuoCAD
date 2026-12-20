@@ -218,6 +218,8 @@ Every plan is listed in [docs/plans/README.md](docs/plans/README.md).
 bun install --frozen-lockfile   # pinned dependencies (tsc, ajv, tsx, vite, React, three, replicad, planegcs, fflate, MCP SDK)
 bun run dev                     # launch the browser CAD app at http://localhost:5173
 bun run build:lib               # build the embeddable `nuocad` package and the `nuocad-mcp` and `nuocad-bridge` CLIs into dist/lib and dist/types
+bun run electron                # build and open the desktop app (Electron); electron:dev opens it on the dev server
+bun run package:desktop         # package the desktop app for this system into dist/desktop (--mac, --win, --linux, --dir)
 bun run check                   # type-check src/, spec/, tests/, and scripts/
 bun run test                    # run vitest (oracle cases, sketch/kernel/solver/runtime/UI tests, recorded sessions)
 scripts/test.sh                 # run all checks: tsc, vitest, app build, doc checks, and negative fixtures (no cargo, no network)
@@ -317,7 +319,9 @@ For browser distribution, run `bun run build:distribution` (requires network acc
 the entire `dist/app` directory, including `licences.txt` and `sources/`. The offline `bun run build`
 is for local testing and omits the source archives. nuocad.com itself offers them as a GitHub release
 that its `licences.txt` links, together with a written offer of the same source, valid for at least three years
-([docs/deploy.md](docs/deploy.md)). Hosts that bundle the library's peers must
+([docs/deploy.md](docs/deploy.md)). The desktop app, whose downloads sit on the same repository's releases, links the
+same archives; its `licences.txt` adds Electron's licence and a written offer of the source of Electron's own LGPL
+libraries. Hosts that bundle the library's peers must
 provide notices and sources for the versions they ship.
 
 - Upstream and third-party notices: [NOTICE](NOTICE)

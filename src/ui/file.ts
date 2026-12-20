@@ -270,6 +270,14 @@ export async function openDesign(): Promise<boolean> {
   return picked ? openFile(picked) : false;
 }
 
+/** Opens a file handed over from outside the page (the desktop app's `.nuocad` files opened with it): asks first, as
+ *  Open… does, when the design has unsaved changes. Save then asks where, as for a file without a handle. */
+export async function openGiven(file: PickedFile): Promise<boolean> {
+  if (useStore.getState().replay) return useStore.getState().say(`Open: ${REPLAYING}`, true), false;
+  if (!(await dropChanges("Open"))) return false;
+  return openFile({ name: file.name, bytes: file.bytes });
+}
+
 /** Opens a picked file: a project, or a bare log. */
 export async function openFile(file: PickedFile): Promise<boolean> {
   const s = useStore.getState();

@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "vite";
 import { describe, expect, it } from "vitest";
-import { appFile, CONTENT_SECURITY_POLICY, contentType, isAppUrl, opensInWindow, opensOutside } from "../src/electron/appFiles.js";
+import { appFile, CONTENT_SECURITY_POLICY, contentType, designPaths, isAppUrl, opensInWindow, opensOutside } from "../src/electron/appFiles.js";
+import { electronNotice, lgplSources } from "../vite.config.js";
 import { desktop, desktopDownload, downloadUrl, visitorSystem } from "../src/ui/desktop.js";
 import type { DesktopApi } from "../src/electron/api.js";
 
@@ -59,7 +60,19 @@ describe("app files", () => {
     for (const url of ["file:///etc/passwd", "javascript:alert(1)", "smb://host/share", "x-apple.systempreferences:", "app://nuocad/"]) expect(opensOutside(url), url).toBe(false);
     // The licences open in a window of the app's own; its pages and other origins' files do not.
     expect(opensInWindow("app://nuocad/licences.txt")).toBe(true);
-    for (const url of ["app://nuocad/index.html", "app://other/licences.txt", "https://nuocad.com/licences.txt"]) expect(opensInWindow(url), url).toBe(false);
+    expect(opensInWindow("app://nuocad/LICENSES.chromium.html")).toBe(true);
+    for (const url of ["app://nuocad/index.html", "app://other/licences.txt", "https://nuocad.com/licences.txt", "app://nuocad/assets/LICENSES.chromium.html"]) expect(opensInWindow(url), url).toBe(false);
+  });
+
+  // Value: protects=a .nuocad file opened with the app on Windows or Linux reaches the page, resolved where the start
+  // came from, while Electron's own arguments, flags and other files do not; fails_when=the filter takes a flag or
+  // another extension, or a relative path is left relative; why_new=EL4's file association; seam=none.
+  it("takes the .nuocad files a start names, and nothing else", () => {
+    const cwd = path.resolve("/home/ada/designs");
+    expect(designPaths(["dist/electron/main.js", "--smoke", "bracket.nuocad", "/tmp/Plate.NUOCAD", "notes.txt", "--open=x.nuocad", "-psn_0_1234"], cwd)).toEqual([
+      path.join(cwd, "bracket.nuocad"),
+      path.resolve("/tmp/Plate.NUOCAD"),
+    ]);
   });
 
   it("lets scripts come from the app only, and compiles WASM without eval", () => {
@@ -69,6 +82,28 @@ describe("app files", () => {
     expect(CONTENT_SECURITY_POLICY).toContain("frame-ancestors 'none'");
     // Compute runs in the main process: the page reaches no web server.
     expect(CONTENT_SECURITY_POLICY).not.toMatch(/https:/);
+  });
+});
+
+describe("the desktop app's notices", () => {
+  // Value: protects=the desktop's licences.txt names the app as the place that ships the LGPL libraries, keeps the one
+  // archive text nuocad.com's has, and carries Electron's licence and the written offer for Electron's own LGPL parts
+  // with the version and the contact; fails_when=the wording forks, or the offer loses its version, term or address;
+  // why_new=EL4 (decision 5); seam=vite.config.ts; no_claim=the legal reading itself.
+  it("names the app as the place, and offers Electron's LGPL source in writing", () => {
+    const sources = "planegcs 66aa https://example.invalid/p\n";
+    const web = lgplSources(sources).split("\n");
+    const app = lgplSources(sources, { place: "this app" }).split("\n");
+    expect(app[0]).toBe(web[0]!.replace("as nuocad.com ships", "as this app ships"));
+    expect(app.slice(1)).toEqual(web.slice(1));
+    const notice = electronNotice("Copyright (c) Electron contributors\n…\n", "45.8.2").replace(/[ \n]+/g, " ");
+    expect(notice).toContain("Copyright (c) Electron contributors");
+    expect(notice).toContain("LICENSES.chromium.html");
+    expect(notice).toMatch(/Written offer of source \(LGPL 2\.1, section 6\(c\)\)/);
+    expect(notice).toContain("source code of FFmpeg and Chromium");
+    expect(notice).toContain("are in the Electron 45.8.2 it contains");
+    expect(notice).toContain("at least three years after");
+    expect(notice).toContain("contact@unger.software and name Electron 45.8.2.");
   });
 });
 

@@ -34,6 +34,7 @@ const api: DesktopApi = {
     cancel: (job) => void fake.cancelled.push(job),
     check: async () => ({ ok: true, output: "This computer runs: aero (aero.*): ready." }),
   },
+  onOpenFile: () => undefined,
 };
 
 const data = new Map<string, string>();
