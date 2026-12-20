@@ -4084,7 +4084,8 @@ export class PilotCadOps implements CadOps {
     // (decision 41): its steps can change, but a new one would land outside every component, owned by a step the
     // delete takes once nothing uses it.
     const ownerComp = ownComp ?? this.stepComponentOf(stepId);
-    if (ownerComp !== ROOT_COMPONENT && !this.state.components.has(ownerComp)) {
+    const ownerGone = ownerComp !== ROOT_COMPONENT && !this.state.components.has(ownerComp);
+    if (ownerGone) {
       const adds = built.value.filter((g) => {
         const id = before[g.local];
         const cur = this.folded.steps.find((s) => s.stepId === id && s.owner === stepId && s.local === g.local);
@@ -4121,8 +4122,9 @@ export class PilotCadOps implements CadOps {
           const live = id !== undefined ? this.state.steps.find((s) => s.stepId === id && s.status !== "retracted") : undefined;
           const current = live ? this.folded.steps.find((s) => s.stepId === id) : undefined;
           // A step of NuoCAD's own builder that now lands in another component (its part made again, or the import
-          // flattened) is made again there: an amend cannot move a step.
-          const moved = !def.extension && current !== undefined && (current.component ?? ROOT_COMPONENT) !== into;
+          // flattened) is made again there: an amend cannot move a step. An owner a component delete kept (decision 41)
+          // changes its steps where they are, in the deleted component: made again, they would lose what uses them.
+          const moved = !ownerGone && !def.extension && current !== undefined && (current.component ?? ROOT_COMPONENT) !== into;
           if (current && current.command === g.command && !moved) {
             const landed = landedBefore.get(g.local);
             // `activate` is session state, never amended; a placement the user changed since stays theirs.
