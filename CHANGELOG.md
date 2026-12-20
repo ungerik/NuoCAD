@@ -30,6 +30,8 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
   face it bounds (`open:f1`, `open:f1#2`), no longer by position (`edge:<k>`, which a reference refuses), so Patch
   closes an imported tube's rims, Stitch sews it into a solid and Thicken grows it; a surface tool takes an imported
   face by its role (`f1`). `tests/surface-step.test.ts` and the recorded session `tests/sessions/surface-step`.
+- **Fixed in review:** `surface.match` replays a step without an order as g1, the only order built, and has its own
+  timeline icon; a surface tool's amend is built once on trial before it lands, as its first landing is.
 - **Tests and sessions:** `tests/fair.test.ts` (upstream's fairing oracles), `tests/surface-fair.test.ts`,
   `tests/surface-match.test.ts` (upstream's skirt and cylinder at g1), the recorded sessions
   `tests/sessions/surface-fair` and `tests/sessions/surface-match`, the demo `demos/fairing-and-matching` (Surface
@@ -62,6 +64,10 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
 - **Kernel:** `faceInside` now picks a point clear of the face's edges, so an L-shaped face resolves to one face.
 - **References:** a ruled strip `ruled(<edge>)`, a blend `blend`, a boundary `boundary` with edges `boundary|side:<curve>`
   or `boundary|u1`, a round `blend(<a's face>|<b's face>)`, a bevel `chamfer(…)`.
+- **Fixed in review:** a flat boundary patch or network whose side is several curves drawn against the loop kept every
+  curve (OCCT's wire builder skipped one that did not meet the wire yet), and a boundary refuses a face OCCT's checker
+  finds broken (`tests/sessions/extend-and-boundary-fixes`). An amend of a surface fillet or chamfer that keeps a
+  side's body, or that moves `trim` to or from none, no longer refuses itself.
 - **Tests and sessions:** `tests/surface-shape.test.ts` (upstream's oracle areas), the recorded session
   `tests/sessions/surface-shape`, the demo `demos/shaping-between-bodies` (Surface modeling).
 
@@ -90,6 +96,9 @@ slice **T5** of `docs/plans/2026-12-07-surfaces.md` (surface quality).
   mitre fails there. A path that bends tighter than the profile reaches from it is refused.
 - **References:** faces `side:<curve>` (one face per path curve, numbered by position), `start`, `end`; a surface's
   open edges `<face>|start`, `|end`, `|rim`.
+- **Fixed in review:** sweep and loft sheets name their open edges by role (`start`, `end`, `rim`, `rim#2`), not by
+  position, so a reference survives an amend. A loft records each section's pick as the curves of its region, so an
+  earlier edit that makes another region larger no longer moves the loft to it (`tests/sessions/loft-picks`).
 - **Tests and sessions:** `tests/sweep-loft.test.ts` (closed-form volumes and areas), the recorded session
   `tests/sessions/sweep-loft`, the demo `demos/sweeping-and-lofting` (Solid modeling).
 
@@ -132,6 +141,10 @@ slice **T3** of `docs/plans/2026-12-07-surfaces.md` (revolve, loft and sweep, ea
     by name.
 - **References:** the three commands' faces and edges are referenceable by role (a cut edge `trim:<face>`, a strip
   `extend:<edge>`, a rebuilt edge `untrim:<face>`).
+- **Fixed in review:** a mutual trim without stitch names each wall's edges by its own body, so extending the second
+  wall's cut edge no longer grows the first. An extension of one sheet of a body of several keeps the others; a
+  tangent or curvature extension of a closed rim goes all the way round (it spanned 15/16 of it); an edge along part
+  of a side of its face grows as a trimmed edge, not the whole side (`tests/sessions/extend-and-boundary-fixes`).
 - **Tests and sessions:** `tests/surface-edit.test.ts` (upstream's oracle areas), the recorded session
   `tests/sessions/surface-edit`, the demo `demos/trimming-surfaces` (Surface modeling).
 
@@ -155,6 +168,8 @@ once STEP import was on main: see T5.
   role (`NAMED_STEPS`), and can be renamed, amended, rebound and retracted as fillet edges can.
 - **Thicken:** the curvature check samples a trimmed face inside its trim loops only, so a patch fill thickens. A
   join's refusal of a surface operand names Stitch beside Thicken.
+- **Fixed in review:** an unstitch names an edge it opens `open:<face>` on each side, so a pick of the remaining
+  body's edge no longer edits the taken body (`tests/sessions/unstitch-edge-picks`).
 - **Tests and sessions:** `tests/surface-tools.test.ts`, the recorded session `tests/sessions/surface-tools`, the demo
   `demos/closing-a-shell` (Surface modeling).
 

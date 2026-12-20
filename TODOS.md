@@ -254,8 +254,6 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **Done (2026-12-20), slice T1 (the import tools; S3 to S6 were reordered into slices T1 to T5):** `surface.stitch`,
   `surface.unstitch`, `surface.reverse_normal`, `surface.offset` and `surface.patch`, faces and edges named
   `{step, role}`; the roles of every surface step are referenceable now (`NAMED_STEPS`). **Left:**
-  - An unstitch's step names the edges along the cut twice (once on the sheet taken out, once on the rest), and a
-    reference to that role finds the sheet's; the rest's edge is still named by the step before the unstitch.
   - OCCT's filling fits a g1 patch on a square loop with a dip at the rim and a point fill with a sharp spot near
     its point, where upstream's fill_loop fits a fair grid; Thicken of such a fill is slow (half a minute) and its
     volume off. Porting fill_loop would fix both.
@@ -315,6 +313,31 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   - No dialogs yet for fair and match.
   - The timeline shows a law extension with the plain extend icon: upstream's `extend_law` drawing is under its brand
     licence and not vendored, so it waits for a drawing of NuoCAD's own.
+- **Found in the ship review of slices T1 to T5 (2026-12-20), not fixed:** none of these fails a test or builds a
+  wrong shape that reports ok; each is worth a look when its command is next touched.
+  - Trim, boundary and loft curves don't follow a split of the sketch curve they name; a split leaves the step on the
+    old curve id.
+  - Untested state-matrix cells: retract and rebind of a reference to a surface tool's role and to a revolve's role.
+  - A WASM trap inside `surfaceCornerShapes` and `pipeSweep` is swallowed (the caller sees a plain refusal), and
+    `surface.match` keeps building its other crownings after one.
+  - Loft walls are named `face:<k>` when the first section is a point, a circle or a mismatched chain, and an arch
+    gets two start caps of the same role; a sweep of open and closed curves together names the closed one's seam
+    `side:c1|rim`.
+  - A revolve amend accepts references to later steps; a patch amend doesn't convert continuity entries named by
+    index; replay doesn't check an extend's `mode`; `surface.boundary` ignores `samples`.
+  - Mesh bodies reach the new surface operations through direct casts rather than `brep()`, so a mesh operand fails
+    with OCCT's error, not a refusal by name.
+  - OCCT handles leak in several surface kernel paths (temporaries not freed on the error path).
+  - `measure().closed` now reads a sewn shell's closure, not only a solid's; callers that read it as "is a solid"
+    should be checked.
+  - `surface.match`: a far side that should leave along a tangent may leave the wrong way round (not reproduced);
+    match and fair run on the main thread and can stall the app for a second or more.
+  - `revolveSpan` with `angle2` is untested against upstream's numbers, and the revolve roles are not in the
+    references docs.
+  - Tests: the icons test passes when an ICON entry is missing and reads icon folders by paths relative to the
+    working directory; the match tangent check assumes evenly spaced samples; a Value comment in
+    `tests/surface-shape.test.ts` sits above the wrong test; the groove test is slow; no session amends a surface
+    fillet's `trim`; `component.move_features` clash guards are untested.
 
 ## P1 — Clearance, interference and requirements checked on replay (the plan)
 
