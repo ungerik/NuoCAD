@@ -1,0 +1,11 @@
+{
+  "marketplaceEntry": {
+    "name": "nuocad",
+    "source": { "source": "local", "path": "./plugins/nuocad" },
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_USE" },
+    "category": "Developer Tools"
+  },
+  "packageScripts": {
+    "test:nuocad": "node tests/nuocad/run.mjs"
+  }
+}

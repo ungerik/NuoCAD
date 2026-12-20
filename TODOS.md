@@ -295,7 +295,7 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 
 - **What:** `docs/plans/2026-12-20-agent-plugin.md`. G1 is built (2026-12-20): `plugins/nuocad/` with manifests for
   Claude Code, Codex and Antigravity, the repository as their marketplace, a launcher that starts `nuocad-mcp`
-  (`NUOCAD_MCP`, else the pinned release through npx) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
+  (`NUOCAD_MCP`, else the runtime its lockfile pins, installed on the first start) in the project folder (`NUOCAD_WORKSPACE`, else the harness's),
   and the skills `design-part` and `verify-design`, whose worked examples `tests/agent-plugin.test.ts` runs through
   the launcher. Left: G2 (the first release tag, so the plugin works without a checkout), G3 (exports written to disk
   by `nuocad-mcp`, MCP roots as the file root), G4 (the open tab, through agent views V10), G5 (a hand-off skill,
@@ -307,7 +307,10 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   NuoCAD is not listed for now (the plan's decision 3). Preparing means: a lockfile for what the launcher installs
   (Anthropic's directory needs a licence of any kind, exact pins and a lockfile), a skills-only variant (OpenAI's
   directory lists local servers as skills only), and for `openai/community-plugins`, which takes contributions under
-  OpenAI's CLA and Apache-2.0, a test suite and the plugin folder's licence, still the owner's choice.
+  OpenAI's CLA and Apache-2.0, a test suite and the plugin folder's licence, still the owner's choice. Prepared
+  2026-12-20 (`listings/README.md`): the lockfile install, the community-plugins suite and rehearsal script, the
+  OpenAI desktop ZIP. Left for the owner per listing: the plugin folder's licence and the CLA (community-plugins),
+  allowlisting and a verified identity (OpenAI), the portal's Validate and submit (Anthropic).
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)

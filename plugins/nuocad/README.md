@@ -25,16 +25,52 @@ What it contains:
 Start a new session afterwards. The skills appear as `nuocad:design-part` and `nuocad:verify-design` (in Codex as
 `$design-part` and `$verify-design`).
 
+## First prompt
+
+> Use design-part to model a 60 × 40 × 5 mm mounting plate with four 3.4 mm holes 5 mm from each corner, then show
+> it from the top.
+
+It changes nothing on disk: the design lives in the server's memory until the agent is asked to save it, and then
+only as a `.nuocad` file in the folder under "Where files go".
+
+## Prerequisites
+
+- Node.js 20 or newer, with its npm (the launcher uses the npm beside `node`, else the one on `PATH`).
+- Network access to registry.npmjs.org and github.com on the first start, to install the runtime. None afterwards.
+- No account, no API key, no NuoCAD installation, no browser.
+
+## Authentication
+
+None. The plugin asks for no credentials and stores none.
+
 ## What it runs and fetches
 
-- **On start:** `node bin/nuocad-mcp.mjs`, the launcher in this folder. It runs `npx`, which downloads and caches:
+- **On start:** `node bin/nuocad-mcp.mjs`, the launcher in this folder. It runs `nuocad-mcp` from the runtime that
+  `package.json` and `package-lock.json` in this folder pin, every package at an exact version with its sha512.
+- **The first start** installs that runtime, once: `npm ci --ignore-scripts` (no package's install scripts run) into
+  a cache folder outside the plugin, about 90 MB on disk. npm downloads:
   - NuoCAD's release tarball for the plugin's version, from GitHub
     (`https://github.com/ungerik/NuoCAD/releases/download/v0.1.0/nuocad-0.1.0.tgz`);
-  - `@modelcontextprotocol/sdk` 1.32.2 from npm;
-  - the npm packages NuoCAD depends on, among them replicad and its OpenCASCADE WebAssembly (about 23 MB) and
-    planegcs.
+  - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (about
+    23 MB), planegcs, and the packages they depend on, 104 in all.
+
+  The cache folder is `NUOCAD_CACHE` when set, else `~/Library/Caches/nuocad` (macOS), `%LOCALAPPDATA%\nuocad\Cache`
+  (Windows) or `~/.cache/nuocad` (elsewhere). Each lockfile gets its own `runtime-<version>-<hash>` folder there; an
+  old one can be deleted at any time.
 - **While it runs:** nothing over the network. The design stays on the machine; files are read and written only in
-  the folder below.
+  the folder below. `PRIVACY.md` says the same as a privacy notice.
+
+## When something fails
+
+- **The first start cannot install the runtime** (offline, a proxy, npm missing): the server does not start, the
+  harness lists it as failed, and stderr says why, for example "npm ci failed (1); the plugin needs network access
+  to registry.npmjs.org and github.com once". Nothing half-installed is kept; the next start tries again.
+- **`NUOCAD_WORKSPACE` names no folder:** the launcher exits with code 2 and says so on stderr, before starting
+  anything.
+- **A command the server refuses** (unknown id, wrong params, a stale revision): the reply carries a code, a fix and
+  "nothing was changed"; the design is as it was.
+- **An export while a requirement fails:** refused with `Disabled` until the design is
+  fixed or the agent is told to proceed (`proceed: true`).
 
 ## Running it from a checkout
 

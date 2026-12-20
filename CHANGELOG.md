@@ -13,16 +13,24 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
   (`.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`). `claude plugin validate` and
   `agy plugin validate` pass.
 - **Its server is `nuocad-mcp`**, started by a launcher (`bin/nuocad-mcp.mjs`): `NUOCAD_MCP` when set (a checkout's
-  `src/lib/nuocad-mcp.ts` runs under bun), else the release of the plugin's version through npx, with the MCP SDK
-  beside it. Files are opened and saved in `NUOCAD_WORKSPACE`, else the folder the harness started in, never in the
-  plugin's own folder. With `v0.1.0` released, the plugin runs without a checkout: the launcher's npx command was
-  checked against the release tarball with an empty npm cache (NuoCAD's dependencies installed, a box built and
-  measured).
+  `src/lib/nuocad-mcp.ts` runs under bun), else the runtime the plugin's `package.json` and `package-lock.json` pin:
+  the release of the plugin's version and its 103 npm packages, each at an exact version with its sha512, installed
+  on the first start with `npm ci --ignore-scripts` into a cache folder outside the plugin
+  (`scripts/plugin-runtime-lock.sh` writes the lockfile after a release). Files are opened and saved in
+  `NUOCAD_WORKSPACE`, else the folder the harness started in, never in the plugin's own folder. With `v0.1.0`
+  released, the plugin runs without a checkout: the first start was checked against the release with empty caches.
 - **Two skills, `design-part` and `verify-design`**, each with a worked example that `tests/agent-plugin.test.ts`
   runs call by call through the launcher: a filleted plate whose holes sit on a sketch on its top face and follow it
   when the plate is made thicker, and a clearance requirement that fails after a change and stops the mesh export.
   Writing them showed two things an agent must know: a batch moves the revision by one per step, and a hole placed at
   a world `position` breaks (`steps_broke`) when its face moves, where one on a face sketch follows.
+- **Listings prepared, none submitted** (step G6, decision 3): `listings/README.md` says what each directory needs
+  and what is left for the owner. Anthropic's directory holds even a pinned npx launcher for a reviewer, so the
+  launcher now installs from the lockfile (above). `listings/community-plugins/` holds a `test:nuocad` suite in plain
+  `node --test` (end to end: the first-start install into an empty cache and both worked examples), its CI workflow
+  and its marketplace entry; `scripts/listing-community-plugins.sh` runs them with that repository's own checks in a
+  fresh clone. `scripts/listing-openai-zip.sh` builds the desktop-only ZIP for OpenAI's directory, with the runtime
+  bundled. `plugins/nuocad/PRIVACY.md` states what the plugin sends: nothing, after the first start's npm install.
 
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 

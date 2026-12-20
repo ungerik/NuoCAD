@@ -22,15 +22,16 @@ const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
 const json = (rel: string): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(ROOT, rel), "utf8")) as Record<string, unknown>;
 
 interface Launcher {
-  NUOCAD_VERSION: string;
-  MCP_SDK: string;
-  releaseTarball(version: string): string;
+  SERVER_ENTRY: string;
+  cacheRoot(o: { env: Record<string, string | undefined>; platform: string; home: string }): string;
+  runtimeDir(o: { pluginRoot: string; cache: string }): string;
   resolveWorkspace(o: { env: Record<string, string | undefined>; cwd: string; pluginRoot: string; home: string }):
     | { ok: true; dir: string; from: string; note?: string }
     | { ok: false; error: string };
-  resolveServer(o: { env: Record<string, string | undefined>; args: string[]; platform: string; nodePath: string }):
-    | { ok: true; command: string; args: string[]; from: string; shell?: boolean }
+  resolveServer(o: { env: Record<string, string | undefined>; args: string[]; platform: string; nodePath: string; pluginRoot: string; cache: string }):
+    | { ok: true; command: string; args: string[]; from: string; install?: string }
     | { ok: false; error: string };
+  installRuntime(o: { pluginRoot: string; dir: string; npm: { command: string; shell?: boolean } }): Promise<string | null>;
 }
 const launcher = (await import(LAUNCHER)) as Launcher;
 
@@ -58,7 +59,7 @@ describe("the plugin's manifests", () => {
   // Value: protects=what a harness reads to install the plugin: three manifests, two marketplace files and three MCP
   // configurations name the same plugin, version and licence as package.json, point at files that exist, and pin the
   // launcher to the package's version and the exact MCP SDK it is tested with; fails_when=a release bumps package.json but not the plugin
-  // (npx would fetch an older or missing tarball), a path in a manifest is renamed, or the licence changes in one
+  // (the launcher would install an older tarball), a path in a manifest is renamed, or the licence changes in one
   // place only; why_new=the plugin is new; seam=the JSON files; no_claim=that Claude Code or Codex accept the files
   // (`claude plugin validate` and `agy plugin validate`, run by hand, plan "Testing").
   it("agree with package.json and with each other", () => {
@@ -69,10 +70,7 @@ describe("the plugin's manifests", () => {
     for (const icon of [claude["icon"], (codex["interface"] as Record<string, string>)["logo"], antigravity["logo"]]) {
       expect(fs.existsSync(path.join(PLUGIN, icon as string)), String(icon)).toBe(true);
     }
-    expect(launcher.NUOCAD_VERSION).toBe(pkg.version);
-    expect(launcher.MCP_SDK).toBe(`@modelcontextprotocol/sdk@${pkg.devDependencies["@modelcontextprotocol/sdk"]}`);
-    expect(launcher.MCP_SDK).toMatch(/@\d+\.\d+\.\d+$/); // exact: Anthropic's directory refuses a range
-    expect(launcher.releaseTarball("1.2.3")).toBe("https://github.com/ungerik/NuoCAD/releases/download/v1.2.3/nuocad-1.2.3.tgz");
+    expect(path.join("node_modules", "nuocad", (pkg as unknown as { bin: Record<string, string> }).bin["nuocad-mcp"]!)).toBe(launcher.SERVER_ENTRY);
 
     const claudeMarket = json(".claude-plugin/marketplace.json") as { name: string; plugins: { name: string; version: string; source: string }[] };
     expect(claudeMarket.plugins).toEqual([expect.objectContaining({ name: "nuocad", version: pkg.version, source: "./plugins/nuocad" })]);
@@ -87,6 +85,38 @@ describe("the plugin's manifests", () => {
     expect(json("plugins/nuocad/mcp_config.json")).toEqual({ mcpServers: { nuocad: { command: "node", args: ["bin/nuocad-mcp.mjs"] } } });
     expect(codex["skills"]).toBe("./skills/");
     expect(fs.readFileSync(path.join(PLUGIN, "LICENSE"), "utf8")).toBe(fs.readFileSync(path.join(ROOT, "LICENSE"), "utf8"));
+  });
+
+  // Value: protects=what the launcher installs: the plugin's package.json names NuoCAD's release tarball of this
+  // version and the exact MCP SDK, replicad, OpenCascade and planegcs this checkout tests with, and its lockfile pins
+  // every package with an sha512 from the npm registry or NuoCAD's own release, matching package.json (npm ci refuses
+  // a lockfile that does not); fails_when=a release bumps package.json but the lockfile is not written again
+  // (scripts/plugin-runtime-lock.sh), a dependency is bumped in the repo only, or a package comes from anywhere else;
+  // why_new=the lockfile replaced npx for Anthropic's directory (plan, step G6); seam=the two JSON files; no_claim=that
+  // the tarball's bytes match (npm ci checks the sha512 when it installs).
+  it("pins the runtime the launcher installs", () => {
+    const runtime = json("plugins/nuocad/package.json") as { version: string; license: string; private: boolean; dependencies: Record<string, string> };
+    const installed = (name: string): string => (json(`node_modules/${name}/package.json`) as { version: string }).version;
+    const tarball = `https://github.com/ungerik/NuoCAD/releases/download/v${pkg.version}/nuocad-${pkg.version}.tgz`;
+    expect(runtime).toMatchObject({ version: pkg.version, license: pkg.license, private: true });
+    expect(runtime.dependencies).toEqual({
+      "@modelcontextprotocol/sdk": pkg.devDependencies["@modelcontextprotocol/sdk"],
+      "@salusoft89/planegcs": installed("@salusoft89/planegcs"),
+      nuocad: tarball,
+      replicad: installed("replicad"),
+      "replicad-opencascadejs": installed("replicad-opencascadejs"),
+    });
+    const lock = json("plugins/nuocad/package-lock.json") as { lockfileVersion: number; packages: Record<string, { version?: string; resolved?: string; integrity?: string; dependencies?: Record<string, string> }> };
+    expect(lock.lockfileVersion).toBe(3);
+    expect(lock.packages[""]!.dependencies).toEqual(runtime.dependencies);
+    const entries = Object.entries(lock.packages).filter(([k]) => k !== "");
+    expect(entries.length).toBeGreaterThan(50);
+    for (const [name, p] of entries) {
+      expect(p.integrity, name).toMatch(/^sha512-/);
+      expect(p.resolved === tarball || p.resolved?.startsWith("https://registry.npmjs.org/"), `${name} from ${p.resolved}`).toBe(true);
+    }
+    expect(lock.packages["node_modules/nuocad"]).toMatchObject({ version: pkg.version, resolved: tarball });
+    expect(fs.existsSync(path.join(PLUGIN, "node_modules")), "node_modules beside the lockfile").toBe(false);
   });
 
   // Value: protects=the Agent Skills rules a harness enforces: a name of lowercase letters, digits and hyphens equal
@@ -127,28 +157,87 @@ describe("the launcher", () => {
   });
 
   // Value: protects=which server runs: NUOCAD_MCP for a checkout or an installed package (JavaScript under this Node,
-  // TypeScript under bun, anything else run directly), else the pinned release through npx with the MCP SDK beside
-  // it; fails_when=npx is called without the SDK (the server exits asking for it), without --yes (npx waits for a
-  // prompt no one answers on stdio), or a missing NUOCAD_MCP is run anyway; why_new=the launcher is new;
-  // seam=resolveServer.
-  it("runs NUOCAD_MCP, else the pinned release through npx", () => {
+  // TypeScript under bun, anything else run directly), else a runtime bundled in the plugin (the ZIP for OpenAI's
+  // directory), else the runtime the lockfile pins, in a cache folder named after the lockfile's hash, installed first
+  // when it is missing; fails_when=a missing NUOCAD_MCP is run anyway, a changed lockfile reuses an old runtime, or an
+  // installed runtime is installed again; why_new=the lockfile replaced npx (plan, step G6); seam=resolveServer.
+  it("runs NUOCAD_MCP, else a bundled runtime, else the one the lockfile pins", () => {
     const js = path.join(tmp, "nuocad-mcp.js");
     const ts = path.join(tmp, "nuocad-mcp.ts");
     const bin = path.join(tmp, "nuocad-mcp");
     for (const f of [js, ts, bin]) fs.writeFileSync(f, "");
-    const server = (env: Record<string, string | undefined>, platform = "darwin") => launcher.resolveServer({ env, args: ["--tools", "read"], platform, nodePath: "/usr/bin/node" });
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "9.8.7" }));
+    fs.writeFileSync(path.join(plugin, "package-lock.json"), "lock one");
+    const cache = path.join(tmp, "cache");
+    const server = (env: Record<string, string | undefined>, platform = "darwin") =>
+      launcher.resolveServer({ env, args: ["--tools", "read"], platform, nodePath: "/usr/bin/node", pluginRoot: plugin, cache });
     expect(server({ NUOCAD_MCP: js })).toMatchObject({ ok: true, command: "/usr/bin/node", args: [js, "--tools", "read"] });
     expect(server({ NUOCAD_MCP: ts })).toMatchObject({ ok: true, command: "bun", args: [ts, "--tools", "read"] });
     expect(server({ NUOCAD_MCP: bin })).toMatchObject({ ok: true, command: bin, args: ["--tools", "read"] });
     expect(server({ NUOCAD_MCP: path.join(tmp, "nope.js") })).toMatchObject({ ok: false, error: expect.stringContaining("no such file") });
-    expect(server({})).toEqual({
-      ok: true,
-      command: "npx",
-      args: ["--yes", `--package=${launcher.MCP_SDK}`, `--package=${launcher.releaseTarball(pkg.version)}`, "--", "nuocad-mcp", "--tools", "read"],
-      from: `NuoCAD ${pkg.version}'s release`,
-      shell: false,
-    });
-    expect(server({}, "win32")).toMatchObject({ command: "npx.cmd", shell: true });
+
+    const dir = launcher.runtimeDir({ pluginRoot: plugin, cache });
+    expect(path.basename(dir)).toMatch(/^runtime-9\.8\.7-[0-9a-f]{12}$/);
+    const entry = path.join(dir, launcher.SERVER_ENTRY);
+    expect(server({})).toEqual({ ok: true, command: "/usr/bin/node", args: [entry, "--tools", "read"], from: "the runtime the plugin's lockfile pins", install: dir });
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.writeFileSync(entry, "");
+    expect(server({})).toMatchObject({ args: [entry, "--tools", "read"], install: undefined });
+    fs.writeFileSync(path.join(plugin, "package-lock.json"), "lock two");
+    expect(launcher.runtimeDir({ pluginRoot: plugin, cache })).not.toBe(dir);
+
+    const bundled = path.join(plugin, "runtime", launcher.SERVER_ENTRY);
+    fs.mkdirSync(path.dirname(bundled), { recursive: true });
+    fs.writeFileSync(bundled, "");
+    expect(server({})).toMatchObject({ args: [bundled, "--tools", "read"], from: "the runtime bundled in the plugin" });
+    fs.rmSync(path.join(plugin, "runtime"), { recursive: true });
+  });
+
+  // Value: protects=the first start: npm ci runs in a fresh folder with --ignore-scripts and the plugin's two files,
+  // and only a finished install is moved into place, so a failed one leaves nothing a later start would trust;
+  // fails_when=a failed npm leaves a runtime folder behind, the install runs package scripts, or a second start that
+  // lost the race reports an error; why_new=the lockfile install is new (plan, step G6); seam=installRuntime with a
+  // stand-in npm; no_claim=the real npm and network (scripts/listing-community-plugins.sh's integration test runs it).
+  it("installs the runtime once, and only a complete one", async () => {
+    fs.writeFileSync(path.join(plugin, "package.json"), JSON.stringify({ version: "9.8.7" }));
+    fs.writeFileSync(path.join(plugin, "package-lock.json"), "{}");
+    const cache = path.join(tmp, "install-cache");
+    const dir = launcher.runtimeDir({ pluginRoot: plugin, cache });
+    // The stand-in npm records its arguments and lays out the server entry; with FAIL it exits 1 first.
+    const fakeNpm = (fail: boolean) => {
+      const file = path.join(tmp, fail ? "npm-fail.mjs" : "npm-ok.mjs");
+      fs.writeFileSync(file, `#!/usr/bin/env node
+import fs from "node:fs"; import path from "node:path";
+fs.writeFileSync("args.json", JSON.stringify(process.argv.slice(2)));
+${fail ? "process.exit(1);" : ""}
+const entry = ${JSON.stringify(launcher.SERVER_ENTRY)};
+fs.mkdirSync(path.dirname(entry), { recursive: true }); fs.writeFileSync(entry, "");
+`);
+      fs.chmodSync(file, 0o755);
+      return { command: file };
+    };
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: fakeNpm(true) })).toMatch(/npm ci failed/);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(fs.readdirSync(cache)).toEqual([]);
+
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: fakeNpm(false) })).toBeNull();
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "args.json"), "utf8"))).toEqual(expect.arrayContaining(["ci", "--ignore-scripts"]));
+    expect(fs.readFileSync(path.join(dir, "package-lock.json"), "utf8")).toBe("{}");
+    expect(fs.existsSync(path.join(dir, launcher.SERVER_ENTRY))).toBe(true);
+    // A second start that installed at the same time finds the folder taken and uses it.
+    expect(await launcher.installRuntime({ pluginRoot: plugin, dir, npm: fakeNpm(false) })).toBeNull();
+    expect(fs.readdirSync(cache)).toEqual([path.basename(dir)]);
+  });
+
+  // Value: protects=where runtimes go when NUOCAD_CACHE is not set: the platform's cache folder, never the plugin;
+  // fails_when=a platform's path changes or NUOCAD_CACHE is ignored; why_new=the cache is new; seam=cacheRoot.
+  it("keeps runtimes in the platform's cache folder", () => {
+    const home = "/h";
+    expect(launcher.cacheRoot({ env: { NUOCAD_CACHE: "/c" }, platform: "darwin", home })).toBe(path.resolve("/c"));
+    expect(launcher.cacheRoot({ env: {}, platform: "darwin", home })).toBe(path.join("/h", "Library", "Caches", "nuocad"));
+    expect(launcher.cacheRoot({ env: {}, platform: "linux", home })).toBe(path.join("/h", ".cache", "nuocad"));
+    expect(launcher.cacheRoot({ env: { XDG_CACHE_HOME: "/x" }, platform: "linux", home })).toBe(path.join("/x", "nuocad"));
+    expect(launcher.cacheRoot({ env: { LOCALAPPDATA: "/l" }, platform: "win32", home })).toBe(path.join("/l", "nuocad", "Cache"));
   });
 });
 
@@ -162,7 +251,7 @@ describe("the skills' worked examples", () => {
 
   /**
    * A server as Codex starts it: the launcher in the plugin's folder, the project named by NUOCAD_WORKSPACE, the server
-   * from this checkout's source (NUOCAD_MCP) since no release is tagged yet. Each example gets its own, so each starts
+   * from this checkout's source (NUOCAD_MCP), so the examples test the code beside them. Each example gets its own, so each starts
    * from an empty design.
    */
   async function connect(): Promise<Client> {

@@ -54,11 +54,19 @@ three manifests carry the same name, version, description and licence; the test 
 `bin/nuocad-mcp.mjs`, plain Node without dependencies (the plugin folder has no `node_modules`):
 
 - **The server.** It runs `NUOCAD_MCP` when that is set: a `.js` file under Node, a `.ts` file under bun (a checkout's
-  `src/lib/nuocad-mcp.ts`), anything else as a program. Otherwise it runs
-  `npx --yes --package=@modelcontextprotocol/sdk@<exact version> --package=<the release tarball of the pinned version> -- nuocad-mcp`.
-  The SDK is an optional peer of the package, so npx would not install it on its own; its version is the exact one
-  NuoCAD is tested with, since Anthropic's directory refuses a launcher that runs a version range. The pinned version is the
-  plugin's, which the test holds equal to `package.json`'s.
+  `src/lib/nuocad-mcp.ts`), anything else as a program. Else a runtime bundled in the plugin folder
+  (`runtime/node_modules`, which only the ZIP for OpenAI's directory carries). Else the runtime the plugin's own
+  `package.json` and `package-lock.json` pin: the release tarball of the plugin's version, and the MCP SDK, replicad,
+  OpenCascade and planegcs at the exact versions this repository tests with (the SDK is an optional peer of the
+  package, the other three are peers whose ranges npm would otherwise resolve to their newest release). Every one of
+  the 104 packages has its sha512 in the lockfile. The first start installs it with `npm ci --ignore-scripts` into a
+  cache folder named after the lockfile's hash, in a fresh folder renamed into place only when npm succeeded.
+  `scripts/plugin-runtime-lock.sh` writes both files after a release; the test holds them equal to `package.json`'s
+  version and the installed packages.
+- **Why a lockfile and not npx** (changed 2026-12-20, step G6). G1 ran
+  `npx --yes --package=@modelcontextprotocol/sdk@<exact> --package=<release tarball> -- nuocad-mcp`. Anthropic's
+  directory holds even a pinned npx launcher for a reviewer and recommends "a lockfile in the root of the plugin
+  folder that pins every package"; npx also resolved NuoCAD's peers to whatever was newest within their ranges.
 - **The folder.** `nuocad-mcp` opens and saves files in its working directory only. The launcher takes
   `NUOCAD_WORKSPACE`, else its own working directory when that is outside the plugin (Claude Code), else `PWD` when
   that is (Codex starts it inside the plugin), else the home directory with a note on stderr. It never takes the
@@ -73,7 +81,7 @@ three manifests carry the same name, version, description and licence; the test 
 | G3 Files on disk | `nuocad-mcp`'s file tool writes exports to a path (`file.save_mesh`, `sketch.export_dxf`), as the app's Save As does, instead of answering the bytes; MCP roots (the client's folders) as the file root where the client sends them, before the launcher's `PWD` guess | G1 | planned |
 | G4 The open tab | nothing in the plugin: V10 makes `nuocad-mcp` relay to a linked tab. The skills then say how to tell which one the agent is in, and `screenshot`'s `source: "viewport"` | agent views V9, V10 | planned |
 | G5 Exchange and hand-off | a `hand-off` skill: properties (`document.metadata.set`), requirements met, exports; STEP when milestone 4 brings it, which is what the other CAD plugins exchange | STEP export (porting guide milestone 4) | planned |
-| G6 Eval and listings | the eval of the agent-interface plan (stage 4: fixed modelling tasks scored against oracle values) run with the plugin installed; then every listing beyond NuoCAD's own marketplace made ready to submit: a lockfile for what the launcher installs (Anthropic's directory), a skills-only, desktop-only variant (OpenAI's directory), the plugin folder's licence and a test suite for `openai/community-plugins`. Nothing is submitted until the owner says so | G2; decision 3 | planned |
+| G6 Eval and listings | the eval of the agent-interface plan (stage 4: fixed modelling tasks scored against oracle values) run with the plugin installed; then every listing beyond NuoCAD's own marketplace made ready to submit: a lockfile for what the launcher installs (Anthropic's directory), a skills-only, desktop-only variant (OpenAI's directory), the plugin folder's licence and a test suite for `openai/community-plugins`. Nothing is submitted until the owner says so | G2; decision 3 | listings prepared 2026-12-20 (`listings/README.md`): the lockfile, the community-plugins suite and rehearsal script, the OpenAI ZIP; licence of the plugin folder, CLA, allowlisting and identity are the owner's; the eval is planned |
 | G7 Knowledge skills | design.md's router skills, one per knowledge domain, once `knowledge/` exists | the knowledge library | planned |
 
 ## Decisions
@@ -121,8 +129,11 @@ Taken by the owner on 2026-12-20:
 
 - `tests/agent-plugin.test.ts`:
   - the manifests agree with `package.json` and each other;
+  - the runtime's `package.json` and lockfile pin the release and the versions this repository tests with, every
+    package from npm or the release with an sha512;
   - the skills' frontmatter is what a harness loads;
-  - the launcher picks the server and the folder;
+  - the launcher picks the server and the folder, keys the runtime by the lockfile's hash, and keeps only a finished
+    install (a stand-in npm);
   - every command a skill names in backticks is one the server lists;
   - both worked examples run through the launcher over stdio, with their revisions, refs, the plate's volume, the
     saved file and the export refusal checked.
@@ -130,3 +141,11 @@ Taken by the owner on 2026-12-20:
   marketplace) and `agy plugin validate plugins/nuocad`. Antigravity warns that `.mcp.json` is Claude Code's file name;
   that is expected. Codex has no validate command; an install from a local marketplace
   (`codex plugin marketplace add <checkout>`) is the check.
+- `listings/community-plugins/tests/nuocad/`, the suite for `openai/community-plugins` (`node --test`, no
+  dependencies): manifests, README sections, launcher, the lockfile's pins and hosts, no personal paths or secrets,
+  Anthropic's size limits, and end to end the first-start install into an empty cache with both worked examples and
+  two safe failures. `scripts/test.sh` runs it with `NUOCAD_OFFLINE=1`, without the two tests that download.
+- With network, by hand: `scripts/listing-community-plugins.sh` (the suite and the repository's own checks in a fresh
+  clone of `openai/community-plugins`) and `scripts/listing-openai-zip.sh` (the desktop ZIP; unpack it and start
+  `bin/nuocad-mcp.mjs` with npm offline to see it run from the bundled runtime). After a release:
+  `scripts/plugin-runtime-lock.sh` writes the lockfile for the new version.

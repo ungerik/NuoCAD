@@ -7,8 +7,12 @@
 //   1. NUOCAD_MCP: a path to one (a checkout's dist/lib/nuocad-mcp.js after `bun run build:lib`, its source
 //      src/lib/nuocad-mcp.ts, or an installed package's node_modules/.bin/nuocad-mcp). A .js, .mjs or .cjs file runs
 //      under this Node, a .ts file under bun.
-//   2. Else the release this plugin version pins, through npx: NuoCAD's release tarball and the MCP SDK (an optional
-//      peer of the package, so npx would not install it on its own).
+//   2. Else a runtime bundled in the plugin folder, runtime/node_modules (the ZIP for OpenAI's directory carries one;
+//      scripts/listing-openai-zip.sh).
+//   3. Else the runtime the plugin's package-lock.json pins: NuoCAD's release tarball, the MCP SDK, replicad, OpenCascade
+//      and planegcs, every package at an exact version with its sha512. The first start installs it with
+//      `npm ci --ignore-scripts` into a cache folder named after the lockfile's hash (NUOCAD_CACHE, else the
+//      platform's cache folder); later starts, and a new plugin version with the same lockfile, reuse it.
 //
 // Which folder (nuocad-mcp opens and saves files in its working directory only):
 //   1. NUOCAD_WORKSPACE.
@@ -17,25 +21,32 @@
 //      takes PWD, the folder Codex itself was started in, when that is outside the plugin.
 //   3. Else the home directory, and it says so on stderr.
 //
-// Plain Node, no dependencies: it runs from the plugin's folder, which has no node_modules.
+// Plain Node, no dependencies: it runs from the plugin's folder, which has no node_modules. Nothing but the install
+// writes to stdout's place: npm's output goes to stderr, because stdout is the MCP connection.
 
 import { spawn } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** The NuoCAD version this plugin pins: its release tarball is the server npx runs (kept equal to package.json). */
-export const NUOCAD_VERSION = "0.1.0";
-/**
- * The MCP SDK npx installs beside it: the exact version NuoCAD is developed and tested with (package.json's
- * devDependency, inside its peer range). Exact, because a plugin directory refuses a launcher that runs a range.
- */
-export const MCP_SDK = "@modelcontextprotocol/sdk@1.32.2";
+/** Where `nuocad-mcp` sits in an installed runtime (the `bin` of NuoCAD's package.json). */
+export const SERVER_ENTRY = path.join("node_modules", "nuocad", "dist", "lib", "nuocad-mcp.js");
 
-/** The release tarball of a NuoCAD version (.github/workflows/release.yml attaches it to the tag's release). */
-export function releaseTarball(version) {
-  return `https://github.com/ungerik/NuoCAD/releases/download/v${version}/nuocad-${version}.tgz`;
+/** The folder that holds the runtimes the launcher installs. */
+export function cacheRoot({ env, platform, home }) {
+  if (env.NUOCAD_CACHE) return path.resolve(env.NUOCAD_CACHE);
+  if (platform === "darwin") return path.join(home, "Library", "Caches", "nuocad");
+  if (platform === "win32") return path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "nuocad", "Cache");
+  return path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "nuocad");
+}
+
+/** The runtime folder for the plugin's lockfile: `runtime-<version>-<first 12 hex of the lockfile's sha256>`. */
+export function runtimeDir({ pluginRoot, cache }) {
+  const version = JSON.parse(fs.readFileSync(path.join(pluginRoot, "package.json"), "utf8")).version;
+  const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(pluginRoot, "package-lock.json"))).digest("hex");
+  return path.join(cache, `runtime-${version}-${hash.slice(0, 12)}`);
 }
 
 /** Whether `dir` is `root` or inside it. */
@@ -73,8 +84,11 @@ export function resolveWorkspace({ env, cwd, pluginRoot, home }) {
   return { ok: true, dir: home, from: "the home directory", note: "no working folder outside the plugin was given; set NUOCAD_WORKSPACE to choose one" };
 }
 
-/** The command that runs `nuocad-mcp` with `args`. */
-export function resolveServer({ env, args, platform, nodePath }) {
+/**
+ * The command that runs `nuocad-mcp` with `args`. `install` is set when the runtime it names is not there yet:
+ * the folder `installRuntime` must create first.
+ */
+export function resolveServer({ env, args, platform, nodePath, pluginRoot, cache }) {
   const given = env.NUOCAD_MCP;
   if (given) {
     const file = path.resolve(given);
@@ -84,14 +98,58 @@ export function resolveServer({ env, args, platform, nodePath }) {
     if (/\.ts$/.test(file)) return { ok: true, command: platform === "win32" ? "bun.exe" : "bun", args: [file, ...args], from: "NUOCAD_MCP" };
     return { ok: true, command: file, args: [...args], from: "NUOCAD_MCP" };
   }
-  const npx = platform === "win32" ? "npx.cmd" : "npx";
+  const bundled = path.join(pluginRoot, "runtime", SERVER_ENTRY);
+  if (fs.existsSync(bundled)) return { ok: true, command: nodePath, args: [bundled, ...args], from: "the runtime bundled in the plugin" };
+  const dir = runtimeDir({ pluginRoot, cache });
+  const entry = path.join(dir, SERVER_ENTRY);
   return {
     ok: true,
-    command: npx,
-    args: ["--yes", `--package=${MCP_SDK}`, `--package=${releaseTarball(NUOCAD_VERSION)}`, "--", "nuocad-mcp", ...args],
-    from: `NuoCAD ${NUOCAD_VERSION}'s release`,
-    shell: platform === "win32",
+    command: nodePath,
+    args: [entry, ...args],
+    from: "the runtime the plugin's lockfile pins",
+    install: fs.existsSync(entry) ? undefined : dir,
   };
+}
+
+/** The npm that installs the runtime: the one beside this Node when there is one, else npm on PATH. */
+export function npmCommand({ nodePath, platform }) {
+  const beside = path.join(path.dirname(nodePath), platform === "win32" ? "npm.cmd" : "npm");
+  const command = fs.existsSync(beside) ? beside : platform === "win32" ? "npm.cmd" : "npm";
+  return { command, shell: platform === "win32" };
+}
+
+/**
+ * Installs the plugin's lockfile into `dir` with `npm ci --ignore-scripts`: into a fresh folder beside it, renamed
+ * into place only when npm succeeded, so a failed or interrupted install leaves nothing a later start would trust,
+ * and two starts at once both end with one complete runtime. npm's output goes to stderr. Resolves with an error
+ * message, or null.
+ */
+export async function installRuntime({ pluginRoot, dir, npm }) {
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const work = fs.mkdtempSync(path.join(path.dirname(dir), ".install-"));
+  try {
+    for (const file of ["package.json", "package-lock.json"]) fs.copyFileSync(path.join(pluginRoot, file), path.join(work, file));
+    const code = await new Promise((resolve) => {
+      const child = spawn(npm.command, ["ci", "--ignore-scripts", "--omit=dev", "--no-audit", "--no-fund", "--update-notifier=false", "--loglevel=error"], {
+        cwd: work,
+        stdio: ["ignore", 2, 2],
+        shell: npm.shell ?? false,
+      });
+      child.on("error", (e) => resolve(e.message));
+      child.on("exit", (c, signal) => resolve(c ?? signal));
+    });
+    if (code !== 0) return `npm ci failed (${code}); the plugin needs network access to registry.npmjs.org and github.com once`;
+    if (!fs.existsSync(path.join(work, SERVER_ENTRY))) return `npm ci finished but ${SERVER_ENTRY} is missing`;
+    try {
+      fs.renameSync(work, dir);
+    } catch (e) {
+      // Another start finished first: use its runtime.
+      if (!fs.existsSync(path.join(dir, SERVER_ENTRY))) return `could not move the runtime into ${dir}: ${e.message}`;
+    }
+    return null;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 /** Runs the server; resolves with the exit code. */
@@ -103,13 +161,23 @@ export async function main(argv = process.argv.slice(2)) {
     return 2;
   }
   if (workspace.note) process.stderr.write(`nuocad plugin: working in ${workspace.dir}: ${workspace.note}\n`);
-  const server = resolveServer({ env: process.env, args: argv, platform: process.platform, nodePath: process.execPath });
+  const platform = process.platform;
+  const nodePath = process.execPath;
+  const cache = cacheRoot({ env: process.env, platform, home: os.homedir() });
+  const server = resolveServer({ env: process.env, args: argv, platform, nodePath, pluginRoot, cache });
   if (!server.ok) {
     process.stderr.write(`nuocad plugin: ${server.error}\n`);
     return 2;
   }
-  const started = Date.now();
-  const child = spawn(server.command, server.args, { cwd: workspace.dir, stdio: "inherit", shell: server.shell ?? false });
+  if (server.install) {
+    process.stderr.write(`nuocad plugin: installing the NuoCAD runtime (about 90 MB, once) into ${server.install}\n`);
+    const error = await installRuntime({ pluginRoot, dir: server.install, npm: npmCommand({ nodePath, platform }) });
+    if (error) {
+      process.stderr.write(`nuocad plugin: ${error}\n`);
+      return 1;
+    }
+  }
+  const child = spawn(server.command, server.args, { cwd: workspace.dir, stdio: "inherit" });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
   return await new Promise((resolve) => {
     child.on("error", (e) => {
@@ -117,12 +185,6 @@ export async function main(argv = process.argv.slice(2)) {
       resolve(1);
     });
     child.on("exit", (code, signal) => {
-      // A start that fails at once from the release usually means that version has not been published yet.
-      if (code && server.from !== "NUOCAD_MCP" && Date.now() - started < 60_000) {
-        process.stderr.write(
-          `nuocad plugin: ${server.from} did not start (exit ${code}). If v${NUOCAD_VERSION} is not released yet, point NUOCAD_MCP at a nuocad-mcp from a checkout (bun run build:lib, then dist/lib/nuocad-mcp.js).\n`,
-        );
-      }
       resolve(code ?? (signal ? 1 : 0));
     });
   });

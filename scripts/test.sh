@@ -46,6 +46,8 @@ case "$LANE" in
   unit|all)
     stage "type check (tsc)" bun run --silent check
     stage "vitest" bun run --silent test -- --reporter=dot
+    # The plugin's suite for openai/community-plugins, without the tests that download its runtime (listings/README.md).
+    stage "plugin listing suite (offline)" sh -c 'NUOCAD_OFFLINE=1 node listings/community-plugins/tests/nuocad/run.mjs >/dev/null'
     # The browser app bundles (worker, WASM assets, icons) into a temp dir; nothing is served. Its licences.txt is the
     # notices as they are, then the link to the source archives' GitHub release (vite.config.ts, scripts/lgpl-sources.sh).
     stage "app build (vite)" sh -c 'out=$(mktemp -d); bunx vite build --logLevel error --outDir "$out" --emptyOutDir >/dev/null &&
