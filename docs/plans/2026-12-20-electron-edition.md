@@ -1,0 +1,133 @@
+# Plan: NuoCAD's desktop edition on Electron
+
+Written 2026-12-20 from `main` at `0898bad2`, at the owner's request ("implement NuoCAD's Electron edition"). Status:
+**started**; EL1 (the window) and EL2 (what the desktop does differently, the download link) built the same day. The owner chose the platforms, signing, updates and the first
+release's scope the same day (decisions 1 to 4). EL6, the agent link (step V6 of the agent-views plan), waits for PR #69
+(`feat/agent-views-v10`: agent views V5 and V7 to V10) to reach `main`, since it builds on the relay that PR changes.
+
+## Summary
+
+- The desktop edition is the browser app in an Electron window: the same `dist/app` build, served to the window from
+  `app://nuocad/`, with the CAD runtime in the same module worker. Nothing in `src/ui` forks for it; the app learns it
+  runs on the desktop from `window.nuocadDesktop`, the preload's one narrow API.
+- What the desktop adds over the browser is what a page cannot do: listen on loopback for local agents without a
+  separately installed `nuocad-bridge` (design.md's ELECTRON-MCP, the agent-views plan's V6), run heavy compute jobs
+  and local programs in the main process with the tokens held there (compute-bridge.md "Electron"), and install as an
+  app.
+- Six steps. EL1 (the window, its security, a smoke test) and EL2 (what works differently in the window, and a
+  download link in the web edition) are built. EL3 (compute in the main process), EL4 (packaging and releases for macOS, Windows
+  and Linux, macOS signed) and EL5 (updates installed in place) make the first release with them; EL6, the agent link, comes
+  after #69, in the next one (decisions 1 to 4).
+- Builds come from GitHub Releases. The web app links straight to the file for the visitor's system through
+  `https://github.com/ungerik/NuoCAD/releases/latest/download/<asset>`, with version-free asset names, and to the
+  release page for all of them (owner, 2026-12-20).
+
+## What earlier research decided
+
+| Source | What it settled | Here |
+|---|---|---|
+| design.md, "Local MCP in browser and Electron" *(Decided 2026-10-15, amended 2026-12-19)* | Package the same UI as an Electron renderer. The main process hosts the shared MCP listener and forwards correlated MCP requests to the active renderer over a narrow preload/IPC API; no bridge, no pairing, no browser link. Node integration off, context isolation and the sandbox on, IPC senders and payloads validated, only packaged or trusted content loaded (Electron's IPC guide and security checklist govern the boundary). A closed window answers an explicit MCP error. Both editions bind loopback only and require a client credential. Bridge and app running together: only one binds the port, and the setup UI detects the occupied port and offers another | followed: EL1 (the security), EL6 (the listener, the credential, the port) |
+| design.md, "Distribution Plan" | The Electron app packages the same UI with a main-process MCP listener and a narrow IPC adapter; Electron users have the listener bundled, browser users install the bridge | followed |
+| design.md, "Next Steps": ELECTRON-MCP | Package the UI; host the shared Streamable HTTP listener in main; a constrained main/preload/renderer request channel; client credential handling; window and document selection; port-collision feedback; the same Claude Code and Codex calls work without the bridge, including close/reopen and a server sync rejection | EL1 packages the UI; EL6 is the rest. The sync rejection waits for DOCUMENT-SYNC, which neither edition has yet |
+| design.md, success criterion 13 | A local MCP edit works in a normal browser and in Electron; the Electron edition needs no separately installed bridge | EL6's acceptance |
+| `docs/compute-bridge.md`, "Electron" | The same `ComputeHost` runs in the main process (`src/compute/` has no DOM, `fetch` is a parameter); main runs local programs with the subprocess adapter's code and reaches a local vLLM with the openai-chat client: no port, no pairing, no CORS. The renderer calls `compute.run(task)` over preload IPC, with progress events and a cancel; the main process holds the tokens, the renderer never sees them | EL3 |
+| `2026-12-18-agent-views.md`, row "V6 Electron", "V6 and the control channel", decisions 3 and 6 | Main runs the same forwarder as the bridge, serves `/mcp` and `/debug` on loopback, and links to the renderer over IPC carrying MCP's requests, not a control API: one tool implementation (`src/mcp/dispatch.ts`) in tab and window, so the debug window and V7 to V10 work in both. "Nothing in V0 to V5 assumes the browser beyond the link's transport" | EL6 |
+| `2026-11-22-mcp-library.md`, "The example: an Electron app with its runtime in a worker" | An embedding app's Electron main process may run `nuocadTools` itself over a `MessageChannelMain` to the window's worker (`docs/library.md` shows the wiring) | NuoCAD's own edition does not: its view tools need the window's UI thread (the agent canvas, the user's camera and selection), so the tools stay in the renderer as V6 says. The library's way stays open to embedders such as Wingwright Studio |
+| `2026-11-21-remote-runtime-findings.md` | The renderer runs the browser's V8, so the browser's WASM timings hold; a native kernel adds signing and shipping libraries | no native kernel |
+| `TODOS.md`, "Left from the V5–V10 final review" (on #69's branch) | A tab answer the relay never gets leaves its call pending for good (the relay's send has no timer since V7) | EL6 gives every forwarded request an upper bound, and a window that reloads or crashes settles its calls `Unavailable` at once |
+
+No step here departs from a decided section.
+
+## Architecture
+
+```
+ MCP client (Claude Code, Codex)          MCP debug window
+        │ Streamable HTTP + credential          │ /debug
+        ▼                                       ▼
+ ┌──────────── main process (Node) ── src/electron/main.ts ──────────────────────┐
+ │  app://nuocad/ → dist/app (appFiles.ts: inside the folder only; CSP)          │
+ │  guards: no navigation off the app, links to the browser, permissions         │
+ │  EL3: ComputeHost (tokens here, safeStorage), subprocess and openai-chat      │
+ │  EL6: the relay's forwarder on 127.0.0.1 (/mcp, /debug), tab port over IPC    │
+ └──────────────────────────────┬────────────────────────────────────────────────┘
+               preload.ts: window.nuocadDesktop (api.ts), fixed channels, checked both sides
+                                ▼
+ ┌──────────── renderer: the browser app, unchanged (src/ui) ────────────────────┐
+ │  the CAD runtime worker; EL6: the agent link answering MCP requests           │
+ │  (mcp/dispatch.ts) as the tab does, over IPC instead of the fetch stream      │
+ └───────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Files.** `src/electron/main.ts` (the main process), `preload.ts` (CommonJS: a sandboxed preload is no module),
+  `api.ts` (the API's types and channel names, imported by all three sides), `appFiles.ts` (pure URL-to-file mapping,
+  content types, the policy). `vite.electron.config.ts` builds main and preload into `dist/electron`, beside the browser
+  app in `dist/app`.
+- **The origin.** `app://nuocad/` is registered as a standard, secure scheme, so the page has an origin of its own:
+  localStorage and the File System Access permissions persist in the app's user data, and the module worker and WASM
+  load as on `https`. `file://` is never the page's origin.
+- **The policy.** The HTML is served with `script-src 'self' 'wasm-unsafe-eval'` (OCCT and planegcs compile WASM;
+  no `unsafe-eval`), no frames, no plugins, no form posts. `connect-src` keeps what the browser edition reaches today
+  (the compute providers over https, a bridge on loopback) until EL3 moves compute into main.
+- **Run.** `bun run electron` builds and opens the app; `bun run electron:dev` opens it on Vite's dev server, which only
+  an unpackaged app follows (`NUOCAD_DEV_URL`). `--smoke` opens the window on a fresh profile and exits 0 once the
+  CAD runtime answered, 1 with the reason otherwise.
+- **Electron's version.** The newest stable release (npm's `latest` tag), pinned exactly: 45.8.2 on 2026-12-20 (the
+  owner). A pin move is its own commit, with the smoke test green.
+
+## Steps
+
+| Step | Builds | Needs | Estimate (human / CC) |
+|---|---|---|---|
+| EL1 The window | `src/electron/` (main, preload, the API, app files), `app://nuocad/`, the guards (navigation, new windows, webviews, permissions, IPC sender), the native menu (app, Edit, Window; developer tools unpackaged), one instance, `bun run electron` and `electron:dev`, `--smoke` and `tests/electron.test.ts` | — | ~3 days / ~0.5 day — **built 2026-12-20** |
+| EL2 Desktop differences | File › Open, Save, Save As, Choose Folder (Also save as) and drag-in checked in the window, fixed where Electron differs; About names the desktop edition; the window title follows the design; links in Help to the browser; the web edition's Help › Download the Desktop App (the visitor's system's file, and all downloads) | EL1 | ~3 days / ~0.5 day — **built 2026-12-20**: the pickers, the microphone, the clipboard and storage are there in the window (the smoke run checks); title and edited mark; closing with unsaved changes asks; licences in a window of their own; Help › Download the Desktop App and About's links |
+| EL3 Compute in main | compute-bridge.md "Electron": `ComputeHost` in main; `compute.run` / progress / cancel and the settings over IPC; tokens kept by main (`safeStorage`), never in the page's storage; the Local provider runs the bridge config's adapters (subprocess, openai-chat) in main; `connect-src` narrowed to the app | EL1 | ~1 week / ~1 day |
+| EL4 Packaging and releases | electron-builder; macOS (Apple silicon), Windows x64 and Linux x64 builds, macOS signed and notarized (decisions 1 and 2); version-free asset names; the release workflow builds on each version tag, uploads to a draft release and publishes it once every file is there; the LGPL notices and source archives as the static release has them; `.nuocad` files open the app | EL2 | ~1 week / ~1 day |
+| EL5 Updates | electron-updater from GitHub Releases, installing in place (decision 3): checked at start and daily, downloaded in the background, installed on quit or by Restart to Update; Help › Check for Updates; the app's own notice says what happens | EL4 | ~3 days / ~0.5 day |
+| EL6 Agent link (agent-views V6) | the relay's forwarder split from its HTTP tab routes, so a tab port comes over the fetch stream or IPC; `/mcp` and `/debug` on 127.0.0.1 in main with the bridge's Host check and client credential; the IPC link in the renderer answering through `mcp/dispatch.ts`; Agent access without pairing; the occupied port named and another offered; V9's port file and V10's headless runtime while no window is linked; every forwarded request bounded; checked with Claude Code and Codex, close and reopen | EL1, #69 in `main` | ~1 week / ~1.5 days |
+
+### EL6 in more detail
+
+- **One forwarder, two links.** `src/bridge/relay.ts` keeps the MCP side (sessions, the tool list kept, the tap, the
+  subscriptions) and takes a tab as a port: `send(request)`, `end()`, and the answers and events it hands back. The
+  bridge's `/v1/tab/*` routes are one source of ports; Electron's IPC is the other. The tab's answering code moves out
+  of `src/ui/agent/link.ts` into a function both links call.
+- **The window's link.** The preload gives the page `mcp.onRequest`, `mcp.answer` and `mcp.event`; main accepts them
+  from the app's main frame only and checks each payload's shape and size. A reload, a crash or a closed window ends the
+  link: its waiting calls answer `Unavailable` with side effects unknown at once, not after a timeout.
+- **Every request has an upper bound**, including the long calls V7 lets run past 60 s: the leftover of #69's review
+  (a tab answer the relay never gets) must not happen here.
+- **The credential and the port.** The same client credential file as the bridge (`~/.config/nuocad/bridge-mcp-token`)
+  and the same default port, so one `claude mcp add` or `codex mcp add` reaches whichever edition runs; only one can
+  listen, and Preferences names who holds the port (the bridge's `/v1/health` answers `nuocad-bridge`) and offers the
+  next free one. Preferences shows the client setup commands with the credential, as `nuocad-bridge --mcp-setup`
+  prints them.
+- **The debug window** is the bridge's page, served by main; Open MCP Debug Window opens it in a window of its own
+  (sandboxed, no preload, its origin `http://127.0.0.1:<port>`).
+- **Agent parity** holds as in the tab: the tools the agent gets are the tab's, and EL6 adds no design feature.
+
+## Decisions
+
+Taken by the owner on 2026-12-20:
+
+1. **Platforms: macOS on Apple silicon (DMG), Windows x64 (NSIS installer) and Linux x64 (AppImage)**, each built in
+   CI on its own runner. Not taken: macOS only, and macOS for Intel too.
+2. **Signing: the macOS build is signed and notarized; Windows stays unsigned for now.** It needs the owner's Apple
+   Developer ID, its certificate and the notarization credentials as repository secrets; until they are there the
+   workflow builds macOS unsigned and says so. SmartScreen warns on Windows' first start. Not taken: nothing signed,
+   and Windows signed too.
+3. **Updates install in place** (electron-updater from GitHub Releases), on all three platforms: on macOS that works
+   because the build is signed (decision 2); on Windows the NSIS updater takes an unsigned build. Not taken: a notice
+   with the download link only, and no update check.
+4. **The first release ships without the agent link**: EL1 to EL5 as soon as they work, EL6 (agent views V6) in the
+   next version. Not taken: waiting for EL6.
+
+Also the owner's, the same day: **the newest stable Electron** (above), and **builds come from GitHub Releases, linked
+straight from the web app** (the summary).
+
+## Not in this plan
+
+- Document sync with the NuoCAD server and its lease (DOCUMENT-SYNC), in either edition.
+- More than one window: one window holds one design, as the browser tab does; EL6 links that window.
+- The embedded chat (Pi), which design.md places beside the renderer later.
+- A native kernel.
+- Store listings (Mac App Store, Microsoft Store, Flathub).

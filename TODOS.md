@@ -7,6 +7,23 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
 - **What:** `sketch.create` → `sketch.rectangle.two_point` → `sketch.finish` → `solid.extrude` → `solid.fillet` → `inspect.measure` over three oracle recipes, now step 3a of `docs/plans/2026-10-18-solidcraft-port-plan.md`.
 - **Context:** Deferred by the 2026-10-18 CEO review; the owner accepted both voices' challenge at the 2026-10-19 gate (uc1b), so the pilot blocks the full contract instead of following it.
 
+## P1 — The desktop edition on Electron (the plan)
+
+- **What:** `docs/plans/2026-12-20-electron-edition.md`. EL1 (the window: `src/electron/`, `app://nuocad/`, the
+  guards, `--smoke`) and EL2 (title, closing with unsaved changes, the download link) built 2026-12-20. Left for the
+  first release: EL3 (compute and its
+  tokens in the main process, compute-bridge.md "Electron"), EL4 (electron-builder, macOS Apple silicon signed and
+  notarized, Windows x64 and Linux x64 unsigned, version-free asset names on a draft release published once complete),
+  EL5 (electron-updater, installing in place). Next release: EL6, the agent link (agent views V6).
+- **Why:** design.md's ELECTRON-MCP and Distribution Plan: an app that installs, runs heavy work locally and lets a
+  local agent in without `nuocad-bridge`.
+- **Context:** The owner decided platforms, signing, updates and the first release's scope on 2026-12-20 (the plan's
+  decisions 1 to 4), and asked for the newest stable Electron (45.8.2) and downloads straight from GitHub Releases.
+  EL6 waits for PR #69 (agent views V5, V7 to V10) in `main`. macOS signing needs the owner's Apple Developer ID and
+  its secrets in the repository.
+- **Effort:** human ~4 weeks / CC ~4.5 days, per the plan's table. **Priority:** P1. **Depends on:** nothing for EL1 to
+  EL5; #69 for EL6.
+
 ## P1 — What can be built in parallel (analysis of 2026-11-24)
 
 - **What:** Which entries of this file can run as their own Conductor workspace now, and which wait for an owner
