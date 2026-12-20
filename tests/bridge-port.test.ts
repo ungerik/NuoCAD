@@ -16,6 +16,7 @@ import { defaultSettings } from "../src/bridge/config.js";
 import { listenInRange, portFile, readPortFile, removePortFile, writePortFile } from "../src/bridge/portFile.js";
 import { createBridge } from "../src/bridge/server.js";
 import { findBridge } from "../src/compute/bridgeClient.js";
+import { BRIDGE_PORT_RANGE } from "../src/compute/bridgeProtocol.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const closers: (() => unknown)[] = [];
@@ -135,7 +136,9 @@ describe("the port the bridge takes", () => {
 
 describe("finding the bridge from the app", () => {
   it("asks the range for /v1/health and answers the first that names nuocad-bridge", async () => {
-    const first = await freeRun(4);
+    // findBridge asks BRIDGE_PORT_RANGE ports from the address it is given (first + 2 below): all of them free, so a
+    // bridge of another test file or checkout on one of them cannot answer for this test's.
+    const first = await freeRun(BRIDGE_PORT_RANGE + 2);
     await hold(first + 1, { name: "something-else" }); // answers, but is no bridge
     const b = createBridge({ ...defaultSettings(), stateFile: null }, { version: "test", adapters: [], mcpToken: "x".repeat(40), log: () => undefined });
     closers.push(() => b.close());
