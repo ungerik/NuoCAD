@@ -47,12 +47,21 @@ export function resetFolders(): void {
 /** The format as the status line names it. */
 const LABEL: Readonly<Record<AlsoExportFormat, string>> = { stl: "STL", "3mf": "3MF", step: "STEP" };
 
-/** What a Save also writes, made and recorded, ready to write once the design file is. */
+/** What the status line says about Also save as. */
+export interface AlsoSaid {
+  readonly text: string;
+  readonly error: boolean;
+}
+
+/** Why a Save stops before writing: another design is open (Save says so itself), or a later Save writes a newer one. */
+export type Superseded = "opened" | "later" | null;
+
+/** What a Save also writes, made at the revision it saved, ready to write beside the design file. */
 export interface AlsoSave {
-  /** The project with each made file's record, to write as the design file. */
-  readonly project: Project;
-  /** Writes the made files into the folder; the status line's text for them. */
-  write(): Promise<{ readonly text: string; readonly error: boolean }>;
+  /** Writes the made files into the folder, then the design file again through `rewrite` with the records of the files
+   *  written (only those: a record names a file that exists). `superseded` is asked before each write. Answers the
+   *  status line's text (null when another design was opened) and the project written, or null when none was. */
+  finish(superseded: () => Superseded, rewrite: (project: Project) => Promise<boolean>): Promise<{ readonly said: AlsoSaid | null; readonly project: Project | null }>;
 }
 
 /** The store's reads as Also save as takes them. */
@@ -64,16 +73,23 @@ function storeReader(): ExportReader {
 }
 
 /** Why none of `formats` is written, as the status line says it. */
-function noneWritten(formats: readonly AlsoExportFormat[], why: string): { text: string; error: boolean } {
+function noneWritten(formats: readonly AlsoExportFormat[], why: string): AlsoSaid {
   return { text: `Also save as ${formats.map((f) => LABEL[f]).join(", ")}: not written, ${why}`, error: true };
 }
 
+/** What a later Save, or another design opened meanwhile, leaves of this one's files. */
+function superseded(why: Superseded): { said: AlsoSaid | null; project: null } {
+  return { said: why === "later" ? { text: "Also save as: left to the Save that followed this one", error: false } : null, project: null };
+}
+
 /** Prepares the Also save as files of a Save that wrote the design file `name` through `handle`, at the state it saved:
- *  checks the granted folder holds that file, makes the exports, and adds their records to `project`. Null when the
- *  design asks for none or has no body (upstream: nothing to export). Opens no picker: Save's click is spent. */
+ *  checks the granted folder holds that file and makes the exports. Null when the design asks for none or has no body
+ *  (upstream: nothing to export). Opens no picker: Save's click is spent. A replay shows another design than the one
+ *  saved, so none are made during one. */
 export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExportFormat[], name: string, handle: unknown, state: SavedState | null, project: Project): Promise<AlsoSave | null> {
   if (!formats.length) return null;
-  const skip = (why: string): AlsoSave => ({ project, write: async () => noneWritten(formats, why) });
+  const skip = (why: string): AlsoSave => ({ finish: async (stale) => (stale() ? superseded(stale()) : { said: noneWritten(formats, why), project: null }) });
+  if (useStore.getState().replay) return skip("a replay is under way and shows another design; save again once it ends");
   if (!state) return skip("the design changed while it was saved; save again");
   if (!state.bodies.length) return null;
   if (!handle) return skip("the design was downloaded, not saved to a file this page can write beside");
@@ -85,29 +101,51 @@ export async function prepareAlsoSave(io: FolderIO, formats: readonly AlsoExport
   } catch (e) {
     return skip(errorText(e));
   }
-  const made = await makeAlsoExports(formats, name, state, storeReader());
-  const recorded = recordAlsoExports(project, made, state, (n) => n, new Date().toISOString());
+  let made: AlsoExportFile[];
+  try {
+    made = await makeAlsoExports(formats, name, state, storeReader());
+  } catch (e) {
+    return skip(errorText(e));
+  }
   const writeIn = io.writeIn;
-  const into = folder;
   return {
-    project: recorded.project,
-    async write() {
-      const done: string[] = [];
-      const failed: string[] = [...recorded.warnings];
-      for (const f of made as AlsoExportFile[]) {
+    async finish(stale, rewrite) {
+      const written: AlsoExportFile[] = [];
+      const failed: string[] = [];
+      for (const f of made) {
         if ("error" in f) {
           failed.push(`${LABEL[f.format]} was not written to ${f.name}: ${f.error}`);
           continue;
         }
+        // Older files than the design a later Save writes are never put beside it.
+        const why = stale();
+        if (why) return superseded(why);
         try {
-          await writeIn(into, f.name, f.bytes);
-          done.push(f.name);
+          await writeIn(folder, f.name, f.bytes);
+          written.push(f);
         } catch (e) {
-          failed.push(`${LABEL[f.format]} was not written to ${f.name}: ${errorText(e)}; its export record stays in the design`);
+          failed.push(`${LABEL[f.format]} was not written to ${f.name}: ${errorText(e)}`);
         }
       }
-      const text = [done.length ? `also saved ${done.join(", ")}${recorded.warnings.length ? "" : " (with export records)"}` : "", ...failed].filter(Boolean).join("; ");
-      return { text, error: failed.length > 0 };
+      const names = written.map((f) => f.name).join(", ");
+      const said = (first: string, error = false): AlsoSaid => ({ text: [first, ...failed].filter(Boolean).join("; "), error: error || failed.length > 0 });
+      if (!written.length) return { said: said(""), project: null };
+      const recorded = recordAlsoExports(project, written, state, (n) => n, new Date().toISOString());
+      const records = recorded.warnings.length === written.length ? null : recorded.project;
+      failed.unshift(...recorded.warnings);
+      if (!records) return { said: said(`also saved ${names}`), project: null };
+      // The design file again with the records, unless a later Save has written a newer design meanwhile.
+      const why = stale();
+      if (why === "opened") return superseded(why);
+      if (why) return { said: said(`also saved ${names}; their export records are left out, a later Save wrote the design`), project: null };
+      let done: boolean;
+      try {
+        done = await rewrite(records);
+      } catch (e) {
+        return { said: said(`also saved ${names}; their export records were not written, the design file could not take them (${errorText(e)})`, true), project: null };
+      }
+      if (!done) return { said: said(`also saved ${names}; their export records were not written, the design file's write was cancelled`, true), project: null };
+      return { said: said(`also saved ${names} (with export records)`), project: records };
     },
   };
 }

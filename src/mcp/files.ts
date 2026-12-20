@@ -128,7 +128,16 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     return real;
   };
 
-  const save: CommandHandler = async (params, ctx: ToolContext) => {
+  // Saves run one after another: each writes the log it fetched, and Also save as makes its files in between, so a save
+  // that started first and finished last would put an older design over a newer one.
+  let saving: Promise<unknown> = Promise.resolve();
+  const save: CommandHandler = (params, ctx) => {
+    const run = saving.then(() => saveNow(params, ctx));
+    saving = run.catch(() => undefined);
+    return run;
+  };
+
+  const saveNow: CommandHandler = async (params, ctx: ToolContext) => {
     const given = typeof params["path"] === "string" ? params["path"] : current.file;
     if (!given) return refuse("the design has no file yet: give a path", "/path", undefined);
     const ext = path.extname(given).toLowerCase();
@@ -159,7 +168,8 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
     if (!asked) {
       // The design's own choice, from its properties (a cheap read; the state below measures every body).
       const md = await ctx.read("document.metadata", {});
-      formats = md.ok ? alsoExportFormatsFor(null, (md.value.value as { metadata?: Metadata }).metadata) : [];
+      if (md.ok) formats = alsoExportFormatsFor(null, (md.value.value as { metadata?: Metadata }).metadata);
+      else warnings.push(`Also save as wrote nothing: the design's properties could not be read (${md.error.what})`);
     }
     const state = formats.length ? await ctx.state() : null;
     // A state that cannot be read writes no Also save as file; it never fails the save (upstream).
@@ -169,13 +179,19 @@ export function nodeFileHandlers(options: FileHandlersOptions): Record<string, C
       if (s.revision !== r.revision) warnings.push("Also save as wrote nothing: the design changed while it was saved; save again");
       else {
         at = s;
-        made = await makeAlsoExports(formats, path.basename(target), s, reader(ctx));
+        try {
+          made = await makeAlsoExports(formats, path.basename(target), s, reader(ctx));
+        } catch (e) {
+          warnings.push(`Also save as wrote nothing: ${errorText(e)}`);
+        }
         // Each file staged beside its target first; one that cannot be gets no record.
         for (const f of made) {
           if ("error" in f) continue;
           const sibling = path.join(path.dirname(target), f.name);
           try {
             if (fs.existsSync(sibling) && fs.statSync(sibling).isDirectory()) throw new Error("a folder has that name");
+            // The design opened from a file of that name (a project file may have any name): never replaced by an export.
+            if (current.file !== null && sibling === current.file) throw new Error("the open design's own file has that name");
             staged.push({ format: f.format, target: sibling, tmp: stage(sibling, f.bytes) });
           } catch (e) {
             failed.set(f.format, errorText(e));
@@ -324,7 +340,8 @@ function writeAtomic(target: string, bytes: Uint8Array): void {
 
 /** `bytes` written beside `target` under a fresh name: the staged file's path, for a rename over the target. */
 function stage(target: string, bytes: Uint8Array): string {
-  const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
+  // The name's start only: a name near the file system's limit must not make its staging name too long.
+  const tmp = path.join(path.dirname(target), `.${[...path.basename(target)].slice(0, 64).join("")}.${randomUUID()}.tmp`);
   try {
     fs.writeFileSync(tmp, bytes, { flag: "wx" });
   } catch (e) {

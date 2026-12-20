@@ -14,7 +14,7 @@ import { REPLAYING, UNTITLED, unsaved, useStore } from "./store";
 import { addEvidence, EVIDENCE_INDEX, type EvidenceFile } from "../project/evidence";
 import { errorText } from "../util/error";
 import { isUnmet, type RequirementRow } from "../ops/requirements";
-import { grantFolder, prepareAlsoSave, type AlsoSave, type FolderIO } from "./alsoExport";
+import { grantFolder, prepareAlsoSave, type AlsoSaid, type FolderIO } from "./alsoExport";
 import { alsoExportOf } from "../ops/metadata";
 
 /** A file the user picked: its name, its bytes, and the handle Save may write back to. */
@@ -125,8 +125,13 @@ export function designName(fileName: string): string {
   return fileName.replace(/\.(nuocad|jsonl|json|zip)$/i, "") || "Untitled";
 }
 
+/** Counts the Saves started: one that started later writes the design after this one, so this one must not write it
+ *  again (Also save as's second write) once it has. */
+let saves = 0;
+
 /** Save (or Save As…, `as`): the design to its file. */
 export async function saveDesign(as = false): Promise<boolean> {
+  const seq = ++saves;
   const s = useStore.getState();
   const r = await s.fetchLog();
   if (!r.ok) return s.say(`Save: ${r.error.what}`, true), false;
@@ -153,23 +158,23 @@ export async function saveDesign(as = false): Promise<boolean> {
   }
   if (!written) return false; // cancelled
   // Also save as, once the design file is written (Save's click is spent on its picker or write permission, so nothing
-  // here may ask for one): the exports go beside it and their records into it, written again through its handle.
-  let also: AlsoSave | null = null;
+  // here may ask for one): the exports go beside it and their records into it, written again through its handle. An Open
+  // or New Design landing meanwhile puts its own design in the store, and a later Save writes a newer design: either way
+  // nothing more of this Save is written.
+  let alsoSaid: AlsoSaid | null = null;
   if (formats.length && replaced === design) {
-    also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
-    // An Open or New Design that landed while they were made has put its own design in the store: the files would be
-    // its exports, and their records would go into this file. None are written (the status line below says why).
-    if (replaced !== design) also = null;
-    if (also && also.project !== project) {
-      try {
-        await io.save(written.name, writeProject(also.project), written.handle);
-        project = also.project;
-      } catch (e) {
-        also = { project, write: async () => ({ text: `Also save as: not written, the design file could not take their export records (${errorText(e)})`, error: true }) };
-      }
+    const also = await prepareAlsoSave(io, formats, written.name, written.handle, state, project);
+    if (also) {
+      const handle = written.handle;
+      const name = written.name;
+      const out = await also.finish(
+        () => (replaced !== design ? "opened" : seq !== saves ? "later" : null),
+        async (p) => (await io.save(name, writeProject(p), handle)) !== null,
+      );
+      alsoSaid = out.said;
+      if (out.project) project = out.project;
     }
   }
-  const alsoSaid = also ? await also.write() : null;
   // An Open or New Design that landed while the save waited (on its picker, a permission prompt) has its own file: the
   // saved design's name and handle must not be put on it, or the next Save writes it over this file.
   if (replaced !== design) return s.say(`Saved ${written.name}; another design was opened meanwhile and keeps its own file`), true;
@@ -336,7 +341,7 @@ async function dropChanges(what: string): Promise<boolean> {
 interface FsHandle {
   readonly name: string;
   getFile(): Promise<{ arrayBuffer(): Promise<ArrayBuffer> }>;
-  createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void> }>;
+  createWritable(): Promise<{ write(data: Uint8Array): Promise<void>; close(): Promise<void>; abort(): Promise<void> }>;
 }
 interface FsFolder {
   readonly name: string;
@@ -423,8 +428,14 @@ function browserIO(): FileIO {
           async writeIn(folder: unknown, name: string, bytes: Uint8Array) {
             const h = await (folder as FsFolder).getFileHandle(name, { create: true });
             const out = await h.createWritable();
-            await out.write(bytes);
-            await out.close();
+            try {
+              await out.write(bytes);
+              await out.close();
+            } catch (e) {
+              // An abandoned stream keeps the browser's swap file and lock until it is collected.
+              await out.abort().catch(() => undefined);
+              throw e;
+            }
           },
         }
       : {}),

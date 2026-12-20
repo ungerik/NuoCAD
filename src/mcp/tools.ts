@@ -224,7 +224,10 @@ export function nuocadTools(options: NuocadToolsOptions = {}): Tool[] {
     const id = args["id"] as string;
     const params = paramsOf(tool, args);
     if (!params.ok) return refusal(params.error);
-    const checked = await ctx.check(id, params.value);
+    // An export the host writes (a read-only command) is checked by its read, as `read` checks it: a command's own
+    // parser may take more than its schema says (DXF's units in any case).
+    const isRead = (await ctx.commands()).some((c) => c.id === id && c.effects === "read-only");
+    const checked = isRead ? { ok: true as const, value: params.value } : await ctx.check(id, params.value);
     if (!checked.ok) return refusal(checked.error);
     const handler = (effects === "file-io" ? files : external)[id]!;
     let r: HandlerResult;

@@ -38,7 +38,10 @@ MCP host writing the file) and ports upstream's `also_export` (Also save as, #30
     file is in it. A browser lets one click open one picker, and Save's click goes to the design file, so Save itself
     never asks. Upstream's browser build writes none. Without a folder picker (Firefox, Safari), without a granted
     folder that holds the design, or for a downloaded design, none are written and the status line says why.
-  - Once the files are written, Save writes the design file again through its handle, so the records go in with it.
+  - Once the files are written, Save writes the design file again through its handle with a record of each file
+    written (none for a file that failed). A Save that a later Save overtook, or that another design's Open overtook,
+    writes nothing more; none are written during a replay, which shows another design.
+  - The MCP server runs `file.save` calls one after another, so the later design is the one left on disk.
   - Design Properties gets upstream's Also save as STL, 3MF and STEP checkboxes. The session track's replay card
     names the change.
 - **Not yet:** STEP in Also save as and in the file tool, until the STEP export (`file.export_step`) is on `main`.

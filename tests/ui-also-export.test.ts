@@ -5,12 +5,12 @@
 // browser without a folder picker, a download, or a requirement not met writes none and Save says why. A stand-in FileIO
 // plays the browser.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { applyDesignProperties, alsoExportChange, appliedRecord, newDesignPropertiesDialog, staleFields, withAlso } from "../src/ui/designProperties.js";
 import { resetFolders } from "../src/ui/alsoExport.js";
 import { chooseAlsoSaveFolder, newDesign, saveDesign, setFileIO, type FileIO } from "../src/ui/file.js";
 import { useStore } from "../src/ui/store.js";
-import { appliedFields } from "../src/ui/track.js";
+import { appliedFields, FILE_MESSAGE } from "../src/ui/track.js";
 import { evidenceOf, findEvidence } from "../src/project/evidence.js";
 import { readProject } from "../src/project/container.js";
 import { connected, mutated } from "./ui-support.js";
@@ -142,11 +142,11 @@ describe("Also save as in the app", () => {
     expect(said()).toMatchObject({ text: expect.stringContaining("STL was not written to Bracket.stl: file.save_mesh is not available: requirements_not_met"), error: true });
   });
 
-  // Value: protects=Save stays done and says which Also save as file failed: a write refused, records not written back, a download, a folder check that throws; fails_when=an error throws or is silent; why_new=failure branches untested; seam=none; no_claim=browserIO
+  // Value: protects=Save stays done and says which Also save as file failed: a write refused, records not written back or cancelled, a download, a folder check that throws; fails_when=an error throws or is silent; why_new=failure branches untested; seam=none; no_claim=browserIO
   // What goes wrong after the design file is written never undoes the Save; the status line says what and is an error:
-  // one file the folder refuses (the other is written and its record kept), the design file refusing the second write
-  // that carries the records (no file written then), a design downloaded rather than saved through a handle, and a
-  // folder whose check throws.
+  // one file the folder refuses (the other is written and only its record kept), the design file refusing or cancelling
+  // the second write that carries the records (the files stay, without records), a design downloaded rather than saved
+  // through a handle, and a folder whose check throws.
   it("keeps the save and says why when a file or its records cannot be written", async () => {
     await block(["stl", "3mf"]);
     // The stand-in browser with one part swapped for a failing one.
@@ -162,8 +162,9 @@ describe("Also save as in the app", () => {
     expect(await chooseAlsoSaveFolder()).toBe(true);
     expect(await saveDesign()).toBe(true);
     expect([...b.folder.keys()]).toEqual(["Bracket.stl"]);
-    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also saved Bracket.stl (with export records); 3MF was not written to Bracket.3mf: disk full; its export record stays in the design"), error: true }));
-    expect(evidenceOf(lastSaved(b.designs)).records.map((r) => r.files[0]!.name)).toEqual(["Bracket.stl", "Bracket.3mf"]);
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also saved Bracket.stl (with export records); 3MF was not written to Bracket.3mf: disk full"), error: true }));
+    // Only the file written has a record: a record names a file that exists.
+    expect(evidenceOf(lastSaved(b.designs)).records.map((r) => r.files[0]!.name)).toEqual(["Bracket.stl"]);
     expect(useStore.getState().doc.changed).toBeFalsy();
 
     let saves = 0;
@@ -173,8 +174,18 @@ describe("Also save as in the app", () => {
       return { name: handle ? (handle as { name: string }).name : name, handle: handle ?? DESIGN };
     } });
     expect(await saveDesign()).toBe(true);
-    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("Also save as: not written, the design file could not take their export records (the file is locked)"), error: true }));
-    expect(b.folder.size).toBe(0);
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("also saved Bracket.stl, Bracket.3mf; their export records were not written, the design file could not take them (the file is locked)"), error: true }));
+    expect([...b.folder.keys()]).toEqual(["Bracket.stl", "Bracket.3mf"]);
+    expect(b.designs).toHaveLength(1);
+
+    // The second write cancelled (a write-permission prompt declined): the files are there, their records are not.
+    b = failing({ save: async (name, bytes, handle) => {
+      if (++saves === 4) return null;
+      b.designs.push(bytes);
+      return { name: handle ? (handle as { name: string }).name : name, handle: handle ?? DESIGN };
+    } });
+    expect(await saveDesign()).toBe(true);
+    expect(said()).toEqual(expect.objectContaining({ text: expect.stringContaining("their export records were not written, the design file's write was cancelled"), error: true }));
     expect(b.designs).toHaveLength(1);
 
     b = failing({ save: async (name, bytes) => (b.designs.push(bytes), { name, handle: null }) });
@@ -224,6 +235,59 @@ describe("Also save as in the app", () => {
     expect(b.designs).toHaveLength(1);
     expect(evidenceOf(lastSaved(b.designs)).records).toEqual([]);
     expect(said()?.text).toBe("Saved Bracket.nuocad; another design was opened meanwhile and keeps its own file");
+  });
+
+  // A second Save while the first one makes its files (here: held once its export was read at the revision it saved)
+  // writes the newer design; the first must then not write its older design again with its records, nor its older files
+  // beside it, which would leave the file one edit behind while the app says it is saved.
+  it("leaves the files to a Save that started meanwhile", async () => {
+    await block(["stl"]);
+    const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    const read = useStore.getState().read;
+    let release = () => {};
+    let held = false;
+    useStore.setState({ read: async (...args: Parameters<typeof read>) => {
+      const r = await read(...args);
+      if (!held && args[0] === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } });
+    try {
+      const first = saveDesign();
+      await vi.waitFor(() => expect(held).toBe(true));
+      await mutated({ op: "amend", stepId: useStore.getState().snapshot!.state.steps[3]!.stepId, params: { distance: 25 } }, "taller");
+      const newer = useStore.getState().snapshot!.state.revision;
+      expect(await saveDesign()).toBe(true);
+      release();
+      expect(await first).toBe(true);
+      expect(evidenceOf(lastSaved(b.designs)).records.map((r) => r.rev)).toEqual([newer]);
+      expect(findEvidence(lastSaved(b.designs), b.folder.get("Bracket.stl")!)).toHaveLength(1);
+      expect(said()?.text).toContain("Also save as: left to the Save that followed this one");
+    } finally {
+      useStore.setState({ read });
+    }
+  });
+
+  // A Save during a replay writes the design but no Also save as file: the store's reads show the replayed design then,
+  // not the one saved. And a status line naming files and folders never goes into the session track (it travels with
+  // the design file).
+  it("writes none during a replay, and keeps its file messages out of the session track", async () => {
+    await block(["stl"]);
+    const b = browser();
+    expect(await chooseAlsoSaveFolder()).toBe(true);
+    useStore.setState({ replay: { source: null, histories: { everything: [], path: [] }, history: "everything", at: 0, playing: false, track: [], follow: false, docRevision: 0 } });
+    try {
+      expect(await saveDesign()).toBe(true);
+    } finally {
+      useStore.setState({ replay: null });
+    }
+    expect(b.folder.size).toBe(0);
+    expect(said()).toMatchObject({ text: expect.stringContaining("Also save as STL: not written, a replay is under way"), error: true });
+    expect(FILE_MESSAGE.test(said()!.text)).toBe(true);
+    expect(FILE_MESSAGE.test("Also save as: Downloads does not hold Bracket.nuocad; choose the folder it is saved in")).toBe(true);
   });
 
   // The Design Properties checkboxes: ticking changes also_export through the same one step as the text fields; the

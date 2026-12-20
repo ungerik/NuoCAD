@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadCadRuntime, readProject } from "../src/lib/index.js";
 import { callTool, nuocadTools, toolContext, type ToolContext } from "../src/lib/mcp.js";
 import { nodeFileHandlers } from "../src/lib/mcp-server.js";
@@ -133,6 +133,9 @@ describe("exports written by the MCP host", () => {
     const text = fs.readFileSync(path.join(dir, "outline.DXF"), "utf8");
     expect(text).toContain("$INSUNITS");
     expect((await callTool(tools, "file", { id: "sketch.export_dxf", params: { path: "outline.svg" } }, ctx)).structured).toMatchObject({ error: { what: expect.stringContaining("a DXF file (.dxf)") } });
+    // The params `read` takes are taken here too (its parser reads units in any case and join as absent when null).
+    const same = await callTool(tools, "file", { id: "sketch.export_dxf", params: { sketch: "01M7QDMCC4F8SNXRZ9T39P88Q9", path: "outline.dxf", units: "MM", join: null } }, ctx);
+    expect(same.isError, JSON.stringify(same.structured)).toBeFalsy();
   });
 
   // Value: protects=an export its read refuses writes no file and no record; with proceed the record lists the unmet requirement; fails_when=file written before the gate, or requirements_unmet dropped; why_new=only path refusals tested; seam=none; no_claim=a state read at a later revision
@@ -324,6 +327,47 @@ describe("Also save as from the MCP server's file.save", () => {
     expect(warned.ids).toEqual({});
     expect(warned.project).toBe(unreadable);
     expect(warned.warnings).toEqual([expect.stringMatching(/^part\.stl: evidence\.jsonl is schema 99, newer than/)]);
+  });
+
+  // A design opened from a file named like one of its Also save as files (a project file may have any name) keeps it: a
+  // save under another name writes the design there and refuses that sibling.
+  it("never replaces the open design's own file with a sibling", async () => {
+    const { dir, file, tools, ctx } = await plate();
+    fs.copyFileSync(file, path.join(dir, "part.stl"));
+    expect((await callTool(tools, "file", { id: "doc.open", params: { path: "part.stl" } }, ctx)).isError).toBeFalsy();
+    const before = fs.readFileSync(path.join(dir, "part.stl"));
+    const r = await callTool(tools, "file", { id: "file.save", params: { path: "part.nuocad", also_export: ["stl"] } }, ctx);
+    expect(r.structured).toMatchObject({ path: "part.nuocad", also_exported: [{ format: "stl", path: "part.stl", error: expect.stringContaining("the open design's own file") }] });
+    expect(fs.readFileSync(path.join(dir, "part.stl")).equals(before)).toBe(true);
+  });
+
+  // Two saves sent together run one after another: the first makes its Also save as files (held here once its export is
+  // read) while the second waits, so the later save's newer design is the one left on disk, never the older one written
+  // over it.
+  it("runs saves one after another, so the later design stays on disk", async () => {
+    const { file, tools, ctx, revision } = await plate();
+    let release = () => {};
+    let held = false;
+    const slow: ToolContext = { ...ctx, read: async (id, params) => {
+      const r = await ctx.read(id, params);
+      if (!held && id === "file.save_mesh") {
+        held = true;
+        await new Promise<void>((go) => (release = go));
+      }
+      return r;
+    } };
+    const first = callTool(tools, "file", { id: "file.save", params: { also_export: ["stl"] } }, slow);
+    await vi.waitFor(() => expect(held).toBe(true));
+    const set = await callTool(tools, "execute", { id: "document.metadata.set", params: { key: "project", value: "Bracket" }, intent: "name the project", expected_revision: await revision() }, ctx);
+    expect(set.isError).toBeFalsy();
+    const later = callTool(tools, "file", { id: "file.save", params: { also_export: [] } }, ctx);
+    await new Promise((go) => setTimeout(go, 50));
+    release();
+    const [a, b] = await Promise.all([first, later]);
+    expect(a.isError || b.isError).toBeFalsy();
+    const saved = b.structured as { bytes: number; revision: number };
+    expect(saved.revision).toBe(await revision());
+    expect(fs.statSync(file).size).toBe(saved.bytes);
   });
 
   it("names the files beside the design as upstream's sibling_path does", () => {
