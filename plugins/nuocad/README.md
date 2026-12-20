@@ -54,7 +54,7 @@ None. The plugin asks for no credentials and stores none.
   - from registry.npmjs.org: `@modelcontextprotocol/sdk` 1.32.2, replicad and its OpenCASCADE WebAssembly (about
     23 MB), planegcs, and the packages they depend on, 104 in all.
 
-  The cache folder is `NUOCAD_CACHE` when set, else `~/Library/Caches/nuocad` (macOS), `%LOCALAPPDATA%\nuocad\Cache`
+  The cache folder is `NUOCAD_CACHE` when set (a relative path counts from the home folder), else `~/Library/Caches/nuocad` (macOS), `%LOCALAPPDATA%\nuocad\Cache`
   (Windows) or `~/.cache/nuocad` (elsewhere). Each lockfile gets its own `runtime-<version>-<hash>` folder there; an
   old one can be deleted at any time.
 - **While it runs:** nothing over the network. The design stays on the machine; files are read and written only in
@@ -63,10 +63,13 @@ None. The plugin asks for no credentials and stores none.
 ## When something fails
 
 - **The first start cannot install the runtime** (offline, a proxy, npm missing): the server does not start, the
-  harness lists it as failed, and stderr says why, for example "npm ci failed (1); the plugin needs network access
-  to registry.npmjs.org and github.com once". Nothing half-installed is used: the runtime is moved into place only
-  when npm finished, and the next start tries again. A start killed in the middle (a harness's start timeout) leaves
-  an `.install-*` folder in the cache, which a later start removes once it is an hour old.
+  harness lists it as failed, and stderr carries npm's own message followed by "npm ci failed (1); npm's message is
+  above. The first start downloads from registry.npmjs.org and github.com". Nothing half-installed is used: the
+  runtime is moved into place only when npm finished, and the next start tries again. A harness that gives up on a
+  slow first start stops npm with the launcher, and the install folder is removed; if the launcher is killed outright,
+  its `.install-*` folder stays in the cache until a later start removes it, once it is an hour old. A start that
+  keeps timing out on a slow connection needs a longer start timeout: Codex's file asks for 300 s; in Claude Code set
+  `MCP_TIMEOUT` (milliseconds) before starting it.
 - **`NUOCAD_WORKSPACE` names no folder:** the launcher exits with code 2 and says so on stderr, before starting
   anything.
 - **A command the server refuses** (unknown id, wrong params, a stale revision): the reply carries a code, a fix and

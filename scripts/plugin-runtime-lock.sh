@@ -58,8 +58,11 @@ jq -n \
 cp "$WORK/package.json" "$PLUGIN/package.json"
 cp "$WORK/package-lock.json" "$PLUGIN/package-lock.json"
 for manifest in "$PLUGIN/.claude-plugin/plugin.json" "$PLUGIN/.codex-plugin/plugin.json" "$PLUGIN/.antigravity-plugin/plugin.json"; do
-  jq --arg v "$VERSION" '.version = $v' "$manifest" > "$WORK/m.json" && mv "$WORK/m.json" "$manifest"
+  # Two commands, not `jq … && mv …`: set -e does not stop the script for a failing jq on the left of &&.
+  jq --arg v "$VERSION" '.version = $v' "$manifest" > "$WORK/m.json"
+  mv "$WORK/m.json" "$manifest"
 done
 jq --arg v "$VERSION" '.plugins |= map(if .name == "nuocad" then .version = $v else . end)' \
-  "$ROOT/.claude-plugin/marketplace.json" > "$WORK/m.json" && mv "$WORK/m.json" "$ROOT/.claude-plugin/marketplace.json"
+  "$ROOT/.claude-plugin/marketplace.json" > "$WORK/m.json"
+mv "$WORK/m.json" "$ROOT/.claude-plugin/marketplace.json"
 printf 'locked NuoCAD %s: %s packages\n' "$VERSION" "$(jq '.packages | length - 1' "$PLUGIN/package-lock.json")" >&2

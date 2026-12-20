@@ -30,7 +30,7 @@ STAGE="$WORK/nuocad"
 mkdir -p "$STAGE"
 
 # The plugin's own files, without the other harnesses' manifests and MCP configurations.
-(cd "$PLUGIN" && git ls-files -z --cached --others --exclude-standard . | xargs -0 tar cf -) | (cd "$STAGE" && tar xf -)
+(cd "$PLUGIN" && git ls-files -z --cached . | xargs -0 tar cf -) | (cd "$STAGE" && tar xf -)
 rm -rf "$STAGE/.claude-plugin" "$STAGE/.antigravity-plugin" "$STAGE/mcp_config.json" "$STAGE/codex.mcp.json"
 
 BLOB=https://github.com/ungerik/NuoCAD/blob/main

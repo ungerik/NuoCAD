@@ -151,7 +151,8 @@ Taken by the owner on 2026-12-20:
 - `listings/community-plugins/tests/nuocad/`, the suite for `openai/community-plugins` (`node --test`, no
   dependencies): manifests, README sections, launcher, the lockfile's pins and hosts, no personal paths or secrets,
   Anthropic's size limits, and end to end the first-start install into an empty cache with both worked examples and
-  two safe failures. `scripts/test.sh` runs it with `NUOCAD_OFFLINE=1`, without the two tests that download.
+  two safe failures. `tests/agent-plugin.test.ts` runs it with `NUOCAD_OFFLINE=1`, without the two tests
+  that download, and checks the kit's marketplace entry and workflow.
 - With network, by hand: `scripts/listing-community-plugins.sh` (the suite and the repository's own checks in a fresh
   clone of `openai/community-plugins`) and `scripts/listing-openai-zip.sh` (the desktop ZIP; unpack it and start
   `bin/nuocad-mcp.mjs` with npm offline to see it run from the bundled runtime). After a release:

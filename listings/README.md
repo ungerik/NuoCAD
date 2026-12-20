@@ -47,7 +47,7 @@ The repository's own rules (its `CONTRIBUTING.md`, `AGENTS.md`, `docs/review-and
   test installs the runtime from the lockfile into an empty cache and runs both skills' worked examples. It also
   covers two safe failures: no folder to work in, and a first start that cannot download. `NUOCAD_OFFLINE=1` skips
   the two download tests, and the run reports them as skipped. This repository runs the suite that way in
-  `scripts/test.sh`.
+  `tests/agent-plugin.test.ts`, so `bun run test` and `scripts/test.sh` include it.
 - `scripts/listing-community-plugins.sh` is the full rehearsal: a fresh clone, the contribution copied in, and the
   repository's own checks plus `test:nuocad`. It last passed on 2026-12-20: `validate:marketplace`, 14 of 14
   marketplace tests, 19 of 19 NuoCAD tests.

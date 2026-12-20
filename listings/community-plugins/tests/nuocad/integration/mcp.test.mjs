@@ -107,7 +107,7 @@ describe("the NuoCAD plugin's safe failures", () => {
     const env = harnessEnv(tmp, { NUOCAD_CACHE: failing, npm_config_offline: "true", npm_config_cache: path.join(tmp, "empty-npm-cache") });
     const r = spawnSync(process.execPath, [LAUNCHER], { cwd: PLUGIN, env, encoding: "utf8", input: "" });
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /npm ci failed .*needs network access/);
+    assert.match(r.stderr, /npm ci failed .*downloads from registry.npmjs.org/);
     assert.equal(r.stdout, "", "stdout is the MCP connection");
     assert.deepEqual(fs.readdirSync(failing), [], "no runtime folder, no leftover install folder");
   });

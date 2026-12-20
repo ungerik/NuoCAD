@@ -36,7 +36,9 @@ export const SERVER_ENTRY = path.join("node_modules", "nuocad", "dist", "lib", "
 
 /** The folder that holds the runtimes the launcher installs. */
 export function cacheRoot({ env, platform, home }) {
-  if (env.NUOCAD_CACHE) return path.resolve(env.NUOCAD_CACHE);
+  // A relative NUOCAD_CACHE is taken from the home folder: the launcher's own working folder can be the plugin's,
+  // which the harness replaces on every update.
+  if (env.NUOCAD_CACHE) return path.resolve(home, env.NUOCAD_CACHE);
   if (platform === "darwin") return path.join(home, "Library", "Caches", "nuocad");
   if (platform === "win32") return path.join(env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "nuocad", "Cache");
   return path.join(env.XDG_CACHE_HOME || path.join(home, ".cache"), "nuocad");
@@ -79,7 +81,8 @@ export function resolveWorkspace({ env, cwd, pluginRoot, home }) {
   }
   for (const [from, candidate] of [["the working directory", cwd], ["PWD", env.PWD]]) {
     const dir = existingDir(candidate);
-    if (dir && !within(dir, root)) return { ok: true, dir, from };
+    // A filesystem root is what an app started from the desktop has, not a project.
+    if (dir && !within(dir, root) && path.parse(dir).root !== dir) return { ok: true, dir, from };
   }
   return { ok: true, dir: home, from: "the home directory", note: "no working folder outside the plugin was given; set NUOCAD_WORKSPACE to choose one" };
 }
@@ -125,6 +128,9 @@ export function npmCommand({ nodePath, platform }) {
   return platform === "win32" ? { command: "npm.cmd", prefixArgs: [], shell: true } : { command: "npm", prefixArgs: [] };
 }
 
+/** How often a move the system refuses for a moment (EPERM, EACCES, EBUSY) is tried again: 0.1 s doubling, 12.7 s in all. */
+const RENAME_RETRIES = 7;
+
 /** How old a leftover `.install-*` folder must be before a start removes it: an install in progress is younger. */
 export const STALE_INSTALL_MS = 60 * 60 * 1000;
 
@@ -133,9 +139,10 @@ export const STALE_INSTALL_MS = 60 * 60 * 1000;
  * into place only when npm succeeded, so a failed or interrupted install leaves nothing a later start would trust,
  * and two starts at once both end with one complete runtime. A start that was killed mid-install (a harness's start
  * timeout) leaves its folder behind; the next install removes such folders once they are older than STALE_INSTALL_MS.
- * npm's output goes to stderr. Resolves with an error message, or null.
+ * npm's output goes to stderr, and `onChild` gets npm's process so a signal can stop it. Resolves with an error
+ * message, or null.
  */
-export async function installRuntime({ pluginRoot, dir, npm, now = Date.now() }) {
+export async function installRuntime({ pluginRoot, dir, npm, now = Date.now(), onChild = () => {} }) {
   const parent = path.dirname(dir);
   fs.mkdirSync(parent, { recursive: true });
   for (const name of fs.readdirSync(parent)) {
@@ -156,20 +163,27 @@ export async function installRuntime({ pluginRoot, dir, npm, now = Date.now() })
         stdio: ["ignore", 2, 2],
         shell: npm.shell ?? false,
       });
+      onChild(child);
       child.on("error", (e) => resolve(e.message));
       child.on("exit", (c, signal) => resolve(c ?? signal));
     });
-    if (code !== 0) return `npm ci failed (${code}); the plugin needs network access to registry.npmjs.org and github.com once`;
+    if (typeof code === "string" && code.startsWith("SIG")) return `the install was stopped (${code}); the next start begins it again`;
+    if (code !== 0) return `npm ci failed (${code}); npm's message is above. The first start downloads from registry.npmjs.org and github.com`;
     if (!fs.existsSync(path.join(work, SERVER_ENTRY))) return `npm ci finished but ${SERVER_ENTRY} is missing`;
-    try {
-      fs.renameSync(work, dir);
-    } catch (e) {
-      // Another start finished first: use its runtime.
-      if (!fs.existsSync(path.join(dir, SERVER_ENTRY))) return `could not move the runtime into ${dir}: ${e.message}`;
+    // On Windows a virus scanner or the search indexer can hold the new files for a while; npm retries such moves too.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.renameSync(work, dir);
+        return null;
+      } catch (e) {
+        // Another start finished first: use its runtime.
+        if (fs.existsSync(path.join(dir, SERVER_ENTRY))) return null;
+        if (attempt >= RENAME_RETRIES || !["EPERM", "EACCES", "EBUSY"].includes(e.code)) return `could not move the runtime into ${dir}: ${e.message}`;
+        await new Promise((r) => setTimeout(r, 100 * 2 ** attempt));
+      }
     }
-    return null;
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -190,16 +204,21 @@ export async function main(argv = process.argv.slice(2)) {
     process.stderr.write(`nuocad plugin: ${server.error}\n`);
     return 2;
   }
+  // A signal goes to the child running at the time: npm during the install, so a harness that gives up on a slow first
+  // start leaves no npm running and no half-filled folder, then the server.
+  let current = null;
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => (current ? current.kill(signal) : process.exit(1)));
   if (server.install) {
     process.stderr.write(`nuocad plugin: installing the NuoCAD runtime (about 90 MB, once) into ${server.install}\n`);
-    const error = await installRuntime({ pluginRoot, dir: server.install, npm: npmCommand({ nodePath, platform }) });
+    const npm = npmCommand({ nodePath, platform });
+    const error = await installRuntime({ pluginRoot, dir: server.install, npm, onChild: (c) => (current = c) });
     if (error) {
       process.stderr.write(`nuocad plugin: ${error}\n`);
       return 1;
     }
   }
   const child = spawn(server.command, server.args, { cwd: workspace.dir, stdio: "inherit" });
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
+  current = child;
   return await new Promise((resolve) => {
     child.on("error", (e) => {
       process.stderr.write(`nuocad plugin: could not start ${server.command} (${server.from}): ${e.message}\n`);

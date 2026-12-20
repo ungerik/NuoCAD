@@ -42,8 +42,16 @@ Not a port iteration, so the solidcraft pin is unchanged. Step G1 of `docs/plans
     variables, and gives the first start 300 s.
   - *npm on Windows.* npm now runs as this Node's own `npm-cli.js`, without a shell, instead of `npm.cmd` through
     `cmd`, which splits `C:\Program Files` at the space.
-  - *Killed installs.* An `.install-*` folder left by a start killed mid-install is removed by a later start once it
-    is an hour old.
+  - *Killed installs.* A harness that gives up on a slow first start now stops npm with the launcher, and the half
+    install is removed; an `.install-*` folder left by a start killed outright is removed by a later start once it is
+    an hour old.
+  - *Windows virus scanners.* Moving the finished runtime into place is retried for up to 13 s when Windows refuses it
+    for a moment (EPERM, EACCES, EBUSY), as npm does.
+  - *Smaller ones:* a working folder that is the filesystem root (an app started from the desktop) counts as none; a
+    relative `NUOCAD_CACHE` counts from the home folder, not the plugin's; npm's failures no longer all read as a
+    network problem; `scripts/plugin-runtime-lock.sh` stops when `jq` fails instead of leaving manifests behind; the
+    listing scripts package only tracked files; CI's docs check sets up Node 22 for the listing suite, which
+    `tests/agent-plugin.test.ts` now runs, with checks of the community-plugins kit's marketplace entry and workflow.
 
 ## Unreleased: nuocad.com, the app as a static site (2026-12-20)
 

@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -147,6 +148,46 @@ describe("the plugin's manifests", () => {
   });
 });
 
+// The kit for a contribution to openai/community-plugins (listings/community-plugins, prepared but not submitted).
+// scripts/listing-community-plugins.sh copies it into a clone of that repository; these cases check what can be
+// checked without the clone, so a broken kit shows here rather than on the day the owner submits it.
+describe("the community-plugins listing kit", () => {
+  const KIT = "listings/community-plugins";
+
+  it("adds a marketplace entry for this plugin and a master script that exists", () => {
+    const add = json(`${KIT}/additions.json`) as {
+      marketplaceEntry: { name: string; source: { source: string; path: string }; policy: Record<string, string> };
+      packageScripts: Record<string, string>;
+    };
+    expect(add.marketplaceEntry.name).toBe(json("plugins/nuocad/.codex-plugin/plugin.json").name);
+    expect(add.marketplaceEntry.source).toEqual({ source: "local", path: "./plugins/nuocad" });
+    expect(Object.keys(add.packageScripts)).toEqual(["test:nuocad"]);
+    // The clone puts the kit's tests/ at its root, so the script's path is relative to the kit.
+    const script = /^node (\S+)$/.exec(add.packageScripts["test:nuocad"]!)?.[1];
+    expect(script).toBeDefined();
+    expect(fs.existsSync(path.join(ROOT, KIT, script!))).toBe(true);
+  });
+
+  it("has a workflow that runs the master script with pinned actions", () => {
+    const wf = fs.readFileSync(path.join(ROOT, KIT, ".github/workflows/nuocad.yml"), "utf8");
+    const uses = [...wf.matchAll(/uses: (\S+)/g)].map((m) => m[1]!);
+    expect(uses.length).toBeGreaterThan(0);
+    for (const u of uses) expect(u, u).toMatch(/@[0-9a-f]{40}$/);
+    expect(wf.match(/run: npm run test:nuocad/g)?.length).toBe(3);
+    expect(wf).toContain('node-version: "22.19.0"');
+  });
+
+  it("passes its own suite offline", () => {
+    // The suite's two download cases skip under NUOCAD_OFFLINE; its run.mjs exits non-zero on any failure.
+    const r = spawnSync("node", [path.join(ROOT, KIT, "tests/nuocad/run.mjs")], {
+      env: { ...process.env, NUOCAD_OFFLINE: "1" },
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+  }, 150_000);
+});
+
 describe("the launcher", () => {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nuocad-plugin-")));
   const plugin = path.join(tmp, "plugin");
@@ -164,6 +205,8 @@ describe("the launcher", () => {
     expect(ws({}, project)).toEqual({ ok: true, dir: project, from: "the working directory" });
     expect(ws({ PWD: project }, plugin)).toEqual({ ok: true, dir: project, from: "PWD" });
     expect(ws({ PWD: path.join(plugin, "bin") }, plugin)).toMatchObject({ ok: true, dir: home, from: "the home directory", note: expect.stringContaining("NUOCAD_WORKSPACE") });
+    // An app started from the desktop has the filesystem root as its folder, which is no project.
+    expect(ws({ PWD: path.parse(project).root }, plugin)).toMatchObject({ ok: true, dir: home, from: "the home directory" });
     expect(ws({ NUOCAD_WORKSPACE: home, PWD: project }, project)).toEqual({ ok: true, dir: home, from: "NUOCAD_WORKSPACE" });
     expect(ws({ NUOCAD_WORKSPACE: path.join(tmp, "missing") }, project)).toMatchObject({ ok: false, error: expect.stringContaining("is not a folder") });
   });
@@ -290,6 +333,8 @@ fs.mkdirSync(path.dirname(entry), { recursive: true }); fs.writeFileSync(entry, 
   it("keeps runtimes in the platform's cache folder", () => {
     const home = "/h";
     expect(launcher.cacheRoot({ env: { NUOCAD_CACHE: "/c" }, platform: "darwin", home })).toBe(path.resolve("/c"));
+    // A relative NUOCAD_CACHE counts from home, not from the launcher's folder (under Codex, the plugin's own).
+    expect(launcher.cacheRoot({ env: { NUOCAD_CACHE: "nc" }, platform: "darwin", home })).toBe(path.resolve(home, "nc"));
     expect(launcher.cacheRoot({ env: {}, platform: "darwin", home })).toBe(path.join("/h", "Library", "Caches", "nuocad"));
     expect(launcher.cacheRoot({ env: {}, platform: "linux", home })).toBe(path.join("/h", ".cache", "nuocad"));
     expect(launcher.cacheRoot({ env: { XDG_CACHE_HOME: "/x" }, platform: "linux", home })).toBe(path.join("/x", "nuocad"));

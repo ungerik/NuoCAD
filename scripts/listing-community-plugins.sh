@@ -35,7 +35,7 @@ git clone --quiet --depth 1 --branch "$REF" https://github.com/openai/community-
   die 3 "could not clone openai/community-plugins at $REF"
 
 mkdir -p "$DEST/plugins/nuocad" "$DEST/tests/nuocad" "$DEST/.github/workflows"
-(cd "$ROOT/plugins/nuocad" && git ls-files -z --cached --others --exclude-standard . | xargs -0 tar cf -) | (cd "$DEST/plugins/nuocad" && tar xf -)
+(cd "$ROOT/plugins/nuocad" && git ls-files -z --cached . | xargs -0 tar cf -) | (cd "$DEST/plugins/nuocad" && tar xf -)
 cp -R "$KIT/tests/nuocad/." "$DEST/tests/nuocad/"
 cp "$KIT/.github/workflows/nuocad.yml" "$DEST/.github/workflows/nuocad.yml"
 

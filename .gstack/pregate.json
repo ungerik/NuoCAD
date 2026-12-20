@@ -29,7 +29,7 @@
     "plugins/**": ["tests/agent-plugin.test.ts"],
     ".claude-plugin/**": ["tests/agent-plugin.test.ts"],
     ".agents/**": ["tests/agent-plugin.test.ts"],
-    "listings/**": []
+    "listings/**": ["tests/agent-plugin.test.ts"]
   },
   "empty_lanes": [".claude/skills/**/SKILL.md"],
   "guards": [
@@ -42,9 +42,6 @@
     { "id": "fixtures", "when": ["scripts/**"],
       "command": "scripts/test.sh --fixtures",
       "fix": "repair the script or the fixture; scripts/tests/run.sh prints the failing case", "timeout_s": 900 },
-    { "id": "plugin-listing", "when": ["plugins/**", "listings/**"],
-      "command": "sh -c 'NUOCAD_OFFLINE=1 node listings/community-plugins/tests/nuocad/run.mjs'",
-      "fix": "fix the plugin or the listing suite; node --test names the failing case", "timeout_s": 300 },
     { "id": "app-build", "when": ["src/ui/**", "src/runtime/**", "vite.config.ts", "package.json", "bun.lock", "tsconfig.json", "LICENSE", "NOTICE", "ATTRIBUTION.md", "licenses/**"],
       "command": "sh -c 'out=$(mktemp -d) && bunx vite build --logLevel error --outDir \"$out\" --emptyOutDir >/dev/null && rm -rf \"$out\"'",
       "fix": "fix the build error vite reports (imports, the worker, WASM asset URLs)", "timeout_s": 600 }

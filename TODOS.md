@@ -311,6 +311,14 @@ Deferred items with context. Format per gstack `review/TODOS-format.md`.
   2026-12-20 (`listings/README.md`): the lockfile install, the community-plugins suite and rehearsal script, the
   OpenAI desktop ZIP. Left for the owner per listing: the plugin folder's licence and the CLA (community-plugins),
   allowlisting and a verified identity (OpenAI), the portal's Validate and submit (Anthropic).
+- **Launcher follow-ups from review (2026-12-20, none blocking):** with no working folder the server roots itself in
+  the home folder, which widens where the agent may read and save; G3's MCP roots settle that, else refuse to start
+  or say so in the server's instructions (owner's call). A runtime counts as installed when its server file exists, so
+  a cache cleaner that removes other files breaks every start until the folder is deleted; move an incomplete runtime
+  aside before installing. Old `runtime-*` folders (about 90 MB each) are never removed. The stale-install sweep goes
+  by the folder's age, so an install that takes over an hour can be removed under itself; a heartbeat file fixes it.
+  Antigravity's `mcp_config.json` gives the launcher as a relative path without `cwd`: one manual start under
+  Antigravity confirms it.
 - **Effort:** G2 human ~1 day / CC ~1 h; G3 ~2 days / ~2 h. **Priority:** P2. **Depends on:** nothing for G2 and G3.
 
 ## P2 — Agent views in the open app, and the MCP debug window (the plan)
