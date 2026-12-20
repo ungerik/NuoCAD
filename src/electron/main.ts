@@ -1,0 +1,240 @@
+// The desktop edition's main process (docs/plans/2026-12-20-electron-edition.md, step EL1): one window showing the same
+// app as the browser edition, served from app://nuocad/ (appFiles.ts), behind Electron's security checklist as
+// design.md "Local MCP in browser and Electron" asks (decided 2026-10-15): Node integration off, context isolation and
+// the sandbox on, only the packaged app (or, unpackaged, the dev server it was told to load), no navigation away, links
+// to the user's browser, permissions granted to the app's own page only, IPC senders checked.
+//
+//   electron dist/electron/main.js [--smoke]
+//
+//   NUOCAD_DEV_URL   an unpackaged app loads this dev server (bun run electron:dev) instead of dist/app
+//   --smoke          opens the window on a fresh profile, waits for the CAD runtime's first snapshot, prints the web
+//                    APIs the app needs that the window has ("smoke: apis {…}"), then "smoke: ready" or
+//                    "smoke: failed: <why>", and exits 0 or 1 (tests/electron.test.ts)
+
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, type IpcMainEvent, type WebContents } from "electron";
+import { mkdtempSync } from "node:fs";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { CHANNELS, MAX_TITLE } from "./api.js";
+import { APP_ORIGIN, APP_SCHEME, appFile, CONTENT_SECURITY_POLICY, contentType, isAppUrl, opensInWindow, opensOutside } from "./appFiles.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+/** The built browser app, beside this file in dist/ (and in the packaged app's resources). */
+const appRoot = path.join(here, "..", "app");
+const smoke = process.argv.includes("--smoke");
+/** The dev server, for an unpackaged app only: a packaged one loads its own files and nothing else. */
+const devUrl = !app.isPackaged && process.env["NUOCAD_DEV_URL"] ? process.env["NUOCAD_DEV_URL"] : null;
+const devOrigin = devUrl ? new URL(devUrl).origin : null;
+/** Permissions the app's own page may have: the microphone for voice notes, writing the clipboard, files and folders
+ *  the user picks (File › Open, Save, Choose Folder), full screen. Every other request is refused. */
+const PERMISSIONS = new Set(["media", "clipboard-sanitized-write", "fileSystem", "fullscreen"]);
+
+if (smoke) {
+  // A fresh profile: no stored preferences or design, and no clash with a NuoCAD the user has open.
+  app.setPath("userData", mkdtempSync(path.join(os.tmpdir(), "nuocad-smoke-")));
+}
+
+// Before ready: app:// is a standard, secure scheme, so the page has an origin, storage, fetch and module workers.
+protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true, stream: true } }]);
+
+if (!smoke && !app.requestSingleInstanceLock()) {
+  // A second start shows the first window instead (the second-instance handler below).
+  app.quit();
+}
+
+let win: BrowserWindow | null = null;
+
+/** Whether an IPC message comes from the app's own page in its own window: the main frame, at the app's URL. */
+function fromApp(e: IpcMainEvent): boolean {
+  const frame = e.senderFrame;
+  return win !== null && e.sender === win.webContents && frame !== null && frame === win.webContents.mainFrame && isAppUrl(frame.url, devOrigin);
+}
+
+function openOutside(url: string): void {
+  if (opensOutside(url)) void shell.openExternal(url);
+}
+
+/** Every web contents (the window, and any the page tries to make): no navigation off the app, no new windows but a
+ *  plain one for the app's own text files (Help › Licences and source), links to the user's browser, no webviews. */
+function guard(contents: WebContents): void {
+  contents.on("will-navigate", (e, url) => {
+    if (isAppUrl(url, devOrigin)) return;
+    e.preventDefault();
+    openOutside(url);
+  });
+  contents.on("will-redirect", (e, url) => {
+    if (!isAppUrl(url, devOrigin)) e.preventDefault();
+  });
+  contents.on("will-attach-webview", (e) => e.preventDefault());
+  contents.setWindowOpenHandler(({ url }) => {
+    if (opensInWindow(url)) {
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: { width: 760, height: 820, autoHideMenuBar: true, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, javascript: false, spellcheck: false } },
+      };
+    }
+    openOutside(url);
+    return { action: "deny" };
+  });
+}
+
+async function serveApp(req: Request): Promise<Response> {
+  const file = appFile(appRoot, req.url);
+  if (!file) return new Response("Not found", { status: 404 });
+  try {
+    const body = await fs.readFile(file);
+    const headers: Record<string, string> = { "Content-Type": contentType(file), "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
+    if (file.endsWith(".html")) headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY;
+    return new Response(body, { status: 200, headers });
+  } catch {
+    return new Response("Not found", { status: 404 });
+  }
+}
+
+function menu(): Menu {
+  const mac = process.platform === "darwin";
+  // The app has its own menu bar in the page (upstream's shell). The native menu holds what the system expects: the app
+  // menu on macOS, Edit (text fields' copy and paste reach the page through it; a key the page handles, such as its
+  // own Undo, stays the page's), Window, and in an unpackaged app the developer tools.
+  return Menu.buildFromTemplate([
+    ...(mac ? [{ role: "appMenu" as const }] : [{ role: "fileMenu" as const }]),
+    { role: "editMenu" },
+    ...(app.isPackaged ? [] : [{ label: "Develop", submenu: [{ role: "reload" as const }, { role: "forceReload" as const }, { role: "toggleDevTools" as const }] }]),
+    { role: "windowMenu" },
+  ]);
+}
+
+function createWindow(): BrowserWindow {
+  const w = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 800,
+    minHeight: 560,
+    show: false,
+    title: "NuoCAD",
+    // The dark theme's background (upstream starts dark), so the window does not flash white before the page paints.
+    backgroundColor: "#1f2021",
+    webPreferences: {
+      preload: path.join(here, "preload.cjs"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      nodeIntegrationInWorker: false,
+      webSecurity: true,
+      spellcheck: false,
+    },
+  });
+  if (!smoke) w.once("ready-to-show", () => w.show());
+  // The title is the design's (the document channel below), not the page's.
+  w.on("page-title-updated", (e) => e.preventDefault());
+  // The page asks before it goes while the design has unsaved changes (keys.ts, beforeunload). A browser shows its own
+  // prompt; Electron would cancel the close without a word, so the window asks here, and closing anyway goes on.
+  w.webContents.on("will-prevent-unload", (e) => {
+    const choice = dialog.showMessageBoxSync(w, {
+      type: "warning",
+      buttons: ["Discard Changes", "Cancel"],
+      defaultId: 1,
+      cancelId: 1,
+      message: "Discard the unsaved changes?",
+      detail: "The design has changes that are not saved, or a voice note is being recorded. They are lost if the window closes now.",
+    });
+    if (choice === 0) e.preventDefault();
+  });
+  w.on("closed", () => {
+    if (win === w) win = null;
+  });
+  void w.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
+  return w;
+}
+
+app.on("web-contents-created", (_e, contents) => guard(contents));
+app.on("second-instance", () => {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
+ipcMain.on(CHANNELS.document, (e, doc: unknown) => {
+  if (!fromApp(e) || !win || typeof doc !== "object" || doc === null) return;
+  const { name, edited } = doc as { name?: unknown; edited?: unknown };
+  if (typeof name !== "string" || typeof edited !== "boolean") return;
+  const shown = name.slice(0, MAX_TITLE).trim() || "Untitled";
+  // macOS marks an edited document in the window's close button; elsewhere the title says it.
+  win.setTitle(process.platform === "darwin" || !edited ? `${shown} — NuoCAD` : `• ${shown} — NuoCAD`);
+  win.setDocumentEdited(edited);
+});
+
+const SMOKE_APIS = `({
+  showOpenFilePicker: typeof showOpenFilePicker === "function",
+  showSaveFilePicker: typeof showSaveFilePicker === "function",
+  showDirectoryPicker: typeof showDirectoryPicker === "function",
+  getUserMedia: typeof navigator.mediaDevices?.getUserMedia === "function",
+  MediaRecorder: typeof MediaRecorder === "function",
+  clipboardWrite: typeof navigator.clipboard?.writeText === "function",
+  localStorage: (() => { try { localStorage.setItem("nuocad.smoke", "1"); return localStorage.getItem("nuocad.smoke") === "1"; } catch { return false; } })(),
+  crossOriginIsolated,
+  secureContext: isSecureContext,
+})`;
+
+ipcMain.on(CHANNELS.ready, (e, problem: unknown) => {
+  if (!fromApp(e)) return;
+  if (!smoke) return;
+  if (problem === null) {
+    // What File, Also save as, voice notes and Copy use: a window without one would fail only when the user tries.
+    void e.sender
+      .executeJavaScript(SMOKE_APIS)
+      .then((apis: unknown) => process.stdout.write(`smoke: apis ${JSON.stringify(apis)}\n`))
+      .catch((err: unknown) => process.stdout.write(`smoke: apis unknown (${String(err)})\n`))
+      .finally(() => {
+        process.stdout.write("smoke: ready\n");
+        app.exit(0);
+      });
+  } else {
+    process.stdout.write(`smoke: failed: ${typeof problem === "string" ? problem : "an answer of the wrong shape"}\n`);
+    app.exit(1);
+  }
+});
+
+// Not a top-level await: Electron fires ready only once the main module has finished evaluating, so awaiting it there
+// never returns.
+void app.whenReady().then(() => {
+  protocol.handle(APP_SCHEME, serveApp);
+  const ses = session.defaultSession;
+  ses.setPermissionRequestHandler((wc, permission, grant, details) => {
+    const ok = isAppUrl(details.requestingUrl, devOrigin) && PERMISSIONS.has(permission);
+    // The microphone, never the camera: voice notes record sound only.
+    const video = permission === "media" && "mediaTypes" in details && (details.mediaTypes ?? []).includes("video");
+    grant(ok && !video && wc === win?.webContents);
+  });
+  ses.setPermissionCheckHandler((_wc, permission, origin) => isAppUrl(origin, devOrigin) && PERMISSIONS.has(permission));
+  Menu.setApplicationMenu(menu());
+  win = createWindow();
+  if (smoke) {
+    win.webContents.on("render-process-gone", (_e, d) => {
+      process.stdout.write(`smoke: failed: the page's process ended (${d.reason})\n`);
+      app.exit(1);
+    });
+    win.webContents.on("did-fail-load", (_e, code, why, url) => {
+      process.stdout.write(`smoke: failed: ${url} did not load (${code} ${why})\n`);
+      app.exit(1);
+    });
+    win.webContents.on("console-message", (e) => {
+      if (e.level === "error") process.stderr.write(`page: ${e.message}\n`);
+    });
+    setTimeout(() => {
+      process.stdout.write("smoke: failed: the CAD runtime did not answer within 60 s\n");
+      app.exit(1);
+    }, 60_000).unref();
+  }
+});
+
+app.on("activate", () => {
+  // macOS: the Dock icon brings back a window closed while the app ran on.
+  if (!win && app.isReady()) win = createWindow();
+});
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+

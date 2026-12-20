@@ -22,6 +22,7 @@ import { agentLinkText, useAgent } from "../agent/agent";
 import { useCompute } from "../compute";
 import { openDemos, useDemos } from "../demos";
 import { COPYRIGHT, legalMenuItems, openAbout, openTab, REPOSITORY, useAbout } from "../about";
+import { desktop, desktopDownload } from "../desktop";
 
 /** NuoCAD's logo (src/ui/assets/brand/logo.svg, the favicon too): an extruded N on the accent tile. */
 function Brand() {
@@ -66,6 +67,7 @@ export function AppBar() {
   const dirty = useStore(unsaved);
   const demos = useDemos((d) => d.list.length > 0);
   const legal = useAbout((a) => a.legal);
+  const downloads = useAbout((a) => a.downloads);
 
   const fileItems: MenuItem[] = [
     { label: "New Design", key: "Ctrl+N", run: () => void newDesign() },
@@ -95,6 +97,8 @@ export function AppBar() {
       ? [{ label: "Licences and source", run: () => { window.open("./licences.txt", "_blank", "noopener"); } }]
       : []),
     { label: "Source on GitHub", tip: REPOSITORY, run: () => openTab(REPOSITORY) },
+    // NuoCAD's desktop app, in the web edition only (src/ui/desktop.ts): the file for this system, from GitHub Releases.
+    ...(downloads ? [{ label: "Download the Desktop App", tip: desktopDownload(navigator).tip, run: () => openTab(desktopDownload(navigator).url) }] : []),
     // The hosted site's legal notice and privacy policy (src/ui/about.ts): only the app's own entry sets them.
     ...legalMenuItems(legal),
     "sep",
@@ -142,7 +146,7 @@ export function AppBar() {
         <button className="rbtn" title="Preferences (Ctrl+,)" onClick={() => (setMenu(null), openPreferences())}>
           <Icon id="settings" size={16} dark />
         </button>
-        <span className="version" title={`NuoCAD ${version} · ${COPYRIGHT}`}>v{version}</span>
+        <span className="version" title={`NuoCAD ${desktop() ? "desktop " : ""}${version} · ${COPYRIGHT}`}>v{version}</span>
       </div>
       {menu && <Menu x={menu.x} y={menu.y} items={menu.items} anchors={[menu.anchor]} onClose={() => setMenu(null)} />}
     </div>

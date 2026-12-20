@@ -4,6 +4,37 @@ Every solidcraft port iteration names the upstream commit it was ported from (AG
 solidcraft checkout can be compared against it: `scripts/solidcraft-sync.sh --repo ~/Projects/solidcraft`
 lists what moved since the ledger pin, and the porting guide §13.3–13.4 says what to do with it.
 
+## Unreleased: the desktop edition's window (Electron, steps EL1 and EL2) (2026-12-20)
+
+Steps **EL1** and **EL2** of `docs/plans/2026-12-20-electron-edition.md`, a new plan with the owner's decisions of 2026-12-20
+(macOS, Windows and Linux builds from GitHub Releases, macOS signed, updates installed in place, the first release
+without the agent link). Not a port iteration: no solidcraft commit.
+
+- **The window (`src/electron/main.ts`):** the browser app's build (`dist/app`) in an Electron 45.8.2 window, served
+  from `app://nuocad/`, a standard and secure scheme, so storage, the module worker and WASM behave as on https. Node
+  integration off, context isolation and the sandbox on; no navigation off the app, links open in the user's browser,
+  no new windows or webviews; the microphone (voice notes), clipboard writes, picked files and full screen granted to
+  the app's own page only; IPC accepted from the window's main frame only; one instance; a native menu with the app
+  menu, Edit and Window (the app keeps its own menu bar).
+- **Served files (`src/electron/appFiles.ts`):** a URL maps to a file inside the app folder or to nothing; WASM as
+  `application/wasm`; the HTML under a Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`, no frames,
+  plugins or form posts).
+- **The preload (`src/electron/preload.ts`, `api.ts`):** `window.nuocadDesktop` with the edition, version and
+  platform, and `ready()`, which the app calls once its runtime answered (`src/ui/main.tsx`).
+- **Running it:** `bun run electron` (builds, then opens), `bun run electron:dev` (on Vite's dev server, unpackaged
+  only), and `--smoke`, which opens the window on a fresh profile and exits 0 once the CAD runtime answered;
+  `tests/electron.test.ts` runs it (skipped without the Electron binary or a display) beside the URL mapping's tests.
+  The smoke run also reports the web APIs the app needs in the window (the File System Access pickers for Open, Save
+  and Also save as, the microphone and MediaRecorder for voice notes, the clipboard, storage): all there.
+- **What the desktop does differently (EL2):** the window's title is the design's name, with macOS's edited mark or a
+  `•` while it has unsaved changes; closing it then asks (Discard Changes or Cancel) where Electron would refuse the
+  close without a word; Help › Licences and source opens in a window of the app's own, without scripts; About says
+  "desktop".
+- **Downloads in the web edition (`src/ui/desktop.ts`):** Help › Download the Desktop App links the newest release's
+  file for the visitor's system (`releases/latest/download/NuoCAD-mac-arm64.dmg`, `NuoCAD-win-x64.exe`,
+  `NuoCAD-linux-x64.AppImage`), or the release page where there is none; About lists all three. Only the app's own web
+  edition offers it, not an embedding app or the desktop app. The files appear with EL4's first release.
+
 ## Unreleased: linked STEP files (step A3a), ported from b01cd951 (2026-12-20)
 
 **solidcraft commit:** `b01cd9515700fedc2f2bc2051b472dc93859d65e` (the ledger pin). Implements step **A3a (linked STEP

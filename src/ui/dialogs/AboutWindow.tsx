@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react";
 import { version } from "../../../package.json";
 import { closeAbout, COPYRIGHT, LICENCE_NAME, licenceUrl, REPOSITORY, useAbout } from "../about";
+import { desktop, DESKTOP_ASSETS, downloadUrl, RELEASES, type DesktopSystem } from "../desktop";
 
 function Link(props: { href: string; children: React.ReactNode }) {
   return (
@@ -15,7 +16,7 @@ function Link(props: { href: string; children: React.ReactNode }) {
 }
 
 export function AboutWindow() {
-  const { open, legal } = useAbout();
+  const { open, legal, downloads } = useAbout();
   const backdrop = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -50,6 +51,7 @@ export function AboutWindow() {
         <div className="about-body">
           <p className="about-name">
             NuoCAD <span className="about-version">v{version}</span>
+            {desktop() && <span className="about-edition"> desktop</span>}
           </p>
           <p>
             {COPYRIGHT}. Licensed under the <Link href={licenceUrl()}>{LICENCE_NAME}</Link>.
@@ -57,6 +59,18 @@ export function AboutWindow() {
           <p>
             Source: <Link href={REPOSITORY}>{REPOSITORY.replace(/^https:\/\//, "")}</Link>
           </p>
+          {downloads && (
+            <p className="about-download">
+              Desktop app:{" "}
+              {(Object.keys(DESKTOP_ASSETS) as DesktopSystem[]).map((k) => (
+                <span key={k}>
+                  <Link href={downloadUrl(k)}>{DESKTOP_ASSETS[k].label}</Link>
+                  {" · "}
+                </span>
+              ))}
+              <Link href={RELEASES}>all downloads</Link>
+            </p>
+          )}
           <p className="about-credit">A browser CAD app whose UI and command vocabulary are ported from solidcraft (MIT).</p>
           {legal && (
             <p className="about-legal">
